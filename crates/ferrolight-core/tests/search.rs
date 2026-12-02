@@ -49,3 +49,16 @@ fn a_name_starting_with_the_query_is_a_name_prefix_match() {
         [hit("Visual Studio Code", Tier::NamePrefix)]
     );
 }
+
+#[test]
+fn an_exact_name_ranks_above_a_name_prefix_whatever_order_items_were_added() {
+    let core = core_with_apps(&["Notes Helper", "Notes"]);
+
+    assert_eq!(
+        ranked(&core, "notes"),
+        [
+            hit("Notes", Tier::ExactName),
+            hit("Notes Helper", Tier::NamePrefix),
+        ]
+    );
+}

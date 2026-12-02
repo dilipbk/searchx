@@ -48,7 +48,8 @@ impl Core {
     /// The best `limit` Results for `query`, best first.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult<'_>> {
         let query = query.to_lowercase();
-        self.items
+        let mut results: Vec<SearchResult<'_>> = self
+            .items
             .iter()
             .filter_map(|item| {
                 let name = item.name.to_lowercase();
@@ -61,7 +62,9 @@ impl Core {
                 };
                 Some(SearchResult { item, tier })
             })
-            .take(limit)
-            .collect()
+            .collect();
+        results.sort_by_key(|result| result.tier);
+        results.truncate(limit);
+        results
     }
 }
