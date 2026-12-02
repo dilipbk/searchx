@@ -80,6 +80,12 @@ jobs:
           echo "architectures: $archs"
           [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
           "$binary" --self-check
+          # The runner is Apple silicon; run the Intel half too when Rosetta is there.
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 "$binary" --self-check
+          else
+            echo "::notice::Rosetta is not installed; the x86_64 slice was not run"
+          fi
       - name: Zip the app
         run: ditto -c -k --keepParent macos/build/Ferrolight.app "$RUNNER_TEMP/Ferrolight.app.zip"
       - name: Upload the app
