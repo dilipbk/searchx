@@ -334,3 +334,34 @@ fn extra_spaces_around_and_between_query_words_do_not_change_the_tier() {
         [hit("Visual Studio Code", Tier::NamePrefix)]
     );
 }
+
+#[test]
+fn a_query_that_matches_no_name_finds_nothing() {
+    let core = core_with_apps(&["Safari", "Notes", "Visual Studio Code"]);
+
+    assert_eq!(ranked(&core, "zzz"), []);
+}
+
+#[test]
+fn the_limit_keeps_the_best_results_in_ranked_order() {
+    // Added worst first, so the first Items found are not the best ones.
+    let core = core_with_apps(&[
+        "Color Debugger",
+        "Barcode Scanner",
+        "Visual Studio Code",
+        "Codex",
+        "Code",
+    ]);
+
+    let best_two: Vec<(String, Tier)> = core
+        .search("code", 2)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect();
+
+    assert_eq!(
+        best_two,
+        [hit("Code", Tier::ExactName), hit("Codex", Tier::NamePrefix)]
+    );
+    assert_eq!(core.search("code", 0).len(), 0);
+}
