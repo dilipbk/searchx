@@ -77,7 +77,10 @@ impl Core {
                     .all(|query_word| name.contains(query_word))
                 {
                     Tier::Substring
-                } else if contains_in_order(&name, &query) {
+                } else if query
+                    .split_whitespace()
+                    .all(|query_word| contains_in_order(&name, query_word))
+                {
                     Tier::Loose
                 } else {
                     return None;

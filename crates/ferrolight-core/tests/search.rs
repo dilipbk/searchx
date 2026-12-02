@@ -251,3 +251,13 @@ fn a_whole_query_that_starts_the_name_is_a_name_prefix_even_with_several_words()
         [hit("Visual Studio Code", Tier::NamePrefix)]
     );
 }
+
+#[test]
+fn query_words_in_any_order_whose_characters_appear_in_order_are_a_loose_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "cde vsl"),
+        [hit("Visual Studio Code", Tier::Loose)]
+    );
+}
