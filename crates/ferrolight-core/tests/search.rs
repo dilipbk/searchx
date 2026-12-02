@@ -8,6 +8,7 @@ fn core_with_apps(names: &[&str]) -> Core {
         core.add(Item {
             kind: Kind::App,
             name: (*name).to_string(),
+            locator: String::new(),
         });
     }
     core
@@ -401,6 +402,7 @@ fn a_core_with_many_items_ranks_the_same_way_as_a_small_one() {
         core.add(Item {
             kind: Kind::App,
             name,
+            locator: String::new(),
         });
     }
 
@@ -440,6 +442,95 @@ fn a_limit_larger_than_the_number_of_items_returns_every_match_in_ranked_order()
         [
             hit("Safari", Tier::NamePrefix),
             hit("Safari Technology Preview", Tier::NamePrefix),
+        ]
+    );
+}
+
+#[test]
+fn a_result_carries_the_locator_of_its_item() {
+    let mut core = Core::new();
+    core.add(Item {
+        kind: Kind::App,
+        name: "Safari".to_string(),
+        locator: "/Applications/Safari.app".to_string(),
+    });
+
+    let results = core.search("saf", 50);
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].item.locator, "/Applications/Safari.app");
+}
+
+#[test]
+fn a_query_matches_only_the_name_never_the_locator() {
+    let mut core = Core::new();
+    core.add(Item {
+        kind: Kind::App,
+        name: "Terminal".to_string(),
+        locator: "/System/Applications/Utilities/Terminal.app".to_string(),
+    });
+
+    assert_eq!(ranked(&core, "utilities"), []);
+    assert_eq!(ranked(&core, "term"), [hit("Terminal", Tier::NamePrefix)]);
+}
+
+fn app(name: &str, locator: &str) -> Item {
+    Item {
+        kind: Kind::App,
+        name: name.to_string(),
+        locator: locator.to_string(),
+    }
+}
+
+#[test]
+fn replacing_the_items_of_a_kind_forgets_the_old_ones_and_finds_the_new_ones() {
+    let mut core = Core::new();
+    core.replace(
+        Kind::App,
+        [
+            app("Safari", "/Applications/Safari.app"),
+            app("Notes", "/System/Applications/Notes.app"),
+        ],
+    );
+
+    core.replace(
+        Kind::App,
+        [
+            app("Notes", "/Applications/Notes.app"),
+            app("Numbers", "/Applications/Numbers.app"),
+        ],
+    );
+
+    assert_eq!(ranked(&core, "safari"), []);
+    let notes = core.search("no", 50);
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].item.name, "Notes");
+    assert_eq!(notes[0].item.locator, "/Applications/Notes.app");
+    assert_eq!(ranked(&core, "num"), [hit("Numbers", Tier::NamePrefix)]);
+}
+
+#[test]
+fn replacing_the_items_of_a_kind_with_none_leaves_nothing_to_find() {
+    let mut core = core_with_apps(&["Safari", "Notes"]);
+
+    core.replace(Kind::App, []);
+
+    assert_eq!(ranked(&core, "safari"), []);
+    assert_eq!(ranked(&core, "notes"), []);
+}
+
+#[test]
+fn items_added_after_a_replace_are_found_beside_the_replacements() {
+    let mut core = Core::new();
+    core.replace(Kind::App, [app("Notes", "/Applications/Notes.app")]);
+
+    core.add(app("Notes Helper", "/Applications/Notes Helper.app"));
+
+    assert_eq!(
+        ranked(&core, "notes"),
+        [
+            hit("Notes", Tier::ExactName),
+            hit("Notes Helper", Tier::NamePrefix),
         ]
     );
 }

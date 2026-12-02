@@ -269,6 +269,7 @@ fn a_query_over_one_million_names_is_answered_in_under_ten_milliseconds() {
         .map(|_| Item {
             kind: Kind::App,
             name: synthetic_name(&mut generator),
+            locator: String::new(),
         })
         .collect();
     let total_chars: usize = items.iter().map(|item| item.name.chars().count()).sum();

@@ -25,7 +25,11 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub kind: Kind,
+    /// What a Query is matched against, as a person sees it.
     pub name: String,
+    /// Where the interface finds the Item to open it, such as an app's bundle path.
+    /// The core never reads it; it only hands it back with each Result.
+    pub locator: String,
 }
 
 /// How well an Item's name matches a Query, best first.
@@ -135,6 +139,31 @@ impl Core {
         self.prefixes.push(fold::prefix_key(name));
         self.pairs.push(fold::pair_mask(name));
         self.items.push(item);
+    }
+
+    /// Replaces every Item of `kind` with `items`, as when the installed apps are
+    /// listed again. Items of other Kinds are kept. Every name is folded again, so
+    /// this costs as much as adding all the Items afresh.
+    ///
+    /// # Panics
+    ///
+    /// If an Item in `items` is not of `kind`.
+    pub fn replace(&mut self, kind: Kind, items: impl IntoIterator<Item = Item>) {
+        let kept: Vec<Item> = std::mem::take(&mut self.items)
+            .into_iter()
+            .filter(|item| item.kind != kind)
+            .collect();
+        *self = Self::new();
+        for item in kept {
+            self.add(item);
+        }
+        for item in items {
+            assert_eq!(
+                item.kind, kind,
+                "every replacing Item is of the Kind replaced"
+            );
+            self.add(item);
+        }
     }
 
     /// The best `limit` Results for `query`, best first.

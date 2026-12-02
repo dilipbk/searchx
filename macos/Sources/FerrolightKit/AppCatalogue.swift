@@ -1,0 +1,150 @@
+import Foundation
+
+/// An app found on disk: the name macOS shows for it, and its bundle's path.
+public struct InstalledApp: Sendable, Hashable {
+    public let name: String
+    public let path: String
+
+    public init(name: String, path: String) {
+        self.name = name
+        self.path = path
+    }
+}
+
+/// Lists the installed apps in a set of folders.
+///
+/// Each folder is searched for `.app` bundles at its top level and one folder
+/// level down (as in /Applications/Utilities), never inside a bundle. A folder
+/// that does not exist is skipped, and a bundle reached twice is listed once.
+public struct AppCatalogue: Sendable {
+    /// The folders macOS keeps apps in.
+    public static var defaultFolders: [URL] {
+        [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
+            URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true),
+            FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Applications", isDirectory: true),
+        ]
+    }
+
+    public let folders: [URL]
+    /// The languages to show names in, most preferred first, such as "de-DE".
+    public let languages: [String]
+
+    public init(
+        folders: [URL] = AppCatalogue.defaultFolders,
+        languages: [String] = Locale.preferredLanguages
+    ) {
+        self.folders = folders
+        self.languages = languages
+    }
+
+    /// Every app in the folders, in the order the folders are given and each
+    /// folder's entries by name.
+    public func apps() -> [InstalledApp] {
+        var seen = Set<String>()
+        var found: [InstalledApp] = []
+        for folder in folders {
+            for entry in entries(of: folder) {
+                if isApp(entry) {
+                    add(entry, to: &found, seen: &seen)
+                } else if isPlainFolder(entry) {
+                    for inner in entries(of: entry) where isApp(inner) {
+                        add(inner, to: &found, seen: &seen)
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    private func add(_ app: URL, to found: inout [InstalledApp], seen: inout Set<String>) {
+        guard seen.insert(app.resolvingSymlinksInPath().path).inserted else { return }
+        found.append(InstalledApp(name: displayName(of: app), path: app.path))
+    }
+
+    /// The visible entries of `folder`, by name; none if it cannot be read.
+    private func entries(of folder: URL) -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.filter { !$0.hasPrefix(".") }.sorted().map {
+            folder.appendingPathComponent($0)
+        }
+    }
+
+    private func isDirectory(_ url: URL) -> Bool {
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory)
+            && directory.boolValue
+    }
+
+    private func isApp(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "app" && isDirectory(url)
+    }
+
+    /// A folder that is not a bundle or package of any kind.
+    private func isPlainFolder(_ url: URL) -> Bool {
+        guard url.pathExtension.lowercased() != "app", isDirectory(url) else { return false }
+        let package = try? url.resourceValues(forKeys: [.isPackageKey]).isPackage
+        return package != true
+    }
+
+    /// The name macOS shows for the app at `app`.
+    ///
+    /// The bundle's own name, localised for the preferred language: its display
+    /// name, else its bundle name. As in Finder, that name is used only while the
+    /// file is still named after the bundle; an app whose file is named otherwise,
+    /// such as one a person renamed, shows its file name.
+    func displayName(of app: URL) -> String {
+        let fileName = app.deletingPathExtension().lastPathComponent
+        let contents = app.appendingPathComponent("Contents")
+        let info =
+            NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist"))
+            as? [String: Any] ?? [:]
+        let localised = localisedInfo(in: contents.appendingPathComponent("Resources"))
+
+        let names: (_ info: [String: Any]) -> [String] = { info in
+            ["CFBundleDisplayName", "CFBundleName"].compactMap { key in
+                (info[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            }
+        }
+        let ownNames = names(info)
+        let localisedNames = names(localised)
+        let isNamedAfterBundle = (ownNames + localisedNames).contains {
+            $0.compare(fileName, options: [.caseInsensitive]) == .orderedSame
+        }
+        guard isNamedAfterBundle else { return fileName }
+        let preferred = [
+            localised["CFBundleDisplayName"], info["CFBundleDisplayName"],
+            localised["CFBundleName"], info["CFBundleName"],
+        ]
+        .compactMap { $0 as? String }
+        .first { !$0.isEmpty }
+        return preferred ?? fileName
+    }
+
+    /// The localised Info.plist keys for the preferred language, from either an
+    /// `InfoPlist.loctable` or a `<language>.lproj/InfoPlist.strings`.
+    private func localisedInfo(in resources: URL) -> [String: Any] {
+        let table = resources.appendingPathComponent("InfoPlist.loctable")
+        if let byLanguage = NSDictionary(contentsOf: table) as? [String: [String: Any]],
+            let language = preferredLanguage(among: Array(byLanguage.keys)),
+            let strings = byLanguage[language]
+        {
+            return strings
+        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: resources.path)) ?? []
+        let available = names.filter { $0.hasSuffix(".lproj") }.map {
+            String($0.dropLast(".lproj".count))
+        }
+        guard let language = preferredLanguage(among: available) else { return [:] }
+        let strings = resources.appendingPathComponent("\(language).lproj/InfoPlist.strings")
+        return NSDictionary(contentsOf: strings) as? [String: Any] ?? [:]
+    }
+
+    private func preferredLanguage(among available: [String]) -> String? {
+        guard !available.isEmpty else { return nil }
+        return Bundle.preferredLocalizations(from: available, forPreferences: languages).first
+    }
+}
