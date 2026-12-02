@@ -9,7 +9,7 @@ final class SearchModelTests: XCTestCase {
     private var opened: [SearchResult] = []
     private var dismissals = 0
 
-    private func model(apps: [String]) throws -> SearchModel {
+    private func makeModel(apps: [String]) throws -> SearchModel {
         let core = try XCTUnwrap(Core())
         core.replaceItems(
             kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
@@ -24,7 +24,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testTypingAQueryShowsTheCoresResultsInRankedOrderWithTheFirstSelected() throws {
-        let model = try model(apps: ["Notes Helper", "Safari", "Notes"])
+        let model = try makeModel(apps: ["Notes Helper", "Safari", "Notes"])
 
         model.query = "notes"
 
@@ -34,7 +34,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testAnEmptyQueryShowsNoResultsAndSelectsNothing() throws {
-        let model = try model(apps: ["Safari", "Notes"])
+        let model = try makeModel(apps: ["Safari", "Notes"])
         model.query = "saf"
 
         model.query = ""
@@ -44,7 +44,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testAQueryWithNoMatchesShowsNoResults() throws {
-        let model = try model(apps: ["Safari", "Notes"])
+        let model = try makeModel(apps: ["Safari", "Notes"])
 
         model.query = "zqx"
 
@@ -53,7 +53,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testAtMostFiftyResultsAreShown() throws {
-        let model = try model(apps: (1...60).map { "App \($0)" })
+        let model = try makeModel(apps: (1...60).map { "App \($0)" })
 
         model.query = "app"
 
@@ -61,7 +61,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testTheDownArrowSelectsTheNextResultAndStopsAtTheLast() throws {
-        let model = try model(apps: ["Notes", "Notes Helper", "Notes Three"])
+        let model = try makeModel(apps: ["Notes", "Notes Helper", "Notes Three"])
         model.query = "notes"
 
         model.selectNext()
@@ -75,7 +75,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testTheUpArrowSelectsThePreviousResultAndStopsAtTheFirst() throws {
-        let model = try model(apps: ["Notes", "Notes Helper"])
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
         model.query = "notes"
         model.selectNext()
 
@@ -86,7 +86,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testTheArrowsDoNothingWithoutResults() throws {
-        let model = try model(apps: ["Safari"])
+        let model = try makeModel(apps: ["Safari"])
 
         model.selectNext()
         model.selectPrevious()
@@ -95,7 +95,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testChangingTheQuerySelectsTheFirstResultAgain() throws {
-        let model = try model(apps: ["Notes", "Notes Helper"])
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
         model.query = "notes"
         model.selectNext()
 
@@ -106,7 +106,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testEnterOpensTheSelectedResultAndThenAsksToBeDismissed() throws {
-        let model = try model(apps: ["Safari", "Notes"])
+        let model = try makeModel(apps: ["Safari", "Notes"])
         model.query = "saf"
 
         model.openSelection()
@@ -116,7 +116,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testEnterOpensTheResultTheArrowsMovedTo() throws {
-        let model = try model(apps: ["Notes", "Notes Helper"])
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
         model.query = "notes"
         model.selectNext()
 
@@ -126,7 +126,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testEnterWithNoResultsOpensNothingAndStaysOpen() throws {
-        let model = try model(apps: ["Safari"])
+        let model = try makeModel(apps: ["Safari"])
         model.query = "zqx"
 
         model.openSelection()
@@ -136,7 +136,7 @@ final class SearchModelTests: XCTestCase {
     }
 
     func testEscAsksToBeDismissedWithoutOpening() throws {
-        let model = try model(apps: ["Safari"])
+        let model = try makeModel(apps: ["Safari"])
         model.query = "saf"
 
         model.cancel()
