@@ -42,6 +42,7 @@ Each piece is usable when it lands.
 - The index stays current as files are created, renamed, moved and deleted.
 - The contents of dependency, build and cache folders (`node_modules`, `target`, `.git`, `Library/Caches`) are skipped by default.
 - Dotfiles such as `.zshrc` are indexed but shown only when the **Query** starts with a dot.
+- Cloud-synced folders inside the home folder (iCloud Drive, Dropbox, OneDrive) are indexed by name without downloading anything. External and network drives are indexed only if you add them.
 - Folders to include or exclude are configurable. *(added)*
 
 ### Ranking
@@ -85,9 +86,10 @@ Each piece is usable when it lands.
 
 ### Commands *(added)*
 - System **Commands**: lock, sleep, restart, shut down, empty trash, toggle dark mode.
+- Restart, shut down and empty trash ask for confirmation; the others run immediately.
 
 ### When nothing local matches *(added)*
-- A "search the web for ..." row opens the **Query** in the default browser.
+- A "search the web for ..." row opens the **Query** in the default browser, using Google unless another search engine is chosen in settings. Nothing is sent until that row is chosen.
 
 ### Trust and performance *(added)*
 - No account and no telemetry; everything stays on the device.
@@ -95,6 +97,7 @@ Each piece is usable when it lands.
 - Published speed targets with a repeatable benchmark:
   - The search core answers a **Query** over one million file names in under 10 ms. A change that breaks this cannot be merged.
   - The window is visible within 50 ms of the hotkey, and **Results** update within one screen frame (16 ms) of a keystroke. These are measured on real machines first and become merge gates once they can be automated reliably.
+- Memory and idle targets, measured and published with the speed numbers but not blocking a merge at first: under 150 MB of memory with a 500,000-file index, and no processor use while hidden.
 - No automatic update check in v1: "check for updates" is an action you run yourself, against GitHub Releases.
 - The first public macOS release is signed and notarised, so it opens without a warning.
 - Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file.

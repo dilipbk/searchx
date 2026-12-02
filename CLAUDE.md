@@ -1,6 +1,6 @@
 # Ferrolight
 
-The product is called Ferrolight. The repository is still named `dilipbk/searchx`.
+The product is called Ferrolight. Its permanent app identifier is `io.github.dilipbk.ferrolight`. The repository may still be named `dilipbk/searchx`; the owner intends to rename it to `ferrolight`.
 
 A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the index, ranking, memory and answers; each operating system has its own native interface over it. Platform order: macOS, then Windows, then Linux.
 
