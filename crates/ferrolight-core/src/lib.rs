@@ -46,6 +46,9 @@ pub enum Tier {
     /// Every Query word appears inside the name.
     Substring,
     /// The characters of every Query word appear in the name in order.
+    ///
+    /// Shown only when nothing better matched: if any Item matches the Query in a
+    /// better Tier, no Loose Result is returned at all.
     Loose,
 }
 
@@ -170,6 +173,8 @@ impl Core {
     ///
     /// A better Tier always ranks first; within a Tier, shorter names come
     /// first, then names in alphabetical order, then Items in the order they were added.
+    /// Loose Results are returned only when no Item matches in a better Tier, so a
+    /// limit is never filled up with them.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult<'_>> {
         let Some(query) = FoldedQuery::new(query) else {
             return Vec::new();

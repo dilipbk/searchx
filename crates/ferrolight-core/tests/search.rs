@@ -255,9 +255,9 @@ fn a_large_core_with_only_loose_matches_still_shows_them() {
 
 #[test]
 fn a_better_tier_always_ranks_above_a_worse_one() {
-    // Added worst first, so insertion order cannot explain the ranking.
+    // Added worst first, so insertion order cannot explain the ranking. Loose is
+    // left out: it is never shown beside a better Tier.
     let core = core_with_apps(&[
-        "Color Debugger",
         "Barcode Scanner",
         "Copy Of Desktop Entries",
         "Visual Studio Code",
@@ -273,7 +273,6 @@ fn a_better_tier_always_ranks_above_a_worse_one() {
             hit("Visual Studio Code", Tier::WordPrefix),
             hit("Copy Of Desktop Entries", Tier::Initials),
             hit("Barcode Scanner", Tier::Substring),
-            hit("Color Debugger", Tier::Loose),
         ]
     );
 }
