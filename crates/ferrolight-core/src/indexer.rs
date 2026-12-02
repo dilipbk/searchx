@@ -166,7 +166,9 @@ impl Shared {
             self.finish(watcher);
             return;
         }
-        self.set_state(if watcher.is_some() {
+        // Whether every change is reported: if not, the folder is read again now and then.
+        let mut watching = watcher.is_some();
+        self.set_state(if watching {
             IndexState::Watching
         } else {
             IndexState::NotWatching
@@ -180,11 +182,14 @@ impl Shared {
                     let Some(batch) = collect_batch(first, &messages) else {
                         break;
                     };
-                    self.follow(batch);
+                    if self.follow(batch) == Followed::NotEverything && watching {
+                        watching = false;
+                        self.set_state(IndexState::NotWatching);
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            if watcher.is_none() && last_read.elapsed() >= READ_AGAIN_EVERY {
+            if !watching && last_read.elapsed() >= READ_AGAIN_EVERY {
                 self.reconcile();
                 last_read = Instant::now();
             }
@@ -204,35 +209,51 @@ impl Shared {
     }
 
     /// Acts on a batch of reported changes.
-    fn follow(&self, batch: Vec<notify::Result<notify::Event>>) {
+    fn follow(&self, batch: Vec<notify::Result<notify::Event>>) -> Followed {
         let mut paths = Vec::new();
+        let mut read_all = false;
+        let mut followed = Followed::Everything;
         for change in batch {
             match change {
-                Ok(event) if !event.need_rescan() => paths.extend(event.paths),
-                // The watcher lost track: only reading everything again is safe.
-                _ => {
-                    self.reconcile();
-                    return;
-                }
+                Ok(event) if event.need_rescan() => read_all = true,
+                Ok(event) => paths.extend(event.paths),
+                Err(error) => match error.kind {
+                    // A folder that vanished, or that cannot be read and so cannot
+                    // be watched either: its own listing says as much.
+                    notify::ErrorKind::PathNotFound => paths.extend(error.paths),
+                    notify::ErrorKind::Io(ref io)
+                        if io.kind() == io::ErrorKind::PermissionDenied =>
+                    {
+                        paths.extend(error.paths);
+                    }
+                    // Out of watches: from now on some changes go unreported.
+                    notify::ErrorKind::MaxFilesWatch => {
+                        followed = Followed::NotEverything;
+                        read_all = true;
+                    }
+                    // The watcher lost track: only reading everything again is safe.
+                    _ => read_all = true,
+                },
             }
+        }
+        if read_all {
+            self.reconcile();
+            return followed;
         }
         let mut folder = self.lock_folder();
         let Some(folder) = folder.as_mut() else {
-            return;
+            return followed;
         };
         let targets = targets_for(&read_index(&self.index).files, folder, &paths);
         if targets.is_empty() {
-            return;
+            return followed;
         }
         let reader = Reader::new(&folder.root, &self.cancel);
         if let Outcome::Done { changed } = update(&self.index, &reader, &targets) {
             folder.changed |= changed;
-            self.unreadable_folders
-                .fetch_add(reader.unreadable_folders.into_inner(), Ordering::Relaxed);
-            self.non_unicode_names
-                .fetch_add(reader.non_unicode_names.into_inner(), Ordering::Relaxed);
         }
         compact_if_needed(&self.index);
+        followed
     }
 
     /// Reads the whole folder and brings the index in line with it.
@@ -311,6 +332,13 @@ pub(crate) fn compact_if_needed(index: &RwLock<Index>) {
         index.files.compacted()
     };
     write_index(index).files = compacted;
+}
+
+/// Whether a watcher still reports every change.
+#[derive(Debug, PartialEq, Eq)]
+enum Followed {
+    Everything,
+    NotEverything,
 }
 
 /// A message to the background thread.

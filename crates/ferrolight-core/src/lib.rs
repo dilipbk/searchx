@@ -100,11 +100,11 @@ pub struct IndexStatus {
     /// Folder Items in the index.
     pub folders: usize,
     pub state: IndexState,
-    /// Folders whose contents could not be read, so are not in the index: as
-    /// counted by the last reading of the whole folder, plus any found since.
+    /// Folders whose contents could not be read, so are not in the index, as
+    /// counted by the last reading of the whole folder.
     pub unreadable_folders: usize,
-    /// Files and folders left out because their names are not valid Unicode,
-    /// counted the same way.
+    /// Files and folders left out because their names are not valid Unicode, as
+    /// counted by the last reading of the whole folder.
     pub non_unicode_names: usize,
     /// Whether the index started from a saved index rather than from nothing.
     pub loaded_saved_index: bool,
