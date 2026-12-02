@@ -162,3 +162,26 @@ fn accents_are_ignored_so_cafe_is_an_exact_name_match_for_cafe_with_an_accent() 
 
     assert_eq!(ranked(&core, "cafe"), [hit("Café", Tier::ExactName)]);
 }
+
+#[test]
+fn accents_are_ignored_when_the_name_is_stored_decomposed_as_macos_stores_file_names() {
+    // "Cafe" followed by U+0301 COMBINING ACUTE ACCENT.
+    let core = core_with_apps(&["Cafe\u{0301}"]);
+
+    assert_eq!(
+        ranked(&core, "cafe"),
+        [hit("Cafe\u{0301}", Tier::ExactName)]
+    );
+    assert_eq!(
+        ranked(&core, "café"),
+        [hit("Cafe\u{0301}", Tier::ExactName)]
+    );
+}
+
+#[test]
+fn indic_vowel_signs_are_part_of_the_letter_and_are_not_ignored() {
+    // "कि" is KA followed by the vowel sign I; it is a different syllable from "क".
+    let core = core_with_apps(&["कि"]);
+
+    assert_eq!(ranked(&core, "क"), [hit("कि", Tier::NamePrefix)]);
+}
