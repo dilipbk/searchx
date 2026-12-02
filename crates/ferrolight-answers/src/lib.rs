@@ -40,7 +40,7 @@ pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
         return None;
     }
     let value = engine::evaluate(&rewrite::rewrite(&tokens))?;
-    let written = display::decimal(&value)?;
+    let written = display::value(&value)?;
     Some(InstantAnswer {
         shown: written.shown,
         copied: written.copied,

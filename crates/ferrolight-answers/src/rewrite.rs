@@ -34,10 +34,83 @@ pub(crate) fn rewrite(tokens: &[Token]) -> String {
             text: token.text.to_string(),
         })
         .collect();
+    name_temperature_scales(&mut pieces);
     bracket_powered_calls(&mut pieces);
     apply_added_percentages(&mut pieces);
     divide_other_percentages(&mut pieces);
     pieces.iter().map(|piece| piece.text.as_str()).collect()
+}
+
+/// Words that ask for a conversion to the unit or base that follows them.
+pub(crate) const CONVERSIONS: &[&str] = &["to", "in", "as"];
+
+/// The index of the word that asks for a conversion, outside any brackets.
+fn conversion(pieces: &[Piece]) -> Option<usize> {
+    let mut depth = 0usize;
+    for (index, piece) in pieces.iter().enumerate() {
+        if piece.is("(") {
+            depth += 1;
+        } else if piece.is(")") {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0
+            && index > 0
+            && piece.kind == Kind::Word
+            && CONVERSIONS
+                .iter()
+                .any(|w| w.eq_ignore_ascii_case(&piece.text))
+            && next_solid(pieces, index + 1).is_some()
+        {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// The engine's name for a temperature scale written the short way a person
+/// types it. Only used when both sides of a conversion are temperatures, since
+/// alone `c` is the speed of light and `f` a femto prefix.
+fn temperature_scale(word: &str) -> Option<&'static str> {
+    match word.to_ascii_lowercase().as_str() {
+        "c" | "°c" | "celsius" | "centigrade" => Some("°C"),
+        "f" | "°f" | "fahrenheit" => Some("°F"),
+        "k" | "°k" | "kelvin" | "kelvins" => Some("K"),
+        _ => None,
+    }
+}
+
+/// `100 f to c` and `100 degrees f in c` become `100 °F to °C`.
+fn name_temperature_scales(pieces: &mut Vec<Piece>) {
+    let Some(conversion) = conversion(pieces) else {
+        return;
+    };
+    let Some(source) = previous_solid(pieces, conversion) else {
+        return;
+    };
+    let Some(target) = next_solid(pieces, conversion + 1) else {
+        return;
+    };
+    let (Some(from), Some(to)) = (
+        temperature_scale(&pieces[source].text),
+        temperature_scale(&pieces[target].text),
+    ) else {
+        return;
+    };
+    if pieces[source].kind != Kind::Word || pieces[target].kind != Kind::Word {
+        return;
+    }
+    pieces[source].text = from.to_string();
+    pieces[target].text = to.to_string();
+    // "degrees" before either scale says nothing more.
+    for index in [target, source] {
+        if let Some(before) = previous_solid(pieces, index) {
+            if matches!(
+                pieces[before].text.to_ascii_lowercase().as_str(),
+                "degrees" | "degree" | "deg"
+            ) {
+                pieces.drain(before..index);
+            }
+        }
+    }
 }
 
 /// Any other percentage is a fraction: `200 * 15%` is 30, where the engine would

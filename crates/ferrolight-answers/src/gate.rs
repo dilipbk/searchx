@@ -13,8 +13,9 @@ pub(crate) const FUNCTIONS: &[&str] = &[
     "floor", "ln", "log", "log10", "log2", "round", "sin", "sinh", "sqrt", "tan", "tanh",
 ];
 
-/// Words that combine the operands on either side of them.
-const WORD_OPERATORS: &[&str] = &["mod"];
+/// Words that combine the operands on either side of them: conversions such as
+/// `5 km to miles`, `15% of 80` and the remainder `10 mod 3`.
+const WORD_OPERATORS: &[&str] = &["to", "in", "as", "of", "mod"];
 
 /// True when the tokens ask for a calculation.
 pub(crate) fn is_calculation(tokens: &[Token]) -> bool {

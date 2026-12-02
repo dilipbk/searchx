@@ -6,19 +6,36 @@
 /// the display rounds once from a precise value.
 const PRECISION: &str = "15 sf";
 
-/// Evaluates an expression already prepared by the rewrite step. Returns the
-/// number it comes to, as a plain decimal.
-pub(crate) fn evaluate(expression: &str) -> Option<String> {
+/// What an expression comes to, in the order it is written: numbers and the
+/// text around them, such as a unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// A number as a plain decimal, such as `-1234.5`.
+    Number(String),
+    /// Anything else, such as ` miles`.
+    Text(String),
+}
+
+/// Evaluates an expression already prepared by the rewrite step.
+pub(crate) fn evaluate(expression: &str) -> Option<Vec<Part>> {
     let mut context = fend_core::Context::new();
     let precise = format!("({expression}) to {PRECISION}");
     let result = fend_core::evaluate(&precise, &mut context).ok()?;
-    let mut number = None;
+    let mut parts = Vec::new();
     for span in result.get_main_result_spans() {
+        let text = span.string();
         match span.kind() {
-            fend_core::SpanKind::Number => number = Some(span.string().to_string()),
-            _ if span.string() == "approx. " || span.string().is_empty() => {}
+            fend_core::SpanKind::Number => parts.push(Part::Number(text.to_string())),
+            fend_core::SpanKind::Ident | fend_core::SpanKind::Whitespace => {
+                if !text.is_empty() && text != "approx. " {
+                    parts.push(Part::Text(text.to_string()));
+                }
+            }
             _ => return None,
         }
     }
-    number
+    parts
+        .iter()
+        .any(|part| matches!(part, Part::Number(_)))
+        .then_some(parts)
 }

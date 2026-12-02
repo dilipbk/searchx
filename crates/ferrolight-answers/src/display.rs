@@ -1,5 +1,7 @@
 //! How a number is written: shown to be read, copied to be pasted.
 
+use crate::engine::Part;
+
 /// The most significant digits an answer shows.
 const SIGNIFICANT_DIGITS: usize = 10;
 
@@ -9,9 +11,32 @@ pub(crate) struct Written {
     pub(crate) copied: String,
 }
 
+/// Writes what an expression came to: each number by the rule below, and the
+/// text around it, such as a unit, as the engine wrote it.
+pub(crate) fn value(parts: &[Part]) -> Option<Written> {
+    let mut written = Written {
+        shown: String::new(),
+        copied: String::new(),
+    };
+    for part in parts {
+        match part {
+            Part::Number(number) => {
+                let number = decimal(number)?;
+                written.shown.push_str(&number.shown);
+                written.copied.push_str(&number.copied);
+            }
+            Part::Text(text) => {
+                written.shown.push_str(text);
+                written.copied.push_str(text);
+            }
+        }
+    }
+    Some(written)
+}
+
 /// Writes a plain decimal such as `-1234.5678`, rounded to at most ten
 /// significant digits, without trailing zeros.
-pub(crate) fn decimal(text: &str) -> Option<Written> {
+fn decimal(text: &str) -> Option<Written> {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),
