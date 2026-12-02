@@ -8,6 +8,7 @@ fn core_with_apps(names: &[&str]) -> Core {
         core.add(Item {
             kind: Kind::App,
             name: (*name).to_string(),
+            locator: String::new(),
         });
     }
     core
@@ -401,6 +402,7 @@ fn a_core_with_many_items_ranks_the_same_way_as_a_small_one() {
         core.add(Item {
             kind: Kind::App,
             name,
+            locator: String::new(),
         });
     }
 
@@ -442,4 +444,32 @@ fn a_limit_larger_than_the_number_of_items_returns_every_match_in_ranked_order()
             hit("Safari Technology Preview", Tier::NamePrefix),
         ]
     );
+}
+
+#[test]
+fn a_result_carries_the_locator_of_its_item() {
+    let mut core = Core::new();
+    core.add(Item {
+        kind: Kind::App,
+        name: "Safari".to_string(),
+        locator: "/Applications/Safari.app".to_string(),
+    });
+
+    let results = core.search("saf", 50);
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].item.locator, "/Applications/Safari.app");
+}
+
+#[test]
+fn a_query_matches_only_the_name_never_the_locator() {
+    let mut core = Core::new();
+    core.add(Item {
+        kind: Kind::App,
+        name: "Terminal".to_string(),
+        locator: "/System/Applications/Utilities/Terminal.app".to_string(),
+    });
+
+    assert_eq!(ranked(&core, "utilities"), []);
+    assert_eq!(ranked(&core, "term"), [hit("Terminal", Tier::NamePrefix)]);
 }

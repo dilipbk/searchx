@@ -25,7 +25,11 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub kind: Kind,
+    /// What a Query is matched against, as a person sees it.
     pub name: String,
+    /// Where the interface finds the Item to open it, such as an app's bundle path.
+    /// The core never reads it; it only hands it back with each Result.
+    pub locator: String,
 }
 
 /// How well an Item's name matches a Query, best first.

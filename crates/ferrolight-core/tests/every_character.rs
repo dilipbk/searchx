@@ -14,6 +14,7 @@ fn app(name: String) -> Item {
     Item {
         kind: Kind::App,
         name,
+        locator: String::new(),
     }
 }
 
