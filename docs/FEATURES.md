@@ -13,6 +13,7 @@ Platforms: macOS first, then Windows, then Linux.
 
 ### Summoning
 - Global hotkey opens searchx on the screen you are working on; Esc or clicking away hides it.
+- Default hotkey is Option+Space on macOS and Alt+Space on Windows. First run detects a clash with another app and asks you to choose, and offers a guided step for taking over Cmd+Space from Spotlight.
 - The window is kept ready in the background so it appears without a visible delay.
 - Fully keyboard-driven: arrows to move, Enter to open, Tab to accept a **Completion**, a modifier plus a number to open the nth **Result**. *(added)*
 
@@ -24,6 +25,8 @@ Platforms: macOS first, then Windows, then Linux.
 - searchx keeps its own index of file and folder names, so results do not depend on the operating system's search.
 - Default coverage is the home folder, with no administrator prompt.
 - The index stays current as files are created, renamed, moved and deleted.
+- The contents of dependency, build and cache folders (`node_modules`, `target`, `.git`, `Library/Caches`) are skipped by default.
+- Dotfiles such as `.zshrc` are indexed but shown only when the **Query** starts with a dot.
 - Folders to include or exclude are configurable. *(added)*
 
 ### Ranking
@@ -52,6 +55,7 @@ Platforms: macOS first, then Windows, then Linux.
 - Enter copies the answer; past calculations can be recalled. *(added)*
 
 ### Clipboard history
+- First run asks whether to keep clipboard history; it is never silently on. History is kept for 30 days by default.
 - Text, images and copied files are kept and searchable.
 - Entries marked as sensitive by password managers are never stored. *(added)*
 - Pin entries, paste as plain text, pause recording, and choose how long history is kept. *(added)*
@@ -68,6 +72,7 @@ Platforms: macOS first, then Windows, then Linux.
 
 ### Trust and performance *(added)*
 - No account and no telemetry; everything stays on the device.
+- The only network request is a daily download of public exchange rates for currency conversion. It sends nothing about you and can be switched off.
 - Published speed targets with a repeatable benchmark: window visible in under 50 ms, results updated within one screen frame of each keystroke.
 - Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy.
 
