@@ -6,6 +6,7 @@
 mod arithmetic;
 mod bases;
 mod currency;
+mod dates;
 mod display;
 mod incomplete;
 mod not_answered;

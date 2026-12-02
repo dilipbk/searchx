@@ -6,6 +6,7 @@
 //! repository root.
 
 mod calculation;
+mod dates;
 mod display;
 mod engine;
 mod gate;
@@ -43,5 +44,6 @@ pub struct InstantAnswer {
 /// calculation, a conversion, a time-zone or a date question.
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     time_zones::answer(query, &context.now)
+        .or_else(|| dates::answer(query, context.now.date()))
         .or_else(|| calculation::answer(query, context.exchange_rates.as_ref()))
 }
