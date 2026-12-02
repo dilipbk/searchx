@@ -62,3 +62,13 @@ fn an_exact_name_ranks_above_a_name_prefix_whatever_order_items_were_added() {
         ]
     );
 }
+
+#[test]
+fn a_later_word_starting_with_the_query_is_a_word_prefix_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "code"),
+        [hit("Visual Studio Code", Tier::WordPrefix)]
+    );
+}
