@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/ferrolight-core", "crates/ferrolight-ffi"]
+members = [
+    "crates/ferrolight-answers",
+    "crates/ferrolight-core",
+    "crates/ferrolight-ffi",
+]
 # A standalone research benchmark with its own workspace; not part of the product.
 exclude = ["docs/research/notes/bench"]
 
