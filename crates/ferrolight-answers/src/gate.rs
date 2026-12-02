@@ -2,7 +2,7 @@
 //! operator, a function, a unit or a conversion. The engine alone is no guide,
 //! because it happily evaluates a lone number, a date or `3d`.
 
-use crate::tokens::{Kind, Token};
+use crate::tokens::{self, Kind, Token};
 
 /// Symbols that combine the operands on either side of them.
 const BINARY_OPERATORS: &[char] = &['+', '-', '−', '*', '×', '/', '÷', '^', '%'];
@@ -17,13 +17,99 @@ pub(crate) const FUNCTIONS: &[&str] = &[
 /// `5 km to miles`, `15% of 80` and the remainder `10 mod 3`.
 const WORD_OPERATORS: &[&str] = &["to", "in", "as", "of", "mod"];
 
-/// True when the tokens ask for a calculation.
-pub(crate) fn is_calculation(tokens: &[Token]) -> bool {
-    (0..tokens.len()).any(|index| {
-        is_binary_operator(tokens, index)
-            || is_function_call(tokens, index)
-            || is_factorial(tokens, index)
+/// True when the Query, split into these tokens, asks for a calculation.
+pub(crate) fn is_calculation(query: &str, tokens: &[Token]) -> bool {
+    if looks_like_a_date(query) || looks_like_a_phone_number(query) {
+        return false;
+    }
+    let calls_a_function = (0..tokens.len()).any(|index| is_function_call(tokens, index));
+    // Words alone are not a calculation, even when every one of them is a unit
+    // ("day to day") or a constant: a number or a function call is needed.
+    let has_a_number = tokens.iter().any(|token| token.kind == Kind::Number);
+    if !calls_a_function && !has_a_number {
+        return false;
+    }
+    calls_a_function
+        || (0..tokens.len())
+            .any(|index| is_binary_operator(tokens, index) || is_factorial(tokens, index))
+}
+
+/// True when an answer, as copied, says no more than the Query or the part of it
+/// before a conversion: `255 in decimal` is 255, `5 km to km` is 5 km.
+pub(crate) fn merely_repeats(query: &str, tokens: &[Token], answer: &str) -> bool {
+    let answer = comparable(answer);
+    if answer == comparable(query) {
+        return true;
+    }
+    tokens::conversion(tokens).is_some_and(|index| {
+        let left: String = tokens[..index].iter().map(|t| t.text).collect();
+        answer == comparable(&left)
     })
+}
+
+/// Text with case, white space, thousands commas and brackets ignored.
+fn comparable(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, ',' | '_' | '(' | ')'))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// True for a date written with digits, whole or half typed: `2026-12-02`,
+/// `12/02/2026`, `02.12.26`, `2026-12`, `12-2025`. Read as arithmetic it would
+/// be a subtraction or a division.
+fn looks_like_a_date(query: &str) -> bool {
+    let query = query.trim();
+    let Some(separator) = query.chars().find(|c| matches!(c, '-' | '/' | '.')) else {
+        return false;
+    };
+    let groups: Vec<&str> = query.split(separator).collect();
+    if !groups.iter().all(|g| g.bytes().all(|b| b.is_ascii_digit())) {
+        return false;
+    }
+    let lengths: Vec<usize> = groups.iter().map(|g| g.len()).collect();
+    match lengths[..] {
+        // Year and month, as in 2026-12 or 2026-1 while typing.
+        [4, 1..=2] => separator == '-',
+        // Month and year, as in 12-2025 or 12/2025.
+        [1..=2, 4] => separator != '.',
+        // Year, month and day, the day possibly still being typed.
+        [4, 1..=2, 0..=2] => true,
+        // Day, month and year in either order, with a two- or four-digit year.
+        [1..=2, 1..=2, 2 | 4] => true,
+        _ => false,
+    }
+}
+
+/// True for a phone number: an international one starting with `+`, or a local
+/// one ending in three digits, a dash and four digits (`555-1234`,
+/// `(555) 123-4567`). Read as arithmetic it would be a subtraction.
+fn looks_like_a_phone_number(query: &str) -> bool {
+    let query = query.trim();
+    let (international, rest) = match query.strip_prefix('+') {
+        Some(rest) => (true, rest),
+        None => (false, query),
+    };
+    let phone_characters = rest
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '.' | '(' | ')'));
+    let digits = rest.bytes().filter(u8::is_ascii_digit).count();
+    if !phone_characters || digits < 7 {
+        return false;
+    }
+    if international {
+        return true;
+    }
+    let groups: Vec<&str> = rest
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|group| !group.is_empty())
+        .collect();
+    match groups[..] {
+        [.., three, four] => {
+            three.len() == 3 && four.len() == 4 && rest.contains(&format!("{three}-{four}"))
+        }
+        _ => false,
+    }
 }
 
 /// True when the token at `index` is a `!` after an operand, as in `5!`.

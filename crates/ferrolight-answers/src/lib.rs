@@ -36,12 +36,15 @@ pub struct InstantAnswer {
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     let _ = context;
     let tokens = tokens::tokens(query);
-    if !gate::is_calculation(&tokens) {
+    if !gate::is_calculation(query, &tokens) {
         return None;
     }
     let expression = rewrite::rewrite(&tokens);
     let value = engine::evaluate(&expression.text)?;
     let written = display::value(&value, expression.base)?;
+    if gate::merely_repeats(query, &tokens, &written.copied) {
+        return None;
+    }
     Some(InstantAnswer {
         shown: written.shown,
         copied: written.copied,

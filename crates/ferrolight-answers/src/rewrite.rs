@@ -3,7 +3,7 @@
 //! person.
 
 use crate::gate::is_function;
-use crate::tokens::{Kind, Token};
+use crate::tokens::{self, Kind, Token};
 
 /// A token the rewrite step owns, so it can change and insert them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,13 +41,16 @@ pub(crate) fn rewrite(tokens: &[Token]) -> Expression {
             text: token.text.to_string(),
         })
         .collect();
-    let base = target_base(&pieces);
-    name_temperature_scales(&mut pieces);
+    let conversion = tokens::conversion(tokens);
+    let base = conversion.and_then(|index| target_base(&pieces, index));
+    if let Some(index) = conversion {
+        name_temperature_scales(&mut pieces, index);
+    }
     bracket_powered_calls(&mut pieces);
     apply_added_percentages(&mut pieces);
     divide_other_percentages(&mut pieces);
     let mut text: String = pieces.iter().map(|piece| piece.text.as_str()).collect();
-    if conversion(&pieces).is_none() && pieces.iter().any(is_prefixed_number) {
+    if conversion.is_none() && pieces.iter().any(is_prefixed_number) {
         // The engine would answer in the base of the first number; a person
         // who wants that base says so ("to hex").
         text = format!("({text}) to decimal");
@@ -64,10 +67,10 @@ fn is_prefixed_number(piece: &Piece) -> bool {
         && matches!(bytes[1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O')
 }
 
-/// The base a conversion asks for, such as 16 for `255 to hex`; nothing for
-/// decimal or when the Query asks for no base.
-fn target_base(pieces: &[Piece]) -> Option<u32> {
-    let target = next_solid(pieces, conversion(pieces)? + 1)?;
+/// The base the conversion word at `conversion` asks for, such as 16 for
+/// `255 to hex`; nothing for decimal or a unit.
+fn target_base(pieces: &[Piece], conversion: usize) -> Option<u32> {
+    let target = next_solid(pieces, conversion + 1)?;
     let base = match pieces[target].text.to_ascii_lowercase().as_str() {
         "hex" | "hexadecimal" => 16,
         "bin" | "binary" => 2,
@@ -83,31 +86,6 @@ fn target_base(pieces: &[Piece]) -> Option<u32> {
     (base != 10).then_some(base)
 }
 
-/// Words that ask for a conversion to the unit or base that follows them.
-pub(crate) const CONVERSIONS: &[&str] = &["to", "in", "as"];
-
-/// The index of the word that asks for a conversion, outside any brackets.
-fn conversion(pieces: &[Piece]) -> Option<usize> {
-    let mut depth = 0usize;
-    for (index, piece) in pieces.iter().enumerate() {
-        if piece.is("(") {
-            depth += 1;
-        } else if piece.is(")") {
-            depth = depth.saturating_sub(1);
-        } else if depth == 0
-            && index > 0
-            && piece.kind == Kind::Word
-            && CONVERSIONS
-                .iter()
-                .any(|w| w.eq_ignore_ascii_case(&piece.text))
-            && next_solid(pieces, index + 1).is_some()
-        {
-            return Some(index);
-        }
-    }
-    None
-}
-
 /// The engine's name for a temperature scale written the short way a person
 /// types it. Only used when both sides of a conversion are temperatures, since
 /// alone `c` is the speed of light and `f` a femto prefix.
@@ -121,10 +99,7 @@ fn temperature_scale(word: &str) -> Option<&'static str> {
 }
 
 /// `100 f to c` and `100 degrees f in c` become `100 °F to °C`.
-fn name_temperature_scales(pieces: &mut Vec<Piece>) {
-    let Some(conversion) = conversion(pieces) else {
-        return;
-    };
+fn name_temperature_scales(pieces: &mut Vec<Piece>, conversion: usize) {
     let Some(source) = previous_solid(pieces, conversion) else {
         return;
     };

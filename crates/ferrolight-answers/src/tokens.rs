@@ -26,6 +26,34 @@ impl Token<'_> {
     }
 }
 
+/// Words that ask for a conversion to the unit or base that follows them.
+pub(crate) const CONVERSIONS: &[&str] = &["to", "in", "as"];
+
+/// The index of the word that asks for a conversion, outside any brackets and
+/// with something on each side, as `to` in `5 km to miles`.
+pub(crate) fn conversion(tokens: &[Token]) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut seen_operand = false;
+    for (index, token) in tokens.iter().enumerate() {
+        if token.is_symbol('(') {
+            depth += 1;
+        } else if token.is_symbol(')') {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0
+            && seen_operand
+            && token.kind == Kind::Word
+            && CONVERSIONS
+                .iter()
+                .any(|w| w.eq_ignore_ascii_case(token.text))
+            && tokens[index + 1..].iter().any(|t| t.kind != Kind::Space)
+        {
+            return Some(index);
+        }
+        seen_operand |= token.kind != Kind::Space;
+    }
+    None
+}
+
 /// Splits a Query into tokens. Concatenating their texts gives the Query back.
 pub(crate) fn tokens(query: &str) -> Vec<Token<'_>> {
     let mut out = Vec::new();
