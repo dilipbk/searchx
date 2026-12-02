@@ -523,6 +523,30 @@ fn a_file_written_to_while_watching_ranks_as_just_modified() {
     });
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_made_readable_while_watching_has_its_contents_found() {
+    use std::os::unix::fs::PermissionsExt;
+    let tree = TempFolder::new("livereadable");
+    tree.file("Locked/needle.txt");
+    let locked = tree.at("Locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&locked).is_ok() {
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("skipped: this account can read every folder");
+        return;
+    }
+    let core = indexing(&tree);
+    assert_eq!(found(&core, "needle"), []);
+    eventually("watching", || {
+        core.index_status().state == IndexState::Watching
+    });
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+
+    eventually_found(&core, "needle", &[file(tree.at("Locked/needle.txt"))]);
+}
+
 /// How many files the live folder-move and folder-delete tests put in a folder.
 const MANY: usize = 500;
 

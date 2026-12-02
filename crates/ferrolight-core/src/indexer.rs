@@ -27,15 +27,10 @@ use crate::reconcile::{update, Outcome, Target};
 use crate::saved::{self, Counts};
 use crate::{read_index, write_index, Index, IndexState};
 
-/// The changes followed as they happen: what is created, removed or renamed, and
-/// what is written to. Changes to metadata alone (permissions, extended
-/// attributes, access and modification times set without writing) are not, as
-/// search indexers, backup tools and virus scanners make them in floods; a
-/// modification time changed alone is picked up by the next whole reading.
-const FOLLOWED_CHANGES: EventKindMask = EventKindMask::CREATE
-    .union(EventKindMask::REMOVE)
-    .union(EventKindMask::MODIFY_DATA)
-    .union(EventKindMask::MODIFY_NAME);
+/// The changes followed as they happen: what is created, removed, renamed or
+/// written to, and changes to metadata, such as a modification time set without
+/// writing or a folder becoming readable. Opening and reading are not followed.
+const FOLLOWED_CHANGES: EventKindMask = EventKindMask::CORE;
 
 /// After a change is reported, how long to wait for more before acting on them.
 const QUIET: Duration = Duration::from_millis(100);
