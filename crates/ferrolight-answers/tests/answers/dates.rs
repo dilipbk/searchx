@@ -54,6 +54,15 @@ fn counts_in_weeks_months_or_years_with_the_days_left_over() {
 }
 
 #[test]
+fn counts_until_the_next_29_february() {
+    // 2028 is the next leap year. 30 days to 1 January 2027, 365 days of 2027,
+    // then 31 + 28 days to 29 February 2028.
+    let answer = ask("days until 29 feb").unwrap();
+    assert_eq!(answer.shown, "454 days");
+    assert_eq!(answer.note.as_deref(), Some("Tue 29 Feb 2028"));
+}
+
+#[test]
 fn counts_until_a_date_already_past_as_a_negative_span() {
     // 25 December 2025 was 342 days before 2 December 2026.
     assert_eq!(

@@ -154,15 +154,23 @@ fn day_number(word: &str) -> Option<i8> {
     (1..=31).contains(&day).then_some(day)
 }
 
-/// The day and month in the year that puts it on the side of today asked for.
+/// The day and month in the nearest year that puts it on the side of today
+/// asked for. 29 February may be up to eight years away.
 fn recurring(month: i8, day: i8, today: Date, direction: Direction) -> Option<Date> {
-    let this_year = Date::new(today.year(), month, day).ok()?;
-    let year = match direction {
-        Direction::Ahead if this_year < today => today.year() + 1,
-        Direction::Behind if this_year > today => today.year() - 1,
-        _ => today.year(),
+    let year = today.year();
+    let years: Vec<i16> = match direction {
+        Direction::Ahead => (year..=year + 8).collect(),
+        Direction::Behind => (year - 8..=year).rev().collect(),
+        Direction::ThisYear => vec![year],
     };
-    Date::new(year, month, day).ok()
+    years
+        .into_iter()
+        .filter_map(|year| Date::new(year, month, day).ok())
+        .find(|&date| match direction {
+            Direction::Ahead => date >= today,
+            Direction::Behind => date <= today,
+            Direction::ThisYear => true,
+        })
 }
 
 /// A span in words: `23 days`, `1 day`, `4 weeks, 2 days`, and `-342 days` for

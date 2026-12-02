@@ -69,9 +69,8 @@ fn in_base(digits: &str, base: u32) -> Written {
     }
 }
 
-/// Writes an amount of money rounded to two decimal places, keeping both
-/// (`80.00`), since rates are not more precise than that. An amount too small to
-/// show in cents keeps the decimal rule instead.
+/// Writes an amount of money to the cent, both decimal places kept (`80.00`), as
+/// money is written. An amount under a cent keeps the decimal rule instead.
 fn money(text: &str) -> Option<Written> {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
