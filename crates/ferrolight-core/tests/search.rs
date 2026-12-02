@@ -38,3 +38,14 @@ fn an_exact_name_match_ignores_case() {
 
     assert_eq!(ranked(&core, "safari"), [hit("Safari", Tier::ExactName)]);
 }
+
+#[test]
+fn a_name_starting_with_the_query_is_a_name_prefix_match() {
+    let core = core_with_apps(&["Safari", "Notes", "Visual Studio Code"]);
+
+    assert_eq!(ranked(&core, "saf"), [hit("Safari", Tier::NamePrefix)]);
+    assert_eq!(
+        ranked(&core, "visual st"),
+        [hit("Visual Studio Code", Tier::NamePrefix)]
+    );
+}

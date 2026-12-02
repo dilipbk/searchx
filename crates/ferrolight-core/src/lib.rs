@@ -20,6 +20,7 @@ pub struct Item {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tier {
     ExactName,
+    NamePrefix,
 }
 
 /// One Result for a Query: the Item it points at and the Tier it matched with.
@@ -49,10 +50,16 @@ impl Core {
         let query = query.to_lowercase();
         self.items
             .iter()
-            .filter(|item| item.name.to_lowercase() == query)
-            .map(|item| SearchResult {
-                item,
-                tier: Tier::ExactName,
+            .filter_map(|item| {
+                let name = item.name.to_lowercase();
+                let tier = if name == query {
+                    Tier::ExactName
+                } else if name.starts_with(&query) {
+                    Tier::NamePrefix
+                } else {
+                    return None;
+                };
+                Some(SearchResult { item, tier })
             })
             .take(limit)
             .collect()
