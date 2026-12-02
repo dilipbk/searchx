@@ -1,0 +1,445 @@
+//! Ranking behaviour of the core, observed only through `Core::search`.
+
+use ferrolight_core::{Core, Item, Kind, Tier};
+
+fn core_with_apps(names: &[&str]) -> Core {
+    let mut core = Core::new();
+    for name in names {
+        core.add(Item {
+            kind: Kind::App,
+            name: (*name).to_string(),
+        });
+    }
+    core
+}
+
+/// The names and Tiers of the Results for a Query, in ranked order.
+fn ranked(core: &Core, query: &str) -> Vec<(String, Tier)> {
+    core.search(query, 50)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect()
+}
+
+fn hit(name: &str, tier: Tier) -> (String, Tier) {
+    (name.to_string(), tier)
+}
+
+#[test]
+fn a_query_equal_to_an_items_name_is_an_exact_name_match() {
+    let core = core_with_apps(&["Safari", "Notes"]);
+
+    assert_eq!(ranked(&core, "Safari"), [hit("Safari", Tier::ExactName)]);
+}
+
+#[test]
+fn an_exact_name_match_ignores_case() {
+    let core = core_with_apps(&["Safari", "Notes"]);
+
+    assert_eq!(ranked(&core, "safari"), [hit("Safari", Tier::ExactName)]);
+}
+
+#[test]
+fn a_name_starting_with_the_query_is_a_name_prefix_match() {
+    let core = core_with_apps(&["Safari", "Notes", "Visual Studio Code"]);
+
+    assert_eq!(ranked(&core, "saf"), [hit("Safari", Tier::NamePrefix)]);
+    assert_eq!(
+        ranked(&core, "visual st"),
+        [hit("Visual Studio Code", Tier::NamePrefix)]
+    );
+}
+
+#[test]
+fn an_exact_name_ranks_above_a_name_prefix_whatever_order_items_were_added() {
+    let core = core_with_apps(&["Notes Helper", "Notes"]);
+
+    assert_eq!(
+        ranked(&core, "notes"),
+        [
+            hit("Notes", Tier::ExactName),
+            hit("Notes Helper", Tier::NamePrefix),
+        ]
+    );
+}
+
+#[test]
+fn a_later_word_starting_with_the_query_is_a_word_prefix_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "code"),
+        [hit("Visual Studio Code", Tier::WordPrefix)]
+    );
+}
+
+#[test]
+fn words_start_after_punctuation_at_camel_case_humps_and_where_digits_begin() {
+    let core = core_with_apps(&["quarterly-report_final.pdf", "GitHub Desktop", "report2024"]);
+
+    assert_eq!(
+        ranked(&core, "final"),
+        [hit("quarterly-report_final.pdf", Tier::WordPrefix)]
+    );
+    assert_eq!(
+        ranked(&core, "pdf"),
+        [hit("quarterly-report_final.pdf", Tier::WordPrefix)]
+    );
+    assert_eq!(
+        ranked(&core, "hub"),
+        [hit("GitHub Desktop", Tier::WordPrefix)]
+    );
+    assert_eq!(ranked(&core, "2024"), [hit("report2024", Tier::WordPrefix)]);
+}
+
+#[test]
+fn a_query_that_begins_the_first_letters_of_the_words_is_an_initials_match() {
+    let core = core_with_apps(&["Visual Studio Code", "GitHub Desktop", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "vsc"),
+        [hit("Visual Studio Code", Tier::Initials)]
+    );
+    assert_eq!(
+        ranked(&core, "vs"),
+        [hit("Visual Studio Code", Tier::Initials)]
+    );
+    assert_eq!(ranked(&core, "gh"), [hit("GitHub Desktop", Tier::Initials)]);
+    assert_eq!(
+        ranked(&core, "ghd"),
+        [hit("GitHub Desktop", Tier::Initials)]
+    );
+}
+
+#[test]
+fn a_query_inside_a_word_is_a_substring_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "udio"),
+        [hit("Visual Studio Code", Tier::Substring)]
+    );
+}
+
+#[test]
+fn a_query_whose_characters_appear_in_order_is_a_loose_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "vsdc"),
+        [hit("Visual Studio Code", Tier::Loose)]
+    );
+}
+
+#[test]
+fn a_better_tier_always_ranks_above_a_worse_one() {
+    // Added worst first, so insertion order cannot explain the ranking.
+    let core = core_with_apps(&[
+        "Color Debugger",
+        "Barcode Scanner",
+        "Copy Of Desktop Entries",
+        "Visual Studio Code",
+        "Codex",
+        "Code",
+    ]);
+
+    assert_eq!(
+        ranked(&core, "code"),
+        [
+            hit("Code", Tier::ExactName),
+            hit("Codex", Tier::NamePrefix),
+            hit("Visual Studio Code", Tier::WordPrefix),
+            hit("Copy Of Desktop Entries", Tier::Initials),
+            hit("Barcode Scanner", Tier::Substring),
+            hit("Color Debugger", Tier::Loose),
+        ]
+    );
+}
+
+#[test]
+fn accents_are_ignored_so_cafe_is_an_exact_name_match_for_cafe_with_an_accent() {
+    let core = core_with_apps(&["Café"]);
+
+    assert_eq!(ranked(&core, "cafe"), [hit("Café", Tier::ExactName)]);
+}
+
+#[test]
+fn accents_are_ignored_when_the_name_is_stored_decomposed_as_macos_stores_file_names() {
+    // "Cafe" followed by U+0301 COMBINING ACUTE ACCENT.
+    let core = core_with_apps(&["Cafe\u{0301}"]);
+
+    assert_eq!(
+        ranked(&core, "cafe"),
+        [hit("Cafe\u{0301}", Tier::ExactName)]
+    );
+    assert_eq!(
+        ranked(&core, "café"),
+        [hit("Cafe\u{0301}", Tier::ExactName)]
+    );
+}
+
+#[test]
+fn indic_vowel_signs_are_part_of_the_letter_and_are_not_ignored() {
+    // "कि" is KA followed by the vowel sign I; it is a different syllable from "क".
+    let core = core_with_apps(&["कि"]);
+
+    assert_eq!(ranked(&core, "क"), [hit("कि", Tier::NamePrefix)]);
+}
+
+#[test]
+fn a_devanagari_query_finds_a_devanagari_name() {
+    let core = core_with_apps(&["नमस्ते", "Safari"]);
+
+    assert_eq!(ranked(&core, "नमस्ते"), [hit("नमस्ते", Tier::ExactName)]);
+    assert_eq!(ranked(&core, "नम"), [hit("नमस्ते", Tier::NamePrefix)]);
+}
+
+#[test]
+fn a_cjk_query_finds_a_cjk_name() {
+    let core = core_with_apps(&["微信", "Safari"]);
+
+    assert_eq!(ranked(&core, "微信"), [hit("微信", Tier::ExactName)]);
+    assert_eq!(ranked(&core, "微"), [hit("微信", Tier::NamePrefix)]);
+}
+
+#[test]
+fn full_width_latin_matches_ordinary_latin() {
+    let core = core_with_apps(&["file", "Safari"]);
+
+    assert_eq!(ranked(&core, "ｆｉｌｅ"), [hit("file", Tier::ExactName)]);
+}
+
+#[test]
+fn a_word_does_not_start_inside_a_devanagari_conjunct() {
+    // "क्षमा" joins KA and SSA with a virama; "षमा" is inside the word, not a word of its own.
+    let core = core_with_apps(&["क्षमा"]);
+
+    assert_eq!(ranked(&core, "षमा"), [hit("क्षमा", Tier::Substring)]);
+}
+
+#[test]
+fn query_words_in_any_order_are_a_word_prefix_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "code visual"),
+        [hit("Visual Studio Code", Tier::WordPrefix)]
+    );
+}
+
+#[test]
+fn query_words_in_any_order_that_are_only_inside_words_are_a_substring_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "ode udio"),
+        [hit("Visual Studio Code", Tier::Substring)]
+    );
+    // One Query word starts a word, the other is only inside one.
+    assert_eq!(
+        ranked(&core, "code isua"),
+        [hit("Visual Studio Code", Tier::Substring)]
+    );
+}
+
+#[test]
+fn a_whole_query_that_starts_the_name_is_a_name_prefix_even_with_several_words() {
+    let core = core_with_apps(&["Visual Studio Code"]);
+
+    assert_eq!(
+        ranked(&core, "visual studio"),
+        [hit("Visual Studio Code", Tier::NamePrefix)]
+    );
+}
+
+#[test]
+fn query_words_in_any_order_whose_characters_appear_in_order_are_a_loose_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "cde vsl"),
+        [hit("Visual Studio Code", Tier::Loose)]
+    );
+}
+
+#[test]
+fn within_a_tier_shorter_names_rank_first() {
+    let core = core_with_apps(&["Notes Pro", "Notebook", "Notes"]);
+
+    assert_eq!(
+        ranked(&core, "note"),
+        [
+            hit("Notes", Tier::NamePrefix),
+            hit("Notebook", Tier::NamePrefix),
+            hit("Notes Pro", Tier::NamePrefix),
+        ]
+    );
+}
+
+#[test]
+fn within_a_tier_names_of_equal_length_rank_alphabetically_ignoring_case() {
+    let core = core_with_apps(&["Nova", "note", "Node"]);
+
+    assert_eq!(
+        ranked(&core, "no"),
+        [
+            hit("Node", Tier::NamePrefix),
+            hit("note", Tier::NamePrefix),
+            hit("Nova", Tier::NamePrefix),
+        ]
+    );
+}
+
+#[test]
+fn names_that_differ_only_in_case_keep_the_order_they_were_added_in() {
+    let lower_first = core_with_apps(&["notes", "NOTES"]);
+    let upper_first = core_with_apps(&["NOTES", "notes"]);
+
+    assert_eq!(
+        ranked(&lower_first, "notes"),
+        [hit("notes", Tier::ExactName), hit("NOTES", Tier::ExactName)]
+    );
+    assert_eq!(
+        ranked(&upper_first, "notes"),
+        [hit("NOTES", Tier::ExactName), hit("notes", Tier::ExactName)]
+    );
+}
+
+#[test]
+fn the_same_query_always_gives_the_same_order() {
+    let core = core_with_apps(&["Notes Pro", "notes", "Notebook", "NOTES", "Nova", "Node"]);
+
+    let first = ranked(&core, "no");
+    for _ in 0..10 {
+        assert_eq!(ranked(&core, "no"), first);
+    }
+}
+
+#[test]
+fn an_empty_or_blank_query_finds_nothing() {
+    let core = core_with_apps(&["Safari", "Notes"]);
+
+    assert_eq!(ranked(&core, ""), []);
+    assert_eq!(ranked(&core, "   "), []);
+    assert_eq!(ranked(&core, "\t\n"), []);
+}
+
+#[test]
+fn extra_spaces_around_and_between_query_words_do_not_change_the_tier() {
+    let core = core_with_apps(&["Safari", "Visual Studio Code"]);
+
+    assert_eq!(ranked(&core, " safari "), [hit("Safari", Tier::ExactName)]);
+    assert_eq!(
+        ranked(&core, "visual   studio"),
+        [hit("Visual Studio Code", Tier::NamePrefix)]
+    );
+}
+
+#[test]
+fn a_query_that_matches_no_name_finds_nothing() {
+    let core = core_with_apps(&["Safari", "Notes", "Visual Studio Code"]);
+
+    assert_eq!(ranked(&core, "zzz"), []);
+}
+
+#[test]
+fn the_limit_keeps_the_best_results_in_ranked_order() {
+    // Added worst first, so the first Items found are not the best ones.
+    let core = core_with_apps(&[
+        "Color Debugger",
+        "Barcode Scanner",
+        "Visual Studio Code",
+        "Codex",
+        "Code",
+    ]);
+
+    let best_two: Vec<(String, Tier)> = core
+        .search("code", 2)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect();
+
+    assert_eq!(
+        best_two,
+        [hit("Code", Tier::ExactName), hit("Codex", Tier::NamePrefix)]
+    );
+    assert_eq!(core.search("code", 0).len(), 0);
+}
+
+#[test]
+fn the_limit_keeps_the_best_results_within_a_tier_too() {
+    let core = core_with_apps(&["Big Nova", "Big Note", "Big Node"]);
+
+    let best_two: Vec<(String, Tier)> = core
+        .search("no", 2)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect();
+
+    assert_eq!(
+        best_two,
+        [
+            hit("Big Node", Tier::WordPrefix),
+            hit("Big Note", Tier::WordPrefix)
+        ]
+    );
+}
+
+#[test]
+fn a_core_with_many_items_ranks_the_same_way_as_a_small_one() {
+    // 200,000 Items. Every 25th is "My Notes 7999" counting down to "My Notes 0000",
+    // so the best of them come last; another WordPrefix match sits in the middle
+    // and the ExactName match is the very last Item. Everything else does not match.
+    let mut core = Core::new();
+    for position in 0..200_000 {
+        let name = match position {
+            100_001 => "Meeting Notes".to_string(),
+            199_999 => "Notes".to_string(),
+            p if p % 25 == 0 => format!("My Notes {:04}", 7_999 - p / 25),
+            _ => "filler item".to_string(),
+        };
+        core.add(Item {
+            kind: Kind::App,
+            name,
+        });
+    }
+
+    let mut expected = vec![
+        hit("Notes", Tier::ExactName),
+        // As long as "My Notes 0000", and first alphabetically.
+        hit("Meeting Notes", Tier::WordPrefix),
+    ];
+    expected.extend((0..48).map(|n| hit(&format!("My Notes {n:04}"), Tier::WordPrefix)));
+    assert_eq!(ranked(&core, "notes"), expected);
+    assert_eq!(
+        ranked(&core, "meeting"),
+        [hit("Meeting Notes", Tier::NamePrefix)]
+    );
+    let expected: Vec<(String, Tier)> = (0..50)
+        .map(|n| hit(&format!("My Notes {n:04}"), Tier::NamePrefix))
+        .collect();
+    assert_eq!(ranked(&core, "my notes"), expected);
+    assert_eq!(
+        ranked(&core, "my notes 7999"),
+        [hit("My Notes 7999", Tier::ExactName)]
+    );
+}
+
+#[test]
+fn a_limit_larger_than_the_number_of_items_returns_every_match_in_ranked_order() {
+    let core = core_with_apps(&["Safari Technology Preview", "Safari"]);
+
+    let every: Vec<(String, Tier)> = core
+        .search("saf", usize::MAX)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect();
+
+    assert_eq!(
+        every,
+        [
+            hit("Safari", Tier::NamePrefix),
+            hit("Safari Technology Preview", Tier::NamePrefix),
+        ]
+    );
+}
