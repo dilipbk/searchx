@@ -40,6 +40,10 @@ jobs:
         run: cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture
       - name: Every character
         run: cargo test --release -p ferrolight-core --test every_character -- --ignored
+      - name: Instant Answers speed gate
+        run: cargo test --release -p ferrolight-answers --test speed -- --ignored --nocapture
+      - name: Instant Answers, every character
+        run: cargo test --release -p ferrolight-answers --test every_character -- --ignored --nocapture
 
   macos-app:
     name: macOS app
