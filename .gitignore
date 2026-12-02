@@ -1,2 +1,9 @@
 /target
 .DS_Store
+
+# Built by scripts/build-core-xcframework.sh and scripts/bundle-macos-app.sh.
+/macos/Frameworks/
+/macos/build/
+# Swift Package Manager.
+/macos/.build/
+/macos/.swiftpm/
