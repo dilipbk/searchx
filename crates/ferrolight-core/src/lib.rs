@@ -3,8 +3,17 @@
 //! Terms such as Query, Item, Kind, Result and Tier are defined in `CONTEXT.md`
 //! at the repository root.
 
-use unicode_normalization::char::is_combining_mark;
-use unicode_normalization::UnicodeNormalization;
+mod fold;
+mod query;
+mod top;
+
+use std::cmp::Ordering;
+use std::ops::Range;
+
+use rayon::prelude::*;
+
+use crate::query::FoldedQuery;
+use crate::top::{Candidate, Top};
 
 /// The category an Item belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -22,12 +31,32 @@ pub struct Item {
 /// How well an Item's name matches a Query, best first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tier {
+    /// The whole name is the Query.
     ExactName,
+    /// The name starts with the Query.
     NamePrefix,
+    /// Every Query word starts some word of the name.
     WordPrefix,
+    /// The Query starts the first letters of the name's words.
     Initials,
+    /// Every Query word appears inside the name.
     Substring,
+    /// The characters of every Query word appear in the name in order.
     Loose,
+}
+
+impl Tier {
+    /// The next better Tier, if there is one.
+    fn better(self) -> Option<Tier> {
+        match self {
+            Tier::ExactName => None,
+            Tier::NamePrefix => Some(Tier::ExactName),
+            Tier::WordPrefix => Some(Tier::NamePrefix),
+            Tier::Initials => Some(Tier::WordPrefix),
+            Tier::Substring => Some(Tier::Initials),
+            Tier::Loose => Some(Tier::Substring),
+        }
+    }
 }
 
 /// One Result for a Query: the Item it points at and the Tier it matched with.
@@ -38,127 +67,161 @@ pub struct SearchResult<'a> {
 }
 
 /// Holds the Items and answers Queries over them.
+///
+/// Each name is folded once when its Item is added, and kept with every other
+/// folded name in one contiguous buffer, beside a mask of the characters it
+/// holds and the offsets where its words start.
 #[derive(Debug, Default)]
 pub struct Core {
     items: Vec<Item>,
+    /// Every folded name, one after another.
+    text: String,
+    /// Item `i`'s folded name is `text[text_bounds[i]..text_bounds[i + 1]]`.
+    text_bounds: Vec<u32>,
+    /// Which characters occur in each folded name.
+    masks: Vec<u64>,
+    /// The number of characters in each folded name.
+    lengths: Vec<u32>,
+    /// The first eight bytes of each folded name, zero-padded, to test a name prefix
+    /// without reading the folded text.
+    prefixes: Vec<u64>,
+    /// Where each name's words start, counted in bytes from the start of its folded name.
+    word_starts: Vec<u32>,
+    /// Item `i`'s word starts are `word_starts[word_bounds[i]..word_bounds[i + 1]]`.
+    word_bounds: Vec<u32>,
 }
+
+/// Items are scanned in runs of at least this many, so each thread's bounded
+/// selection fills early and lets it skip the expensive checks.
+const MIN_ITEMS_PER_TASK: usize = 16 * 1024;
 
 impl Core {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            text_bounds: vec![0],
+            word_bounds: vec![0],
+            ..Self::default()
+        }
     }
 
     pub fn add(&mut self, item: Item) {
+        if self.text_bounds.is_empty() {
+            self.text_bounds.push(0);
+            self.word_bounds.push(0);
+        }
+        let folded = fold::fold_into(&item.name, &mut self.text, &mut self.word_starts);
+        self.text_bounds.push(fold::offset(self.text.len()));
+        self.word_bounds.push(fold::offset(self.word_starts.len()));
+        self.masks.push(folded.mask);
+        self.lengths.push(folded.chars);
+        let name = self.folded_name(self.items.len()).as_bytes();
+        self.prefixes.push(fold::prefix_key(name));
         self.items.push(item);
     }
 
     /// The best `limit` Results for `query`, best first.
+    ///
+    /// A better Tier always ranks first; within a Tier, shorter names come
+    /// first, then names in alphabetical order, then Items in the order they were added.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult<'_>> {
-        let (query, _) = normalise(query);
-        let query = query.split_whitespace().collect::<Vec<_>>().join(" ");
-        if query.is_empty() {
+        let Some(query) = FoldedQuery::new(query) else {
+            return Vec::new();
+        };
+        if limit == 0 {
             return Vec::new();
         }
-        let mut results: Vec<(SearchResult<'_>, String)> = self
-            .items
-            .iter()
-            .filter_map(|item| {
-                let (name, word_starts) = normalise(&item.name);
-                let tier = if name == query {
-                    Tier::ExactName
-                } else if name.starts_with(&query) {
-                    Tier::NamePrefix
-                } else if query.split_whitespace().all(|query_word| {
-                    word_starts
-                        .iter()
-                        .any(|&start| name[start..].starts_with(query_word))
-                }) {
-                    Tier::WordPrefix
-                } else if initials(&name, &word_starts).starts_with(&query) {
-                    Tier::Initials
-                } else if query
-                    .split_whitespace()
-                    .all(|query_word| name.contains(query_word))
-                {
-                    Tier::Substring
-                } else if query
-                    .split_whitespace()
-                    .all(|query_word| contains_in_order(&name, query_word))
-                {
-                    Tier::Loose
-                } else {
-                    return None;
-                };
-                Some((SearchResult { item, tier }, name))
+        let best = (0..self.items.len())
+            .into_par_iter()
+            .with_min_len(MIN_ITEMS_PER_TASK)
+            .fold(
+                || Top::new(limit),
+                |mut top, index| {
+                    self.consider(index, &query, &mut top);
+                    top
+                },
+            )
+            .reduce(|| Top::new(limit), |a, b| a.merge(b, self));
+        best.into_sorted()
+            .into_iter()
+            .map(|candidate| SearchResult {
+                item: &self.items[candidate.index as usize],
+                tier: candidate.tier,
             })
-            .collect();
-        results.sort_by(|(a, a_name), (b, b_name)| {
-            (a.tier, a_name.chars().count(), a_name).cmp(&(b.tier, b_name.chars().count(), b_name))
-        });
-        results.truncate(limit);
-        results.into_iter().map(|(result, _)| result).collect()
+            .collect()
+    }
+
+    /// Offers Item `index` to `top` if it matches the Query well enough to be kept.
+    fn consider(&self, index: usize, query: &FoldedQuery, top: &mut Top) {
+        if self.masks[index] & query.mask != query.mask {
+            return;
+        }
+        let length = self.lengths[index];
+        let Some(worst_worth_checking) = top.worst_tier_worth_checking(length) else {
+            return;
+        };
+        if let Some(tier) = self.tier(index, query, worst_worth_checking) {
+            top.offer(
+                Candidate {
+                    tier,
+                    length,
+                    index: index as u32,
+                },
+                self,
+            );
+        }
+    }
+
+    /// The Tier Item `index` matches `query` with, checking no Tier worse than `worst`.
+    fn tier(&self, index: usize, query: &FoldedQuery, worst: Tier) -> Option<Tier> {
+        if self.prefixes[index] & query.prefix_mask == query.prefix {
+            let name = self.folded_name(index);
+            if name.starts_with(&query.text) {
+                return Some(if name.len() == query.text.len() {
+                    Tier::ExactName
+                } else {
+                    Tier::NamePrefix
+                });
+            }
+        }
+        if worst < Tier::WordPrefix {
+            return None;
+        }
+        let name = self.folded_name(index);
+        let word_starts = &self.word_starts[range(&self.word_bounds, index)];
+        let matches = |tier| match tier {
+            Tier::WordPrefix => query.starts_words_of(name, word_starts),
+            Tier::Initials => query.starts_initials_of(name, word_starts),
+            Tier::Substring => query.is_inside(name),
+            Tier::Loose => query.is_in_order_in(name),
+            Tier::ExactName | Tier::NamePrefix => false,
+        };
+        [
+            Tier::WordPrefix,
+            Tier::Initials,
+            Tier::Substring,
+            Tier::Loose,
+        ]
+        .into_iter()
+        .take_while(|&tier| tier <= worst)
+        .find(|&tier| matches(tier))
+    }
+
+    fn folded_name(&self, index: usize) -> &str {
+        &self.text[range(&self.text_bounds, index)]
+    }
+
+    /// Ranked order: Tier, then length, then alphabetical, then the order Items were added.
+    fn order(&self, a: &Candidate, b: &Candidate) -> Ordering {
+        (a.tier, a.length)
+            .cmp(&(b.tier, b.length))
+            .then_with(|| {
+                self.folded_name(a.index as usize)
+                    .cmp(self.folded_name(b.index as usize))
+            })
+            .then(a.index.cmp(&b.index))
     }
 }
 
-/// Folds a name for matching and finds the byte offsets, in the folded text, where its words start.
-///
-/// Folding applies compatibility decomposition, drops Latin-style combining
-/// diacritics and lowercases, so case, accents and full-width forms are ignored.
-/// A word starts at the first alphanumeric character of the name or after any
-/// other character (a script's own combining marks, such as a virama, stay inside the word),
-/// at a lower-to-upper camelCase hump, and where digits follow a letter.
-fn normalise(name: &str) -> (String, Vec<usize>) {
-    let mut text = String::with_capacity(name.len());
-    let mut word_starts = Vec::new();
-    let mut previous: Option<char> = None;
-    for c in name.chars() {
-        if is_diacritic(c) {
-            continue;
-        }
-        let starts_word = c.is_alphanumeric()
-            && match previous {
-                None => true,
-                Some(p) => {
-                    !(p.is_alphanumeric() || is_combining_mark(p))
-                        || (p.is_lowercase() && c.is_uppercase())
-                        || (p.is_alphabetic() && c.is_numeric())
-                }
-            };
-        if starts_word {
-            word_starts.push(text.len());
-        }
-        for decomposed in std::iter::once(c).nfkd() {
-            text.extend(decomposed.to_lowercase().filter(|&l| !is_diacritic(l)));
-        }
-        previous = Some(c);
-    }
-    (text, word_starts)
-}
-
-/// Whether a character is a Latin-style combining diacritic, which folding drops.
-///
-/// Script-internal marks such as Indic vowel signs are kept: they change the letter.
-fn is_diacritic(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0300}'..='\u{036F}'
-            | '\u{1AB0}'..='\u{1AFF}'
-            | '\u{1DC0}'..='\u{1DFF}'
-            | '\u{20D0}'..='\u{20FF}'
-            | '\u{FE20}'..='\u{FE2F}'
-    )
-}
-
-/// The first character of each word of a normalised name.
-fn initials(name: &str, word_starts: &[usize]) -> String {
-    word_starts
-        .iter()
-        .filter_map(|&start| name[start..].chars().next())
-        .collect()
-}
-
-/// Whether every character of `query` appears in `name` in the same order.
-fn contains_in_order(name: &str, query: &str) -> bool {
-    let mut name_chars = name.chars();
-    query.chars().all(|q| name_chars.any(|n| n == q))
+fn range(bounds: &[u32], index: usize) -> Range<usize> {
+    bounds[index] as usize..bounds[index + 1] as usize
 }
