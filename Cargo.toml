@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/ferrolight-core"]
+# A standalone research benchmark with its own workspace; not part of the product.
+exclude = ["docs/research/notes/bench"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/dilipbk/searchx"
+rust-version = "1.97"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
