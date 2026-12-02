@@ -26,6 +26,9 @@ pub(crate) fn is_calculation(query: &str, tokens: &[Token]) -> bool {
     if looks_like_a_date(query) || looks_like_a_phone_number(query) {
         return false;
     }
+    if tokens.iter().any(is_a_variable) {
+        return false;
+    }
     let calls_a_function = (0..tokens.len()).any(|index| is_function_call(tokens, index));
     // Words alone are not a calculation, even when every one of them is a unit
     // ("day to day") or a constant: a number or a function call is needed.
@@ -36,6 +39,25 @@ pub(crate) fn is_calculation(query: &str, tokens: &[Token]) -> bool {
     calls_a_function
         || (0..tokens.len())
             .any(|index| is_binary_operator(tokens, index) || is_factorial(tokens, index))
+}
+
+/// Single letters people type after a number as a unit, as the engine reads
+/// them: metre, gram, second, hour, litre, bit and byte, tonne, kelvin, and the
+/// temperature scales `c` and `f` (named for the engine by the rewrite step),
+/// with newton, joule, watt, volt and ampere. `e` is the constant.
+const SINGLE_LETTERS: &[&str] = &[
+    "m", "g", "s", "h", "l", "L", "b", "B", "t", "k", "K", "c", "C", "f", "F", "N", "J", "W", "V",
+    "A", "e",
+];
+
+/// True for a lone letter that is not a unit a person would type: a variable,
+/// as `r` in `pi r^2`, which the engine would read as some unit (roentgen) and
+/// so answer wrongly.
+fn is_a_variable(token: &Token) -> bool {
+    token.kind == Kind::Word
+        && token.text.len() == 1
+        && token.text.bytes().all(|b| b.is_ascii_alphabetic())
+        && !SINGLE_LETTERS.contains(&token.text)
 }
 
 /// True when an answer, as copied, says no more than the Query or the part of it

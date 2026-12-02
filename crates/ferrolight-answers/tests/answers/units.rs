@@ -18,6 +18,19 @@ fn assert_shown(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn converts_units_written_as_a_single_letter() {
+    assert_shown(&[
+        // 5 / 0.3048 = 16.4041994750…
+        ("5 m to ft", "16.40419948 ft"),
+        // The engine names minutes "mins" in the plural.
+        ("3 h in min", "180 mins"),
+        ("2 l to ml", "2,000 ml"),
+        ("1500 g in kg", "1.5 kg"),
+        ("90 s to min", "1.5 mins"),
+    ]);
+}
+
+#[test]
 fn converts_temperatures_written_with_single_letters() {
     // (100 − 32) × 5/9 = 37.777…
     assert_eq!(shown("100 f to c").as_deref(), Some("37.77777778 °C"));

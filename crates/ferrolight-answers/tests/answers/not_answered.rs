@@ -98,6 +98,13 @@ fn ordinary_words_are_not_answered() {
     ]);
 }
 
+/// A wrong answer is worse than none: the engine would read the `r` in `pi r^2`
+/// as roentgen.
+#[test]
+fn a_lone_letter_typed_as_a_variable_is_not_answered() {
+    assert_not_answered(&["pi r^2", "x^2 + 2x", "a + b", "2r", "3 * y", "2i + 1"]);
+}
+
 #[test]
 fn an_answer_that_merely_repeats_the_query_is_not_given() {
     assert_not_answered(&[
