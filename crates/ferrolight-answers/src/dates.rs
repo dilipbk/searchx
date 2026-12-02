@@ -21,7 +21,9 @@ enum Direction {
 pub(crate) fn answer(query: &str, today: Date) -> Option<InstantAnswer> {
     let query = query.to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();
-    count_between(&words, today).or_else(|| shift(&words, today))
+    count_between(&words, today)
+        .or_else(|| shift(&words, today))
+        .or_else(|| ahead(&words, today))
 }
 
 /// `<date> + <n> <unit>` or `<date> - <n> <unit>`: the date that far from it.
@@ -35,6 +37,28 @@ fn shift(words: &[&str], today: Date) -> Option<InstantAnswer> {
         "-" | "−" => -count,
         _ => return None,
     };
+    // A date without a year is this year's.
+    let date = parse_date(date, today, Direction::ThisYear)?;
+    moved(date, count, unit)
+}
+
+/// `<n> <unit> from <date>` and `in <n> <unit>`: the date that far ahead.
+fn ahead(words: &[&str], today: Date) -> Option<InstantAnswer> {
+    match words {
+        ["in", count, unit] => moved(today, count.parse().ok()?, unit),
+        [count, unit, "from", date @ ..] => {
+            let date = match date {
+                ["now"] => today,
+                date => parse_date(date, today, Direction::ThisYear)?,
+            };
+            moved(date, count.parse().ok()?, unit)
+        }
+        _ => None,
+    }
+}
+
+/// The date `count` of a calendar unit after `date`, written as an answer.
+fn moved(date: Date, count: i64, unit: &str) -> Option<InstantAnswer> {
     let span = match unit_named(unit)? {
         Unit::Day => Span::new().try_days(count),
         Unit::Week => Span::new().try_weeks(count),
@@ -42,8 +66,6 @@ fn shift(words: &[&str], today: Date) -> Option<InstantAnswer> {
         _ => Span::new().try_years(count),
     }
     .ok()?;
-    // A date without a year is this year's.
-    let date = parse_date(date, today, Direction::ThisYear)?;
     let shown = date.checked_add(span).ok()?.strftime(DATE).to_string();
     Some(InstantAnswer {
         copied: shown.clone(),

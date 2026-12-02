@@ -105,6 +105,23 @@ fn adds_to_and_subtracts_from_a_date() {
 }
 
 #[test]
+fn gives_the_date_a_span_from_now() {
+    // 2 December + 30 days is 1 January 2027, as for "today + 30 days".
+    for query in ["30 days from today", "30 days from now", "in 30 days"] {
+        assert_eq!(
+            shown(query).as_deref(),
+            Some("Fri 1 Jan 2027"),
+            "for {query:?}"
+        );
+    }
+    assert_eq!(
+        shown("2 weeks from tomorrow").as_deref(),
+        Some("Thu 17 Dec 2026")
+    );
+    assert_eq!(shown("in 1 week").as_deref(), Some("Wed 9 Dec 2026"));
+}
+
+#[test]
 fn reads_dates_written_several_ways() {
     for query in [
         "days until dec 25",
