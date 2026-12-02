@@ -37,3 +37,54 @@ jobs:
         run: cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture
       - name: Every character
         run: cargo test --release -p ferrolight-core --test every_character -- --ignored
+
+  macos-app:
+    name: macOS app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          rustup show
+      - name: Build the core as an xcframework
+        run: scripts/build-core-xcframework.sh
+      - name: Build
+        working-directory: macos
+        run: swift build
+      - name: Test
+        working-directory: macos
+        run: swift test
+      - name: Self-check
+        working-directory: macos
+        run: "$(swift build --show-bin-path)/Ferrolight --self-check"
+      - name: Render screenshots
+        working-directory: macos
+        run: '"$(swift build --show-bin-path)/FerrolightSnapshots" "$RUNNER_TEMP/screenshots"'
+      - name: Upload screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-screenshots
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: error
+      - name: Bundle the app
+        run: scripts/bundle-macos-app.sh
+      - name: Check the app is universal and runs
+        run: |
+          binary=macos/build/Ferrolight.app/Contents/MacOS/Ferrolight
+          archs="$(lipo -archs "$binary")"
+          echo "architectures: $archs"
+          [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
+          "$binary" --self-check
+      - name: Zip the app
+        run: ditto -c -k --keepParent macos/build/Ferrolight.app "$RUNNER_TEMP/Ferrolight.app.zip"
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ferrolight-app
+          path: ${{ runner.temp }}/Ferrolight.app.zip
+          if-no-files-found: error
