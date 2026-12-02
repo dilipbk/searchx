@@ -65,6 +65,12 @@ fn applies_functions_with_and_without_parentheses() {
 }
 
 #[test]
+fn raises_a_function_call_to_a_power_after_applying_it() {
+    // sin(π/4) = √2/2, and (√2/2)² = 1/2. Read as sin((π/4)²) it would be 0.578…
+    assert_eq!(shown("sin(pi/4)^2").as_deref(), Some("0.5"));
+}
+
+#[test]
 fn writes_repeating_decimals_to_ten_significant_digits() {
     assert_shown(&[
         ("1/7", "0.1428571429"),

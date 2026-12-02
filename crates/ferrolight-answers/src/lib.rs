@@ -8,6 +8,7 @@
 mod display;
 mod engine;
 mod gate;
+mod rewrite;
 mod tokens;
 
 use jiff::ZonedDateTime;
@@ -38,7 +39,7 @@ pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     if !gate::is_calculation(&tokens) {
         return None;
     }
-    let value = engine::evaluate(query)?;
+    let value = engine::evaluate(&rewrite::rewrite(&tokens))?;
     let written = display::decimal(&value)?;
     Some(InstantAnswer {
         shown: written.shown,
