@@ -1,0 +1,9 @@
+[package]
+name = "size_rink"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+rink-core = { version = "=0.9.0", features = ["bundle-files"] }
+# rink-core 0.9.0 declares serde with default-features=false but needs serde's `std` impls;
+# it only compiles if something else in the graph turns `std` on.
+serde = { version = "1", features = ["std"] }
