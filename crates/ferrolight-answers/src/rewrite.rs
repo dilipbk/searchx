@@ -77,6 +77,7 @@ pub(crate) fn rewrite(tokens: &[Token], rates: Option<&ExchangeRates>) -> Expres
         name_temperature_scales(&mut pieces, index);
     }
     write_times_signs(&mut pieces);
+    write_percent_signs(&mut pieces);
     name_data_sizes(&mut pieces);
     name_currency_symbols(&mut pieces);
     name_currencies(&mut pieces);
@@ -100,6 +101,24 @@ fn write_times_signs(pieces: &mut [Piece]) {
         if piece.is("x") || piece.is("X") {
             piece.text = "*".to_string();
         }
+    }
+}
+
+/// `15 percent of 80` becomes `15% of 80`, which the percentage rules below then
+/// read like any other.
+fn write_percent_signs(pieces: &mut Vec<Piece>) {
+    let mut index = 0;
+    while index < pieces.len() {
+        if pieces[index].is_word(&["percent"]) {
+            if let Some(number) =
+                previous_solid(pieces, index).filter(|&number| pieces[number].kind == Kind::Number)
+            {
+                pieces[index] = Piece::symbol("%");
+                pieces.drain(number + 1..index);
+                index = number + 1;
+            }
+        }
+        index += 1;
     }
 }
 

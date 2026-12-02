@@ -10,6 +10,13 @@ fn takes_a_percentage_of_a_value() {
 }
 
 #[test]
+fn reads_the_word_percent_as_a_percent_sign() {
+    // 15% of 80 = 0.15 × 80.
+    assert_eq!(shown("15 percent of 80").as_deref(), Some("12"));
+    assert_eq!(shown("20 Percent of 50").as_deref(), Some("10"));
+}
+
+#[test]
 fn adds_a_percentage_of_the_value_on_its_left() {
     // 120 + 15% of 120 = 120 + 18.
     assert_eq!(shown("120 + 15%").as_deref(), Some("138"));
