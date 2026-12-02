@@ -18,13 +18,16 @@ pub(crate) const FOLDER: u8 = 1 << 2;
 /// A root of the file index: a place in the file system that holds Items but is
 /// not one itself. Its name is its full path, and it never matches.
 pub(crate) const ROOT: u8 = 1 << 3;
+/// An entry whose folded name is its name, byte for byte, so it is stored once.
+const FOLDED_IS_NAME: u8 = 1 << 4;
 
 #[derive(Debug, Default)]
 pub(crate) struct Names {
     /// Every name followed by its folded form, one entry after another.
     text: String,
     /// Entry `i`'s name is `text[at[i]..at[i] + name_len[i]]`; its folded form
-    /// follows directly and is `folded_len[i]` bytes long.
+    /// follows directly and is `folded_len[i]` bytes long, unless it is the same
+    /// text as the name ([`FOLDED_IS_NAME`]).
     at: Vec<u32>,
     name_len: Vec<u32>,
     folded_len: Vec<u32>,
@@ -41,10 +44,13 @@ pub(crate) struct Names {
     /// [`HIDDEN`], [`DEAD`], [`FOLDER`] and [`ROOT`].
     pub flags: Vec<u8>,
     /// Where each name's words start, in bytes from the start of its folded name.
-    word_starts: Vec<u32>,
+    /// A word starting beyond the first 64 KiB of a name is not recorded.
+    word_starts: Vec<u16>,
     /// Entry `i`'s word starts are `word_starts[word_at[i]..][..word_count[i]]`.
     word_at: Vec<u32>,
-    word_count: Vec<u32>,
+    word_count: Vec<u16>,
+    /// Word starts as folding finds them, before they are stored.
+    scratch: Vec<u32>,
     /// Bytes of `text` and entries of `word_starts` no entry uses any more.
     garbage_text: usize,
     garbage_words: usize,
@@ -58,48 +64,75 @@ impl Names {
     /// Adds an entry and returns its number.
     pub fn push(&mut self, name: &str, key: u64, flags: u8) -> u32 {
         let index = fold::offset(self.len());
-        self.at.push(0);
-        self.name_len.push(0);
-        self.folded_len.push(0);
-        self.masks.push(0);
-        self.lengths.push(0);
-        self.prefixes.push(0);
-        self.pairs.push(0);
-        self.keys.push(key);
-        self.flags.push(flags);
-        self.word_at.push(0);
-        self.word_count.push(0);
+        push(&mut self.at, 0);
+        push(&mut self.name_len, 0);
+        push(&mut self.folded_len, 0);
+        push(&mut self.masks, 0);
+        push(&mut self.lengths, 0);
+        push(&mut self.prefixes, 0);
+        push(&mut self.pairs, 0);
+        push(&mut self.keys, key);
+        push(&mut self.flags, flags);
+        push(&mut self.word_at, 0);
+        push(&mut self.word_count, 0);
         self.write(index as usize, name);
         index
     }
 
     /// Gives entry `index` a new name, leaving its old text behind as garbage.
     pub fn rename(&mut self, index: usize, name: &str) {
-        self.garbage_text += (self.name_len[index] + self.folded_len[index]) as usize;
+        self.garbage_text += self.stored_bytes(index);
         self.garbage_words += self.word_count[index] as usize;
         self.write(index, name);
+    }
+
+    /// The bytes of text entry `index` takes.
+    fn stored_bytes(&self, index: usize) -> usize {
+        if self.flags[index] & FOLDED_IS_NAME != 0 {
+            self.name_len[index] as usize
+        } else {
+            (self.name_len[index] + self.folded_len[index]) as usize
+        }
     }
 
     /// Writes `name` and its folded form at the end of the text, for entry `index`.
     fn write(&mut self, index: usize, name: &str) {
         let at = self.text.len();
+        if self.text.capacity() - at < 4 * name.len() {
+            // Grow by an eighth at a time: the index is large and grows slowly.
+            self.text
+                .reserve_exact((self.text.len() / 8).max(4 * name.len()).max(4096));
+        }
         self.text.push_str(name);
-        let word_at = self.word_starts.len();
-        let folded = fold::fold_into(name, &mut self.text, &mut self.word_starts);
+        self.scratch.clear();
+        let folded = fold::fold_into(name, &mut self.text, &mut self.scratch);
         let folded_text = &self.text.as_bytes()[at + name.len()..];
+        self.prefixes[index] = fold::prefix_key(folded_text);
+        self.pairs[index] = fold::pair_mask(folded_text);
+        self.folded_len[index] = fold::offset(folded_text.len());
+        if folded_text == name.as_bytes() {
+            self.text.truncate(at + name.len());
+            self.flags[index] |= FOLDED_IS_NAME;
+        } else {
+            self.flags[index] &= !FOLDED_IS_NAME;
+        }
         self.at[index] = fold::offset(at);
         self.name_len[index] = fold::offset(name.len());
-        self.folded_len[index] = fold::offset(folded_text.len());
+        let word_at = self.word_starts.len();
+        for &start in &self.scratch {
+            if let Ok(start) = u16::try_from(start) {
+                push(&mut self.word_starts, start);
+            }
+        }
         self.masks[index] = if self.flags[index] & (DEAD | ROOT) == 0 {
             folded.mask
         } else {
             0
         };
         self.lengths[index] = folded.chars;
-        self.prefixes[index] = fold::prefix_key(folded_text);
-        self.pairs[index] = fold::pair_mask(folded_text);
         self.word_at[index] = fold::offset(word_at);
-        self.word_count[index] = fold::offset(self.word_starts.len() - word_at);
+        // At most one word starts in every two bytes of the first 64 KiB.
+        self.word_count[index] = (self.word_starts.len() - word_at) as u16;
         if name.starts_with('.') {
             self.flags[index] |= HIDDEN;
         } else {
@@ -109,7 +142,7 @@ impl Names {
 
     /// Marks entry `index` removed: it never matches again and its text is garbage.
     pub fn kill(&mut self, index: usize) {
-        self.garbage_text += (self.name_len[index] + self.folded_len[index]) as usize;
+        self.garbage_text += self.stored_bytes(index);
         self.garbage_words += self.word_count[index] as usize;
         self.name_len[index] = 0;
         self.folded_len[index] = 0;
@@ -128,11 +161,14 @@ impl Names {
     }
 
     pub fn folded(&self, index: usize) -> &str {
-        let at = (self.at[index] + self.name_len[index]) as usize;
+        let mut at = self.at[index] as usize;
+        if self.flags[index] & FOLDED_IS_NAME == 0 {
+            at += self.name_len[index] as usize;
+        }
         &self.text[at..at + self.folded_len[index] as usize]
     }
 
-    pub fn word_starts(&self, index: usize) -> &[u32] {
+    pub fn word_starts(&self, index: usize) -> &[u16] {
         let at = self.word_at[index] as usize;
         &self.word_starts[at..at + self.word_count[index] as usize]
     }
@@ -160,6 +196,7 @@ impl Names {
             word_starts: Vec::with_capacity(self.word_starts.len() - self.garbage_words),
             word_at: Vec::with_capacity(kept),
             word_count: Vec::with_capacity(kept),
+            scratch: Vec::new(),
             garbage_text: 0,
             garbage_words: 0,
         };
@@ -170,7 +207,7 @@ impl Names {
             }
             *number = fold::offset(new.len());
             let at = self.at[i] as usize;
-            let bytes = (self.name_len[i] + self.folded_len[i]) as usize;
+            let bytes = self.stored_bytes(i);
             new.at.push(fold::offset(new.text.len()));
             new.text.push_str(&self.text[at..at + bytes]);
             new.word_at.push(fold::offset(new.word_starts.len()));
@@ -204,4 +241,13 @@ impl Names {
         self.word_at.shrink_to_fit();
         self.word_count.shrink_to_fit();
     }
+}
+
+/// Pushes `value`, growing `column` by an eighth when full rather than doubling
+/// it, so a large index keeps little room it does not use.
+pub(crate) fn push<T>(column: &mut Vec<T>, value: T) {
+    if column.len() == column.capacity() {
+        column.reserve_exact((column.len() / 8).max(64));
+    }
+    column.push(value);
 }

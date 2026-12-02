@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::names::{Names, FOLDER, ROOT};
+use crate::names::{push, Names, FOLDER, ROOT};
 use crate::Kind;
 
 /// No parent: the entry is a root.
@@ -140,7 +140,7 @@ impl Files {
             EntryKind::Folder => FOLDER,
         };
         let entry = self.names.push(name, recency_key(modified), flags);
-        self.parents.push(parent);
+        push(&mut self.parents, parent);
         self.children.entry(parent).or_default().push(entry);
         match kind {
             EntryKind::File => self.files += 1,

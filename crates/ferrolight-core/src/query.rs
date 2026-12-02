@@ -54,7 +54,7 @@ impl FoldedQuery {
     }
 
     /// Every Query word starts some word of the name.
-    pub fn starts_words_of(&self, name: &str, word_starts: &[u32]) -> bool {
+    pub fn starts_words_of(&self, name: &str, word_starts: &[u16]) -> bool {
         let name = name.as_bytes();
         self.words.iter().all(|word| {
             let word = word.as_bytes();
@@ -66,7 +66,7 @@ impl FoldedQuery {
     }
 
     /// The Query starts the string made of the first letter of each word of the name.
-    pub fn starts_initials_of(&self, name: &str, word_starts: &[u32]) -> bool {
+    pub fn starts_initials_of(&self, name: &str, word_starts: &[u16]) -> bool {
         if self.ascii {
             // An ASCII byte never occurs inside a multi-byte character, so bytes are safe here.
             let query = self.text.as_bytes();

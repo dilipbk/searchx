@@ -85,6 +85,15 @@ pub struct SearchResult {
     pub tier: Tier,
 }
 
+/// What the file index holds and what it is doing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexStatus {
+    /// File Items in the index, links and packages included.
+    pub files: usize,
+    /// Folder Items in the index.
+    pub folders: usize,
+}
+
 /// Holds the Items and answers Queries over them.
 ///
 /// A Core can be shared between threads: any number of searches run at once,
@@ -199,6 +208,15 @@ impl Core {
         let removed = self.write().files.remove_path(path);
         self.compact_if_needed();
         removed
+    }
+
+    /// What the file index holds and what it is doing.
+    pub fn index_status(&self) -> IndexStatus {
+        let index = self.read();
+        IndexStatus {
+            files: index.files.files(),
+            folders: index.files.folders(),
+        }
     }
 
     /// Rebuilds the file index without its removed entries once they are many.
