@@ -25,8 +25,15 @@ impl Piece {
     }
 }
 
+/// What the engine should evaluate, and how its answer is written.
+pub(crate) struct Expression {
+    pub(crate) text: String,
+    /// The base the answer is written in, when the Query asks for one other than ten.
+    pub(crate) base: Option<u32>,
+}
+
 /// The expression the engine should evaluate for these tokens.
-pub(crate) fn rewrite(tokens: &[Token]) -> String {
+pub(crate) fn rewrite(tokens: &[Token]) -> Expression {
     let mut pieces: Vec<Piece> = tokens
         .iter()
         .map(|token| Piece {
@@ -34,11 +41,46 @@ pub(crate) fn rewrite(tokens: &[Token]) -> String {
             text: token.text.to_string(),
         })
         .collect();
+    let base = target_base(&pieces);
     name_temperature_scales(&mut pieces);
     bracket_powered_calls(&mut pieces);
     apply_added_percentages(&mut pieces);
     divide_other_percentages(&mut pieces);
-    pieces.iter().map(|piece| piece.text.as_str()).collect()
+    let mut text: String = pieces.iter().map(|piece| piece.text.as_str()).collect();
+    if conversion(&pieces).is_none() && pieces.iter().any(is_prefixed_number) {
+        // The engine would answer in the base of the first number; a person
+        // who wants that base says so ("to hex").
+        text = format!("({text}) to decimal");
+    }
+    Expression { text, base }
+}
+
+/// True for a number written with a base prefix, such as `0xff` or `0b1010`.
+fn is_prefixed_number(piece: &Piece) -> bool {
+    let bytes = piece.text.as_bytes();
+    piece.kind == Kind::Number
+        && bytes.len() > 2
+        && bytes[0] == b'0'
+        && matches!(bytes[1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O')
+}
+
+/// The base a conversion asks for, such as 16 for `255 to hex`; nothing for
+/// decimal or when the Query asks for no base.
+fn target_base(pieces: &[Piece]) -> Option<u32> {
+    let target = next_solid(pieces, conversion(pieces)? + 1)?;
+    let base = match pieces[target].text.to_ascii_lowercase().as_str() {
+        "hex" | "hexadecimal" => 16,
+        "bin" | "binary" => 2,
+        "oct" | "octal" => 8,
+        "ternary" => 3,
+        "senary" | "seximal" => 6,
+        "base" => {
+            let number = next_solid(pieces, target + 1)?;
+            pieces[number].text.parse().ok()?
+        }
+        _ => return None,
+    };
+    (base != 10).then_some(base)
 }
 
 /// Words that ask for a conversion to the unit or base that follows them.

@@ -12,8 +12,9 @@ pub(crate) struct Written {
 }
 
 /// Writes what an expression came to: each number by the rule below, and the
-/// text around it, such as a unit, as the engine wrote it.
-pub(crate) fn value(parts: &[Part]) -> Option<Written> {
+/// text around it, such as a unit, as the engine wrote it. A number in another
+/// base is written as the engine gave its digits, after the base's prefix.
+pub(crate) fn value(parts: &[Part], base: Option<u32>) -> Option<Written> {
     let mut written = Written {
         shown: String::new(),
         copied: String::new(),
@@ -21,7 +22,10 @@ pub(crate) fn value(parts: &[Part]) -> Option<Written> {
     for part in parts {
         match part {
             Part::Number(number) => {
-                let number = decimal(number)?;
+                let number = match base {
+                    None => decimal(number)?,
+                    Some(base) => in_base(number, base),
+                };
                 written.shown.push_str(&number.shown);
                 written.copied.push_str(&number.copied);
             }
@@ -32,6 +36,26 @@ pub(crate) fn value(parts: &[Part]) -> Option<Written> {
         }
     }
     Some(written)
+}
+
+/// Writes digits in another base, with the prefix that names the base where
+/// there is one: `0x` for hexadecimal, `0b` for binary and `0o` for octal.
+fn in_base(digits: &str, base: u32) -> Written {
+    let prefix = match base {
+        16 => "0x",
+        2 => "0b",
+        8 => "0o",
+        _ => "",
+    };
+    let (sign, digits) = match digits.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", digits),
+    };
+    let text = format!("{sign}{prefix}{digits}");
+    Written {
+        shown: text.clone(),
+        copied: text,
+    }
 }
 
 /// Writes a plain decimal such as `-1234.5678`, rounded to at most ten

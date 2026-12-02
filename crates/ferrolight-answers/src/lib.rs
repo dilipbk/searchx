@@ -39,8 +39,9 @@ pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     if !gate::is_calculation(&tokens) {
         return None;
     }
-    let value = engine::evaluate(&rewrite::rewrite(&tokens))?;
-    let written = display::value(&value)?;
+    let expression = rewrite::rewrite(&tokens);
+    let value = engine::evaluate(&expression.text)?;
+    let written = display::value(&value, expression.base)?;
     Some(InstantAnswer {
         shown: written.shown,
         copied: written.copied,

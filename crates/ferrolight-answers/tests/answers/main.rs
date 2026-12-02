@@ -4,6 +4,7 @@
 //! definition, never recomputed the way the engine computes it.
 
 mod arithmetic;
+mod bases;
 mod display;
 mod not_answered;
 mod percentages;
