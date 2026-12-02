@@ -7,7 +7,7 @@ Every feature discussed for searchx, grouped by when it is planned. This is a li
 - **Later** is wanted but not scheduled.
 - Items marked *(added)* were proposed during design, beyond the original brief.
 
-Platforms: macOS first, then Windows, then Linux.
+Platforms: macOS first, then Windows, then Linux. Each has its own native interface over one shared Rust core (see [ADR 0003](adr/0003-native-interface-per-os-over-shared-rust-core.md)).
 
 ## v1: instant and exact
 
@@ -58,7 +58,8 @@ Platforms: macOS first, then Windows, then Linux.
 - First run asks whether to keep clipboard history; it is never silently on. History is kept for 30 days by default.
 - Text, images and copied files are kept and searchable.
 - Entries marked as sensitive by password managers are never stored. *(added)*
-- Pin entries, paste as plain text, pause recording, and choose how long history is kept. *(added)*
+- Choosing an entry pastes it straight into the app you were in. Enter pastes plain text; a modifier keeps the original formatting. On macOS this asks for the Accessibility permission the first time; if you decline, the entry is copied for you to paste. *(added)*
+- Pin entries, pause recording, and choose how long history is kept. *(added)*
 
 ### Acting on a Result *(added)*
 - Every **Result** has secondary actions: reveal in folder, copy path, copy name, open with another app.
@@ -73,7 +74,11 @@ Platforms: macOS first, then Windows, then Linux.
 ### Trust and performance *(added)*
 - No account and no telemetry; everything stays on the device.
 - The only network request is a daily download of public exchange rates for currency conversion. It sends nothing about you and can be switched off.
-- Published speed targets with a repeatable benchmark: window visible in under 50 ms, results updated within one screen frame of each keystroke.
+- Published speed targets with a repeatable benchmark:
+  - The search core answers a **Query** over one million file names in under 10 ms. A change that breaks this cannot be merged.
+  - The window is visible within 50 ms of the hotkey, and **Results** update within one screen frame (16 ms) of a keystroke. These are measured on real machines first and become merge gates once they can be automated reliably.
+- No automatic update check in v1: "check for updates" is an action you run yourself, against GitHub Releases.
+- The first public macOS release is signed and notarised, so it opens without a warning.
 - Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy.
 
 ## Next
@@ -85,6 +90,7 @@ Platforms: macOS first, then Windows, then Linux.
   - A setting turns automatic starting off.
 - **Correction** for typos.
 - Whole-disk indexing as an opt-in, using a small privileged helper.
+- Opt-in automatic update check. *(added)*
 - Search inside file contents. *(added)*
 - Aliases and a personal hotkey for any **Item**. *(added)*
 - Quicklinks and web-search shortcuts ("g rust tauri"). *(added)*
