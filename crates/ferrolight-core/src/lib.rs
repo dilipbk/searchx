@@ -71,7 +71,7 @@ pub struct SearchResult<'a> {
 /// Each name is folded once when its Item is added, and kept with every other
 /// folded name in one contiguous buffer, beside a mask of the characters it
 /// holds and the offsets where its words start.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Core {
     items: Vec<Item>,
     /// Every folded name, one after another.
@@ -95,20 +95,29 @@ pub struct Core {
 /// selection fills early and lets it skip the expensive checks.
 const MIN_ITEMS_PER_TASK: usize = 16 * 1024;
 
+impl Default for Core {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Core {
+    /// A Core holding no Items.
     pub fn new() -> Self {
         Self {
+            items: Vec::new(),
+            text: String::new(),
             text_bounds: vec![0],
+            masks: Vec::new(),
+            lengths: Vec::new(),
+            prefixes: Vec::new(),
+            word_starts: Vec::new(),
             word_bounds: vec![0],
-            ..Self::default()
         }
     }
 
+    /// Adds an Item, folding its name once so every later Query can match it quickly.
     pub fn add(&mut self, item: Item) {
-        if self.text_bounds.is_empty() {
-            self.text_bounds.push(0);
-            self.word_bounds.push(0);
-        }
         let folded = fold::fold_into(&item.name, &mut self.text, &mut self.word_starts);
         self.text_bounds.push(fold::offset(self.text.len()));
         self.word_bounds.push(fold::offset(self.word_starts.len()));
