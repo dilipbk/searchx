@@ -9,17 +9,37 @@ import SwiftUI
 
 let scale: CGFloat = 2
 
-let sampleRows = [
-    ResultRow(id: 1, name: "Safari", kind: "App"),
-    ResultRow(id: 2, name: "Visual Studio Code", kind: "App"),
-    ResultRow(id: 3, name: "Notes", kind: "App"),
+/// The names of the sample apps the screenshots search, given to a real core so
+/// every row is a genuine Result in ranked order.
+let sampleApps = [
+    "Safari", "Safari Technology Preview", "Notes", "Visual Studio Code", "Terminal",
+    "System Settings", "Calendar", "Calculator", "Activity Monitor", "App Store", "Preview",
+    "Photo Booth", "Font Book", "Mail", "Maps", "Messages", "Music", "Podcasts", "Pages",
+    "Microsoft Word", "Microsoft Excel",
+    "Microsoft Remote Desktop Connection Assistant for Enterprise Deployments and Shared Workstations",
 ]
 
-/// Each screen state, named for its file. The rows are fixed sample data, not ranked.
-let states: [(name: String, view: SearchView)] = [
-    ("empty-query", SearchView(query: "", rows: sampleRows, selectedID: 1)),
-    ("query-vis", SearchView(query: "vis", rows: sampleRows, selectedID: 2)),
+/// Each screen state, named for its file: a Query typed and the arrow presses after it.
+let states: [(name: String, query: String, downPresses: Int)] = [
+    ("empty-query", "", 0),
+    ("query-saf", "saf", 0),
+    ("query-saf-second-selected", "saf", 1),
+    ("no-matches", "zqxw", 0),
+    ("long-name", "micro", 0),
+    ("many-results", "a", 0),
 ]
+
+@MainActor
+func model(for state: (name: String, query: String, downPresses: Int)) throws -> SearchModel {
+    guard let core = Core() else { throw SnapshotError.render("could not create the core") }
+    core.replaceItems(
+        kind: .app,
+        items: sampleApps.map { Item(name: $0, locator: "/Applications/\($0).app") })
+    let model = SearchModel(core: core, open: { _ in })
+    model.query = state.query
+    for _ in 0..<state.downPresses { model.selectNext() }
+    return model
+}
 
 let appearances: [(name: String, appearance: NSAppearance.Name)] = [
     ("light", .aqua),
@@ -127,7 +147,8 @@ func run() throws {
             let file = directory.appendingPathComponent(
                 "search-\(state.name)-\(appearance.name).png")
             do {
-                let bitmap = try render(state.view, appearance: appearance.appearance)
+                let view = SearchView(model: try model(for: state), icons: .placeholder)
+                let bitmap = try render(view, appearance: appearance.appearance)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")
                 }
