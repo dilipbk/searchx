@@ -3,17 +3,21 @@
 //! Terms such as Query, Item, Kind, Result and Tier are defined in `CONTEXT.md`
 //! at the repository root.
 
+mod files;
 mod fold;
 mod names;
 mod query;
 mod top;
 
 use std::cmp::Ordering;
+use std::path::Path;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::time::SystemTime;
 
 use rayon::prelude::*;
 
-use crate::names::Names;
+use crate::files::{EntryKind, Files, FILE_KEY};
+use crate::names::{Names, HIDDEN};
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
 
@@ -21,6 +25,8 @@ use crate::top::{Candidate, Top};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     App,
+    File,
+    Folder,
 }
 
 /// A thing Ferrolight can find and act on.
@@ -94,6 +100,8 @@ pub(crate) struct Index {
     /// The apps, in the order they were added.
     apps: Names,
     app_locators: Vec<String>,
+    /// The files and folders.
+    files: Files,
 }
 
 /// Items are scanned in chunks of this many; each parallel task keeps one bounded
@@ -161,12 +169,57 @@ impl Core {
         }
     }
 
+    /// Adds a file or folder Item at `path`, last modified at `modified`, as if it
+    /// had been found on disk; if the index already holds one there, its
+    /// modification time is updated instead. Its name is the last part of the
+    /// path, and its locator the whole path.
+    ///
+    /// The folder it is in should be added first: if the index does not hold
+    /// that folder, it becomes a place that holds Items without being one.
+    /// A path whose name is not valid Unicode is not added.
+    ///
+    /// # Panics
+    ///
+    /// If `kind` is not File or Folder.
+    pub fn add_path(&self, kind: Kind, path: &Path, modified: SystemTime) {
+        let kind = match kind {
+            Kind::File => EntryKind::File,
+            Kind::Folder => EntryKind::Folder,
+            Kind::App => panic!("only files and folders are added by path"),
+        };
+        self.write()
+            .files
+            .add_path(kind, path, files::seconds(modified));
+        self.compact_if_needed();
+    }
+
+    /// Removes the file or folder Item at `path`, and everything inside it.
+    /// Returns whether there was one.
+    pub fn remove_path(&self, path: &Path) -> bool {
+        let removed = self.write().files.remove_path(path);
+        self.compact_if_needed();
+        removed
+    }
+
+    /// Rebuilds the file index without its removed entries once they are many.
+    fn compact_if_needed(&self) {
+        if !self.read().files.needs_compacting() {
+            return;
+        }
+        let mut index = self.write();
+        if index.files.needs_compacting() {
+            index.files = index.files.compacted();
+        }
+    }
+
     /// The best `limit` Results for `query`, best first.
     ///
     /// A better Tier always ranks first. Within a Tier, apps come first; then
-    /// shorter names, then names in alphabetical order, then Items in the order
-    /// they were added. Loose Results are returned only when no Item matches in a
-    /// better Tier, so a limit is never filled up with them.
+    /// files and folders, the most recently modified first; then shorter names,
+    /// then names in alphabetical order, then Items in the order they were added.
+    /// Loose Results are returned only when no Item matches in a better Tier, so a
+    /// limit is never filled up with them. An Item whose name starts with a dot is
+    /// returned only when the Query starts with a dot too.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult> {
         let Some(query) = FoldedQuery::new(query) else {
             return Vec::new();
@@ -174,12 +227,14 @@ impl Core {
         let index = self.read();
         // There can never be more Results than Items, and a limit beyond that must
         // not size any allocation.
-        let limit = limit.min(index.apps.len());
+        let limit = limit.min(index.apps.len() + index.files.len());
         if limit == 0 {
             return Vec::new();
         }
-        let best = index.scan(&index.apps, &query, limit);
-        best.into_sorted()
+        let apps = index.scan(&index.apps, &query, limit);
+        let files = index.scan(&index.files.names, &query, limit);
+        apps.merge(files, &index)
+            .into_sorted()
             .into_iter()
             .map(|candidate| index.result(&candidate))
             .collect()
@@ -237,6 +292,9 @@ impl Index {
     /// to `top` if it matches the Query well enough to be kept.
     #[inline]
     fn consider(&self, names: &Names, index: usize, query: &FoldedQuery, top: &mut Top) {
+        if names.flags[index] & HIDDEN != 0 && !query.starts_with_dot {
+            return;
+        }
         let length = names.lengths[index];
         let key = names.keys[index];
         let tier = match name_tier(names, index, query) {
@@ -264,8 +322,12 @@ impl Index {
     }
 
     /// The store a candidate comes from.
-    fn names_of(&self, _candidate: &Candidate) -> &Names {
-        &self.apps
+    fn names_of(&self, candidate: &Candidate) -> &Names {
+        if candidate.key & FILE_KEY == 0 {
+            &self.apps
+        } else {
+            &self.files.names
+        }
     }
 
     /// Ranked order: Tier, then key, then length, then alphabetical, then the
@@ -289,11 +351,21 @@ impl Index {
 
     fn result(&self, candidate: &Candidate) -> SearchResult {
         let index = candidate.index as usize;
-        SearchResult {
-            kind: Kind::App,
-            name: self.apps.name(index).to_string(),
-            locator: self.app_locators[index].clone(),
-            tier: candidate.tier,
+        if candidate.key & FILE_KEY == 0 {
+            SearchResult {
+                kind: Kind::App,
+                name: self.apps.name(index).to_string(),
+                locator: self.app_locators[index].clone(),
+                tier: candidate.tier,
+            }
+        } else {
+            let entry = candidate.index;
+            SearchResult {
+                kind: self.files.kind(entry).kind(),
+                name: self.files.name(entry).to_string(),
+                locator: self.files.locator(entry),
+                tier: candidate.tier,
+            }
         }
     }
 }

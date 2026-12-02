@@ -18,6 +18,8 @@ pub(crate) struct FoldedQuery {
     finders: Vec<Finder<'static>>,
     /// Whether the Query is all ASCII, so it can be matched byte by byte.
     ascii: bool,
+    /// Whether the Query starts with a dot, so names that do are found too.
+    pub starts_with_dot: bool,
 }
 
 impl FoldedQuery {
@@ -43,6 +45,7 @@ impl FoldedQuery {
                 .iter()
                 .fold(0, |pairs, word| pairs | fold::pair_mask(word.as_bytes())),
             ascii: text.is_ascii(),
+            starts_with_dot: text.starts_with('.'),
             text,
             mask,
             words,

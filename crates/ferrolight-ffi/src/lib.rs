@@ -76,6 +76,10 @@ fn kind_from_code(code: u32) -> Option<Kind> {
 fn kind_code(kind: Kind) -> u32 {
     match kind {
         Kind::App => 0,
+        // Nothing through this boundary adds files or folders yet, so these codes
+        // are not declared in the header until it does.
+        Kind::File => 1,
+        Kind::Folder => 2,
     }
 }
 
