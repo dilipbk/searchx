@@ -42,7 +42,15 @@ fn evaluate(
     let expression = rewrite::rewrite(tokens, rates);
     let evaluation = engine::evaluate(&expression.text, rates, deadline)?;
     let (style, note) = match (evaluation.used_exchange_rates, rates) {
-        (false, _) => (expression.base.map_or(Style::Decimal, Style::Base), None),
+        (false, _) => (
+            expression.base.map_or(
+                Style::Decimal {
+                    exact: evaluation.exact,
+                },
+                Style::Base,
+            ),
+            None,
+        ),
         (true, Some(rates)) => {
             // Money is converted only to a currency the Query names after "to"
             // or "in": there is no home currency to fall back on.

@@ -41,10 +41,27 @@ fn writes_exact_numbers_up_to_a_quadrillion_in_full() {
 }
 
 #[test]
+fn writes_exact_integers_of_up_to_fifteen_digits_in_full() {
+    // 2^40 bytes.
+    let answer = ask("1 TiB in bytes").unwrap();
+    assert_eq!(answer.shown, "1,099,511,627,776 bytes");
+    assert_eq!(answer.copied, "1099511627776 bytes");
+    for (query, expected) in [
+        ("12345678901 + 0", "12,345,678,901"),
+        ("2^40", "1,099,511,627,776"),
+        ("1e14 + 1", "100,000,000,000,001"),
+    ] {
+        assert_eq!(shown(query).as_deref(), Some(expected), "for {query:?}");
+    }
+}
+
+#[test]
 fn writes_numbers_it_cannot_show_in_full_in_scientific_notation() {
     for (query, expected) in [
-        // 2^40 = 1,099,511,627,776: thirteen digits, more than ten are significant.
-        ("2^40", "1.099511628e12"),
+        // 2^60 = 1,152,921,504,606,846,976: more than fifteen digits.
+        ("2^60", "1.152921505e18"),
+        // √2 × 10^14 = 141,421,356,237,309.504…: not an integer.
+        ("sqrt(2) * 10^14", "1.414213562e14"),
         // 2^100 = 1,267,650,600,228,229,401,496,703,205,376.
         ("2^100", "1.2676506e30"),
         // A quadrillion and up.

@@ -14,8 +14,12 @@ pub(crate) struct Written {
 /// How the numbers in an answer are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Style {
-    /// At most ten significant digits.
-    Decimal,
+    /// At most ten significant digits, or every digit of an exact integer of up
+    /// to fifteen digits.
+    Decimal {
+        /// True when the engine did not round the numbers.
+        exact: bool,
+    },
     /// The engine's digits in another base, after the base's prefix.
     Base(u32),
     /// An amount of money, to the cent.
@@ -33,7 +37,7 @@ pub(crate) fn value(parts: &[Part], style: Style) -> Option<Written> {
         match part {
             Part::Number(number) => {
                 let number = match style {
-                    Style::Decimal => decimal(number)?,
+                    Style::Decimal { exact } => decimal(number, exact)?,
                     Style::Base(base) => in_base(number, base),
                     Style::Money => money(number)?,
                 };
@@ -86,7 +90,7 @@ fn money(text: &str) -> Option<Written> {
         .chain(fraction.bytes().chain(std::iter::repeat(b'0')).take(2))
         .collect();
     if cents.iter().all(|&digit| digit == b'0') {
-        return decimal(text);
+        return decimal(text, false);
     }
     if fraction
         .as_bytes()
@@ -108,9 +112,13 @@ fn money(text: &str) -> Option<Written> {
     })
 }
 
+/// The most digits of an exact integer written in full.
+const INTEGER_DIGITS: usize = 15;
+
 /// Writes a plain decimal such as `-1234.5678`, rounded to at most ten
-/// significant digits, without trailing zeros.
-fn decimal(text: &str) -> Option<Written> {
+/// significant digits, without trailing zeros. An integer the engine did not
+/// round (`exact`) is written in full up to fifteen digits.
+fn decimal(text: &str, exact: bool) -> Option<Written> {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),
@@ -121,6 +129,18 @@ fn decimal(text: &str) -> Option<Written> {
     }
     if !fraction.bytes().all(|b| b.is_ascii_digit()) {
         return None;
+    }
+    let whole = integer.trim_start_matches('0');
+    if exact
+        && !whole.is_empty()
+        && whole.len() <= INTEGER_DIGITS
+        && fraction.bytes().all(|b| b == b'0')
+    {
+        let sign = if negative { "-" } else { "" };
+        return Some(Written {
+            shown: format!("{sign}{}", grouped(whole)),
+            copied: format!("{sign}{whole}"),
+        });
     }
 
     // The value is 0.<digits> × 10^point.
@@ -136,9 +156,10 @@ fn decimal(text: &str) -> Option<Written> {
         });
     }
 
-    let mut exact = true;
+    // True when rounding dropped only zeros.
+    let mut lossless = true;
     if digits.len() > SIGNIFICANT_DIGITS {
-        exact = digits[SIGNIFICANT_DIGITS..].iter().all(|&d| d == b'0');
+        lossless = digits[SIGNIFICANT_DIGITS..].iter().all(|&d| d == b'0');
         let round_up = digits[SIGNIFICANT_DIGITS] >= b'5';
         digits.truncate(SIGNIFICANT_DIGITS);
         if round_up && carry(&mut digits) {
@@ -154,7 +175,7 @@ fn decimal(text: &str) -> Option<Written> {
     // Written in full, a number this large or small is hard to read, and a
     // rounded one longer than ten digits would show zeros that are not its own.
     let exponent = point - 1;
-    if !(-6..15).contains(&exponent) || (point > SIGNIFICANT_DIGITS as i64 && !exact) {
+    if !(-6..15).contains(&exponent) || (point > SIGNIFICANT_DIGITS as i64 && !lossless) {
         let (first, rest) = digits.split_at(1);
         let dot = if rest.is_empty() { "" } else { "." };
         let text = format!("{sign}{first}{dot}{rest}e{exponent}");

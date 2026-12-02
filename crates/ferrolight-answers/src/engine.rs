@@ -55,6 +55,8 @@ pub(crate) struct Evaluation {
     pub(crate) parts: Vec<Part>,
     /// True when the engine needed an exchange rate.
     pub(crate) used_exchange_rates: bool,
+    /// True when the numbers are exact, not rounded by the engine.
+    pub(crate) exact: bool,
 }
 
 /// Evaluates an expression already prepared by the rewrite step, giving up with
@@ -77,12 +79,15 @@ pub(crate) fn evaluate(
     let result =
         fend_core::evaluate_with_interrupt(&precise, &mut context, &Deadline(deadline)).ok()?;
     let mut parts = Vec::new();
+    let mut exact = true;
     for span in result.get_main_result_spans() {
         let text = span.string();
         match span.kind() {
             fend_core::SpanKind::Number => parts.push(Part::Number(text.to_string())),
             fend_core::SpanKind::Ident | fend_core::SpanKind::Whitespace => {
-                if !text.is_empty() && text != "approx. " {
+                if text == "approx. " {
+                    exact = false;
+                } else if !text.is_empty() {
                     parts.push(Part::Text(text.to_string()));
                 }
             }
@@ -95,5 +100,6 @@ pub(crate) fn evaluate(
     Some(Evaluation {
         parts,
         used_exchange_rates: asked.load(Ordering::Relaxed),
+        exact,
     })
 }
