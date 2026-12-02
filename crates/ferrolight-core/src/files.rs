@@ -129,8 +129,12 @@ impl Files {
         root
     }
 
-    pub fn roots(&self) -> &[u32] {
-        &self.roots
+    /// The root at exactly `path`, if there is one.
+    pub fn find_root(&self, path: &str) -> Option<u32> {
+        self.roots
+            .iter()
+            .copied()
+            .find(|&root| self.name(root) == path)
     }
 
     /// Adds a file or folder named `name` inside `parent`.
@@ -196,6 +200,18 @@ impl Files {
                 }
             }
         }
+    }
+
+    /// Whether `entry` is `folder` or anywhere inside it.
+    pub fn is_inside(&self, entry: u32, folder: u32) -> bool {
+        let mut at = Some(entry);
+        while let Some(entry) = at {
+            if entry == folder {
+                return true;
+            }
+            at = self.parent(entry);
+        }
+        false
     }
 
     /// The entry named `name` inside `folder`.

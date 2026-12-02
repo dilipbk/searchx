@@ -3,20 +3,27 @@
 //! Terms such as Query, Item, Kind, Result and Tier are defined in `CONTEXT.md`
 //! at the repository root.
 
+mod disk;
 mod files;
 mod fold;
+mod indexer;
 mod names;
 mod query;
+mod reconcile;
+mod saved;
 mod top;
 
 use std::cmp::Ordering;
+use std::io;
 use std::path::Path;
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::atomic::Ordering as AtomicOrdering;
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::SystemTime;
 
 use rayon::prelude::*;
 
 use crate::files::{EntryKind, Files, FILE_KEY};
+use crate::indexer::{Indexer, Shared};
 use crate::names::{Names, HIDDEN};
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
@@ -92,15 +99,41 @@ pub struct IndexStatus {
     pub files: usize,
     /// Folder Items in the index.
     pub folders: usize,
+    pub state: IndexState,
+    /// Folders whose contents could not be read, so are not in the index: as
+    /// counted by the last reading of the whole folder, plus any found since.
+    pub unreadable_folders: usize,
+    /// Files and folders left out because their names are not valid Unicode,
+    /// counted the same way.
+    pub non_unicode_names: usize,
+    /// Whether the index started from a saved index rather than from nothing.
+    pub loaded_saved_index: bool,
+}
+
+/// What the file index is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IndexState {
+    /// No folder is being indexed.
+    Idle = 0,
+    /// The folder is being read, to build the index or catch up with the disk.
+    Scanning = 1,
+    /// The index is in line with the disk and follows changes as they happen.
+    Watching = 2,
+    /// Changes cannot be followed as they happen here, so the whole folder is
+    /// read again every few minutes.
+    NotWatching = 3,
 }
 
 /// Holds the Items and answers Queries over them.
 ///
 /// A Core can be shared between threads: any number of searches run at once,
-/// and a change holds the Core to itself only while it is written in.
+/// and a change holds the Core to itself only while it is written in. Indexing a
+/// folder runs in the background, and stops when the Core is dropped.
 #[derive(Debug, Default)]
 pub struct Core {
-    index: RwLock<Index>,
+    shared: Arc<Shared>,
+    /// The background work of the indexed folder, if one is.
+    indexer: Mutex<Option<Indexer>>,
 }
 
 /// Everything a Query is answered from.
@@ -111,6 +144,21 @@ pub(crate) struct Index {
     app_locators: Vec<String>,
     /// The files and folders.
     files: Files,
+}
+
+/// Reads the index. A panic while the index was written in leaves it whole:
+/// every change keeps it consistent between steps, so a poisoned lock is usable.
+pub(crate) fn read_index(index: &RwLock<Index>) -> RwLockReadGuard<'_, Index> {
+    index
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Writes in the index; see [`read_index`].
+pub(crate) fn write_index(index: &RwLock<Index>) -> RwLockWriteGuard<'_, Index> {
+    index
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Items are scanned in chunks of this many; each parallel task keeps one bounded
@@ -132,17 +180,11 @@ impl Core {
     }
 
     fn read(&self) -> RwLockReadGuard<'_, Index> {
-        // A panic while the index was written in leaves it whole: every change
-        // keeps it consistent between steps. So a poisoned lock is still usable.
-        self.index
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        read_index(&self.shared.index)
     }
 
     fn write(&self) -> RwLockWriteGuard<'_, Index> {
-        self.index
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        write_index(&self.shared.index)
     }
 
     /// Adds an app Item, folding its name once so every later Query can match it quickly.
@@ -170,12 +212,13 @@ impl Core {
                 "every replacing Item is of the Kind replaced"
             );
         }
-        let mut index = self.write();
-        index.apps = Names::default();
-        index.app_locators = Vec::new();
+        let mut apps = Index::default();
         for item in items {
-            index.add_app(item);
+            apps.add_app(item);
         }
+        let mut index = self.write();
+        index.apps = apps.apps;
+        index.app_locators = apps.app_locators;
     }
 
     /// Adds a file or folder Item at `path`, last modified at `modified`, as if it
@@ -196,37 +239,79 @@ impl Core {
             Kind::Folder => EntryKind::Folder,
             Kind::App => panic!("only files and folders are added by path"),
         };
+        let _changing = self.shared.lock_folder();
         self.write()
             .files
             .add_path(kind, path, files::seconds(modified));
-        self.compact_if_needed();
+        indexer::compact_if_needed(&self.shared.index);
     }
 
     /// Removes the file or folder Item at `path`, and everything inside it.
     /// Returns whether there was one.
     pub fn remove_path(&self, path: &Path) -> bool {
+        let _changing = self.shared.lock_folder();
         let removed = self.write().files.remove_path(path);
-        self.compact_if_needed();
+        indexer::compact_if_needed(&self.shared.index);
         removed
+    }
+
+    /// Indexes every file and folder in the folder at `root`, and keeps the index
+    /// in line with it until the Core is dropped or another folder is indexed.
+    /// Locators start with `root` exactly as given.
+    ///
+    /// With a `data_dir`, a saved index of the same folder found there is loaded
+    /// before this returns, so it can be searched at once, and the index is saved
+    /// there now and then while it changes and when indexing stops. A saved index
+    /// that is missing or cannot be used is never an error: the folder is then
+    /// read from scratch.
+    ///
+    /// Everything else happens in the background: reading the folder (to build
+    /// the index, or to catch up with what changed while nothing was running) and
+    /// then following changes as they happen. [`Core::index_status`] tells which.
+    /// Files and folders added with [`Core::add_path`] are forgotten.
+    ///
+    /// # Errors
+    ///
+    /// If `root` is not a folder that can be reached, or its path is not valid
+    /// Unicode.
+    pub fn index_folder(&self, root: &Path, data_dir: Option<&Path>) -> io::Result<()> {
+        let mut indexer = self.indexer.lock().unwrap_or_else(|p| p.into_inner());
+        // Stop the folder indexed before, saving its index.
+        drop(indexer.take());
+        *indexer = Some(self.shared.start(root, data_dir)?);
+        Ok(())
+    }
+
+    /// Reads the whole indexed folder now and brings the index in line with it,
+    /// returning once it is. The index does this by itself in the background;
+    /// this is for when the caller must know it is done, as at start-up.
+    pub fn reconcile(&self) {
+        self.shared.reconcile();
+    }
+
+    /// Saves the file index to the data directory now.
+    ///
+    /// # Errors
+    ///
+    /// If no folder is indexed, it was indexed without a data directory, or the
+    /// file could not be written.
+    pub fn save_index(&self) -> io::Result<()> {
+        self.shared.save()
     }
 
     /// What the file index holds and what it is doing.
     pub fn index_status(&self) -> IndexStatus {
-        let index = self.read();
+        let (files, folders) = {
+            let index = self.read();
+            (index.files.files(), index.files.folders())
+        };
         IndexStatus {
-            files: index.files.files(),
-            folders: index.files.folders(),
-        }
-    }
-
-    /// Rebuilds the file index without its removed entries once they are many.
-    fn compact_if_needed(&self) {
-        if !self.read().files.needs_compacting() {
-            return;
-        }
-        let mut index = self.write();
-        if index.files.needs_compacting() {
-            index.files = index.files.compacted();
+            files,
+            folders,
+            state: self.shared.state(),
+            unreadable_folders: self.shared.unreadable_folders.load(AtomicOrdering::Relaxed),
+            non_unicode_names: self.shared.non_unicode_names.load(AtomicOrdering::Relaxed),
+            loaded_saved_index: self.shared.loaded_saved_index.load(AtomicOrdering::Relaxed),
         }
     }
 
