@@ -1,0 +1,16 @@
+[package]
+name = "ferrolight-ffi"
+description = "The C-compatible boundary through which each native interface calls the Ferrolight core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+# `staticlib` is linked into the native apps; `lib` lets the tests call it from Rust.
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+ferrolight-core = { path = "../ferrolight-core" }
