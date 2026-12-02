@@ -3,9 +3,11 @@ name: CI
 # Runs on every branch push so a change can be proven green before its pull request is opened.
 # A pull request from a branch in this repository reuses that push run instead of running again
 # (each job's `if` skips it); a pull request from a fork gets no push run here, so it still runs.
+# It can also be started by hand from the Actions tab, for any branch.
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -40,7 +42,10 @@ jobs:
         run: cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture
       - name: Every character
         run: cargo test --release -p ferrolight-core --test every_character -- --ignored
+      # Writes 200,000 files and reads them back; about 10 minutes on Windows, so it runs
+      # only on main and when started by hand, not on every branch push.
       - name: Crawl measurement
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         run: cargo test --release -p ferrolight-core --test crawl -- --ignored --nocapture
 
   macos-app:
