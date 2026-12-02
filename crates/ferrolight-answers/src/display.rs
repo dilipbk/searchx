@@ -90,7 +90,7 @@ fn carry(digits: &mut [u8]) -> bool {
 fn grouped(integer: &str) -> String {
     let mut out = String::with_capacity(integer.len() + integer.len() / 3);
     for (index, digit) in integer.chars().enumerate() {
-        if index > 0 && (integer.len() - index) % 3 == 0 {
+        if index > 0 && (integer.len() - index).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);

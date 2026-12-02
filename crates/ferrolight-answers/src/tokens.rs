@@ -114,7 +114,10 @@ fn word_length(text: &str) -> usize {
         let continues = c.is_alphanumeric()
             || c == '_'
             || c == '°'
-            || (c == '.' && chars.peek().is_some_and(|&(_, next)| next.is_alphanumeric()));
+            || (c == '.'
+                && chars
+                    .peek()
+                    .is_some_and(|&(_, next)| next.is_alphanumeric()));
         if !continues {
             break;
         }
