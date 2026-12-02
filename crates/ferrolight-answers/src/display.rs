@@ -1,0 +1,99 @@
+//! How a number is written: shown to be read, copied to be pasted.
+
+/// The most significant digits an answer shows.
+const SIGNIFICANT_DIGITS: usize = 10;
+
+/// A number written two ways.
+pub(crate) struct Written {
+    pub(crate) shown: String,
+    pub(crate) copied: String,
+}
+
+/// Writes a plain decimal such as `-1234.5678`, rounded to at most ten
+/// significant digits, without trailing zeros.
+pub(crate) fn decimal(text: &str) -> Option<Written> {
+    let (negative, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (integer, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    if integer.is_empty() || !integer.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+
+    // The value is 0.<digits> × 10^point.
+    let mut digits: Vec<u8> = integer.bytes().chain(fraction.bytes()).collect();
+    let mut point = integer.len() as i64;
+    let leading_zeros = digits.iter().take_while(|&&d| d == b'0').count();
+    digits.drain(..leading_zeros);
+    point -= leading_zeros as i64;
+    if digits.is_empty() {
+        return Some(Written {
+            shown: "0".to_string(),
+            copied: "0".to_string(),
+        });
+    }
+
+    if digits.len() > SIGNIFICANT_DIGITS {
+        let round_up = digits[SIGNIFICANT_DIGITS] >= b'5';
+        digits.truncate(SIGNIFICANT_DIGITS);
+        if round_up && carry(&mut digits) {
+            point += 1;
+        }
+    }
+    while digits.len() > 1 && digits.last() == Some(&b'0') {
+        digits.pop();
+    }
+
+    let digits = String::from_utf8(digits).ok()?;
+    let sign = if negative { "-" } else { "" };
+    let (whole, fraction) = if point <= 0 {
+        (
+            "0".to_string(),
+            format!("{}{digits}", "0".repeat(point.unsigned_abs() as usize)),
+        )
+    } else if point as usize >= digits.len() {
+        (
+            format!("{digits}{}", "0".repeat(point as usize - digits.len())),
+            String::new(),
+        )
+    } else {
+        let (whole, fraction) = digits.split_at(point as usize);
+        (whole.to_string(), fraction.to_string())
+    };
+    let dot = if fraction.is_empty() { "" } else { "." };
+    Some(Written {
+        shown: format!("{sign}{}{dot}{fraction}", grouped(&whole)),
+        copied: format!("{sign}{whole}{dot}{fraction}"),
+    })
+}
+
+/// Adds one to the last digit. Returns true when the carry ran off the front,
+/// leaving `1` followed by zeros.
+fn carry(digits: &mut [u8]) -> bool {
+    for digit in digits.iter_mut().rev() {
+        if *digit == b'9' {
+            *digit = b'0';
+        } else {
+            *digit += 1;
+            return false;
+        }
+    }
+    digits[0] = b'1';
+    true
+}
+
+/// Puts a comma between each group of three digits, counting from the right.
+fn grouped(integer: &str) -> String {
+    let mut out = String::with_capacity(integer.len() + integer.len() / 3);
+    for (index, digit) in integer.chars().enumerate() {
+        if index > 0 && (integer.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}

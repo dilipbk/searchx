@@ -5,7 +5,10 @@
 //! Terms such as Query, Result and Instant Answer are defined in `CONTEXT.md` at the
 //! repository root.
 
+mod display;
 mod engine;
+mod gate;
+mod tokens;
 
 use jiff::ZonedDateTime;
 
@@ -31,10 +34,15 @@ pub struct InstantAnswer {
 /// calculation, a conversion, a time-zone or a date question.
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     let _ = context;
+    let tokens = tokens::tokens(query);
+    if !gate::is_calculation(&tokens) {
+        return None;
+    }
     let value = engine::evaluate(query)?;
+    let written = display::decimal(&value)?;
     Some(InstantAnswer {
-        shown: value.clone(),
-        copied: value,
+        shown: written.shown,
+        copied: written.copied,
         note: None,
     })
 }
