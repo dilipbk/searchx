@@ -1,6 +1,10 @@
 //! The gate in front of the engine: a Query is evaluated only when it contains an
-//! operator, a function, a unit or a conversion. The engine alone is no guide,
-//! because it happily evaluates a lone number, a date or `3d`.
+//! operator between operands, a function applied to an argument, a factorial or a
+//! conversion, and a number or a function call. A unit counts inside such a Query
+//! (`5 km to miles`, `3 m * 4 m`) but not alone (`3d`, `5 km`). The engine alone is
+//! no guide, because it happily evaluates a lone number, a date or `3d`.
+//!
+//! After the engine, an answer that merely repeats the Query is dropped too.
 
 use crate::tokens::{self, Kind, Token};
 
@@ -124,18 +128,34 @@ fn is_factorial(tokens: &[Token], index: usize) -> bool {
     tokens[index].is_symbol('!') && index > 0 && ends_operand(&tokens[index - 1])
 }
 
-/// True when the token at `index` names a function and an argument follows it.
+/// Constants a function may be applied to without brackets, as in `sqrt pi`.
+const CONSTANTS: &[&str] = &["pi", "π", "e", "tau", "τ", "phi"];
+
+/// True when the token at `index` names a function and an argument follows it:
+/// a bracket, a number or a constant. A word after a function name is more
+/// often English ("log in", "abs min") than an argument.
 fn is_function_call(tokens: &[Token], index: usize) -> bool {
     let token = tokens[index];
     if token.kind != Kind::Word || !is_function(token.text) {
         return false;
     }
     let after = tokens[index + 1..].iter().find(|t| t.kind != Kind::Space);
-    after.is_some_and(starts_operand)
+    after.is_some_and(|t| {
+        t.is_symbol('(')
+            || t.kind == Kind::Number
+            || (t.kind == Kind::Word && CONSTANTS.contains(&t.text))
+    })
 }
 
 pub(crate) fn is_function(word: &str) -> bool {
     FUNCTIONS.iter().any(|name| name.eq_ignore_ascii_case(word))
+}
+
+/// True for a word that combines the operands either side of it, such as `to`.
+pub(crate) fn is_word_operator(word: &str) -> bool {
+    WORD_OPERATORS
+        .iter()
+        .any(|operator| operator.eq_ignore_ascii_case(word))
 }
 
 /// True when the token at `index` is an operator with an operand on each side.
@@ -143,9 +163,7 @@ fn is_binary_operator(tokens: &[Token], index: usize) -> bool {
     let token = tokens[index];
     let is_operator = match token.kind {
         Kind::Symbol => BINARY_OPERATORS.iter().any(|&op| token.is_symbol(op)),
-        Kind::Word => WORD_OPERATORS
-            .iter()
-            .any(|op| op.eq_ignore_ascii_case(token.text)),
+        Kind::Word => is_word_operator(token.text),
         _ => false,
     };
     if !is_operator {

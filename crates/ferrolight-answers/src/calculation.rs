@@ -93,12 +93,7 @@ fn waits_for_more(token: &Token) -> bool {
             token.text,
             "+" | "-" | "−" | "*" | "×" | "/" | "÷" | "^" | "(" | "," | "="
         ),
-        Kind::Word => {
-            gate::is_function(token.text)
-                || ["to", "in", "as", "of", "mod"]
-                    .iter()
-                    .any(|word| word.eq_ignore_ascii_case(token.text))
-        }
+        Kind::Word => gate::is_function(token.text) || gate::is_word_operator(token.text),
         Kind::Number => false,
     }
 }
