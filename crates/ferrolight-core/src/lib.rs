@@ -141,6 +141,31 @@ impl Core {
         self.items.push(item);
     }
 
+    /// Replaces every Item of `kind` with `items`, as when the installed apps are
+    /// listed again. Items of other Kinds are kept. Every name is folded again, so
+    /// this costs as much as adding all the Items afresh.
+    ///
+    /// # Panics
+    ///
+    /// If an Item in `items` is not of `kind`.
+    pub fn replace(&mut self, kind: Kind, items: impl IntoIterator<Item = Item>) {
+        let kept: Vec<Item> = std::mem::take(&mut self.items)
+            .into_iter()
+            .filter(|item| item.kind != kind)
+            .collect();
+        *self = Self::new();
+        for item in kept {
+            self.add(item);
+        }
+        for item in items {
+            assert_eq!(
+                item.kind, kind,
+                "every replacing Item is of the Kind replaced"
+            );
+            self.add(item);
+        }
+    }
+
     /// The best `limit` Results for `query`, best first.
     ///
     /// A better Tier always ranks first; within a Tier, shorter names come
