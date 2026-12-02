@@ -415,6 +415,10 @@ fn a_core_with_many_items_ranks_the_same_way_as_a_small_one() {
         ranked(&core, "meeting"),
         [hit("Meeting Notes", Tier::NamePrefix)]
     );
+    let expected: Vec<(String, Tier)> = (0..50)
+        .map(|n| hit(&format!("My Notes {n:04}"), Tier::NamePrefix))
+        .collect();
+    assert_eq!(ranked(&core, "my notes"), expected);
     assert_eq!(
         ranked(&core, "my notes 7999"),
         [hit("My Notes 7999", Tier::ExactName)]
