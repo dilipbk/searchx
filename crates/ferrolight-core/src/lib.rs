@@ -22,6 +22,7 @@ pub enum Tier {
     ExactName,
     NamePrefix,
     WordPrefix,
+    Initials,
 }
 
 /// One Result for a Query: the Item it points at and the Tier it matched with.
@@ -63,6 +64,8 @@ impl Core {
                     .any(|&start| name[start..].starts_with(&query))
                 {
                     Tier::WordPrefix
+                } else if initials(&name, &word_starts).starts_with(&query) {
+                    Tier::Initials
                 } else {
                     return None;
                 };
@@ -100,4 +103,12 @@ fn normalise(name: &str) -> (String, Vec<usize>) {
         previous = Some(c);
     }
     (text, word_starts)
+}
+
+/// The first character of each word of a normalised name.
+fn initials(name: &str, word_starts: &[usize]) -> String {
+    word_starts
+        .iter()
+        .filter_map(|&start| name[start..].chars().next())
+        .collect()
 }
