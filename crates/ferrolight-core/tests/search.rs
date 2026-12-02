@@ -323,3 +323,14 @@ fn an_empty_or_blank_query_finds_nothing() {
     assert_eq!(ranked(&core, "   "), []);
     assert_eq!(ranked(&core, "\t\n"), []);
 }
+
+#[test]
+fn extra_spaces_around_and_between_query_words_do_not_change_the_tier() {
+    let core = core_with_apps(&["Safari", "Visual Studio Code"]);
+
+    assert_eq!(ranked(&core, " safari "), [hit("Safari", Tier::ExactName)]);
+    assert_eq!(
+        ranked(&core, "visual   studio"),
+        [hit("Visual Studio Code", Tier::NamePrefix)]
+    );
+}
