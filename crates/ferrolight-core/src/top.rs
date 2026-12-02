@@ -24,6 +24,15 @@ impl Top {
         }
     }
 
+    /// The Tier of the worst candidate kept once full, or Loose while there is room.
+    #[inline]
+    pub fn worst_kept_tier(&self) -> Tier {
+        match self.best.last() {
+            Some(worst) if self.best.len() == self.limit => worst.tier,
+            _ => Tier::Loose,
+        }
+    }
+
     /// The worst Tier a new candidate of `length` characters could have and still
     /// be kept, or `None` when it cannot be kept whatever its Tier.
     pub fn worst_tier_worth_checking(&self, length: u32) -> Option<Tier> {

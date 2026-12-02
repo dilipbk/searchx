@@ -12,8 +12,12 @@ pub(crate) struct FoldedQuery {
     /// The first eight bytes of the Query as a [`fold::prefix_key`], and which of its bits matter.
     pub prefix: u64,
     pub prefix_mask: u64,
+    /// Which pairs of adjacent bytes occur within the Query's words; see [`fold::pair_mask`].
+    pub pairs: u64,
     words: Vec<String>,
     finders: Vec<Finder<'static>>,
+    /// Whether the Query is all ASCII, so it can be matched byte by byte.
+    ascii: bool,
 }
 
 impl FoldedQuery {
@@ -35,6 +39,10 @@ impl FoldedQuery {
         Some(Self {
             prefix: fold::prefix_key(text.as_bytes()) & prefix_mask,
             prefix_mask,
+            pairs: words
+                .iter()
+                .fold(0, |pairs, word| pairs | fold::pair_mask(word.as_bytes())),
+            ascii: text.is_ascii(),
             text,
             mask,
             words,
@@ -44,21 +52,34 @@ impl FoldedQuery {
 
     /// Every Query word starts some word of the name.
     pub fn starts_words_of(&self, name: &str, word_starts: &[u32]) -> bool {
+        let name = name.as_bytes();
         self.words.iter().all(|word| {
-            word_starts
-                .iter()
-                .any(|&start| name.as_bytes()[start as usize..].starts_with(word.as_bytes()))
+            let word = word.as_bytes();
+            word_starts.iter().any(|&start| {
+                let start = start as usize;
+                name[start] == word[0] && name[start..].starts_with(word)
+            })
         })
     }
 
     /// The Query starts the string made of the first letter of each word of the name.
     pub fn starts_initials_of(&self, name: &str, word_starts: &[u32]) -> bool {
-        let mut initials = word_starts
-            .iter()
-            .map(|&start| name[start as usize..].chars().next());
-        self.text
-            .chars()
-            .all(|c| initials.next().is_some_and(|initial| initial == Some(c)))
+        if self.ascii {
+            // An ASCII byte never occurs inside a multi-byte character, so bytes are safe here.
+            let query = self.text.as_bytes();
+            query.len() <= word_starts.len()
+                && query
+                    .iter()
+                    .zip(word_starts)
+                    .all(|(&c, &start)| name.as_bytes()[start as usize] == c)
+        } else {
+            let mut initials = word_starts
+                .iter()
+                .map(|&start| name[start as usize..].chars().next());
+            self.text
+                .chars()
+                .all(|c| initials.next().is_some_and(|initial| initial == Some(c)))
+        }
     }
 
     /// Every Query word appears contiguously inside the name.
@@ -71,7 +92,7 @@ impl FoldedQuery {
     /// The characters of every Query word appear in the name in order.
     pub fn is_in_order_in(&self, name: &str) -> bool {
         self.words.iter().all(|word| {
-            if word.is_ascii() {
+            if self.ascii {
                 // An ASCII byte never occurs inside a multi-byte character, so bytes are safe here.
                 let mut rest = name.as_bytes();
                 word.bytes().all(|b| match memchr::memchr(b, rest) {
