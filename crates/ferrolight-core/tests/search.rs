@@ -110,3 +110,13 @@ fn a_query_that_begins_the_first_letters_of_the_words_is_an_initials_match() {
         [hit("GitHub Desktop", Tier::Initials)]
     );
 }
+
+#[test]
+fn a_query_inside_a_word_is_a_substring_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "udio"),
+        [hit("Visual Studio Code", Tier::Substring)]
+    );
+}

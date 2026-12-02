@@ -23,6 +23,7 @@ pub enum Tier {
     NamePrefix,
     WordPrefix,
     Initials,
+    Substring,
 }
 
 /// One Result for a Query: the Item it points at and the Tier it matched with.
@@ -66,6 +67,8 @@ impl Core {
                     Tier::WordPrefix
                 } else if initials(&name, &word_starts).starts_with(&query) {
                     Tier::Initials
+                } else if name.contains(&query) {
+                    Tier::Substring
                 } else {
                     return None;
                 };
