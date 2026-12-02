@@ -261,3 +261,17 @@ fn query_words_in_any_order_whose_characters_appear_in_order_are_a_loose_match()
         [hit("Visual Studio Code", Tier::Loose)]
     );
 }
+
+#[test]
+fn within_a_tier_shorter_names_rank_first() {
+    let core = core_with_apps(&["Notes Pro", "Notebook", "Notes"]);
+
+    assert_eq!(
+        ranked(&core, "note"),
+        [
+            hit("Notes", Tier::NamePrefix),
+            hit("Notebook", Tier::NamePrefix),
+            hit("Notes Pro", Tier::NamePrefix),
+        ]
+    );
+}
