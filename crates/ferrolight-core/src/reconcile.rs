@@ -13,7 +13,7 @@
 //! with the new listing, so even a wrong pairing ends in the right index.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use rayon::prelude::*;
@@ -96,14 +96,13 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
                     && files.kind(target.entry) == EntryKind::Folder
             })
             .map(|&target| {
-                let rules = match files.parent(target.entry) {
-                    None => Rules::Root,
-                    Some(parent) => folder_rules(
-                        files.name(target.entry),
-                        (!files.is_root(parent)).then(|| files.name(parent)),
-                    ),
+                let path = files.path(target.entry);
+                let rules = if files.is_root(target.entry) {
+                    Rules::Root
+                } else {
+                    rules_at(&path)
                 };
-                (target, files.path(target.entry), rules)
+                (target, path, rules)
             })
             .collect()
     };
@@ -126,17 +125,24 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
         }
     }
     // Folders found by a shallow listing are listed whole before they are added.
-    for (parent, scanned) in &mut plan.added_folders {
-        if matches!(scanned.contents, Contents::NotListed) {
-            let path = read_index(index).files.path(*parent).join(&scanned.name);
-            let parent_name = path
-                .parent()
-                .and_then(|parent| parent.file_name())
-                .and_then(|name| name.to_str());
-            let rules = folder_rules(&scanned.name, parent_name);
-            scanned.contents = reader.contents(&path, rules, true);
-        }
-    }
+    let paths: Vec<Option<PathBuf>> = {
+        let index = read_index(index);
+        plan.added_folders
+            .iter()
+            .map(|(parent, scanned)| {
+                matches!(scanned.contents, Contents::NotListed)
+                    .then(|| index.files.path(*parent).join(&scanned.name))
+            })
+            .collect()
+    };
+    plan.added_folders
+        .par_iter_mut()
+        .zip(paths)
+        .for_each(|((_, scanned), path)| {
+            if let Some(path) = path {
+                scanned.contents = reader.contents(&path, rules_at(&path), true);
+            }
+        });
     if reader.cancelled() {
         return Outcome::Cancelled;
     }
@@ -147,6 +153,19 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
     let changed = !changes.is_empty();
     apply(index, changes);
     Outcome::Done { changed }
+}
+
+/// Whether the contents of the folder at `path`, not the indexed folder itself,
+/// are read; see [`folder_rules`].
+fn rules_at(path: &Path) -> Rules {
+    match path.file_name().and_then(|name| name.to_str()) {
+        Some(folder) => folder_rules(folder, path.parent().and_then(name_of)),
+        None => Rules::Read,
+    }
+}
+
+fn name_of(path: &Path) -> Option<&str> {
+    path.file_name()?.to_str()
 }
 
 impl Plan {
