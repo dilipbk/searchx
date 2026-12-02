@@ -91,3 +91,22 @@ fn words_start_after_punctuation_at_camel_case_humps_and_where_digits_begin() {
     );
     assert_eq!(ranked(&core, "2024"), [hit("report2024", Tier::WordPrefix)]);
 }
+
+#[test]
+fn a_query_that_begins_the_first_letters_of_the_words_is_an_initials_match() {
+    let core = core_with_apps(&["Visual Studio Code", "GitHub Desktop", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "vsc"),
+        [hit("Visual Studio Code", Tier::Initials)]
+    );
+    assert_eq!(
+        ranked(&core, "vs"),
+        [hit("Visual Studio Code", Tier::Initials)]
+    );
+    assert_eq!(ranked(&core, "gh"), [hit("GitHub Desktop", Tier::Initials)]);
+    assert_eq!(
+        ranked(&core, "ghd"),
+        [hit("GitHub Desktop", Tier::Initials)]
+    );
+}
