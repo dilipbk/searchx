@@ -1,8 +1,8 @@
 name: CI
 
+# Runs on every branch push so a change can be proven green before its pull request is opened.
 on:
   push:
-    branches: [main]
   pull_request:
 
 concurrency:
