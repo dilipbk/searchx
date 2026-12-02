@@ -1,0 +1,9 @@
+[package]
+name = "ferrolight-core"
+description = "The Ferrolight core: index, ranking, memory and answers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
