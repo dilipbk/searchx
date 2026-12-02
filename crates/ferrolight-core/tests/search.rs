@@ -314,3 +314,12 @@ fn the_same_query_always_gives_the_same_order() {
         assert_eq!(ranked(&core, "no"), first);
     }
 }
+
+#[test]
+fn an_empty_or_blank_query_finds_nothing() {
+    let core = core_with_apps(&["Safari", "Notes"]);
+
+    assert_eq!(ranked(&core, ""), []);
+    assert_eq!(ranked(&core, "   "), []);
+    assert_eq!(ranked(&core, "\t\n"), []);
+}

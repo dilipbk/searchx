@@ -55,6 +55,9 @@ impl Core {
     /// The best `limit` Results for `query`, best first.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult<'_>> {
         let (query, _) = normalise(query);
+        if query.trim().is_empty() {
+            return Vec::new();
+        }
         let mut results: Vec<(SearchResult<'_>, String)> = self
             .items
             .iter()
