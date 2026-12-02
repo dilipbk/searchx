@@ -72,3 +72,22 @@ fn a_later_word_starting_with_the_query_is_a_word_prefix_match() {
         [hit("Visual Studio Code", Tier::WordPrefix)]
     );
 }
+
+#[test]
+fn words_start_after_punctuation_at_camel_case_humps_and_where_digits_begin() {
+    let core = core_with_apps(&["quarterly-report_final.pdf", "GitHub Desktop", "report2024"]);
+
+    assert_eq!(
+        ranked(&core, "final"),
+        [hit("quarterly-report_final.pdf", Tier::WordPrefix)]
+    );
+    assert_eq!(
+        ranked(&core, "pdf"),
+        [hit("quarterly-report_final.pdf", Tier::WordPrefix)]
+    );
+    assert_eq!(
+        ranked(&core, "hub"),
+        [hit("GitHub Desktop", Tier::WordPrefix)]
+    );
+    assert_eq!(ranked(&core, "2024"), [hit("report2024", Tier::WordPrefix)]);
+}

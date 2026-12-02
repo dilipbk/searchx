@@ -53,12 +53,15 @@ impl Core {
             .items
             .iter()
             .filter_map(|item| {
-                let name = item.name.to_lowercase();
+                let (name, word_starts) = normalise(&item.name);
                 let tier = if name == query {
                     Tier::ExactName
                 } else if name.starts_with(&query) {
                     Tier::NamePrefix
-                } else if name.split_whitespace().any(|word| word.starts_with(&query)) {
+                } else if word_starts
+                    .iter()
+                    .any(|&start| name[start..].starts_with(&query))
+                {
                     Tier::WordPrefix
                 } else {
                     return None;
@@ -70,4 +73,31 @@ impl Core {
         results.truncate(limit);
         results
     }
+}
+
+/// Lowercases a name and finds the byte offsets, in the lowercased text, where its words start.
+///
+/// A word starts at the first alphanumeric character of the name or after any
+/// other character, at a lower-to-upper camelCase hump, and where digits follow a letter.
+fn normalise(name: &str) -> (String, Vec<usize>) {
+    let mut text = String::with_capacity(name.len());
+    let mut word_starts = Vec::new();
+    let mut previous: Option<char> = None;
+    for c in name.chars() {
+        let starts_word = c.is_alphanumeric()
+            && match previous {
+                None => true,
+                Some(p) => {
+                    !p.is_alphanumeric()
+                        || (p.is_lowercase() && c.is_uppercase())
+                        || (p.is_alphabetic() && c.is_numeric())
+                }
+            };
+        if starts_word {
+            word_starts.push(text.len());
+        }
+        text.extend(c.to_lowercase());
+        previous = Some(c);
+    }
+    (text, word_starts)
 }
