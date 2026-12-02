@@ -185,3 +185,34 @@ fn indic_vowel_signs_are_part_of_the_letter_and_are_not_ignored() {
 
     assert_eq!(ranked(&core, "क"), [hit("कि", Tier::NamePrefix)]);
 }
+
+#[test]
+fn a_devanagari_query_finds_a_devanagari_name() {
+    let core = core_with_apps(&["नमस्ते", "Safari"]);
+
+    assert_eq!(ranked(&core, "नमस्ते"), [hit("नमस्ते", Tier::ExactName)]);
+    assert_eq!(ranked(&core, "नम"), [hit("नमस्ते", Tier::NamePrefix)]);
+}
+
+#[test]
+fn a_cjk_query_finds_a_cjk_name() {
+    let core = core_with_apps(&["微信", "Safari"]);
+
+    assert_eq!(ranked(&core, "微信"), [hit("微信", Tier::ExactName)]);
+    assert_eq!(ranked(&core, "微"), [hit("微信", Tier::NamePrefix)]);
+}
+
+#[test]
+fn full_width_latin_matches_ordinary_latin() {
+    let core = core_with_apps(&["file", "Safari"]);
+
+    assert_eq!(ranked(&core, "ｆｉｌｅ"), [hit("file", Tier::ExactName)]);
+}
+
+#[test]
+fn a_word_does_not_start_inside_a_devanagari_conjunct() {
+    // "क्षमा" joins KA and SSA with a virama; "षमा" is inside the word, not a word of its own.
+    let core = core_with_apps(&["क्षमा"]);
+
+    assert_eq!(ranked(&core, "षमा"), [hit("क्षमा", Tier::Substring)]);
+}

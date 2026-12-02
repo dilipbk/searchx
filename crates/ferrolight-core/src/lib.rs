@@ -3,6 +3,7 @@
 //! Terms such as Query, Item, Kind, Result and Tier are defined in `CONTEXT.md`
 //! at the repository root.
 
+use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
 /// The category an Item belongs to.
@@ -91,7 +92,8 @@ impl Core {
 /// Folding applies compatibility decomposition, drops Latin-style combining
 /// diacritics and lowercases, so case, accents and full-width forms are ignored.
 /// A word starts at the first alphanumeric character of the name or after any
-/// other character, at a lower-to-upper camelCase hump, and where digits follow a letter.
+/// other character (a script's own combining marks, such as a virama, stay inside the word),
+/// at a lower-to-upper camelCase hump, and where digits follow a letter.
 fn normalise(name: &str) -> (String, Vec<usize>) {
     let mut text = String::with_capacity(name.len());
     let mut word_starts = Vec::new();
@@ -104,7 +106,7 @@ fn normalise(name: &str) -> (String, Vec<usize>) {
             && match previous {
                 None => true,
                 Some(p) => {
-                    !p.is_alphanumeric()
+                    !(p.is_alphanumeric() || is_combining_mark(p))
                         || (p.is_lowercase() && c.is_uppercase())
                         || (p.is_alphabetic() && c.is_numeric())
                 }
