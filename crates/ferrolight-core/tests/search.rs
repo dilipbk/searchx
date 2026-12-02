@@ -226,3 +226,28 @@ fn query_words_in_any_order_are_a_word_prefix_match() {
         [hit("Visual Studio Code", Tier::WordPrefix)]
     );
 }
+
+#[test]
+fn query_words_in_any_order_that_are_only_inside_words_are_a_substring_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "ode udio"),
+        [hit("Visual Studio Code", Tier::Substring)]
+    );
+    // One Query word starts a word, the other is only inside one.
+    assert_eq!(
+        ranked(&core, "code isua"),
+        [hit("Visual Studio Code", Tier::Substring)]
+    );
+}
+
+#[test]
+fn a_whole_query_that_starts_the_name_is_a_name_prefix_even_with_several_words() {
+    let core = core_with_apps(&["Visual Studio Code"]);
+
+    assert_eq!(
+        ranked(&core, "visual studio"),
+        [hit("Visual Studio Code", Tier::NamePrefix)]
+    );
+}

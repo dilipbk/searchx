@@ -72,7 +72,10 @@ impl Core {
                     Tier::WordPrefix
                 } else if initials(&name, &word_starts).starts_with(&query) {
                     Tier::Initials
-                } else if name.contains(&query) {
+                } else if query
+                    .split_whitespace()
+                    .all(|query_word| name.contains(query_word))
+                {
                     Tier::Substring
                 } else if contains_in_order(&name, &query) {
                     Tier::Loose
