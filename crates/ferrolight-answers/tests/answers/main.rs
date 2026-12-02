@@ -9,5 +9,6 @@ mod display;
 mod incomplete;
 mod not_answered;
 mod percentages;
+mod safety;
 mod support;
 mod units;

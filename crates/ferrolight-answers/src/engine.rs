@@ -2,6 +2,8 @@
 //!
 //! Nothing outside this module knows fend exists.
 
+use std::time::Instant;
+
 /// Significant figures asked of the engine, more than an answer shows, so that
 /// the display rounds once from a precise value.
 const PRECISION: &str = "15 sf";
@@ -16,11 +18,22 @@ pub(crate) enum Part {
     Text(String),
 }
 
-/// Evaluates an expression already prepared by the rewrite step.
-pub(crate) fn evaluate(expression: &str) -> Option<Vec<Part>> {
+/// Tells the engine to stop once the deadline has passed.
+struct Deadline(Instant);
+
+impl fend_core::Interrupt for Deadline {
+    fn should_interrupt(&self) -> bool {
+        Instant::now() >= self.0
+    }
+}
+
+/// Evaluates an expression already prepared by the rewrite step, giving up with
+/// nothing once `deadline` has passed.
+pub(crate) fn evaluate(expression: &str, deadline: Instant) -> Option<Vec<Part>> {
     let mut context = fend_core::Context::new();
     let precise = format!("({expression}) to {PRECISION}");
-    let result = fend_core::evaluate(&precise, &mut context).ok()?;
+    let result =
+        fend_core::evaluate_with_interrupt(&precise, &mut context, &Deadline(deadline)).ok()?;
     let mut parts = Vec::new();
     for span in result.get_main_result_spans() {
         let text = span.string();
