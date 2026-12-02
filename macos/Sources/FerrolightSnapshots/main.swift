@@ -38,34 +38,12 @@ enum SnapshotError: Error, CustomStringConvertible {
     }
 }
 
-/// Draws `view` with SwiftUI's own renderer, at `scale`, without any window.
-@MainActor
-func renderWithImageRenderer(_ view: SearchView, appearance: NSAppearance.Name) throws
-    -> NSBitmapImageRep
-{
-    guard let nsAppearance = NSAppearance(named: appearance) else {
-        throw SnapshotError.render("no appearance named \(appearance.rawValue)")
-    }
-    let renderer = ImageRenderer(
-        content: view.environment(\.colorScheme, appearance == .darkAqua ? .dark : .light))
-    renderer.scale = scale
-    renderer.isOpaque = false
-    var image: CGImage?
-    nsAppearance.performAsCurrentDrawingAppearance {
-        image = renderer.cgImage
-    }
-    guard let image else { throw SnapshotError.render("ImageRenderer produced no image") }
-    let bitmap = NSBitmapImageRep(cgImage: image)
-    bitmap.size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-    try checkNotBlank(bitmap)
-    return bitmap
-}
-
 /// Draws `view` through AppKit, hosted in a window that is never shown, at `scale`.
+///
+/// Going through NSHostingView, as the app does, rather than SwiftUI's ImageRenderer
+/// means controls backed by AppKit, such as an editable text field, are drawn too.
 @MainActor
-func renderWithHostingView(_ view: SearchView, appearance: NSAppearance.Name) throws
-    -> NSBitmapImageRep
-{
+func render(_ view: SearchView, appearance: NSAppearance.Name) throws -> NSBitmapImageRep {
     guard let nsAppearance = NSAppearance(named: appearance) else {
         throw SnapshotError.render("no appearance named \(appearance.rawValue)")
     }
@@ -143,28 +121,21 @@ func run() throws {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
 
-    let renderers:
-        [(name: String, render: @MainActor (SearchView, NSAppearance.Name) throws -> NSBitmapImageRep)] = [
-            ("image-renderer", renderWithImageRenderer),
-            ("hosting-view", renderWithHostingView),
-        ]
     var failures = 0
-    for renderer in renderers {
-        for state in states {
-            for appearance in appearances {
-                let file = directory.appendingPathComponent(
-                    "\(renderer.name)-search-\(state.name)-\(appearance.name).png")
-                do {
-                    let bitmap = try renderer.render(state.view, appearance.appearance)
-                    guard let png = bitmap.representation(using: .png, properties: [:]) else {
-                        throw SnapshotError.render("could not encode PNG")
-                    }
-                    try png.write(to: file)
-                    print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
-                } catch {
-                    failures += 1
-                    print("FAILED \(file.lastPathComponent): \(error)")
+    for state in states {
+        for appearance in appearances {
+            let file = directory.appendingPathComponent(
+                "search-\(state.name)-\(appearance.name).png")
+            do {
+                let bitmap = try render(state.view, appearance: appearance.appearance)
+                guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                    throw SnapshotError.render("could not encode PNG")
                 }
+                try png.write(to: file)
+                print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
+            } catch {
+                failures += 1
+                print("FAILED \(file.lastPathComponent): \(error)")
             }
         }
     }
