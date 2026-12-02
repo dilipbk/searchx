@@ -424,3 +424,22 @@ fn a_core_with_many_items_ranks_the_same_way_as_a_small_one() {
         [hit("My Notes 7999", Tier::ExactName)]
     );
 }
+
+#[test]
+fn a_limit_larger_than_the_number_of_items_returns_every_match_in_ranked_order() {
+    let core = core_with_apps(&["Safari Technology Preview", "Safari"]);
+
+    let every: Vec<(String, Tier)> = core
+        .search("saf", usize::MAX)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect();
+
+    assert_eq!(
+        every,
+        [
+            hit("Safari", Tier::NamePrefix),
+            hit("Safari Technology Preview", Tier::NamePrefix),
+        ]
+    );
+}
