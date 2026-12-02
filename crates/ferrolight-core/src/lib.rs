@@ -21,6 +21,7 @@ pub struct Item {
 pub enum Tier {
     ExactName,
     NamePrefix,
+    WordPrefix,
 }
 
 /// One Result for a Query: the Item it points at and the Tier it matched with.
@@ -57,6 +58,8 @@ impl Core {
                     Tier::ExactName
                 } else if name.starts_with(&query) {
                     Tier::NamePrefix
+                } else if name.split_whitespace().any(|word| word.starts_with(&query)) {
+                    Tier::WordPrefix
                 } else {
                     return None;
                 };
