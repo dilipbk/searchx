@@ -255,8 +255,12 @@ impl Shared {
                 .store(reader.unreadable_folders.into_inner(), Ordering::Relaxed);
             self.non_unicode_names
                 .store(reader.non_unicode_names.into_inner(), Ordering::Relaxed);
+            compact_if_needed(&self.index);
+            if changed {
+                // After a whole reading, give back the room the index grew into.
+                write_index(&self.index).files.shrink_to_fit();
+            }
         }
-        compact_if_needed(&self.index);
     }
 
     /// Saves the index to the data directory now.

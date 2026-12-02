@@ -37,6 +37,8 @@ jobs:
         run: cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture
       - name: Every character
         run: cargo test --release -p ferrolight-core --test every_character -- --ignored
+      - name: Crawl measurement
+        run: cargo test --release -p ferrolight-core --test crawl -- --ignored --nocapture
 
   macos-app:
     name: macOS app
