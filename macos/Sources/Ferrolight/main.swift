@@ -17,7 +17,10 @@ func selfCheck() -> Int32 {
         return 1
     }
     let app = NSApplication.shared
-    guard app.setActivationPolicy(.accessory) else {
+    // Inside the bundle, LSUIElement already makes this an accessory app and the
+    // call reports false, so check the policy that results instead.
+    app.setActivationPolicy(.accessory)
+    guard app.activationPolicy() == .accessory else {
         print("self-check failed: could not become an accessory app")
         return 1
     }
