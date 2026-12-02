@@ -116,3 +116,12 @@ pub(crate) fn prefix_key_mask(len: usize) -> u64 {
         _ => u64::MAX,
     }
 }
+
+/// A 64-bit "which pairs of adjacent bytes occur" mask, hashed into buckets.
+/// A text that contains another holds all of its pairs.
+pub(crate) fn pair_mask(folded: &[u8]) -> u64 {
+    folded.windows(2).fold(0, |mask, pair| {
+        let pair = u32::from(pair[0]) << 8 | u32::from(pair[1]);
+        mask | 1 << (pair.wrapping_mul(0x9E37_79B1) >> 26)
+    })
+}
