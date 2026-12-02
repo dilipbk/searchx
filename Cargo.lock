@@ -43,6 +43,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrolight-ffi"
+version = "0.0.0"
+dependencies = [
+ "ferrolight-core",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

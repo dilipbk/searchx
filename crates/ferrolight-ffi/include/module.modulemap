@@ -1,0 +1,4 @@
+module FerrolightCore {
+    header "ferrolight.h"
+    export *
+}
