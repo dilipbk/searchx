@@ -1,0 +1,33 @@
+//! Ranking behaviour of the core, observed only through `Core::search`.
+
+use ferrolight_core::{Core, Item, Kind, Tier};
+
+fn core_with_apps(names: &[&str]) -> Core {
+    let mut core = Core::new();
+    for name in names {
+        core.add(Item {
+            kind: Kind::App,
+            name: (*name).to_string(),
+        });
+    }
+    core
+}
+
+/// The names and Tiers of the Results for a Query, in ranked order.
+fn ranked(core: &Core, query: &str) -> Vec<(String, Tier)> {
+    core.search(query, 50)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect()
+}
+
+fn hit(name: &str, tier: Tier) -> (String, Tier) {
+    (name.to_string(), tier)
+}
+
+#[test]
+fn a_query_equal_to_an_items_name_is_an_exact_name_match() {
+    let core = core_with_apps(&["Safari", "Notes"]);
+
+    assert_eq!(ranked(&core, "Safari"), [hit("Safari", Tier::ExactName)]);
+}
