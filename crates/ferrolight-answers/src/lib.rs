@@ -9,16 +9,22 @@ mod calculation;
 mod display;
 mod engine;
 mod gate;
+mod rates;
 mod rewrite;
 mod tokens;
 
 use jiff::ZonedDateTime;
+
+pub use crate::rates::ExchangeRates;
 
 /// What an Instant Answer may depend on besides the Query itself.
 #[derive(Debug, Clone)]
 pub struct Context {
     /// The current date and time, in the person's own time zone.
     pub now: ZonedDateTime,
+    /// The latest exchange rates, if any have been downloaded. Without them no
+    /// currency is converted.
+    pub exchange_rates: Option<ExchangeRates>,
 }
 
 /// A Result computed from the Query.
@@ -35,6 +41,5 @@ pub struct InstantAnswer {
 /// Returns the Instant Answer for a Query, or nothing when the Query is not a
 /// calculation, a conversion, a time-zone or a date question.
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
-    let _ = context;
-    calculation::answer(query)
+    calculation::answer(query, context.exchange_rates.as_ref())
 }

@@ -26,30 +26,46 @@ impl Token<'_> {
     }
 }
 
+/// Anything with a kind and a text: a token, or a piece the rewrite step owns.
+pub(crate) trait Lexeme {
+    fn kind(&self) -> Kind;
+    fn text(&self) -> &str;
+}
+
+impl Lexeme for Token<'_> {
+    fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    fn text(&self) -> &str {
+        self.text
+    }
+}
+
 /// Words that ask for a conversion to the unit or base that follows them.
 pub(crate) const CONVERSIONS: &[&str] = &["to", "in", "as"];
 
 /// The index of the word that asks for a conversion, outside any brackets and
 /// with something on each side, as `to` in `5 km to miles`.
-pub(crate) fn conversion(tokens: &[Token]) -> Option<usize> {
+pub(crate) fn conversion<L: Lexeme>(lexemes: &[L]) -> Option<usize> {
+    let solid = |lexeme: &L| lexeme.kind() != Kind::Space;
     let mut depth = 0usize;
     let mut seen_operand = false;
-    for (index, token) in tokens.iter().enumerate() {
-        if token.is_symbol('(') {
-            depth += 1;
-        } else if token.is_symbol(')') {
-            depth = depth.saturating_sub(1);
-        } else if depth == 0
-            && seen_operand
-            && token.kind == Kind::Word
-            && CONVERSIONS
-                .iter()
-                .any(|w| w.eq_ignore_ascii_case(token.text))
-            && tokens[index + 1..].iter().any(|t| t.kind != Kind::Space)
-        {
-            return Some(index);
+    for (index, lexeme) in lexemes.iter().enumerate() {
+        match (lexeme.kind(), lexeme.text()) {
+            (Kind::Symbol, "(") => depth += 1,
+            (Kind::Symbol, ")") => depth = depth.saturating_sub(1),
+            (Kind::Word, word)
+                if depth == 0
+                    && seen_operand
+                    && CONVERSIONS.iter().any(|w| w.eq_ignore_ascii_case(word))
+                    && lexemes[index + 1..].iter().any(solid) =>
+            {
+                return Some(index);
+            }
+            _ => {}
         }
-        seen_operand |= token.kind != Kind::Space;
+        seen_operand |= solid(lexeme);
     }
     None
 }

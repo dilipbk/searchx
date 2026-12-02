@@ -3,7 +3,8 @@
 //! person.
 
 use crate::gate::is_function;
-use crate::tokens::{self, Kind, Token};
+use crate::tokens::{self, Kind, Lexeme, Token};
+use crate::ExchangeRates;
 
 /// A token the rewrite step owns, so it can change and insert them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +21,36 @@ impl Piece {
         }
     }
 
+    fn word(text: &str) -> Piece {
+        Piece {
+            kind: Kind::Word,
+            text: text.to_string(),
+        }
+    }
+
+    fn space() -> Piece {
+        Piece {
+            kind: Kind::Space,
+            text: " ".to_string(),
+        }
+    }
+
     fn is(&self, symbol: &str) -> bool {
         self.kind == Kind::Symbol && self.text == symbol
+    }
+
+    fn is_word(&self, words: &[&str]) -> bool {
+        self.kind == Kind::Word && words.iter().any(|w| w.eq_ignore_ascii_case(&self.text))
+    }
+}
+
+impl Lexeme for Piece {
+    fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    fn text(&self) -> &str {
+        &self.text
     }
 }
 
@@ -32,8 +61,9 @@ pub(crate) struct Expression {
     pub(crate) base: Option<u32>,
 }
 
-/// The expression the engine should evaluate for these tokens.
-pub(crate) fn rewrite(tokens: &[Token]) -> Expression {
+/// The expression the engine should evaluate for these tokens. The exchange
+/// rates tell which words are currencies.
+pub(crate) fn rewrite(tokens: &[Token], rates: Option<&ExchangeRates>) -> Expression {
     let mut pieces: Vec<Piece> = tokens
         .iter()
         .map(|token| Piece {
@@ -46,6 +76,9 @@ pub(crate) fn rewrite(tokens: &[Token]) -> Expression {
     if let Some(index) = conversion {
         name_temperature_scales(&mut pieces, index);
     }
+    name_currency_symbols(&mut pieces);
+    name_currencies(&mut pieces);
+    read_pounds_as_money(&mut pieces, rates);
     bracket_powered_calls(&mut pieces);
     apply_added_percentages(&mut pieces);
     divide_other_percentages(&mut pieces);
@@ -56,6 +89,96 @@ pub(crate) fn rewrite(tokens: &[Token]) -> Expression {
         text = format!("({text}) to decimal");
     }
     Expression { text, base }
+}
+
+/// The ISO 4217 code for a currency symbol.
+fn currency_symbol(symbol: &str) -> Option<&'static str> {
+    Some(match symbol {
+        "€" => "EUR",
+        "$" => "USD",
+        "£" => "GBP",
+        "¥" => "JPY",
+        "₹" => "INR",
+        _ => return None,
+    })
+}
+
+/// `€50` and `50€` become `50 EUR`. The engine would read `€50` as one unknown
+/// name.
+fn name_currency_symbols(pieces: &mut Vec<Piece>) {
+    let mut index = 0;
+    while index < pieces.len() {
+        let code = match pieces[index].kind {
+            Kind::Symbol => currency_symbol(&pieces[index].text),
+            _ => None,
+        };
+        if let Some(code) = code {
+            let number_after = pieces
+                .get(index + 1)
+                .is_some_and(|p| p.kind == Kind::Number);
+            let number_before = index > 0 && pieces[index - 1].kind == Kind::Number;
+            if number_after {
+                // €50: the number moves in front, then the code.
+                pieces.remove(index);
+                pieces.splice(index + 1..index + 1, [Piece::space(), Piece::word(code)]);
+                index += 2;
+            } else if number_before {
+                // 50€
+                pieces.splice(index..=index, [Piece::space(), Piece::word(code)]);
+                index += 1;
+            }
+        }
+        index += 1;
+    }
+}
+
+/// The ISO 4217 code for a currency name the engine does not know itself (it
+/// knows dollars and euros).
+fn currency_name(word: &str) -> Option<&'static str> {
+    Some(match word.to_ascii_lowercase().as_str() {
+        "yen" => "JPY",
+        "yuan" | "renminbi" => "CNY",
+        _ => return None,
+    })
+}
+
+/// `100 dollars in yen` becomes `100 dollars in JPY`.
+fn name_currencies(pieces: &mut [Piece]) {
+    for piece in pieces.iter_mut().filter(|piece| piece.kind == Kind::Word) {
+        if let Some(code) = currency_name(&piece.text) {
+            piece.text = code.to_string();
+        }
+    }
+}
+
+/// Names of the pound sterling that are also, or only, a mass.
+const POUNDS: &[&str] = &["pound", "pounds", "sterling"];
+
+/// Currency names the engine knows itself.
+const MONEY_WORDS: &[&str] = &["dollar", "dollars", "euro", "euros"];
+
+/// "Pound" is a mass (`5 pounds to kg`) unless the other side of the conversion
+/// is a currency: `100 pounds to usd` and `10 usd in pounds` mean sterling.
+/// `lb` is only ever a mass.
+fn read_pounds_as_money(pieces: &mut [Piece], rates: Option<&ExchangeRates>) {
+    let Some(conversion) = tokens::conversion(pieces) else {
+        return;
+    };
+    let (Some(source), Some(target)) = (
+        previous_solid(pieces, conversion),
+        next_solid(pieces, conversion + 1),
+    ) else {
+        return;
+    };
+    let is_money = |piece: &Piece| {
+        piece.is_word(MONEY_WORDS)
+            || (piece.kind == Kind::Word && rates.is_some_and(|rates| rates.has(&piece.text)))
+    };
+    if pieces[source].is_word(POUNDS) && is_money(&pieces[target]) {
+        pieces[source].text = "GBP".to_string();
+    } else if is_money(&pieces[source]) && pieces[target].is_word(POUNDS) {
+        pieces[target].text = "GBP".to_string();
+    }
 }
 
 /// True for a number written with a base prefix, such as `0xff` or `0b1010`.

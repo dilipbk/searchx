@@ -9,10 +9,11 @@ pub fn at(moment: &str) -> ZonedDateTime {
     moment.parse().expect("a valid zoned date-time")
 }
 
-/// Wednesday 2 December 2026, 10:00 in Kathmandu.
+/// Wednesday 2 December 2026, 10:00 in Kathmandu, with no exchange rates.
 pub fn context() -> Context {
     Context {
         now: at("2026-12-02T10:00:00+05:45[Asia/Kathmandu]"),
+        exchange_rates: None,
     }
 }
 

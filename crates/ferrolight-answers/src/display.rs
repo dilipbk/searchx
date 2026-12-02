@@ -11,10 +11,20 @@ pub(crate) struct Written {
     pub(crate) copied: String,
 }
 
-/// Writes what an expression came to: each number by the rule below, and the
-/// text around it, such as a unit, as the engine wrote it. A number in another
-/// base is written as the engine gave its digits, after the base's prefix.
-pub(crate) fn value(parts: &[Part], base: Option<u32>) -> Option<Written> {
+/// How the numbers in an answer are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Style {
+    /// At most ten significant digits.
+    Decimal,
+    /// The engine's digits in another base, after the base's prefix.
+    Base(u32),
+    /// An amount of money, to the cent.
+    Money,
+}
+
+/// Writes what an expression came to: each number in the given style, and the
+/// text around it, such as a unit, as the engine wrote it.
+pub(crate) fn value(parts: &[Part], style: Style) -> Option<Written> {
     let mut written = Written {
         shown: String::new(),
         copied: String::new(),
@@ -22,9 +32,10 @@ pub(crate) fn value(parts: &[Part], base: Option<u32>) -> Option<Written> {
     for part in parts {
         match part {
             Part::Number(number) => {
-                let number = match base {
-                    None => decimal(number)?,
-                    Some(base) => in_base(number, base),
+                let number = match style {
+                    Style::Decimal => decimal(number)?,
+                    Style::Base(base) => in_base(number, base),
+                    Style::Money => money(number)?,
                 };
                 written.shown.push_str(&number.shown);
                 written.copied.push_str(&number.copied);
@@ -56,6 +67,46 @@ fn in_base(digits: &str, base: u32) -> Written {
         shown: text.clone(),
         copied: text,
     }
+}
+
+/// Writes an amount of money rounded to two decimal places, keeping both
+/// (`80.00`), since rates are not more precise than that. An amount too small to
+/// show in cents keeps the decimal rule instead.
+fn money(text: &str) -> Option<Written> {
+    let (negative, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (integer, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    if integer.is_empty() || !(integer.bytes().chain(fraction.bytes())).all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let mut cents: Vec<u8> = integer
+        .bytes()
+        .chain(fraction.bytes().chain(std::iter::repeat(b'0')).take(2))
+        .collect();
+    if cents.iter().all(|&digit| digit == b'0') {
+        return decimal(text);
+    }
+    if fraction
+        .as_bytes()
+        .get(2)
+        .is_some_and(|&digit| digit >= b'5')
+        && carry(&mut cents)
+    {
+        // All nines: `carry` left 1 and zeros, one digit short.
+        cents.push(b'0');
+    }
+    let cents = String::from_utf8(cents).ok()?;
+    let (whole, hundredths) = cents.split_at(cents.len() - 2);
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let sign = if negative { "-" } else { "" };
+    Some(Written {
+        shown: format!("{sign}{}.{hundredths}", grouped(whole)),
+        copied: format!("{sign}{whole}.{hundredths}"),
+    })
 }
 
 /// Writes a plain decimal such as `-1234.5678`, rounded to at most ten

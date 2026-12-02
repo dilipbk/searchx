@@ -2,7 +2,11 @@
 //!
 //! Nothing outside this module knows fend exists.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
+
+use crate::ExchangeRates;
 
 /// Significant figures asked of the engine, more than an answer shows, so that
 /// the display rounds once from a precise value.
@@ -27,10 +31,48 @@ impl fend_core::Interrupt for Deadline {
     }
 }
 
+/// Hands the engine the supplied exchange rates, and notes that it asked.
+struct Rates {
+    table: ExchangeRates,
+    asked: Arc<AtomicBool>,
+}
+
+impl fend_core::ExchangeRateFnV2 for Rates {
+    fn relative_to_base_currency(
+        &self,
+        currency: &str,
+        _options: &fend_core::ExchangeRateFnV2Options,
+    ) -> Result<f64, Box<dyn std::error::Error + Send + Sync + 'static>> {
+        self.asked.store(true, Ordering::Relaxed);
+        self.table
+            .rate(currency)
+            .ok_or_else(|| format!("no exchange rate for {currency}").into())
+    }
+}
+
+/// What an expression came to.
+pub(crate) struct Evaluation {
+    pub(crate) parts: Vec<Part>,
+    /// True when the engine needed an exchange rate.
+    pub(crate) used_exchange_rates: bool,
+}
+
 /// Evaluates an expression already prepared by the rewrite step, giving up with
-/// nothing once `deadline` has passed.
-pub(crate) fn evaluate(expression: &str, deadline: Instant) -> Option<Vec<Part>> {
+/// nothing once `deadline` has passed. Currencies are converted only with the
+/// rates given.
+pub(crate) fn evaluate(
+    expression: &str,
+    rates: Option<&ExchangeRates>,
+    deadline: Instant,
+) -> Option<Evaluation> {
     let mut context = fend_core::Context::new();
+    let asked = Arc::new(AtomicBool::new(false));
+    if let Some(table) = rates {
+        context.set_exchange_rate_handler_v2(Rates {
+            table: table.clone(),
+            asked: Arc::clone(&asked),
+        });
+    }
     let precise = format!("({expression}) to {PRECISION}");
     let result =
         fend_core::evaluate_with_interrupt(&precise, &mut context, &Deadline(deadline)).ok()?;
@@ -47,8 +89,11 @@ pub(crate) fn evaluate(expression: &str, deadline: Instant) -> Option<Vec<Part>>
             _ => return None,
         }
     }
-    parts
-        .iter()
-        .any(|part| matches!(part, Part::Number(_)))
-        .then_some(parts)
+    if !parts.iter().any(|part| matches!(part, Part::Number(_))) {
+        return None;
+    }
+    Some(Evaluation {
+        parts,
+        used_exchange_rates: asked.load(Ordering::Relaxed),
+    })
 }
