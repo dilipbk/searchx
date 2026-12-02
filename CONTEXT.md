@@ -1,4 +1,4 @@
-# searchx
+# Ferrolight
 
 A keyboard-first launcher for macOS, Windows and Linux that finds the exact app, file or answer a person wants as they type. This glossary fixes the words used for what a person types, what they are shown, and what the product remembers.
 
@@ -7,11 +7,11 @@ A keyboard-first launcher for macOS, Windows and Linux that finds the exact app,
 ### Asking and being shown
 
 **Query**:
-The text a person has typed into searchx at a given moment.
+The text a person has typed into Ferrolight at a given moment.
 _Avoid_: Search, input, prompt, search term
 
 **Item**:
-A thing searchx can find and act on, such as an app, a file, a folder, a settings page or a clipboard entry.
+A thing Ferrolight can find and act on, such as an app, a file, a folder, a settings page or a clipboard entry.
 _Avoid_: Entry, object, hit
 
 **Kind**:

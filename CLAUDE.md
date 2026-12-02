@@ -1,4 +1,6 @@
-# searchx
+# Ferrolight
+
+The product is called Ferrolight. The repository is still named `dilipbk/searchx`.
 
 A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the index, ranking, memory and answers; each operating system has its own native interface over it. Platform order: macOS, then Windows, then Linux.
 
@@ -19,4 +21,6 @@ A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the 
 - Speed is a merge gate: the search core must answer a Query over one million file names in under 10 ms.
 - Design-session documents (glossary, backlog, ADRs) are committed straight to `main`.
 - Dual-licensed MIT OR Apache-2.0. No GPL or AGPL dependencies: check a dependency's licence before adding it.
+- Instant Answers are built on `fend-core` behind one internal boundary, with our own rewrite step in front for what it gets wrong or lacks ("120 + 15%", natural-language phrases).
+- This design covers v1 only. Each Next feature (file preview, AI Answers, the Windows interface) gets its own design session right before it is built.
 - No telemetry and no account. The only network request allowed in v1 is the daily download of public exchange rates.
