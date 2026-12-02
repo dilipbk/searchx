@@ -103,7 +103,9 @@ public struct SearchView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, Self.listPadding)
             }
-            .scrollIndicators(model.results.count > Self.visibleRows ? .automatic : .never)
+            // Hidden even with more rows than fit: a scroller would take a gutter
+            // from every row when a mouse is attached; the arrows scroll the list.
+            .scrollIndicators(.never)
             .frame(height: Self.listHeight(resultCount: model.results.count))
             .onChange(of: model.selectedIndex) { _, selected in
                 if let selected { proxy.scrollTo(selected) }
@@ -135,7 +137,7 @@ private struct ResultRowView: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(
-                    Capsule().fill(isSelected ? Color.white.opacity(0.2) : Color.primary.opacity(0.07))
+                    Capsule().fill(isSelected ? Color.white.opacity(0.2) : Color.primary.opacity(0.09))
                 )
                 .layoutPriority(1)
         }
@@ -167,7 +169,14 @@ struct QueryField: NSViewRepresentable {
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 24, weight: .regular)
         field.textColor = .labelColor
-        field.placeholderString = "Search apps"
+        // A plain placeholderString draws almost as dark as typed text offscreen and
+        // on some systems; a fainter colour keeps it from reading as a Query.
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Search apps",
+            attributes: [
+                .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 24, weight: .regular),
+            ])
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.cell?.wraps = false
