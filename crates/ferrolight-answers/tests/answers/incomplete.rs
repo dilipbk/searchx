@@ -23,6 +23,8 @@ fn answers_the_complete_part_before_a_half_typed_conversion_or_function() {
     assert_eq!(shown("100 + 10% +").as_deref(), Some("110"));
     assert_eq!(shown("2 * 3 to").as_deref(), Some("6"));
     assert_eq!(shown("2 * 3 + sqrt").as_deref(), Some("6"));
+    // An x typed after a number, before the number it multiplies by.
+    assert_eq!(shown("12 * 3 x").as_deref(), Some("36"));
 }
 
 #[test]

@@ -101,7 +101,12 @@ fn waits_for_more(token: &Token) -> bool {
             token.text,
             "+" | "-" | "−" | "*" | "×" | "/" | "÷" | "^" | "(" | "," | "="
         ),
-        Kind::Word => gate::is_function(token.text) || gate::is_word_operator(token.text),
+        // A trailing `x` is a times still waiting for the number after it.
+        Kind::Word => {
+            gate::is_function(token.text)
+                || gate::is_word_operator(token.text)
+                || matches!(token.text, "x" | "X")
+        }
         Kind::Number => false,
     }
 }

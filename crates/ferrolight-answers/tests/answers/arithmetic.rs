@@ -39,6 +39,17 @@ fn applies_each_operator() {
 }
 
 #[test]
+fn reads_x_between_numbers_as_times() {
+    assert_shown(&[
+        ("3 x 4", "12"),
+        ("3x4", "12"),
+        ("3 × 4", "12"),
+        ("2.5 x 4", "10"),
+        ("2 x 3 x 4", "24"),
+    ]);
+}
+
+#[test]
 fn follows_precedence_and_parentheses() {
     assert_shown(&[
         ("2 + 3 * 4", "14"),

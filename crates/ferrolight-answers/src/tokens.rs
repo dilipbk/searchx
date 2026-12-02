@@ -91,6 +91,8 @@ pub(crate) fn tokens(query: &str) -> Vec<Token<'_>> {
             || (first == '.' && rest[1..].starts_with(|c: char| c.is_ascii_digit()))
         {
             (Kind::Number, number_length(rest))
+        } else if is_times(&out, rest) {
+            (Kind::Symbol, 1)
         } else if starts_word(first) {
             (Kind::Word, word_length(rest))
         } else if first.is_whitespace() {
@@ -103,6 +105,23 @@ pub(crate) fn tokens(query: &str) -> Vec<Token<'_>> {
         rest = after;
     }
     out
+}
+
+/// True when `rest` starts with an `x` that stands for times: between numbers or
+/// brackets, as in `3 x 4` or `3x4`. Anywhere else `x` is a letter.
+fn is_times(before: &[Token], rest: &str) -> bool {
+    let Some(after) = rest.strip_prefix(['x', 'X']) else {
+        return false;
+    };
+    let follows_operand = before
+        .iter()
+        .rev()
+        .find(|token| token.kind != Kind::Space)
+        .is_some_and(|token| token.kind == Kind::Number || token.is_symbol(')'));
+    let after = after.trim_start();
+    let operand_follows = after.starts_with(|c: char| c.is_ascii_digit() || c == '(')
+        || (after.starts_with('.') && after[1..].starts_with(|c: char| c.is_ascii_digit()));
+    follows_operand && operand_follows
 }
 
 fn starts_word(c: char) -> bool {

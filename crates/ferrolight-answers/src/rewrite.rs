@@ -76,6 +76,7 @@ pub(crate) fn rewrite(tokens: &[Token], rates: Option<&ExchangeRates>) -> Expres
     if let Some(index) = conversion {
         name_temperature_scales(&mut pieces, index);
     }
+    write_times_signs(&mut pieces);
     name_data_sizes(&mut pieces);
     name_currency_symbols(&mut pieces);
     name_currencies(&mut pieces);
@@ -91,6 +92,15 @@ pub(crate) fn rewrite(tokens: &[Token], rates: Option<&ExchangeRates>) -> Expres
         text = format!("({text}) to decimal");
     }
     Expression { text, base }
+}
+
+/// `3 x 4` becomes `3 * 4`; the lexer has already told this `x` from a letter.
+fn write_times_signs(pieces: &mut [Piece]) {
+    for piece in pieces.iter_mut() {
+        if piece.is("x") || piece.is("X") {
+            piece.text = "*".to_string();
+        }
+    }
 }
 
 /// The engine's name for a data size or rate typed all in lower case. The engine

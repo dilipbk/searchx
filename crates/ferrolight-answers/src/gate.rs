@@ -9,7 +9,8 @@
 use crate::tokens::{self, Kind, Token};
 
 /// Symbols that combine the operands on either side of them.
-const BINARY_OPERATORS: &[char] = &['+', '-', '−', '*', '×', '/', '÷', '^', '%'];
+/// `x` is one only between numbers, where the lexer makes it a symbol.
+const BINARY_OPERATORS: &[char] = &['+', '-', '−', '*', '×', 'x', 'X', '/', '÷', '^', '%'];
 
 /// Functions the engine knows, by the names a person types.
 pub(crate) const FUNCTIONS: &[&str] = &[
