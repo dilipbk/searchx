@@ -2,6 +2,12 @@
 
 searchx has a separate, native interface on each operating system (macOS first, then Windows, Linux later), all driving one Rust core that holds the index, ranking, memory and answers. We chose this because the interface is the thin part of the product and the part where each operating system differs most, so a native one gives the best feel and the most direct access to the floating window, hotkey, clipboard and preview, while everything expensive to get right is written once in Rust.
 
+## Per operating system
+
+- **macOS:** Swift, with an AppKit floating panel and SwiftUI for its contents. Supports macOS 14 and later, on Apple silicon and Intel.
+- **Windows:** WinUI 3 with C#, compiled ahead of time, as Microsoft's own Command Palette and Run dialog are.
+- **Linux:** decided when Linux work starts.
+
 ## Considered Options
 
 - **Tauri 2** (one web interface in the system webview): rejected by the project owner. It was the easiest for the agent to test, and brings file preview nearly for free, at the cost of memory and a non-native feel.

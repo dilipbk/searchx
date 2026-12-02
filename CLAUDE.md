@@ -7,12 +7,14 @@ A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the 
 - `CONTEXT.md`: the glossary. Use these terms exactly, in code, tests, commits and conversation.
 - `docs/FEATURES.md`: every feature, grouped into v1, Next and Later.
 - `docs/adr/`: decisions that are hard to reverse, and why they were made.
-- `docs/research/`: the research report behind the design, with its source notes.
+- `docs/research/`: the research report behind the design, with its source notes. `docs/research/notes/bench/` is a standalone calculator-engine benchmark, not part of the product.
 
 ## Working process
 
 - Code is built test-first on a branch. Nothing is opened for review until GitHub Actions is green on macOS, Windows and Linux.
 - The agent verifies its own work with automated tests before asking for review. The project owner reviews and merges pull requests.
+- The agent cannot run the macOS or Windows interface. Every interface change is checked on GitHub Actions by building it, running its tests and rendering a screenshot of each screen state, which the agent opens and inspects before asking for review.
+- The core decides and each interface only senses and acts (ADR 0004): an interface never ranks, filters or remembers anything itself.
 - Each piece of v1 is a GitHub Issue on `dilipbk/searchx`, closed by its pull request.
 - Speed is a merge gate: the search core must answer a Query over one million file names in under 10 ms.
 - Design-session documents (glossary, backlog, ADRs) are committed straight to `main`.

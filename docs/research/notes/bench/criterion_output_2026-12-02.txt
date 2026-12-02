@@ -1,0 +1,272 @@
+    Finished `bench` profile [optimized] target(s) in 0.08s
+     Running benches/eval.rs (target/release/deps/eval-66b5990473d427c9)
+Gnuplot not found, using plotters backend
+Benchmarking startup/fend_core
+Benchmarking startup/fend_core: Warming up for 2.0000 s
+Benchmarking startup/fend_core: Collecting 20 samples in estimated 5.0000 s (345M iterations)
+Benchmarking startup/fend_core: Analyzing
+startup/fend_core       time:   [14.141 ns 14.612 ns 15.093 ns]
+                        change: [+5.5602% +8.8141% +13.490%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+Benchmarking startup/fend_core_first_eval
+Benchmarking startup/fend_core_first_eval: Warming up for 2.0000 s
+Benchmarking startup/fend_core_first_eval: Collecting 20 samples in estimated 5.0177 s (48k iterations)
+Benchmarking startup/fend_core_first_eval: Analyzing
+startup/fend_core_first_eval
+                        time:   [98.341 µs 99.275 µs 100.59 µs]
+                        change: [-0.6422% +0.2605% +1.2865%] (p = 0.64 > 0.05)
+                        No change in performance detected.
+Found 2 outliers among 20 measurements (10.00%)
+  2 (10.00%) high severe
+Benchmarking startup/numbat_prelude
+Benchmarking startup/numbat_prelude: Warming up for 2.0000 s
+
+Warning: Unable to complete 20 samples in 5.0s. You may wish to increase target time to 6.9s, enable flat sampling, or reduce sample count to 10.
+Benchmarking startup/numbat_prelude: Collecting 20 samples in estimated 6.8979 s (210 iterations)
+Benchmarking startup/numbat_prelude: Analyzing
+startup/numbat_prelude  time:   [31.908 ms 32.561 ms 33.389 ms]
+                        change: [+10.029% +12.138% +14.894%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+Benchmarking startup/rink_core
+Benchmarking startup/rink_core: Warming up for 2.0000 s
+
+Warning: Unable to complete 20 samples in 5.0s. You may wish to increase target time to 5.3s, enable flat sampling, or reduce sample count to 10.
+Benchmarking startup/rink_core: Collecting 20 samples in estimated 5.2733 s (210 iterations)
+Benchmarking startup/rink_core: Analyzing
+startup/rink_core       time:   [22.805 ms 22.925 ms 23.052 ms]
+                        change: [-15.321% -13.316% -11.302%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 2 outliers among 20 measurements (10.00%)
+  1 (5.00%) low mild
+  1 (5.00%) high severe
+
+Benchmarking eval/arith/fend_core
+Benchmarking eval/arith/fend_core: Warming up for 2.0000 s
+Benchmarking eval/arith/fend_core: Collecting 100 samples in estimated 5.1484 s (121k iterations)
+Benchmarking eval/arith/fend_core: Analyzing
+eval/arith/fend_core    time:   [40.603 µs 40.773 µs 40.957 µs]
+                        change: [-2.5833% -1.5220% -0.2341%] (p = 0.01 < 0.05)
+                        Change within noise threshold.
+Found 7 outliers among 100 measurements (7.00%)
+  2 (2.00%) high mild
+  5 (5.00%) high severe
+Benchmarking eval/arith/numbat
+Benchmarking eval/arith/numbat: Warming up for 2.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 5.8s, enable flat sampling, or reduce sample count to 60.
+Benchmarking eval/arith/numbat: Collecting 100 samples in estimated 5.7661 s (5050 iterations)
+Benchmarking eval/arith/numbat: Analyzing
+eval/arith/numbat       time:   [1.5069 ms 1.5757 ms 1.6441 ms]
+                        change: [+5.0412% +8.2135% +11.614%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 10 outliers among 100 measurements (10.00%)
+  8 (8.00%) high mild
+  2 (2.00%) high severe
+Benchmarking eval/arith/numbat_clone_ctx
+Benchmarking eval/arith/numbat_clone_ctx: Warming up for 2.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 8.0s, enable flat sampling, or reduce sample count to 50.
+Benchmarking eval/arith/numbat_clone_ctx: Collecting 100 samples in estimated 7.9595 s (5050 iterations)
+Benchmarking eval/arith/numbat_clone_ctx: Analyzing
+eval/arith/numbat_clone_ctx
+                        time:   [1.5746 ms 1.6118 ms 1.6596 ms]
+                        change: [-6.3378% -3.0791% +0.0863%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking eval/arith/rink_core
+Benchmarking eval/arith/rink_core: Warming up for 2.0000 s
+Benchmarking eval/arith/rink_core: Collecting 100 samples in estimated 5.0167 s (444k iterations)
+Benchmarking eval/arith/rink_core: Analyzing
+eval/arith/rink_core    time:   [11.222 µs 11.326 µs 11.464 µs]
+                        change: [-6.6812% -4.7377% -2.9320%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 20 outliers among 100 measurements (20.00%)
+  13 (13.00%) low mild
+  3 (3.00%) high mild
+  4 (4.00%) high severe
+
+Benchmarking eval/unit_conv/fend_core
+Benchmarking eval/unit_conv/fend_core: Warming up for 2.0000 s
+Benchmarking eval/unit_conv/fend_core: Collecting 100 samples in estimated 5.2090 s (50k iterations)
+Benchmarking eval/unit_conv/fend_core: Analyzing
+eval/unit_conv/fend_core
+                        time:   [105.16 µs 106.89 µs 108.70 µs]
+                        change: [+1.3331% +3.0615% +4.8371%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  5 (5.00%) high mild
+  1 (1.00%) high severe
+Benchmarking eval/unit_conv/numbat
+Benchmarking eval/unit_conv/numbat: Warming up for 2.0000 s
+Benchmarking eval/unit_conv/numbat: Collecting 100 samples in estimated 7.3219 s (10k iterations)
+Benchmarking eval/unit_conv/numbat: Analyzing
+eval/unit_conv/numbat   time:   [1.1114 ms 1.1903 ms 1.2552 ms]
+                        change: [-4.9008% +1.6863% +7.8322%] (p = 0.61 > 0.05)
+                        No change in performance detected.
+Benchmarking eval/unit_conv/numbat_clone_ctx
+Benchmarking eval/unit_conv/numbat_clone_ctx: Warming up for 2.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 7.2s, enable flat sampling, or reduce sample count to 50.
+Benchmarking eval/unit_conv/numbat_clone_ctx: Collecting 100 samples in estimated 7.1523 s (5050 iterations)
+Benchmarking eval/unit_conv/numbat_clone_ctx: Analyzing
+eval/unit_conv/numbat_clone_ctx
+                        time:   [1.5618 ms 1.6449 ms 1.7288 ms]
+                        change: [-2.0863% +0.6995% +3.5414%] (p = 0.62 > 0.05)
+                        No change in performance detected.
+Found 19 outliers among 100 measurements (19.00%)
+  5 (5.00%) high mild
+  14 (14.00%) high severe
+Benchmarking eval/unit_conv/rink_core
+Benchmarking eval/unit_conv/rink_core: Warming up for 2.0000 s
+Benchmarking eval/unit_conv/rink_core: Collecting 100 samples in estimated 5.1033 s (157k iterations)
+Benchmarking eval/unit_conv/rink_core: Analyzing
+eval/unit_conv/rink_core
+                        time:   [31.851 µs 32.007 µs 32.169 µs]
+                        change: [-6.4278% -4.5825% -3.0058%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 12 outliers among 100 measurements (12.00%)
+  10 (10.00%) low mild
+  2 (2.00%) high mild
+
+Benchmarking eval/compound_units/fend_core
+Benchmarking eval/compound_units/fend_core: Warming up for 2.0000 s
+Benchmarking eval/compound_units/fend_core: Collecting 100 samples in estimated 5.7584 s (35k iterations)
+Benchmarking eval/compound_units/fend_core: Analyzing
+eval/compound_units/fend_core
+                        time:   [157.67 µs 159.19 µs 161.35 µs]
+                        change: [-1.0172% +0.7367% +2.6468%] (p = 0.44 > 0.05)
+                        No change in performance detected.
+Found 14 outliers among 100 measurements (14.00%)
+  4 (4.00%) high mild
+  10 (10.00%) high severe
+Benchmarking eval/compound_units/numbat
+Benchmarking eval/compound_units/numbat: Warming up for 2.0000 s
+Benchmarking eval/compound_units/numbat: Collecting 100 samples in estimated 8.2777 s (10k iterations)
+Benchmarking eval/compound_units/numbat: Analyzing
+eval/compound_units/numbat
+                        time:   [1.1137 ms 1.2221 ms 1.3274 ms]
+                        change: [-26.938% -22.466% -17.637%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 9 outliers among 100 measurements (9.00%)
+  9 (9.00%) high severe
+Benchmarking eval/compound_units/numbat_clone_ctx
+Benchmarking eval/compound_units/numbat_clone_ctx: Warming up for 2.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 6.4s, enable flat sampling, or reduce sample count to 60.
+Benchmarking eval/compound_units/numbat_clone_ctx: Collecting 100 samples in estimated 6.4141 s (5050 iterations)
+Benchmarking eval/compound_units/numbat_clone_ctx: Analyzing
+eval/compound_units/numbat_clone_ctx
+                        time:   [1.7543 ms 1.8343 ms 1.9234 ms]
+                        change: [-21.398% -16.848% -12.603%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking eval/compound_units/rink_core
+Benchmarking eval/compound_units/rink_core: Warming up for 2.0000 s
+Benchmarking eval/compound_units/rink_core: Collecting 100 samples in estimated 5.0428 s (197k iterations)
+Benchmarking eval/compound_units/rink_core: Analyzing
+eval/compound_units/rink_core
+                        time:   [24.228 µs 24.761 µs 25.444 µs]
+                        change: [+1.6182% +3.9977% +6.6470%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 10 outliers among 100 measurements (10.00%)
+  2 (2.00%) high mild
+  8 (8.00%) high severe
+
+Benchmarking eval/functions/fend_core
+Benchmarking eval/functions/fend_core: Warming up for 2.0000 s
+Benchmarking eval/functions/fend_core: Collecting 100 samples in estimated 5.0475 s (45k iterations)
+Benchmarking eval/functions/fend_core: Analyzing
+eval/functions/fend_core
+                        time:   [108.19 µs 108.45 µs 108.74 µs]
+                        change: [-0.1179% +2.6553% +5.8688%] (p = 0.13 > 0.05)
+                        No change in performance detected.
+Found 15 outliers among 100 measurements (15.00%)
+  5 (5.00%) low mild
+  3 (3.00%) high mild
+  7 (7.00%) high severe
+Benchmarking eval/functions/numbat
+Benchmarking eval/functions/numbat: Warming up for 2.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 5.8s, enable flat sampling, or reduce sample count to 60.
+Benchmarking eval/functions/numbat: Collecting 100 samples in estimated 5.8034 s (5050 iterations)
+Benchmarking eval/functions/numbat: Analyzing
+eval/functions/numbat   time:   [1.7233 ms 1.8481 ms 1.9793 ms]
+                        change: [+17.464% +24.091% +31.564%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 10 outliers among 100 measurements (10.00%)
+  7 (7.00%) high mild
+  3 (3.00%) high severe
+Benchmarking eval/functions/numbat_clone_ctx
+Benchmarking eval/functions/numbat_clone_ctx: Warming up for 2.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 8.0s, enable flat sampling, or reduce sample count to 50.
+Benchmarking eval/functions/numbat_clone_ctx: Collecting 100 samples in estimated 8.0237 s (5050 iterations)
+Benchmarking eval/functions/numbat_clone_ctx: Analyzing
+eval/functions/numbat_clone_ctx
+                        time:   [1.7260 ms 1.8097 ms 1.8874 ms]
+                        change: [+8.0440% +13.639% +19.582%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 15 outliers among 100 measurements (15.00%)
+  15 (15.00%) high severe
+Benchmarking eval/functions/rink_core
+Benchmarking eval/functions/rink_core: Warming up for 2.0000 s
+Benchmarking eval/functions/rink_core: Collecting 100 samples in estimated 5.0789 s (197k iterations)
+Benchmarking eval/functions/rink_core: Analyzing
+eval/functions/rink_core
+                        time:   [26.061 µs 26.540 µs 27.138 µs]
+                        change: [+1.5746% +2.4646% +3.5460%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 15 outliers among 100 measurements (15.00%)
+  4 (4.00%) high mild
+  11 (11.00%) high severe
+
+Benchmarking eval/non_math_reject/fend_core
+Benchmarking eval/non_math_reject/fend_core: Warming up for 2.0000 s
+Benchmarking eval/non_math_reject/fend_core: Collecting 100 samples in estimated 5.0783 s (116k iterations)
+Benchmarking eval/non_math_reject/fend_core: Analyzing
+eval/non_math_reject/fend_core
+                        time:   [42.366 µs 43.185 µs 44.131 µs]
+                        change: [+6.0764% +8.5743% +11.645%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) high mild
+  4 (4.00%) high severe
+Benchmarking eval/non_math_reject/numbat
+Benchmarking eval/non_math_reject/numbat: Warming up for 2.0000 s
+Benchmarking eval/non_math_reject/numbat: Collecting 100 samples in estimated 8.0383 s (10k iterations)
+Benchmarking eval/non_math_reject/numbat: Analyzing
+eval/non_math_reject/numbat
+                        time:   [689.81 µs 745.36 µs 806.42 µs]
+                        change: [+9.3825% +13.034% +17.777%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 14 outliers among 100 measurements (14.00%)
+  3 (3.00%) high mild
+  11 (11.00%) high severe
+Benchmarking eval/non_math_reject/numbat_clone_ctx
+Benchmarking eval/non_math_reject/numbat_clone_ctx: Warming up for 2.0000 s
+Benchmarking eval/non_math_reject/numbat_clone_ctx: Collecting 100 samples in estimated 5.1560 s (2600 iterations)
+Benchmarking eval/non_math_reject/numbat_clone_ctx: Analyzing
+eval/non_math_reject/numbat_clone_ctx
+                        time:   [1.4411 ms 1.5007 ms 1.5642 ms]
+                        change: [+15.821% +20.202% +25.075%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high mild
+Benchmarking eval/non_math_reject/rink_core
+Benchmarking eval/non_math_reject/rink_core: Warming up for 2.0000 s
+Benchmarking eval/non_math_reject/rink_core: Collecting 100 samples in estimated 6.5608 s (20k iterations)
+Benchmarking eval/non_math_reject/rink_core: Analyzing
+eval/non_math_reject/rink_core
+                        time:   [341.08 µs 347.35 µs 354.55 µs]
+                        change: [+4.6454% +6.2214% +7.8732%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 13 outliers among 100 measurements (13.00%)
+  10 (10.00%) high mild
+  3 (3.00%) high severe
+

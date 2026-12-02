@@ -1,0 +1,6 @@
+[package]
+name = "size_numbat"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+numbat = { version = "=1.24.0", default-features = false }

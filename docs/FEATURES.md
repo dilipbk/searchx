@@ -9,6 +9,19 @@ Every feature discussed for searchx, grouped by when it is planned. This is a li
 
 Platforms: macOS first, then Windows, then Linux. Each has its own native interface over one shared Rust core (see [ADR 0003](adr/0003-native-interface-per-os-over-shared-rust-core.md)).
 
+## Build order for v1 on macOS
+
+Each piece is usable when it lands.
+
+1. Hotkey, window, and finding and opening apps, ranked by **Tier**.
+2. File and folder index for the home folder.
+3. **Picks**, **Frecency**, **Affinity**, and "why is this ranked here" with reset.
+4. **Instant Answers**.
+5. **Scopes**, **Completion** and **Suggestion**.
+6. Clipboard history.
+7. **Commands**, secondary actions, the web fallback row.
+8. Settings and first-run setup, then the signed release.
+
 ## v1: instant and exact
 
 ### Summoning
