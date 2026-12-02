@@ -216,11 +216,14 @@ impl Shared {
     /// Acts on a batch of reported changes.
     fn follow(&self, batch: Vec<notify::Result<notify::Event>>) -> Followed {
         let mut paths = Vec::new();
+        // Folders whose changes the watcher lost track of: each is read whole.
+        let mut lost = Vec::new();
         let mut read_all = false;
         let mut followed = Followed::Everything;
         for change in batch {
             match change {
-                Ok(event) if event.need_rescan() => read_all = true,
+                Ok(event) if event.need_rescan() && event.paths.is_empty() => read_all = true,
+                Ok(event) if event.need_rescan() => lost.extend(event.paths),
                 Ok(event) => paths.extend(event.paths),
                 Err(error) => match error.kind {
                     // A folder that vanished, or that cannot be read and so cannot
@@ -241,15 +244,20 @@ impl Shared {
                 },
             }
         }
-        if read_all {
-            self.reconcile();
-            return followed;
-        }
-        let mut folder = self.lock_folder();
-        let Some(folder) = folder.as_mut() else {
+        let mut folder_guard = self.lock_folder();
+        let Some(folder) = folder_guard.as_mut() else {
             return followed;
         };
-        let targets = targets_for(&read_index(&self.index).files, folder, &paths);
+        let targets = if read_all {
+            None
+        } else {
+            targets_for(&read_index(&self.index).files, folder, &paths, &lost)
+        };
+        let Some(targets) = targets else {
+            drop(folder_guard);
+            self.reconcile();
+            return followed;
+        };
         if targets.is_empty() {
             return followed;
         }
@@ -397,47 +405,97 @@ fn watch(root: &Path, sender: Sender<Message>) -> Option<RecommendedWatcher> {
 
 /// The folders to list again for changes reported at `paths`: the folder each
 /// path is in, and the path itself if it is a folder. A path the index does not
-/// hold yet leads to the deepest folder it does hold on the way.
-fn targets_for(files: &Files, folder: &Folder, paths: &[PathBuf]) -> Vec<Target> {
-    let mut entries = HashSet::new();
-    for path in paths {
-        let in_data_dir = [&folder.data_dir, &folder.canonical_data_dir]
-            .into_iter()
-            .flatten()
-            .any(|data_dir| path.starts_with(data_dir));
-        if in_data_dir {
-            // Saving the index must not count as a change to save again.
-            continue;
-        }
-        let relative = path.strip_prefix(&folder.root).ok().or_else(|| {
-            folder
+/// hold yet leads to the deepest folder it does hold on the way. The folders at
+/// `lost`, whose changes the watcher lost track of, are read whole. `None` when
+/// the whole indexed folder must be read again.
+fn targets_for(
+    files: &Files,
+    folder: &Folder,
+    paths: &[PathBuf],
+    lost: &[PathBuf],
+) -> Option<Vec<Target>> {
+    let mut shallow = HashSet::new();
+    let mut deep = HashSet::new();
+    for path in lost {
+        if folder.root.starts_with(path)
+            || folder
                 .canonical
                 .as_ref()
-                .and_then(|canonical| path.strip_prefix(canonical).ok())
-        });
-        let Some(relative) = relative else {
-            continue;
-        };
-        let in_index = Path::new(&folder.root_text).join(relative);
-        match files.find(&in_index) {
+                .is_some_and(|canonical| canonical.starts_with(path))
+        {
+            return None;
+        }
+        match locate(files, folder, path) {
+            Some((entry, _)) if files.kind(entry) == EntryKind::Folder => {
+                if files.is_root(entry) {
+                    return None;
+                }
+                deep.insert(entry);
+            }
+            Some((entry, _)) => {
+                // A file or package: the folder it is in is read whole.
+                match files.parent(entry) {
+                    Some(parent) if !files.is_root(parent) => deep.insert(parent),
+                    _ => return None,
+                };
+            }
+            None => {}
+        }
+    }
+    for path in paths {
+        match locate(files, folder, path) {
             Some((entry, true)) => {
                 if files.kind(entry) == EntryKind::Folder {
-                    entries.insert(entry);
+                    shallow.insert(entry);
                 }
                 if let Some(parent) = files.parent(entry) {
-                    entries.insert(parent);
+                    shallow.insert(parent);
                 }
             }
             Some((entry, false)) if files.kind(entry) == EntryKind::Folder => {
-                entries.insert(entry);
+                shallow.insert(entry);
             }
             _ => {}
         }
     }
-    entries
+    // What is inside a folder read whole is read with it, and must not be read
+    // twice: both readings would add the same new entries.
+    let inside_deep = |entry: u32, itself: bool| {
+        deep.iter()
+            .any(|&folder| (itself || folder != entry) && files.is_inside(entry, folder))
+    };
+    let mut targets: Vec<Target> = deep
+        .iter()
+        .filter(|&&entry| !inside_deep(entry, false))
+        .map(|&entry| Target { entry, deep: true })
+        .collect();
+    targets.extend(
+        shallow
+            .into_iter()
+            .filter(|&entry| !inside_deep(entry, true))
+            .map(|entry| Target { entry, deep: false }),
+    );
+    Some(targets)
+}
+
+/// The entry at `path`, reported by the watcher, as [`Files::find`] finds it;
+/// `None` for a path outside the indexed folder or in the data directory.
+fn locate(files: &Files, folder: &Folder, path: &Path) -> Option<(u32, bool)> {
+    let in_data_dir = [&folder.data_dir, &folder.canonical_data_dir]
         .into_iter()
-        .map(|entry| Target { entry, deep: false })
-        .collect()
+        .flatten()
+        .any(|data_dir| path.starts_with(data_dir));
+    if in_data_dir {
+        // Saving the index must not count as a change to save again.
+        return None;
+    }
+    let relative = path.strip_prefix(&folder.root).ok().or_else(|| {
+        folder
+            .canonical
+            .as_ref()
+            .and_then(|canonical| path.strip_prefix(canonical).ok())
+    })?;
+    files.find(&Path::new(&folder.root_text).join(relative))
 }
 
 /// The background thread of an indexed folder; stopping it is dropping this.
