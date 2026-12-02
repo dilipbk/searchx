@@ -12,4 +12,5 @@ mod not_answered;
 mod percentages;
 mod safety;
 mod support;
+mod time_zones;
 mod units;

@@ -11,6 +11,7 @@ mod engine;
 mod gate;
 mod rates;
 mod rewrite;
+mod time_zones;
 mod tokens;
 
 use jiff::ZonedDateTime;
@@ -41,5 +42,6 @@ pub struct InstantAnswer {
 /// Returns the Instant Answer for a Query, or nothing when the Query is not a
 /// calculation, a conversion, a time-zone or a date question.
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
-    calculation::answer(query, context.exchange_rates.as_ref())
+    time_zones::answer(query, &context.now)
+        .or_else(|| calculation::answer(query, context.exchange_rates.as_ref()))
 }
