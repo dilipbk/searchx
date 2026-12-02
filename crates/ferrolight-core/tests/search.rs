@@ -155,3 +155,10 @@ fn a_better_tier_always_ranks_above_a_worse_one() {
         ]
     );
 }
+
+#[test]
+fn accents_are_ignored_so_cafe_is_an_exact_name_match_for_cafe_with_an_accent() {
+    let core = core_with_apps(&["Café"]);
+
+    assert_eq!(ranked(&core, "cafe"), [hit("Café", Tier::ExactName)]);
+}

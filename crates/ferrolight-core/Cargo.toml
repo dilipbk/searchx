@@ -7,3 +7,6 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 publish = false
+
+[dependencies]
+unicode-normalization = "0.1.26"

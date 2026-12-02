@@ -3,6 +3,8 @@
 //! Terms such as Query, Item, Kind, Result and Tier are defined in `CONTEXT.md`
 //! at the repository root.
 
+use unicode_normalization::UnicodeNormalization;
+
 /// The category an Item belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -51,7 +53,7 @@ impl Core {
 
     /// The best `limit` Results for `query`, best first.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult<'_>> {
-        let query = query.to_lowercase();
+        let (query, _) = normalise(query);
         let mut results: Vec<SearchResult<'_>> = self
             .items
             .iter()
@@ -84,8 +86,10 @@ impl Core {
     }
 }
 
-/// Lowercases a name and finds the byte offsets, in the lowercased text, where its words start.
+/// Folds a name for matching and finds the byte offsets, in the folded text, where its words start.
 ///
+/// Folding applies compatibility decomposition, drops Latin-style combining
+/// diacritics and lowercases, so case, accents and full-width forms are ignored.
 /// A word starts at the first alphanumeric character of the name or after any
 /// other character, at a lower-to-upper camelCase hump, and where digits follow a letter.
 fn normalise(name: &str) -> (String, Vec<usize>) {
@@ -93,6 +97,9 @@ fn normalise(name: &str) -> (String, Vec<usize>) {
     let mut word_starts = Vec::new();
     let mut previous: Option<char> = None;
     for c in name.chars() {
+        if is_diacritic(c) {
+            continue;
+        }
         let starts_word = c.is_alphanumeric()
             && match previous {
                 None => true,
@@ -105,10 +112,26 @@ fn normalise(name: &str) -> (String, Vec<usize>) {
         if starts_word {
             word_starts.push(text.len());
         }
-        text.extend(c.to_lowercase());
+        for decomposed in std::iter::once(c).nfkd() {
+            text.extend(decomposed.to_lowercase().filter(|&l| !is_diacritic(l)));
+        }
         previous = Some(c);
     }
     (text, word_starts)
+}
+
+/// Whether a character is a Latin-style combining diacritic, which folding drops.
+///
+/// Script-internal marks such as Indic vowel signs are kept: they change the letter.
+fn is_diacritic(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}'
+    )
 }
 
 /// The first character of each word of a normalised name.
