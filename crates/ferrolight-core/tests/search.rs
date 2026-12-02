@@ -31,3 +31,10 @@ fn a_query_equal_to_an_items_name_is_an_exact_name_match() {
 
     assert_eq!(ranked(&core, "Safari"), [hit("Safari", Tier::ExactName)]);
 }
+
+#[test]
+fn an_exact_name_match_ignores_case() {
+    let core = core_with_apps(&["Safari", "Notes"]);
+
+    assert_eq!(ranked(&core, "safari"), [hit("Safari", Tier::ExactName)]);
+}
