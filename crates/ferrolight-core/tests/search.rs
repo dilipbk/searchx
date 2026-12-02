@@ -130,3 +130,28 @@ fn a_query_whose_characters_appear_in_order_is_a_loose_match() {
         [hit("Visual Studio Code", Tier::Loose)]
     );
 }
+
+#[test]
+fn a_better_tier_always_ranks_above_a_worse_one() {
+    // Added worst first, so insertion order cannot explain the ranking.
+    let core = core_with_apps(&[
+        "Color Debugger",
+        "Barcode Scanner",
+        "Copy Of Desktop Entries",
+        "Visual Studio Code",
+        "Codex",
+        "Code",
+    ]);
+
+    assert_eq!(
+        ranked(&core, "code"),
+        [
+            hit("Code", Tier::ExactName),
+            hit("Codex", Tier::NamePrefix),
+            hit("Visual Studio Code", Tier::WordPrefix),
+            hit("Copy Of Desktop Entries", Tier::Initials),
+            hit("Barcode Scanner", Tier::Substring),
+            hit("Color Debugger", Tier::Loose),
+        ]
+    );
+}
