@@ -57,6 +57,12 @@ fn reads_an_abbreviation_as_its_region_whatever_the_season() {
 }
 
 #[test]
+fn reads_minutes_after_a_dot_when_am_or_pm_follows() {
+    // 15:30 in Kathmandu is 09:45 UTC, which is 18:45 in Tokyo.
+    assert_eq!(shown("3.30pm in Tokyo").as_deref(), Some("6:45 PM"));
+}
+
+#[test]
 fn answers_a_24_hour_time_in_24_hours() {
     // 15:00 in Kathmandu is 09:15 UTC, which is 18:15 in Tokyo.
     assert_eq!(shown("15:00 in Tokyo").as_deref(), Some("18:15"));
@@ -78,6 +84,8 @@ fn knows_places_by_their_zone_name_or_a_common_name() {
         // Common names that are not zone names.
         ("time in San Francisco", "8:15 PM, Tue 1 Dec"),
         ("time in india", "9:45 AM"),
+        ("time in NYC", "11:15 PM, Tue 1 Dec"),
+        ("time in LA", "8:15 PM, Tue 1 Dec"),
         ("time in Kathmandu", "10:00 AM"),
         ("time in UTC", "4:15 AM"),
     ] {

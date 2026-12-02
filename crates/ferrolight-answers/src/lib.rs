@@ -4,6 +4,22 @@
 //!
 //! Terms such as Query, Result and Instant Answer are defined in `CONTEXT.md` at the
 //! repository root.
+//!
+//! There is one entry point, [`answer`]. It keeps nothing between calls: what an
+//! answer may depend on besides the Query, the current time and the exchange
+//! rates, is passed in a [`Context`]. It reads no clock for the date, no file and
+//! no network.
+//!
+//! Inside, a Query is tried in turn as:
+//!
+//! - a time-zone question (`time_zones`), parsed here with `jiff` and its bundled
+//!   copy of the time-zone database;
+//! - a date question (`dates`), parsed here and counted with `jiff`;
+//! - a calculation (`calculation`): a gate that lets through only a Query with an
+//!   operator, a function or a conversion, then a rewrite step that fixes what the
+//!   engine reads differently from a person, then the engine, `fend-core`, behind
+//!   its own module (`engine`) with a time budget, then one rule for writing
+//!   numbers (`display`).
 
 mod calculation;
 mod dates;
@@ -42,6 +58,10 @@ pub struct InstantAnswer {
 
 /// Returns the Instant Answer for a Query, or nothing when the Query is not a
 /// calculation, a conversion, a time-zone or a date question.
+///
+/// Cheap enough to call on every keystroke: a calculation that would take more
+/// than about 50 ms is given up and gets no answer. A Query still being typed
+/// (`12 * 3 +`) is answered by its longest complete beginning.
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     time_zones::answer(query, &context.now)
         .or_else(|| dates::answer(query, context.now.date()))

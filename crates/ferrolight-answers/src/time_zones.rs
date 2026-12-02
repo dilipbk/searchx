@@ -74,11 +74,15 @@ const ABBREVIATIONS: &[(&str, &str)] = &[
 /// Common names for places that are not the name of a zone in the database.
 const COMMON_NAMES: &[(&str, &str)] = &[
     ("san francisco", "America/Los_Angeles"),
+    ("sf", "America/Los_Angeles"),
+    ("la", "America/Los_Angeles"),
     ("seattle", "America/Los_Angeles"),
     ("las vegas", "America/Los_Angeles"),
     ("dallas", "America/Chicago"),
     ("houston", "America/Chicago"),
+    ("nyc", "America/New_York"),
     ("washington", "America/New_York"),
+    ("dc", "America/New_York"),
     ("boston", "America/New_York"),
     ("miami", "America/New_York"),
     ("atlanta", "America/New_York"),
@@ -199,8 +203,8 @@ fn convert_time(query: &str, now: &ZonedDateTime) -> Option<InstantAnswer> {
 }
 
 /// A time at the start of `text`, with what follows it. Only a time written as
-/// one is read: with minutes (`9:30`, `15:00`) or with am or pm (`3pm`, `3 pm`),
-/// or `noon` or `midnight`; a bare `3` is not a time.
+/// one is read: with minutes (`9:30`, `15:00`) or with am or pm (`3pm`, `3 pm`,
+/// `3.30pm`), or `noon` or `midnight`; a bare `3` or `3.30` is not a time.
 fn parse_time(text: &str) -> Option<(Time, Clock, &str)> {
     if let Some(rest) = text.strip_prefix("noon") {
         return Some((Time::constant(12, 0, 0, 0), Clock::TwelveHour, rest));
@@ -215,7 +219,8 @@ fn parse_time(text: &str) -> Option<(Time, Clock, &str)> {
     let hour: i8 = text[..digits].parse().ok()?;
     let mut rest = &text[digits..];
     let mut minute: i8 = 0;
-    let has_minutes = rest.starts_with(':');
+    let colon = rest.starts_with(':');
+    let has_minutes = colon || rest.starts_with('.');
     if has_minutes {
         let minutes = rest.get(1..3)?;
         if !minutes.bytes().all(|b| b.is_ascii_digit()) {
@@ -244,7 +249,8 @@ fn parse_time(text: &str) -> Option<(Time, Clock, &str)> {
                 Clock::TwelveHour,
             )
         }
-        None if has_minutes => (hour, Clock::TwentyFourHour),
+        // `15.30` alone is a number, not a time.
+        None if colon => (hour, Clock::TwentyFourHour),
         None => return None,
     };
     if !rest.is_empty() && !rest.starts_with(' ') {
