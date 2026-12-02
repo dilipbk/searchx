@@ -64,10 +64,11 @@ impl Core {
                     Tier::ExactName
                 } else if name.starts_with(&query) {
                     Tier::NamePrefix
-                } else if word_starts
-                    .iter()
-                    .any(|&start| name[start..].starts_with(&query))
-                {
+                } else if query.split_whitespace().all(|query_word| {
+                    word_starts
+                        .iter()
+                        .any(|&start| name[start..].starts_with(query_word))
+                }) {
                     Tier::WordPrefix
                 } else if initials(&name, &word_starts).starts_with(&query) {
                     Tier::Initials

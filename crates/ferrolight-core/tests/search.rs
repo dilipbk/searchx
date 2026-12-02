@@ -216,3 +216,13 @@ fn a_word_does_not_start_inside_a_devanagari_conjunct() {
 
     assert_eq!(ranked(&core, "षमा"), [hit("क्षमा", Tier::Substring)]);
 }
+
+#[test]
+fn query_words_in_any_order_are_a_word_prefix_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "code visual"),
+        [hit("Visual Studio Code", Tier::WordPrefix)]
+    );
+}
