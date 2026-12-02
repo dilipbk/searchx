@@ -111,6 +111,7 @@ fn index_from_scratch(root: &std::path::Path, data: &std::path::Path) -> (Core, 
     let started = Instant::now();
     let core = Core::new();
     core.index_folder(root, Some(data)).unwrap();
+    println!("  index_folder returned after {:.2?}", started.elapsed());
     while core.index_status().state == IndexState::Scanning {
         assert!(started.elapsed() < SANITY, "reading the tree took too long");
         std::thread::sleep(Duration::from_millis(1));
@@ -151,10 +152,16 @@ fn reading_a_tree_of_two_hundred_thousand_files() {
         bytes_of_index as f64 / 1e6
     );
 
-    let started = Instant::now();
-    core.reconcile();
-    let unchanged = started.elapsed();
-    println!("reconcile when nothing changed: {unchanged:.2?}");
+    // The first reconcile also waits for whatever changes the watcher reports
+    // meanwhile (some systems report the writing of the tree late); the ones
+    // after it show the reconcile alone.
+    let mut unchanged = Duration::ZERO;
+    for n in 1..=3 {
+        let started = Instant::now();
+        core.reconcile();
+        unchanged = started.elapsed();
+        println!("reconcile when nothing changed, {n} of 3: {unchanged:.2?}");
+    }
 
     let started = Instant::now();
     core.save_index().unwrap();
