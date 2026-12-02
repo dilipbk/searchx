@@ -120,3 +120,13 @@ fn a_query_inside_a_word_is_a_substring_match() {
         [hit("Visual Studio Code", Tier::Substring)]
     );
 }
+
+#[test]
+fn a_query_whose_characters_appear_in_order_is_a_loose_match() {
+    let core = core_with_apps(&["Visual Studio Code", "Safari"]);
+
+    assert_eq!(
+        ranked(&core, "vsdc"),
+        [hit("Visual Studio Code", Tier::Loose)]
+    );
+}

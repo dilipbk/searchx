@@ -24,6 +24,7 @@ pub enum Tier {
     WordPrefix,
     Initials,
     Substring,
+    Loose,
 }
 
 /// One Result for a Query: the Item it points at and the Tier it matched with.
@@ -69,6 +70,8 @@ impl Core {
                     Tier::Initials
                 } else if name.contains(&query) {
                     Tier::Substring
+                } else if contains_in_order(&name, &query) {
+                    Tier::Loose
                 } else {
                     return None;
                 };
@@ -114,4 +117,10 @@ fn initials(name: &str, word_starts: &[usize]) -> String {
         .iter()
         .filter_map(|&start| name[start..].chars().next())
         .collect()
+}
+
+/// Whether every character of `query` appears in `name` in the same order.
+fn contains_in_order(name: &str, query: &str) -> bool {
+    let mut name_chars = name.chars();
+    query.chars().all(|q| name_chars.any(|n| n == q))
 }
