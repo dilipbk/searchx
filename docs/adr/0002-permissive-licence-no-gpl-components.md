@@ -1,6 +1,6 @@
 # Permissive open-source licence, so no GPL components
 
-searchx is open source from the start, dual-licensed under MIT or Apache-2.0 at the user's choice, because a tool that reads the clipboard and indexes the disk needs to be inspectable and freely reusable to be trusted. That rules out linking GPL-licensed components, even where they are the most capable option.
+Ferrolight is open source from the start, dual-licensed under MIT or Apache-2.0 at the user's choice, because a tool that reads the clipboard and indexes the disk needs to be inspectable and freely reusable to be trusted. That rules out linking GPL-licensed components, even where they are the most capable option.
 
 ## Consequences
 

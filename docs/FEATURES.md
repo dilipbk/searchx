@@ -1,6 +1,6 @@
-# searchx feature backlog
+# Ferrolight feature backlog
 
-Every feature discussed for searchx, grouped by when it is planned. This is a living list: features move between groups as decisions are made in the design sessions. Terms in **bold** are defined in [`CONTEXT.md`](../CONTEXT.md).
+Every feature discussed for Ferrolight, grouped by when it is planned. This is a living list: features move between groups as decisions are made in the design sessions. Terms in **bold** are defined in [`CONTEXT.md`](../CONTEXT.md).
 
 - **v1** is the "instant and exact" core: it must be fast and trustworthy before anything else is added.
 - **Next** follows v1 closely.
@@ -25,7 +25,9 @@ Each piece is usable when it lands.
 ## v1: instant and exact
 
 ### Summoning
-- Global hotkey opens searchx on the screen you are working on; Esc or clicking away hides it.
+- Ferrolight lives in the menu bar with no Dock icon. First run asks whether to start at login.
+- With nothing typed, it shows your top **Items** by **Frecency**. Reopened within a minute, the last **Query** is still there, selected so that typing replaces it.
+- Global hotkey opens Ferrolight on the screen you are working on; Esc or clicking away hides it.
 - Default hotkey is Option+Space on macOS and Alt+Space on Windows. First run detects a clash with another app and asks you to choose, and offers a guided step for taking over Cmd+Space from Spotlight.
 - The window is kept ready in the background so it appears without a visible delay.
 - Fully keyboard-driven: arrows to move, Enter to open, Tab to accept a **Completion**, a modifier plus a number to open the nth **Result**. *(added)*
@@ -35,7 +37,7 @@ Each piece is usable when it lands.
 - System settings pages are findable, and listed on their own with the `/settings` **Scope**.
 
 ### Finding files and folders
-- searchx keeps its own index of file and folder names, so results do not depend on the operating system's search.
+- Ferrolight keeps its own index of file and folder names, so results do not depend on the operating system's search.
 - Default coverage is the home folder, with no administrator prompt.
 - The index stays current as files are created, renamed, moved and deleted.
 - The contents of dependency, build and cache folders (`node_modules`, `target`, `.git`, `Library/Caches`) are skipped by default.
@@ -43,8 +45,10 @@ Each piece is usable when it lands.
 - Folders to include or exclude are configurable. *(added)*
 
 ### Ranking
+- **Results** are one ranked list with a small **Kind** label on each row and no group headings. An **Instant Answer** is always first when the **Query** is calculable.
+- Matching works on names in any script (Devanagari, accented Latin, Chinese and so on) and ignores case and accents. The interface itself is English-only in v1.
 - Every match falls into a **Tier**: exact name, then name prefix, then word prefix, then initials, then looser matches. A better **Tier** always comes first.
-- The fixed rule: what searchx learns may reorder **Results** only within a **Tier**; it never lifts a worse match above a better one. The single exception is a **Pick** for the exact **Query** typed.
+- The fixed rule: what Ferrolight learns may reorder **Results** only within a **Tier**; it never lifts a worse match above a better one. The single exception is a **Pick** for the exact **Query** typed.
 - One **Pick** is enough: the thing you chose for a **Query** comes first the next time you type it. A longer **Query** that starts with the picked one inherits the **Pick** at lower strength.
 - **Frecency** breaks ties within a **Tier**.
 - **Affinity** adapts to your style: if most of your **Picks** are files, files move ahead of apps within a **Tier**. It starts neutral, with apps slightly ahead.
@@ -73,6 +77,7 @@ Each piece is usable when it lands.
 - Entries marked as sensitive by password managers are never stored. *(added)*
 - Choosing an entry pastes it straight into the app you were in. Enter pastes plain text; a modifier keeps the original formatting. On macOS this asks for the Accessibility permission the first time; if you decline, the entry is copied for you to paste. *(added)*
 - Pin entries, pause recording, and choose how long history is kept. *(added)*
+- History is encrypted on disk, with the key kept in the operating system's keychain. This protects it in backups and from other accounts on the machine, not from malware running as you. *(added)*
 
 ### Acting on a Result *(added)*
 - Every **Result** has secondary actions: reveal in folder, copy path, copy name, open with another app.
@@ -92,13 +97,14 @@ Each piece is usable when it lands.
   - The window is visible within 50 ms of the hotkey, and **Results** update within one screen frame (16 ms) of a keystroke. These are measured on real machines first and become merge gates once they can be automated reliably.
 - No automatic update check in v1: "check for updates" is an action you run yourself, against GitHub Releases.
 - The first public macOS release is signed and notarised, so it opens without a warning.
-- Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy.
+- Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file.
+- You can delete any single entry from **Query History**, **Picks** or clipboard history, clear all of it, and pause remembering. All of it is kept only on the device.
 
 ## Next
 
 - **File preview** before opening: images, PDF, text and code, Markdown, audio and video, toggled from the keyboard.
 - **AI Answers** for open questions such as "How can I maintain weight", shown with sources, using your own API key or a local model; follow-up questions. *(follow-ups added)*
-  - searchx decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
+  - Ferrolight decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
   - If nothing local matches strongly, the **AI Answer** starts by itself after about half a second without typing. If a strong local match exists, it stays first and the **AI Answer** waits below until selected.
   - A setting turns automatic starting off.
 - **Correction** for typos.
@@ -113,7 +119,7 @@ Each piece is usable when it lands.
 - Kill a running process. *(added)*
 - Developer utilities: UUID, hashes, base64, timestamps, colour conversion. *(added)*
 - Dictionary definitions and translation. *(added)*
-- Browse folders inside searchx; select several files and act on them together; drag a **Result** out into another app. *(added)*
+- Browse folders inside Ferrolight; select several files and act on them together; drag a **Result** out into another app. *(added)*
 - Recent documents for an app. *(added)*
 - Linux support: X11 and Wayland (KDE, Hyprland, Sway, COSMIC, and GNOME with a companion extension).
 

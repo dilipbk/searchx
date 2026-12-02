@@ -1,6 +1,6 @@
 # A native interface per operating system over one shared Rust core
 
-searchx has a separate, native interface on each operating system (macOS first, then Windows, Linux later), all driving one Rust core that holds the index, ranking, memory and answers. We chose this because the interface is the thin part of the product and the part where each operating system differs most, so a native one gives the best feel and the most direct access to the floating window, hotkey, clipboard and preview, while everything expensive to get right is written once in Rust.
+Ferrolight has a separate, native interface on each operating system (macOS first, then Windows, Linux later), all driving one Rust core that holds the index, ranking, memory and answers. We chose this because the interface is the thin part of the product and the part where each operating system differs most, so a native one gives the best feel and the most direct access to the floating window, hotkey, clipboard and preview, while everything expensive to get right is written once in Rust.
 
 ## Per operating system
 
@@ -16,4 +16,4 @@ searchx has a separate, native interface on each operating system (macOS first, 
 ## Consequences
 
 - The interface is written more than once, in more than one language. Anything put in an interface instead of the core has to be rebuilt for every operating system, so the core's boundary must stay strict.
-- The agent building searchx works on Linux and cannot run the macOS or Windows interface. Those are verified by automated builds, tests and rendered screenshots on GitHub Actions, and by the project owner on real machines.
+- The agent building Ferrolight works on Linux and cannot run the macOS or Windows interface. Those are verified by automated builds, tests and rendered screenshots on GitHub Actions, and by the project owner on real machines.
