@@ -7,7 +7,7 @@ import XCTest
 /// the panel is built, as they did before it showed real Results.
 @MainActor
 final class SearchPanelTests: XCTestCase {
-    private func panel(apps: [String] = []) throws -> (SearchPanel, SearchModel) {
+    private func makePanel(apps: [String] = []) throws -> (SearchPanel, SearchModel) {
         let core = try XCTUnwrap(Core())
         core.replaceItems(kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
         let model = SearchModel(core: core, open: { _ in })
@@ -15,7 +15,7 @@ final class SearchPanelTests: XCTestCase {
     }
 
     func testIsABorderlessFloatingPanelThatCanTakeTheKeyboard() throws {
-        let (panel, _) = try panel()
+        let (panel, _) = try makePanel()
         XCTAssertTrue(panel.styleMask.contains(.borderless))
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
         XCTAssertTrue(panel.isFloatingPanel)
@@ -27,13 +27,13 @@ final class SearchPanelTests: XCTestCase {
     }
 
     func testIsSizedToItsContent() throws {
-        let (panel, _) = try panel()
+        let (panel, _) = try makePanel()
         XCTAssertEqual(panel.frame.width, SearchView.width)
         XCTAssertGreaterThan(panel.frame.height, 0)
     }
 
     func testGrowsWithItsRows() throws {
-        let (panel, model) = try panel(apps: ["App 1", "App 2", "App 3"])
+        let (panel, model) = try makePanel(apps: ["App 1", "App 2", "App 3"])
         let empty = panel.frame.height
 
         model.query = "app"

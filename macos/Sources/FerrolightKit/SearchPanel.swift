@@ -1,14 +1,31 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// The borderless floating panel the search window lives in.
+///
+/// Created once at launch and kept hidden, so showing it is instant. It floats
+/// over other windows on every Space, full-screen apps included, takes the
+/// keyboard without activating Ferrolight, and hides on Esc or as soon as it
+/// stops being the key window.
+@MainActor
 public final class SearchPanel: NSPanel {
-    /// Creates a hidden panel hosting `content`, sized to fit it.
-    public init(content: SearchView) {
-        let hosting = NSHostingView(rootView: content)
-        let size = hosting.fittingSize
+    private let model: SearchModel
+    private var resultChanges: AnyCancellable?
+
+    /// Creates a hidden panel showing `model`, with icons from `icons`.
+    public init(model: SearchModel, icons: IconProvider) {
+        self.model = model
+        let hosting = NSHostingView(rootView: SearchView(model: model, icons: icons))
+        // The panel sets its own size from the number of rows, keeping its top edge
+        // where it is; the hosting view must not resize the window from below.
+        hosting.sizingOptions = []
         super.init(
-            contentRect: NSRect(origin: .zero, size: size),
+            contentRect: NSRect(
+                origin: .zero,
+                size: NSSize(
+                    width: SearchView.width,
+                    height: SearchView.height(resultCount: 0, showsNoMatches: false))),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
@@ -16,20 +33,89 @@ public final class SearchPanel: NSPanel {
         isFloatingPanel = true
         level = .floating
         hidesOnDeactivate = false
+        isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        animationBehavior = .none
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         contentView = hosting
+
+        resultChanges = model.$results.sink { [weak self] results in
+            guard let self else { return }
+            // Published before the change lands; the Query is already set.
+            let showsNoMatches =
+                results.isEmpty
+                && !self.model.query.trimmingCharacters(in: .whitespaces).isEmpty
+            self.fitHeight(
+                SearchView.height(resultCount: results.count, showsNoMatches: showsNoMatches))
+        }
     }
 
     // A borderless panel cannot become key unless it says so, and the search
     // window needs the keyboard.
     override public var canBecomeKey: Bool { true }
 
-    // Esc closes the window; for now, with no hotkey to bring it back, that quits.
+    /// Shows the panel on the screen the pointer is on, horizontally centred and
+    /// in the upper third, with the Query field focused and any Query selected.
+    public func show() {
+        placeOnPointerScreen()
+        makeKeyAndOrderFront(nil)
+        focusQueryField()
+    }
+
+    public func hide() {
+        orderOut(nil)
+    }
+
+    /// Shows the panel if it is hidden, and hides it if it is showing.
+    public func toggle() {
+        if isVisible { hide() } else { show() }
+    }
+
+    // Esc when the field is not the first responder.
     override public func cancelOperation(_ sender: Any?) {
-        NSApp.terminate(sender)
+        model.cancel()
+    }
+
+    // Clicking another window or app hides the panel.
+    override public func resignKey() {
+        super.resignKey()
+        hide()
+    }
+
+    private func fitHeight(_ height: CGFloat) {
+        guard frame.height != height else { return }
+        let top = frame.maxY
+        setFrame(
+            NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
+            display: isVisible)
+        invalidateShadow()
+    }
+
+    private func placeOnPointerScreen() {
+        let pointer = NSEvent.mouseLocation
+        guard
+            let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) })
+                ?? NSScreen.main ?? NSScreen.screens.first
+        else { return }
+        let visible = screen.visibleFrame
+        let top = visible.maxY - (visible.height * 0.2).rounded()
+        setFrameTopLeftPoint(NSPoint(x: (visible.midX - frame.width / 2).rounded(), y: top))
+    }
+
+    private func focusQueryField() {
+        guard let field = contentView.flatMap(Self.queryField(in:)) else { return }
+        makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    private static func queryField(in view: NSView) -> QueryTextField? {
+        if let field = view as? QueryTextField { return field }
+        for subview in view.subviews {
+            if let field = queryField(in: subview) { return field }
+        }
+        return nil
     }
 }
