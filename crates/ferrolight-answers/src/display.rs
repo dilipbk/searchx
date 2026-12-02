@@ -86,7 +86,9 @@ fn decimal(text: &str) -> Option<Written> {
         });
     }
 
+    let mut exact = true;
     if digits.len() > SIGNIFICANT_DIGITS {
+        exact = digits[SIGNIFICANT_DIGITS..].iter().all(|&d| d == b'0');
         let round_up = digits[SIGNIFICANT_DIGITS] >= b'5';
         digits.truncate(SIGNIFICANT_DIGITS);
         if round_up && carry(&mut digits) {
@@ -99,6 +101,18 @@ fn decimal(text: &str) -> Option<Written> {
 
     let digits = String::from_utf8(digits).ok()?;
     let sign = if negative { "-" } else { "" };
+    // Written in full, a number this large or small is hard to read, and a
+    // rounded one longer than ten digits would show zeros that are not its own.
+    let exponent = point - 1;
+    if !(-6..15).contains(&exponent) || (point > SIGNIFICANT_DIGITS as i64 && !exact) {
+        let (first, rest) = digits.split_at(1);
+        let dot = if rest.is_empty() { "" } else { "." };
+        let text = format!("{sign}{first}{dot}{rest}e{exponent}");
+        return Some(Written {
+            shown: text.clone(),
+            copied: text,
+        });
+    }
     let (whole, fraction) = if point <= 0 {
         (
             "0".to_string(),

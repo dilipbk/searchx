@@ -6,6 +6,7 @@
 mod arithmetic;
 mod bases;
 mod display;
+mod incomplete;
 mod not_answered;
 mod percentages;
 mod support;

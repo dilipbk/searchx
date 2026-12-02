@@ -67,16 +67,23 @@ fn looks_like_a_date(query: &str) -> bool {
     if !groups.iter().all(|g| g.bytes().all(|b| b.is_ascii_digit())) {
         return false;
     }
-    let lengths: Vec<usize> = groups.iter().map(|g| g.len()).collect();
-    match lengths[..] {
+    let value = |group: &str| group.parse::<u32>().unwrap_or(0);
+    let year = |group: &str| {
+        group.len() == 2 || (group.len() == 4 && (1900..2100).contains(&value(group)))
+    };
+    let month = |group: &str| (1..=12).contains(&value(group));
+    let day = |group: &str| (1..=31).contains(&value(group));
+    match groups[..] {
         // Year and month, as in 2026-12 or 2026-1 while typing.
-        [4, 1..=2] => separator == '-',
+        [y, m] if y.len() == 4 && separator == '-' => year(y) && month(m),
         // Month and year, as in 12-2025 or 12/2025.
-        [1..=2, 4] => separator != '.',
+        [m, y] if y.len() == 4 && separator != '.' => month(m) && year(y),
         // Year, month and day, the day possibly still being typed.
-        [4, 1..=2, 0..=2] => true,
+        [y, m, d] if y.len() == 4 => year(y) && month(m) && (d.is_empty() || day(d)),
         // Day, month and year in either order, with a two- or four-digit year.
-        [1..=2, 1..=2, 2 | 4] => true,
+        [a, b, y] if a.len() <= 2 && b.len() <= 2 => {
+            year(y) && day(a) && day(b) && (month(a) || month(b))
+        }
         _ => false,
     }
 }
