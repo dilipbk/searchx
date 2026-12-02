@@ -16,6 +16,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::RwLock;
 
+use rayon::prelude::*;
+
 use crate::disk::{folder_rules, Contents, Reader, Rules, Scanned};
 use crate::files::{EntryKind, Files};
 use crate::{read_index, write_index, Index};
@@ -106,7 +108,7 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
             .collect()
     };
     let listings: Vec<(Target, Contents)> = located
-        .into_iter()
+        .into_par_iter()
         .map(|(target, path, rules)| (target, reader.contents(&path, rules, target.deep)))
         .collect();
     if reader.cancelled() {

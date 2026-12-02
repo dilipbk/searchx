@@ -31,6 +31,11 @@ use crate::{read_index, write_index, Index, IndexState};
 const QUIET: Duration = Duration::from_millis(100);
 /// The longest a batch of changes is held before it is acted on.
 const LONGEST_BATCH: Duration = Duration::from_secs(1);
+/// A batch of more changes than this is a flood, such as a large copy, and is
+/// held for up to [`LONGEST_FLOOD`] instead, so the same folders are not listed
+/// again and again while it lasts.
+const FLOOD: usize = 1_000;
+const LONGEST_FLOOD: Duration = Duration::from_secs(5);
 /// How often the index is saved, if it changed.
 const SAVE_EVERY: Duration = Duration::from_secs(60);
 /// How often the whole folder is read again when it cannot be watched.
@@ -354,7 +359,15 @@ fn collect_batch(
 ) -> Option<Vec<notify::Result<notify::Event>>> {
     let mut batch = vec![first];
     let started = Instant::now();
-    while started.elapsed() < LONGEST_BATCH {
+    loop {
+        let longest = if batch.len() > FLOOD {
+            LONGEST_FLOOD
+        } else {
+            LONGEST_BATCH
+        };
+        if started.elapsed() >= longest {
+            break;
+        }
         match messages.recv_timeout(QUIET) {
             Ok(Message::Change(change)) => batch.push(change),
             Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => return None,
