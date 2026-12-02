@@ -31,7 +31,10 @@ extern "C" {
 /* Kind codes: the category an Item belongs to. */
 #define FERROLIGHT_KIND_APP 0u
 
-/* Tier codes: how well an Item's name matches a Query, best (lowest) first. */
+/*
+ * Tier codes: how well an Item's name matches a Query, best (lowest) first.
+ * Loose Results come back only when nothing matched in a better Tier.
+ */
 #define FERROLIGHT_TIER_EXACT_NAME 0u
 #define FERROLIGHT_TIER_NAME_PREFIX 1u
 #define FERROLIGHT_TIER_WORD_PREFIX 2u

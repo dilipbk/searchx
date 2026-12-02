@@ -166,8 +166,16 @@ fn each_tier_crosses_the_boundary_as_its_documented_code() {
             ("My Notes".to_string(), TIER_WORD_PREFIX),
             ("Nightly Old Tool Easy Set".to_string(), TIER_INITIALS),
             ("Banknotes".to_string(), TIER_SUBSTRING),
-            ("Not Everything Shown".to_string(), TIER_LOOSE),
         ]
+    );
+    // A Loose match is shown only when nothing better matched, so it needs a
+    // Query of its own.
+    assert_eq!(
+        ranked(core, b"nvrthng")
+            .into_iter()
+            .map(|(name, _, _, tier)| (name, tier))
+            .collect::<Vec<_>>(),
+        [("Not Everything Shown".to_string(), TIER_LOOSE)]
     );
 
     free(core);

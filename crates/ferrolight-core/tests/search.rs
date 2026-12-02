@@ -133,10 +133,131 @@ fn a_query_whose_characters_appear_in_order_is_a_loose_match() {
 }
 
 #[test]
-fn a_better_tier_always_ranks_above_a_worse_one() {
-    // Added worst first, so insertion order cannot explain the ranking.
+fn loose_matches_are_left_out_when_any_item_matches_better() {
     let core = core_with_apps(&[
-        "Color Debugger",
+        "Microsoft Remote Desktop Connection Assistant for Enterprise Deployment",
+        "Safari Technology Preview",
+        "Safari",
+    ]);
+
+    assert_eq!(
+        ranked(&core, "saf"),
+        [
+            hit("Safari", Tier::NamePrefix),
+            hit("Safari Technology Preview", Tier::NamePrefix),
+        ]
+    );
+}
+
+#[test]
+fn a_substring_match_is_enough_to_leave_loose_matches_out() {
+    let core = core_with_apps(&["Color Debugger", "Barcode Scanner"]);
+
+    assert_eq!(
+        ranked(&core, "code"),
+        [hit("Barcode Scanner", Tier::Substring)]
+    );
+}
+
+#[test]
+fn loose_matches_are_shown_in_ranked_order_when_nothing_better_matched() {
+    let core = core_with_apps(&["quarterly report", "Safari", "Quarterly Taxes"]);
+
+    assert_eq!(
+        ranked(&core, "qrtrly"),
+        [
+            hit("Quarterly Taxes", Tier::Loose),
+            hit("quarterly report", Tier::Loose),
+        ]
+    );
+}
+
+#[test]
+fn a_limit_larger_than_the_better_matches_is_not_filled_up_with_loose_ones() {
+    let core = core_with_apps(&[
+        "Messages Archive Folder",
+        "Microsoft Remote Desktop Connection Assistant for Enterprise Deployment",
+        "Safari Technology Preview",
+        "Safari",
+    ]);
+
+    let names = |limit: usize| -> Vec<(String, Tier)> {
+        core.search("saf", limit)
+            .into_iter()
+            .map(|result| (result.item.name.clone(), result.tier))
+            .collect()
+    };
+
+    let both_safaris = [
+        hit("Safari", Tier::NamePrefix),
+        hit("Safari Technology Preview", Tier::NamePrefix),
+    ];
+    assert_eq!(names(3), both_safaris);
+    assert_eq!(names(4), both_safaris);
+    assert_eq!(names(usize::MAX), both_safaris);
+    assert_eq!(names(1), [hit("Safari", Tier::NamePrefix)]);
+}
+
+#[test]
+fn the_limit_keeps_the_best_loose_matches_when_nothing_better_matched() {
+    let core = core_with_apps(&["quarterly report", "Safari", "Quarterly Taxes"]);
+
+    let best_one: Vec<(String, Tier)> = core
+        .search("qrtrly", 1)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect();
+
+    assert_eq!(best_one, [hit("Quarterly Taxes", Tier::Loose)]);
+}
+
+/// 200,000 Items, enough to be scanned in parallel parts: every one a Loose match
+/// for "saf" except the Item at `better_at`, if any, which is "Safari".
+fn many_loose_matches_and(better_at: Option<usize>) -> Core {
+    let mut core = Core::new();
+    for position in 0..200_000 {
+        let name = if Some(position) == better_at {
+            "Safari"
+        } else {
+            "Messages Archive Folder"
+        };
+        core.add(Item {
+            kind: Kind::App,
+            name: name.to_string(),
+            locator: String::new(),
+        });
+    }
+    core
+}
+
+#[test]
+fn one_better_match_anywhere_in_a_large_core_leaves_every_loose_match_out() {
+    for better_at in [0, 100_000, 199_999] {
+        let core = many_loose_matches_and(Some(better_at));
+
+        assert_eq!(
+            ranked(&core, "saf"),
+            [hit("Safari", Tier::NamePrefix)],
+            "with Safari at position {better_at}"
+        );
+    }
+}
+
+#[test]
+fn a_large_core_with_only_loose_matches_still_shows_them() {
+    let core = many_loose_matches_and(None);
+
+    assert_eq!(
+        ranked(&core, "saf"),
+        vec![hit("Messages Archive Folder", Tier::Loose); 50]
+    );
+}
+
+#[test]
+fn a_better_tier_always_ranks_above_a_worse_one() {
+    // Added worst first, so insertion order cannot explain the ranking. Loose is
+    // left out: it is never shown beside a better Tier.
+    let core = core_with_apps(&[
         "Barcode Scanner",
         "Copy Of Desktop Entries",
         "Visual Studio Code",
@@ -152,7 +273,6 @@ fn a_better_tier_always_ranks_above_a_worse_one() {
             hit("Visual Studio Code", Tier::WordPrefix),
             hit("Copy Of Desktop Entries", Tier::Initials),
             hit("Barcode Scanner", Tier::Substring),
-            hit("Color Debugger", Tier::Loose),
         ]
     );
 }
