@@ -145,6 +145,9 @@ impl Core {
         let Some(query) = FoldedQuery::new(query) else {
             return Vec::new();
         };
+        // There can never be more Results than Items, and a limit beyond that must
+        // not size any allocation.
+        let limit = limit.min(self.items.len());
         if limit == 0 {
             return Vec::new();
         }

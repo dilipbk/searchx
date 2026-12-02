@@ -20,7 +20,8 @@ impl Top {
     pub fn new(limit: usize) -> Self {
         Self {
             limit,
-            best: Vec::with_capacity(limit + 1),
+            // Reserve for a typical list of Results; a larger limit grows as matches arrive.
+            best: Vec::with_capacity(limit.min(64) + 1),
         }
     }
 
