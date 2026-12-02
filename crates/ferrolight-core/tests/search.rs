@@ -275,3 +275,17 @@ fn within_a_tier_shorter_names_rank_first() {
         ]
     );
 }
+
+#[test]
+fn within_a_tier_names_of_equal_length_rank_alphabetically_ignoring_case() {
+    let core = core_with_apps(&["Nova", "note", "Node"]);
+
+    assert_eq!(
+        ranked(&core, "no"),
+        [
+            hit("Node", Tier::NamePrefix),
+            hit("note", Tier::NamePrefix),
+            hit("Nova", Tier::NamePrefix),
+        ]
+    );
+}

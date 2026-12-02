@@ -55,7 +55,7 @@ impl Core {
     /// The best `limit` Results for `query`, best first.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult<'_>> {
         let (query, _) = normalise(query);
-        let mut results: Vec<(SearchResult<'_>, usize)> = self
+        let mut results: Vec<(SearchResult<'_>, String)> = self
             .items
             .iter()
             .filter_map(|item| {
@@ -85,10 +85,12 @@ impl Core {
                 } else {
                     return None;
                 };
-                Some((SearchResult { item, tier }, name.chars().count()))
+                Some((SearchResult { item, tier }, name))
             })
             .collect();
-        results.sort_by_key(|&(result, length)| (result.tier, length));
+        results.sort_by(|(a, a_name), (b, b_name)| {
+            (a.tier, a_name.chars().count(), a_name).cmp(&(b.tier, b_name.chars().count(), b_name))
+        });
         results.truncate(limit);
         results.into_iter().map(|(result, _)| result).collect()
     }
