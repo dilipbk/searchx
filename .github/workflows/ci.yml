@@ -1,6 +1,8 @@
 name: CI
 
 # Runs on every branch push so a change can be proven green before its pull request is opened.
+# A pull request from a branch in this repository reuses that push run instead of running again
+# (each job's `if` skips it); a pull request from a fork gets no push run here, so it still runs.
 on:
   push:
   pull_request:
@@ -18,6 +20,7 @@ env:
 jobs:
   core:
     name: Core (${{ matrix.os }})
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -42,6 +45,7 @@ jobs:
 
   macos-app:
     name: macOS app
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
