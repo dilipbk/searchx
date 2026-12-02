@@ -365,3 +365,58 @@ fn the_limit_keeps_the_best_results_in_ranked_order() {
     );
     assert_eq!(core.search("code", 0).len(), 0);
 }
+
+#[test]
+fn the_limit_keeps_the_best_results_within_a_tier_too() {
+    let core = core_with_apps(&["Big Nova", "Big Note", "Big Node"]);
+
+    let best_two: Vec<(String, Tier)> = core
+        .search("no", 2)
+        .into_iter()
+        .map(|result| (result.item.name.clone(), result.tier))
+        .collect();
+
+    assert_eq!(
+        best_two,
+        [
+            hit("Big Node", Tier::WordPrefix),
+            hit("Big Note", Tier::WordPrefix)
+        ]
+    );
+}
+
+#[test]
+fn a_core_with_many_items_ranks_the_same_way_as_a_small_one() {
+    // 200,000 Items. Every 25th is "My Notes 7999" counting down to "My Notes 0000",
+    // so the best of them come last; another WordPrefix match sits in the middle
+    // and the ExactName match is the very last Item. Everything else does not match.
+    let mut core = Core::new();
+    for position in 0..200_000 {
+        let name = match position {
+            100_001 => "Meeting Notes".to_string(),
+            199_999 => "Notes".to_string(),
+            p if p % 25 == 0 => format!("My Notes {:04}", 7_999 - p / 25),
+            _ => "filler item".to_string(),
+        };
+        core.add(Item {
+            kind: Kind::App,
+            name,
+        });
+    }
+
+    let mut expected = vec![
+        hit("Notes", Tier::ExactName),
+        // As long as "My Notes 0000", and first alphabetically.
+        hit("Meeting Notes", Tier::WordPrefix),
+    ];
+    expected.extend((0..48).map(|n| hit(&format!("My Notes {n:04}"), Tier::WordPrefix)));
+    assert_eq!(ranked(&core, "notes"), expected);
+    assert_eq!(
+        ranked(&core, "meeting"),
+        [hit("Meeting Notes", Tier::NamePrefix)]
+    );
+    assert_eq!(
+        ranked(&core, "my notes 7999"),
+        [hit("My Notes 7999", Tier::ExactName)]
+    );
+}
