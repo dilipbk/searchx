@@ -1,0 +1,207 @@
+//! The names of a set of Items, folded once and kept in columns, ready to be
+//! scanned for a Query.
+//!
+//! Each entry's name and its folded form sit next to each other in one text
+//! buffer, beside a mask of the characters it holds, its first bytes, its pairs of
+//! adjacent bytes and the offsets where its words start. An entry can be renamed
+//! or removed in place: its old text is left behind as garbage until the owner
+//! compacts the store, so entry numbers stay stable in between.
+
+use crate::fold;
+
+/// An entry whose name starts with a dot: found only by a Query that does too.
+pub(crate) const HIDDEN: u8 = 1;
+/// An entry that was removed; it never matches.
+pub(crate) const DEAD: u8 = 1 << 1;
+/// A folder (in the file index).
+pub(crate) const FOLDER: u8 = 1 << 2;
+/// A root of the file index: a place in the file system that holds Items but is
+/// not one itself. Its name is its full path, and it never matches.
+pub(crate) const ROOT: u8 = 1 << 3;
+
+#[derive(Debug, Default)]
+pub(crate) struct Names {
+    /// Every name followed by its folded form, one entry after another.
+    text: String,
+    /// Entry `i`'s name is `text[at[i]..at[i] + name_len[i]]`; its folded form
+    /// follows directly and is `folded_len[i]` bytes long.
+    at: Vec<u32>,
+    name_len: Vec<u32>,
+    folded_len: Vec<u32>,
+    /// Which characters occur in each folded name; zero for an entry that never matches.
+    pub masks: Vec<u64>,
+    /// The number of characters in each folded name.
+    pub lengths: Vec<u32>,
+    /// The first eight bytes of each folded name, zero-padded; see [`fold::prefix_key`].
+    pub prefixes: Vec<u64>,
+    /// Which pairs of adjacent bytes occur in each folded name; see [`fold::pair_mask`].
+    pub pairs: Vec<u64>,
+    /// Each entry's place within a Tier before its length is considered: lower first.
+    pub keys: Vec<u64>,
+    /// [`HIDDEN`], [`DEAD`], [`FOLDER`] and [`ROOT`].
+    pub flags: Vec<u8>,
+    /// Where each name's words start, in bytes from the start of its folded name.
+    word_starts: Vec<u32>,
+    /// Entry `i`'s word starts are `word_starts[word_at[i]..][..word_count[i]]`.
+    word_at: Vec<u32>,
+    word_count: Vec<u32>,
+    /// Bytes of `text` and entries of `word_starts` no entry uses any more.
+    garbage_text: usize,
+    garbage_words: usize,
+}
+
+impl Names {
+    pub fn len(&self) -> usize {
+        self.masks.len()
+    }
+
+    /// Adds an entry and returns its number.
+    pub fn push(&mut self, name: &str, key: u64, flags: u8) -> u32 {
+        let index = fold::offset(self.len());
+        self.at.push(0);
+        self.name_len.push(0);
+        self.folded_len.push(0);
+        self.masks.push(0);
+        self.lengths.push(0);
+        self.prefixes.push(0);
+        self.pairs.push(0);
+        self.keys.push(key);
+        self.flags.push(flags);
+        self.word_at.push(0);
+        self.word_count.push(0);
+        self.write(index as usize, name);
+        index
+    }
+
+    /// Gives entry `index` a new name, leaving its old text behind as garbage.
+    pub fn rename(&mut self, index: usize, name: &str) {
+        self.garbage_text += (self.name_len[index] + self.folded_len[index]) as usize;
+        self.garbage_words += self.word_count[index] as usize;
+        self.write(index, name);
+    }
+
+    /// Writes `name` and its folded form at the end of the text, for entry `index`.
+    fn write(&mut self, index: usize, name: &str) {
+        let at = self.text.len();
+        self.text.push_str(name);
+        let word_at = self.word_starts.len();
+        let folded = fold::fold_into(name, &mut self.text, &mut self.word_starts);
+        let folded_text = &self.text.as_bytes()[at + name.len()..];
+        self.at[index] = fold::offset(at);
+        self.name_len[index] = fold::offset(name.len());
+        self.folded_len[index] = fold::offset(folded_text.len());
+        self.masks[index] = if self.flags[index] & (DEAD | ROOT) == 0 {
+            folded.mask
+        } else {
+            0
+        };
+        self.lengths[index] = folded.chars;
+        self.prefixes[index] = fold::prefix_key(folded_text);
+        self.pairs[index] = fold::pair_mask(folded_text);
+        self.word_at[index] = fold::offset(word_at);
+        self.word_count[index] = fold::offset(self.word_starts.len() - word_at);
+        if name.starts_with('.') {
+            self.flags[index] |= HIDDEN;
+        } else {
+            self.flags[index] &= !HIDDEN;
+        }
+    }
+
+    /// Marks entry `index` removed: it never matches again and its text is garbage.
+    pub fn kill(&mut self, index: usize) {
+        self.garbage_text += (self.name_len[index] + self.folded_len[index]) as usize;
+        self.garbage_words += self.word_count[index] as usize;
+        self.name_len[index] = 0;
+        self.folded_len[index] = 0;
+        self.word_count[index] = 0;
+        self.masks[index] = 0;
+        self.flags[index] |= DEAD;
+    }
+
+    pub fn is_dead(&self, index: usize) -> bool {
+        self.flags[index] & DEAD != 0
+    }
+
+    pub fn name(&self, index: usize) -> &str {
+        let at = self.at[index] as usize;
+        &self.text[at..at + self.name_len[index] as usize]
+    }
+
+    pub fn folded(&self, index: usize) -> &str {
+        let at = (self.at[index] + self.name_len[index]) as usize;
+        &self.text[at..at + self.folded_len[index] as usize]
+    }
+
+    pub fn word_starts(&self, index: usize) -> &[u32] {
+        let at = self.word_at[index] as usize;
+        &self.word_starts[at..at + self.word_count[index] as usize]
+    }
+
+    /// Whether removed entries' text is worth reclaiming.
+    pub fn has_much_garbage(&self) -> bool {
+        self.garbage_text > 1 << 20 && self.garbage_text > self.text.len() / 3
+    }
+
+    /// A copy holding only the entries `keep` accepts, in the same order and with
+    /// no garbage, and for each old entry its new number (`u32::MAX` if dropped).
+    pub fn compacted(&self, keep: impl Fn(usize) -> bool) -> (Names, Vec<u32>) {
+        let kept = (0..self.len()).filter(|&i| keep(i)).count();
+        let mut new = Names {
+            text: String::with_capacity(self.text.len() - self.garbage_text),
+            at: Vec::with_capacity(kept),
+            name_len: Vec::with_capacity(kept),
+            folded_len: Vec::with_capacity(kept),
+            masks: Vec::with_capacity(kept),
+            lengths: Vec::with_capacity(kept),
+            prefixes: Vec::with_capacity(kept),
+            pairs: Vec::with_capacity(kept),
+            keys: Vec::with_capacity(kept),
+            flags: Vec::with_capacity(kept),
+            word_starts: Vec::with_capacity(self.word_starts.len() - self.garbage_words),
+            word_at: Vec::with_capacity(kept),
+            word_count: Vec::with_capacity(kept),
+            garbage_text: 0,
+            garbage_words: 0,
+        };
+        let mut numbers = vec![u32::MAX; self.len()];
+        for (i, number) in numbers.iter_mut().enumerate() {
+            if !keep(i) {
+                continue;
+            }
+            *number = fold::offset(new.len());
+            let at = self.at[i] as usize;
+            let bytes = (self.name_len[i] + self.folded_len[i]) as usize;
+            new.at.push(fold::offset(new.text.len()));
+            new.text.push_str(&self.text[at..at + bytes]);
+            new.word_at.push(fold::offset(new.word_starts.len()));
+            new.word_starts.extend_from_slice(self.word_starts(i));
+            new.name_len.push(self.name_len[i]);
+            new.folded_len.push(self.folded_len[i]);
+            new.masks.push(self.masks[i]);
+            new.lengths.push(self.lengths[i]);
+            new.prefixes.push(self.prefixes[i]);
+            new.pairs.push(self.pairs[i]);
+            new.keys.push(self.keys[i]);
+            new.flags.push(self.flags[i]);
+            new.word_count.push(self.word_count[i]);
+        }
+        (new, numbers)
+    }
+
+    /// Gives back memory reserved for growth, as after a bulk load.
+    pub fn shrink_to_fit(&mut self) {
+        self.text.shrink_to_fit();
+        self.at.shrink_to_fit();
+        self.name_len.shrink_to_fit();
+        self.folded_len.shrink_to_fit();
+        self.masks.shrink_to_fit();
+        self.lengths.shrink_to_fit();
+        self.prefixes.shrink_to_fit();
+        self.pairs.shrink_to_fit();
+        self.keys.shrink_to_fit();
+        self.flags.shrink_to_fit();
+        self.word_starts.shrink_to_fit();
+        self.word_at.shrink_to_fit();
+        self.word_count.shrink_to_fit();
+    }
+}

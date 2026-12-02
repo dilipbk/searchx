@@ -282,7 +282,7 @@ fn a_query_over_one_million_names_is_answered_in_under_ten_milliseconds() {
 
     let bytes_of_items = LIVE_BYTES.load(Ordering::Relaxed) - bytes_at_start;
     let started = Instant::now();
-    let mut core = Core::new();
+    let core = Core::new();
     for item in items {
         core.add(item);
     }
