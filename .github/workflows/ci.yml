@@ -35,3 +35,5 @@ jobs:
         run: cargo test --workspace
       - name: Speed gate
         run: cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture
+      - name: Every character
+        run: cargo test --release -p ferrolight-core --test every_character -- --ignored
