@@ -289,3 +289,28 @@ fn within_a_tier_names_of_equal_length_rank_alphabetically_ignoring_case() {
         ]
     );
 }
+
+#[test]
+fn names_that_differ_only_in_case_keep_the_order_they_were_added_in() {
+    let lower_first = core_with_apps(&["notes", "NOTES"]);
+    let upper_first = core_with_apps(&["NOTES", "notes"]);
+
+    assert_eq!(
+        ranked(&lower_first, "notes"),
+        [hit("notes", Tier::ExactName), hit("NOTES", Tier::ExactName)]
+    );
+    assert_eq!(
+        ranked(&upper_first, "notes"),
+        [hit("NOTES", Tier::ExactName), hit("notes", Tier::ExactName)]
+    );
+}
+
+#[test]
+fn the_same_query_always_gives_the_same_order() {
+    let core = core_with_apps(&["Notes Pro", "notes", "Notebook", "NOTES", "Nova", "Node"]);
+
+    let first = ranked(&core, "no");
+    for _ in 0..10 {
+        assert_eq!(ranked(&core, "no"), first);
+    }
+}
