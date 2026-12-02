@@ -497,6 +497,32 @@ fn a_file_renamed_or_deleted_while_watching_is_followed_without_reconciling() {
     eventually_found(&core, "doomed", &[]);
 }
 
+#[test]
+fn a_file_written_to_while_watching_ranks_as_just_modified() {
+    let tree = TempFolder::new("livewrite");
+    tree.file("budget a.txt");
+    tree.file("budget b.txt");
+    tree.touch("budget a.txt", 5);
+    tree.touch("budget b.txt", 2);
+    let core = indexing(&tree);
+    let names = |core: &Core| -> Vec<String> {
+        core.search("budget", 50)
+            .into_iter()
+            .map(|result| result.name)
+            .collect()
+    };
+    assert_eq!(names(&core), ["budget b.txt", "budget a.txt"]);
+    eventually("watching", || {
+        core.index_status().state == IndexState::Watching
+    });
+
+    fs::write(tree.at("budget a.txt"), b"new figures").unwrap();
+
+    eventually("the written file to rank first", || {
+        names(&core) == ["budget a.txt", "budget b.txt"]
+    });
+}
+
 /// How many files the live folder-move and folder-delete tests put in a folder.
 const MANY: usize = 500;
 

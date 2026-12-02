@@ -4,8 +4,8 @@
 //! it can be searched at once. A background thread then starts watching the
 //! folder, reads all of it and brings the index in line (catching up on what
 //! changed while nothing was running), and from then on follows the changes the
-//! operating system reports: each batch of changed paths is turned into the
-//! folders to list again. If the watcher reports that it lost track (an overflow)
+//! operating system reports (see [`FOLLOWED_CHANGES`]): each batch of changed
+//! paths is turned into the folders to list again. If the watcher reports that it lost track (an overflow)
 //! or an error, the whole folder is read again; if watching cannot start at all,
 //! the whole folder is read again every few minutes instead. The thread saves the
 //! index now and then when it changed, and once more when it stops.
@@ -26,6 +26,16 @@ use crate::files::{EntryKind, Files};
 use crate::reconcile::{update, Outcome, Target};
 use crate::saved::{self, Counts};
 use crate::{read_index, write_index, Index, IndexState};
+
+/// The changes followed as they happen: what is created, removed or renamed, and
+/// what is written to. Changes to metadata alone (permissions, extended
+/// attributes, access and modification times set without writing) are not, as
+/// search indexers, backup tools and virus scanners make them in floods; a
+/// modification time changed alone is picked up by the next whole reading.
+const FOLLOWED_CHANGES: EventKindMask = EventKindMask::CREATE
+    .union(EventKindMask::REMOVE)
+    .union(EventKindMask::MODIFY_DATA)
+    .union(EventKindMask::MODIFY_NAME);
 
 /// After a change is reported, how long to wait for more before acting on them.
 const QUIET: Duration = Duration::from_millis(100);
@@ -390,7 +400,7 @@ fn collect_batch(
 fn watch(root: &Path, sender: Sender<Message>) -> Option<RecommendedWatcher> {
     let config = Config::default()
         .with_follow_symlinks(false)
-        .with_event_kinds(EventKindMask::CORE);
+        .with_event_kinds(FOLLOWED_CHANGES);
     let mut watcher = RecommendedWatcher::new(
         move |change| {
             // The thread has stopped if this fails; nothing is left to tell.
