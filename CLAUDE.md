@@ -20,6 +20,7 @@ A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the 
 - Each piece of v1 is a GitHub Issue on `dilipbk/searchx`, closed by its pull request.
 - Speed is a merge gate: the search core must answer a Query over one million file names in under 10 ms.
 - Design-session documents (glossary, backlog, ADRs) are committed straight to `main`.
+- Commits are authored as the project owner, with the agent as co-author. Before the first commit in a fresh clone, run `git config author.name dilipbk` and `git config author.email 56245314+dilipbk@users.noreply.github.com`, and keep the `Co-Authored-By` line the session provides. Leave the committer identity and commit signing as the session sets them.
 - Dual-licensed MIT OR Apache-2.0. No GPL or AGPL dependencies: check a dependency's licence before adding it.
 - Instant Answers are built on `fend-core` behind one internal boundary, with our own rewrite step in front for what it gets wrong or lacks ("120 + 15%", natural-language phrases).
 - This design covers v1 only. Each Next feature (file preview, AI Answers, the Windows interface) gets its own design session right before it is built.
