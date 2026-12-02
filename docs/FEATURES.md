@@ -41,7 +41,9 @@ Each piece is usable when it lands.
 - Default coverage is the home folder, with no administrator prompt.
 - The index stays current as files are created, renamed, moved and deleted.
 - The contents of dependency, build and cache folders (`node_modules`, `target`, `.git`, `Library/Caches`) are skipped by default.
-- Dotfiles such as `.zshrc` are indexed but shown only when the **Query** starts with a dot.
+- Dotfiles such as `.zshrc` are indexed but shown only when the **Query** starts with a dot. A folder whose name starts with a dot (`.config`, `.cache`) is indexed the same way, but its contents are skipped by default.
+- Packages that macOS shows as a single file (an app, a Photos library, an Xcode project) are indexed as one **Item**; Ferrolight does not look inside them.
+- Links are indexed as themselves and never followed.
 - Cloud-synced folders inside the home folder (iCloud Drive, Dropbox, OneDrive) are indexed by name without downloading anything. External and network drives are indexed only if you add them.
 - Folders to include or exclude are configurable. *(added)*
 
@@ -49,6 +51,8 @@ Each piece is usable when it lands.
 - **Results** are one ranked list with a small **Kind** label on each row and no group headings. An **Instant Answer** is always first when the **Query** is calculable.
 - Matching works on names in any script (Devanagari, accented Latin, Chinese and so on) and ignores case and accents. The interface itself is English-only in v1.
 - Every match falls into a **Tier**: exact name, then name prefix, then word prefix, then initials, then looser matches. A better **Tier** always comes first.
+- Loose matches, where the letters of the **Query** merely appear in order, are shown only when nothing better matched. They catch typos and abbreviations without adding noise under good **Results**.
+- Until anything is learned, the order within a **Tier** is: apps first, then files and folders by how recently they changed, then shorter names, then alphabetical.
 - The fixed rule: what Ferrolight learns may reorder **Results** only within a **Tier**; it never lifts a worse match above a better one. The single exception is a **Pick** for the exact **Query** typed.
 - One **Pick** is enough: the thing you chose for a **Query** comes first the next time you type it. A longer **Query** that starts with the picked one inherits the **Pick** at lower strength.
 - **Frecency** breaks ties within a **Tier**.
