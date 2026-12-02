@@ -1,0 +1,109 @@
+# searchx feature backlog
+
+Every feature discussed for searchx, grouped by when it is planned. This is a living list: features move between groups as decisions are made in the design sessions. Terms in **bold** are defined in [`CONTEXT.md`](../CONTEXT.md).
+
+- **v1** is the "instant and exact" core: it must be fast and trustworthy before anything else is added.
+- **Next** follows v1 closely.
+- **Later** is wanted but not scheduled.
+- Items marked *(added)* were proposed during design, beyond the original brief.
+
+Platforms: macOS first, then Windows, then Linux.
+
+## v1: instant and exact
+
+### Summoning
+- Global hotkey opens searchx on the screen you are working on; Esc or clicking away hides it.
+- The window is kept ready in the background so it appears without a visible delay.
+- Fully keyboard-driven: arrows to move, Enter to open, Tab to accept a **Completion**, a modifier plus a number to open the nth **Result**. *(added)*
+
+### Finding apps
+- Every installed app is findable by name, by initials ("vsc" for Visual Studio Code) and by well-known alternate names.
+- System settings pages are findable, and listed on their own with the `/settings` **Scope**.
+
+### Finding files and folders
+- searchx keeps its own index of file and folder names, so results do not depend on the operating system's search.
+- Default coverage is the home folder, with no administrator prompt.
+- The index stays current as files are created, renamed, moved and deleted.
+- Folders to include or exclude are configurable. *(added)*
+
+### Ranking
+- Every match falls into a **Tier**: exact name, then name prefix, then word prefix, then initials, then looser matches. A better **Tier** always comes first.
+- The fixed rule: what searchx learns may reorder **Results** only within a **Tier**; it never lifts a worse match above a better one. The single exception is a **Pick** for the exact **Query** typed.
+- One **Pick** is enough: the thing you chose for a **Query** comes first the next time you type it. A longer **Query** that starts with the picked one inherits the **Pick** at lower strength.
+- **Frecency** breaks ties within a **Tier**.
+- **Affinity** adapts to your style: if most of your **Picks** are files, files move ahead of apps within a **Tier**. It starts neutral, with apps slightly ahead.
+- With no history for a **Query**, ranking falls back to match quality and how recently a file changed, so past habits never distort an unfamiliar search.
+- Any **Result** can show why it is ranked where it is; one **Pick** can be forgotten, or everything learned can be reset.
+
+### Help while typing
+- **Completion** of the **Query** from your own history.
+- **Suggestion** rows from **Query History**.
+
+### Scopes
+- `/file`, `/folder`, `/app`, `/settings`.
+- File-type **Scopes**: `/video`, `/image`, `/audio`, `/doc`. *(image, audio, doc added)*
+- `/clip` for clipboard history. *(added)*
+- A **Scope** shows as a visible chip that Backspace removes, and typing a real path such as `/usr/local` still works as a path. *(added)*
+
+### Instant Answers
+- Arithmetic from basic to complex, shown as you type and only when the **Query** is actually calculable.
+- Percentages ("15% of 80", "120 + 15%"), unit conversion, currency conversion, number bases. *(added)*
+- Time zones and date maths ("3pm PST in Kathmandu", "days until 25 dec"). *(added)*
+- Enter copies the answer; past calculations can be recalled. *(added)*
+
+### Clipboard history
+- Text, images and copied files are kept and searchable.
+- Entries marked as sensitive by password managers are never stored. *(added)*
+- Pin entries, paste as plain text, pause recording, and choose how long history is kept. *(added)*
+
+### Acting on a Result *(added)*
+- Every **Result** has secondary actions: reveal in folder, copy path, copy name, open with another app.
+- Run as administrator on Windows.
+
+### Commands *(added)*
+- System **Commands**: lock, sleep, restart, shut down, empty trash, toggle dark mode.
+
+### When nothing local matches *(added)*
+- A "search the web for ..." row opens the **Query** in the default browser.
+
+### Trust and performance *(added)*
+- No account and no telemetry; everything stays on the device.
+- Published speed targets with a repeatable benchmark: window visible in under 50 ms, results updated within one screen frame of each keystroke.
+- Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy.
+
+## Next
+
+- **File preview** before opening: images, PDF, text and code, Markdown, audio and video, toggled from the keyboard.
+- **AI Answers** for open questions such as "How can I maintain weight", shown with sources, using your own API key or a local model; follow-up questions. *(follow-ups added)*
+  - searchx decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
+  - If nothing local matches strongly, the **AI Answer** starts by itself after about half a second without typing. If a strong local match exists, it stays first and the **AI Answer** waits below until selected.
+  - A setting turns automatic starting off.
+- **Correction** for typos.
+- Whole-disk indexing as an opt-in, using a small privileged helper.
+- Search inside file contents. *(added)*
+- Aliases and a personal hotkey for any **Item**. *(added)*
+- Quicklinks and web-search shortcuts ("g rust tauri"). *(added)*
+- Emoji and symbol picker. *(added)*
+- Snippets and text expansion. *(added)*
+- Window switcher; browser tabs, bookmarks and history. *(added)*
+- Kill a running process. *(added)*
+- Developer utilities: UUID, hashes, base64, timestamps, colour conversion. *(added)*
+- Dictionary definitions and translation. *(added)*
+- Browse folders inside searchx; select several files and act on them together; drag a **Result** out into another app. *(added)*
+- Recent documents for an app. *(added)*
+- Linux support: X11 and Wayland (KDE, Hyprland, Sway, COSMIC, and GNOME with a companion extension).
+
+## Later
+
+- Extensions written by other people, each running separately with declared permissions. *(added)*
+- Natural-language file search ("the PDF I downloaded last week about taxes"). *(added)*
+- Search by meaning, not only by words. *(added)*
+- Window management: snap and tile windows from the keyboard. *(added)*
+- Calendar (join the next meeting), contacts, music control. *(added)*
+- Quick notes and to-do capture. *(added)*
+- Settings kept in plain files that sync through any folder-sync tool; themes. *(added)*
+- Import of settings and habits from Alfred, Raycast and PowerToys. *(added)*
+- Picker mode for scripts: pipe a list in, get the chosen line out. *(added)*
+- Find text in screenshots and images. *(added)*
+- Colour picker, password-manager integration, SSH and terminal shortcuts. *(added)*
+- Toggles for Wi-Fi, Bluetooth and do-not-disturb. *(added)*
