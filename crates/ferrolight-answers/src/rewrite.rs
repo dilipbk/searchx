@@ -76,9 +76,11 @@ pub(crate) fn rewrite(tokens: &[Token], rates: Option<&ExchangeRates>) -> Expres
     if let Some(index) = conversion {
         name_temperature_scales(&mut pieces, index);
     }
+    name_data_sizes(&mut pieces);
     name_currency_symbols(&mut pieces);
     name_currencies(&mut pieces);
     read_pounds_as_money(&mut pieces, rates);
+    bracket_angle_arguments(&mut pieces);
     bracket_powered_calls(&mut pieces);
     apply_added_percentages(&mut pieces);
     divide_other_percentages(&mut pieces);
@@ -91,58 +93,80 @@ pub(crate) fn rewrite(tokens: &[Token], rates: Option<&ExchangeRates>) -> Expres
     Expression { text, base }
 }
 
-/// The ISO 4217 code for a currency symbol.
-fn currency_symbol(symbol: &str) -> Option<&'static str> {
-    Some(match symbol {
-        "€" => "EUR",
-        "$" => "USD",
-        "£" => "GBP",
-        "¥" => "JPY",
-        "₹" => "INR",
+/// The engine's name for a data size or rate typed all in lower case. The engine
+/// reads `mb` as millibits and `gb` as gigabits; a person means megabytes and
+/// gigabytes. Written with capitals (`Mb`), a unit is left as typed.
+fn data_size(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "kb" => "kB",
+        "mb" => "MB",
+        "gb" => "GB",
+        "tb" => "TB",
+        "pb" => "PB",
+        "kib" => "KiB",
+        "mib" => "MiB",
+        "gib" => "GiB",
+        "tib" => "TiB",
+        "mbps" => "Mbps",
+        "gbps" => "Gbps",
+        "tbps" => "Tbps",
         _ => return None,
     })
 }
 
-/// `€50` and `50€` become `50 EUR`. The engine would read `€50` as one unknown
-/// name.
+/// `1.5 gb in mb` becomes `1.5 GB in MB`.
+fn name_data_sizes(pieces: &mut [Piece]) {
+    for piece in pieces.iter_mut().filter(|piece| piece.kind == Kind::Word) {
+        if let Some(unit) = data_size(&piece.text) {
+            piece.text = unit.to_string();
+        }
+    }
+}
+
+/// `€50`, `€ 50`, `50€` and `50 €` become `50 EUR`. The engine would read `€50`
+/// as one unknown name.
 fn name_currency_symbols(pieces: &mut Vec<Piece>) {
     let mut index = 0;
     while index < pieces.len() {
         let code = match pieces[index].kind {
-            Kind::Symbol => currency_symbol(&pieces[index].text),
+            Kind::Symbol => tokens::currency_symbol(&pieces[index].text),
             _ => None,
         };
         if let Some(code) = code {
-            let number_after = pieces
-                .get(index + 1)
-                .is_some_and(|p| p.kind == Kind::Number);
-            let number_before = index > 0 && pieces[index - 1].kind == Kind::Number;
-            if number_after {
-                // €50: the number moves in front, then the code.
-                pieces.remove(index);
-                pieces.splice(index + 1..index + 1, [Piece::space(), Piece::word(code)]);
+            let number_after = next_solid(pieces, index + 1)
+                .filter(|&i| pieces[i].kind == Kind::Number && i <= index + 2);
+            let number_before = previous_solid(pieces, index)
+                .is_some_and(|i| pieces[i].kind == Kind::Number && i + 2 >= index);
+            if let Some(number) = number_after {
+                // The number moves in front, then the code.
+                pieces.splice(number + 1..number + 1, [Piece::space(), Piece::word(code)]);
+                pieces.drain(index..number);
                 index += 2;
             } else if number_before {
-                // 50€
-                pieces.splice(index..=index, [Piece::space(), Piece::word(code)]);
-                index += 1;
+                pieces[index] = Piece::word(code);
+                if pieces[index - 1].kind != Kind::Space {
+                    pieces.insert(index, Piece::space());
+                    index += 1;
+                }
             }
         }
         index += 1;
     }
 }
 
-/// The ISO 4217 code for a currency name the engine does not know itself (it
-/// knows dollars and euros).
+/// The ISO 4217 code for a currency name. The engine knows dollars and euros
+/// itself, but answers in the name typed; the code is what an answer shows.
 fn currency_name(word: &str) -> Option<&'static str> {
     Some(match word.to_ascii_lowercase().as_str() {
+        "dollar" | "dollars" => "USD",
+        "euro" | "euros" => "EUR",
         "yen" => "JPY",
         "yuan" | "renminbi" => "CNY",
         _ => return None,
     })
 }
 
-/// `100 dollars in yen` becomes `100 dollars in JPY`.
+/// `100 dollars in yen` becomes `100 USD in JPY`.
 fn name_currencies(pieces: &mut [Piece]) {
     for piece in pieces.iter_mut().filter(|piece| piece.kind == Kind::Word) {
         if let Some(code) = currency_name(&piece.text) {
@@ -154,12 +178,10 @@ fn name_currencies(pieces: &mut [Piece]) {
 /// Names of the pound sterling that are also, or only, a mass.
 const POUNDS: &[&str] = &["pound", "pounds", "sterling"];
 
-/// Currency names the engine knows itself.
-const MONEY_WORDS: &[&str] = &["dollar", "dollars", "euro", "euros"];
-
 /// "Pound" is a mass (`5 pounds to kg`) unless the other side of the conversion
-/// is a currency: `100 pounds to usd` and `10 usd in pounds` mean sterling.
-/// `lb` is only ever a mass.
+/// is a currency, one the exchange rates have: `100 pounds to usd` and
+/// `10 usd in pounds` mean sterling. `lb` is only ever a mass. Runs after
+/// currency names have become codes.
 fn read_pounds_as_money(pieces: &mut [Piece], rates: Option<&ExchangeRates>) {
     let Some(conversion) = tokens::conversion(pieces) else {
         return;
@@ -171,8 +193,7 @@ fn read_pounds_as_money(pieces: &mut [Piece], rates: Option<&ExchangeRates>) {
         return;
     };
     let is_money = |piece: &Piece| {
-        piece.is_word(MONEY_WORDS)
-            || (piece.kind == Kind::Word && rates.is_some_and(|rates| rates.has(&piece.text)))
+        piece.kind == Kind::Word && rates.is_some_and(|rates| rates.has(&piece.text))
     };
     if pieces[source].is_word(POUNDS) && is_money(&pieces[target]) {
         pieces[source].text = "GBP".to_string();
@@ -395,6 +416,28 @@ fn matching_open(pieces: &[Piece], close: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// Units of angle.
+const ANGLES: &[&str] = &["°", "deg", "degree", "degrees", "rad", "radian", "radians"];
+
+/// `sin 30°` means `sin(30°)`; the engine would read `(sin 30)°`.
+fn bracket_angle_arguments(pieces: &mut Vec<Piece>) {
+    let mut index = 0;
+    while index < pieces.len() {
+        if pieces[index].kind == Kind::Word && is_function(&pieces[index].text) {
+            let number = next_solid(pieces, index + 1).filter(|&i| pieces[i].kind == Kind::Number);
+            let angle = number
+                .and_then(|n| next_solid(pieces, n + 1))
+                .filter(|&i| pieces[i].is_word(ANGLES));
+            if let (Some(number), Some(angle)) = (number, angle) {
+                pieces.insert(angle + 1, Piece::symbol(")"));
+                pieces.insert(number, Piece::symbol("("));
+                index = angle + 2;
+            }
+        }
+        index += 1;
+    }
 }
 
 /// `sin(x)^2` means `(sin(x))^2`; the engine would read `sin((x)^2)`.

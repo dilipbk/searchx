@@ -164,6 +164,7 @@ fn ends_operand(token: &Token) -> bool {
         || token.is_symbol(')')
         || token.is_symbol('%')
         || token.is_symbol('!')
+        || tokens::currency_symbol(token.text).is_some()
 }
 
 fn starts_operand(token: &Token) -> bool {
@@ -171,4 +172,5 @@ fn starts_operand(token: &Token) -> bool {
         || token.is_symbol('(')
         || token.is_symbol('-')
         || token.is_symbol('+')
+        || tokens::currency_symbol(token.text).is_some()
 }

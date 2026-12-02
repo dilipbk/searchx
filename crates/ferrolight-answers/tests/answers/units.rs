@@ -83,3 +83,16 @@ fn converts_data_sizes() {
         ("8 bits to bytes", "1 byte"),
     ]);
 }
+
+/// Typed in lower case, `mb` means megabytes, not the engine's millibits.
+#[test]
+fn reads_data_sizes_typed_in_lower_case_as_bytes() {
+    assert_shown(&[
+        ("1.5 gb in mb", "1,500 MB"),
+        ("1 mb to kb", "1,000 kB"),
+        ("2 tb to gb", "2,000 GB"),
+        ("1 gib to mib", "1,024 MiB"),
+        // 100 megabits a second is 12.5 megabytes a second.
+        ("100 mbps in MB/s", "12.5 MB / s"),
+    ]);
+}

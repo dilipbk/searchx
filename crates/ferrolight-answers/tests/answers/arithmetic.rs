@@ -71,6 +71,14 @@ fn raises_a_function_call_to_a_power_after_applying_it() {
 }
 
 #[test]
+fn applies_a_function_to_an_angle_written_without_brackets() {
+    // sin 30° = 1/2; read as (sin 30)° it would be −0.988…°.
+    assert_eq!(shown("sin 30°").as_deref(), Some("0.5"));
+    assert_eq!(shown("cos 60 degrees").as_deref(), Some("0.5"));
+    assert_eq!(shown("sin(30°) + 1").as_deref(), Some("1.5"));
+}
+
+#[test]
 fn writes_repeating_decimals_to_ten_significant_digits() {
     assert_shown(&[
         ("1/7", "0.1428571429"),

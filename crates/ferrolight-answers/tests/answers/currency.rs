@@ -54,6 +54,20 @@ fn reads_currency_names() {
 }
 
 #[test]
+fn answers_in_the_currency_code_when_the_target_is_named_in_words() {
+    // 100 / 1.25 = 80.
+    assert_eq!(
+        shown_with_rates("100 dollars to euros").as_deref(),
+        Some("80.00 EUR")
+    );
+    // 100 / 160 × 1.25 = 0.78125.
+    assert_eq!(
+        shown_with_rates("100 yen to dollars").as_deref(),
+        Some("0.78 USD")
+    );
+}
+
+#[test]
 fn rounds_money_to_the_cent_unless_that_would_lose_it_all() {
     // 147.36 / 1.25 = 117.888.
     assert_eq!(
@@ -112,6 +126,23 @@ fn does_not_convert_cryptocurrencies() {
     for query in ["1 btc to usd", "100 usd to eth"] {
         assert_eq!(ask_with_rates(query), None, "for {query:?}");
     }
+}
+
+#[test]
+fn reads_a_currency_symbol_after_the_amount_or_apart_from_it() {
+    // 50 × 1.25 = 62.5.
+    for query in ["50€ to usd", "50 € to usd", "€ 50 to usd"] {
+        assert_eq!(
+            shown_with_rates(query).as_deref(),
+            Some("62.50 USD"),
+            "for {query:?}"
+        );
+    }
+    // 100 / 1.25 = 80.
+    assert_eq!(
+        shown_with_rates("100$ in eur").as_deref(),
+        Some("80.00 EUR")
+    );
 }
 
 #[test]

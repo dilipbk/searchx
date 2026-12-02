@@ -42,6 +42,18 @@ impl Lexeme for Token<'_> {
     }
 }
 
+/// The ISO 4217 code for a currency symbol.
+pub(crate) fn currency_symbol(symbol: &str) -> Option<&'static str> {
+    Some(match symbol {
+        "€" => "EUR",
+        "$" => "USD",
+        "£" => "GBP",
+        "¥" => "JPY",
+        "₹" => "INR",
+        _ => return None,
+    })
+}
+
 /// Words that ask for a conversion to the unit or base that follows them.
 pub(crate) const CONVERSIONS: &[&str] = &["to", "in", "as"];
 
