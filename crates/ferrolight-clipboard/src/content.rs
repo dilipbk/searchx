@@ -66,11 +66,24 @@ impl Content {
             Content::Files(_) => ContentKind::Files,
         }
     }
+
+    /// How many bytes this content holds: the text, every form of rich text, the
+    /// image, or the paths of the files.
+    pub fn size(&self) -> usize {
+        match self {
+            Content::Text(text) => text.len(),
+            Content::RichText { plain, html, rtf } => {
+                plain.len() + html.as_ref().map_or(0, Vec::len) + rtf.as_ref().map_or(0, Vec::len)
+            }
+            Content::Image { bytes, .. } => bytes.len(),
+            Content::Files(paths) => paths.iter().map(|path| path.as_os_str().len()).sum(),
+        }
+    }
 }
 
 impl fmt::Debug for Content {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", self.kind())
+        write!(f, "{:?} ({} bytes)", self.kind(), self.size())
     }
 }
 

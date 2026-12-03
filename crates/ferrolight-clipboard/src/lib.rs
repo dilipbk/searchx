@@ -58,6 +58,17 @@ pub struct Entry {
     pub pinned: bool,
 }
 
+impl fmt::Debug for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Entry")
+            .field("id", &self.id)
+            .field("content", &self.content)
+            .field("copied_at", &self.copied_at)
+            .field("pinned", &self.pinned)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The small form of a clipboard entry that a list of entries shows.
 #[derive(Clone, PartialEq, Eq)]
 pub struct EntrySummary {
@@ -175,6 +186,14 @@ struct Inner {
     fingerprint_key: [u8; 32],
 }
 
+impl Inner {
+    fn listed_mut(&mut self, id: EntryId) -> Option<&mut Listed> {
+        self.listed
+            .iter_mut()
+            .find(|listed| listed.summary.id == id)
+    }
+}
+
 /// What the store keeps in memory about one entry.
 struct Listed {
     summary: EntrySummary,
@@ -277,18 +296,41 @@ impl ClipboardStore {
         Ok(recorded)
     }
 
-    /// The entries that match `query`, at most `limit` of them.
+    /// The entries that match `query`, at most `limit` of them: pinned entries
+    /// first, then the others, each newest first.
     pub fn search(&self, query: &str, limit: usize) -> Vec<EntrySummary> {
         let words = fold::query_words(query);
         let inner = self.lock();
-        inner
-            .listed
-            .iter()
-            .rev()
+        let newest_first = || inner.listed.iter().rev();
+        newest_first()
+            .filter(|listed| listed.summary.pinned)
+            .chain(newest_first().filter(|listed| !listed.summary.pinned))
             .filter(|listed| listed.matches(&words))
             .take(limit)
             .map(|listed| listed.summary.clone())
             .collect()
+    }
+
+    /// Pins or unpins entry `id`. Returns whether there is such an entry.
+    pub fn pin(&self, id: EntryId, pinned: bool) -> Result<bool, StoreError> {
+        let mut inner = self.lock();
+        if !database::pin(&inner.connection, id.0, pinned)? {
+            return Ok(false);
+        }
+        if let Some(listed) = inner.listed_mut(id) {
+            listed.summary.pinned = pinned;
+        }
+        Ok(true)
+    }
+
+    /// Deletes entry `id`, pinned or not. Returns whether there was such an entry.
+    pub fn delete(&self, id: EntryId) -> Result<bool, StoreError> {
+        let mut inner = self.lock();
+        if !database::delete(&inner.connection, id.0)? {
+            return Ok(false);
+        }
+        inner.listed.retain(|listed| listed.summary.id != id);
+        Ok(true)
     }
 
     /// The whole entry `id`, if it is still in the history.

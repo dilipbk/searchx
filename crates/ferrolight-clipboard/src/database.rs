@@ -141,6 +141,21 @@ pub(crate) fn move_to_top(
     Ok(())
 }
 
+/// Pins or unpins entry `id`. Returns whether it is there.
+pub(crate) fn pin(connection: &Connection, id: i64, pinned: bool) -> rusqlite::Result<bool> {
+    let changed = connection.execute(
+        "UPDATE entry SET pinned = ?2 WHERE id = ?1",
+        params![id, pinned],
+    )?;
+    Ok(changed > 0)
+}
+
+/// Deletes entry `id`. Returns whether it was there.
+pub(crate) fn delete(connection: &Connection, id: i64) -> rusqlite::Result<bool> {
+    let changed = connection.execute("DELETE FROM entry WHERE id = ?1", [id])?;
+    Ok(changed > 0)
+}
+
 /// One whole row, as fetching an entry reads it.
 pub(crate) struct WholeRow {
     pub kind: i64,
