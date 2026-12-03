@@ -27,3 +27,27 @@ fn converts_to_binary_and_octal() {
     // 64 = 1 × 8².
     assert_eq!(shown("64 to octal").as_deref(), Some("0o100"));
 }
+
+#[test]
+fn converts_whole_numbers_to_other_bases_without_losing_their_last_digits() {
+    // 65535 = 2¹⁶ − 1: sixteen ones in binary.
+    assert_eq!(
+        shown("65535 in binary").as_deref(),
+        Some("0b1111111111111111")
+    );
+    // 0xffffffff = 2³² − 1: thirty-two ones in binary.
+    assert_eq!(
+        shown("0xffffffff to binary").as_deref(),
+        Some("0b11111111111111111111111111111111")
+    );
+    // 2⁶⁴ − 1 is sixteen f's in hexadecimal.
+    assert_eq!(
+        shown("2^64 - 1 to hex").as_deref(),
+        Some("0xffffffffffffffff")
+    );
+    // 2⁴⁸ − 1 is sixteen 7s in octal.
+    assert_eq!(
+        shown("2^48 - 1 to octal").as_deref(),
+        Some("0o7777777777777777")
+    );
+}

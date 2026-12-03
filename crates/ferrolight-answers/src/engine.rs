@@ -65,10 +65,14 @@ pub(crate) struct Evaluation {
 
 /// Evaluates an expression already prepared by the rewrite step, giving up with
 /// nothing once `deadline` has passed. Currencies are converted only with the
-/// rates given.
+/// rates given. A decimal answer is rounded to [`PRECISION`]; an answer written in
+/// another base (`in_another_base`) is not, because fend counts significant
+/// figures in the base it writes and would round away a long binary, octal or
+/// hexadecimal number's last digits.
 pub(crate) fn evaluate(
     expression: &str,
     rates: Option<&ExchangeRates>,
+    in_another_base: bool,
     deadline: Instant,
 ) -> Option<Evaluation> {
     let mut context = fend_core::Context::new();
@@ -79,9 +83,13 @@ pub(crate) fn evaluate(
             asked: Arc::clone(&asked),
         });
     }
-    let precise = format!("({expression}) to {PRECISION}");
+    let input = if in_another_base {
+        expression.to_string()
+    } else {
+        format!("({expression}) to {PRECISION}")
+    };
     let result =
-        fend_core::evaluate_with_interrupt(&precise, &mut context, &Deadline(deadline)).ok()?;
+        fend_core::evaluate_with_interrupt(&input, &mut context, &Deadline(deadline)).ok()?;
     let mut parts = Vec::new();
     let mut exact = true;
     for span in result.get_main_result_spans() {

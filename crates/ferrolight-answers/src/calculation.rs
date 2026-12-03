@@ -44,7 +44,8 @@ fn evaluate(
         return None;
     }
     let expression = rewrite::rewrite(tokens, rates);
-    let evaluation = engine::evaluate(&expression.text, rates, deadline)?;
+    let evaluation =
+        engine::evaluate(&expression.text, rates, expression.base.is_some(), deadline)?;
     let (style, note) = match (!evaluation.currencies.is_empty(), rates) {
         (false, _) => (
             expression.base.map_or(
