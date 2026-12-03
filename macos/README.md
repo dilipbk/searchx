@@ -43,11 +43,29 @@ The index is saved in `~/Library/Application Support/io.github.dilipbk.ferroligh
 so later launches find files at once and only catch up with what changed. Delete
 that folder to start the index from scratch.
 
+Type a calculation, a conversion, a time in another place or a count of days
+("120 + 15%", "5 km to miles", "100 usd to eur", "3pm PST in Kathmandu", "days
+until 25 dec") and its answer is the first row; Return copies it as plain text
+and hides the panel. Type `=` alone to see the calculations whose answers you
+copied, newest first (at most 100); Return copies one again. "Clear calculation
+history" in the menu-bar menu forgets them.
+
+Currency conversion uses the European Central Bank's reference rates, which the
+app downloads from Frankfurter (`api.frankfurter.dev`) at launch when the ones it
+has are more than a day old, checking again about once an hour. This is the only
+network request Ferrolight makes; it sends nothing about you (no cookies, no
+identifiers, a generic User-Agent). Turn off "Download exchange rates" in the
+menu to stop it; currencies are then converted only with rates already saved.
+The rates and the calculations are kept in the same folder as the index.
+
 `swift run Ferrolight --self-check` builds everything without showing it, lists
 this Mac's apps, checks that "saf" finds Safari first and "term" finds Terminal
-first, indexes a small temporary folder tree (never the home folder) and checks
-what is found in it, saves that index, and reports whether Option+Space could
-be registered. Set `FERROLIGHT_TIMING=1` to print the milliseconds from each
+first, checks that "120 + 15%" has the answer 138 first, hands a saved response
+of exchange rates to the core through the same calls the app downloads with (no
+network) and checks "100 usd to eur", records a calculation, recalls it with
+"=" and clears it (all in a temporary folder, never the app's own), indexes a
+small temporary folder tree (never the home folder) and checks what is found in
+it, saves that index, and reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to print the milliseconds from each
 hotkey press to the panel being ordered front.
 
 ## Check on a real Mac
@@ -65,11 +83,38 @@ press a global hotkey or watch a window come and go. A person checks that:
 - Apps show their own icons and the names Finder shows, in the system language.
 - Installing or removing an app changes the list within a few seconds.
 - There is no Dock icon and no app switcher entry.
-- The menu-bar item shows "Show Ferrolight", the hotkey line, the file index line and
-  "Quit Ferrolight", and each works.
+- The menu-bar item shows "Show Ferrolight", the hotkey line, the file index line,
+  "Download exchange rates", "Clear calculation history" and "Quit Ferrolight",
+  and each works.
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
   line reads "⌥Space is used by another app"; the app keeps running.
+
+Instant Answers:
+
+- Typing a calculation ("120 + 15%") shows its answer (138) as the first row,
+  large and bold, with the Kind label "Answer", above any app, file or folder;
+  it updates as each character is typed.
+- Return on the answer puts it on the clipboard as plain text (paste it into
+  TextEdit to check) and hides the panel; nothing is pasted by itself. Return on
+  any other row still opens it.
+- "3pm PST in Kathmandu" shows the time there with the time zone under it.
+- A currency conversion ("100 usd to eur") shows the date of the exchange rates
+  under the answer. On the first launch with a network, it is answered within a
+  few seconds; `~/Library/Application Support/io.github.dilipbk.ferrolight/`
+  then holds `exchange-rates.txt`.
+- The menu-bar menu shows "Download exchange rates" with a checkmark. With a
+  network monitor such as Little Snitch, if you have one: Ferrolight connects to
+  `api.frankfurter.dev` at launch only when the saved rates are more than a day
+  old (delete `exchange-rates.txt` and relaunch to see it), and to nothing else.
+  Unchecking the item (it stays unchecked after a relaunch) stops every request;
+  currency Queries are still answered from rates already saved, and not at all
+  once `exchange-rates.txt` is deleted. Checking it again downloads at once if
+  the rates are due.
+- After copying a few answers, typing `=` lists them newest first, as
+  "Query = answer"; Return on one copies its answer again and moves it to the
+  top. "Clear calculation history" in the menu empties the list, also after a
+  relaunch.
 
 Files and folders (start with no saved index: quit Ferrolight and delete
 `~/Library/Application Support/io.github.dilipbk.ferrolight/` first). macOS keys
