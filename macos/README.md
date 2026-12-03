@@ -33,8 +33,10 @@ Run `scripts/build-core-xcframework.sh` again after any change to the Rust code.
 has no Dock icon and no window at launch: it lists the installed apps, puts a
 magnifying glass in the menu bar, starts indexing the home folder in the
 background and waits for Option+Space. Press Option+Space, type part of the name
-of an app, file or folder, move with the arrow keys and press Return to open it.
-Esc, or clicking anywhere else, hides the panel. Quit from the menu-bar item.
+of an app, file or folder, move with the arrow keys and press Return to open it,
+or point at it and click. Esc, or clicking anywhere else, hides the panel. The
+usual text shortcuts work in the search field: Command-A, C, X, V, Z and
+Shift-Command-Z. Quit from the menu-bar item.
 
 Apps are found at once. The first time, files and folders are found as the
 home folder is read, folder by folder; on a large home folder the whole reading
@@ -45,10 +47,13 @@ that folder to start the index from scratch.
 
 Type a calculation, a conversion, a time in another place or a count of days
 ("120 + 15%", "5 km to miles", "100 usd to eur", "3pm PST in Kathmandu", "days
-until 25 dec") and its answer is the first row; Return copies it as plain text
-and hides the panel. Type `=` alone to see the calculations whose answers you
-copied, newest first (at most 100); Return copies one again. "Clear calculation
-history" in the menu-bar menu forgets them.
+until 25 dec") and its answer appears in grey after what you typed, in the
+search field itself ("120 + 15%  = 138"), with its note small at the right of
+the field when there is room. An answer too long to fit there, or one whose note
+warns that an exchange rate is old, is the first row instead. Return, or a click
+on the answer, copies it as plain text and hides the panel. Type `=` alone to see
+the calculations whose answers you copied, newest first (at most 100); Return
+copies one again. "Clear calculation history" in the menu-bar menu forgets them.
 
 Currency conversion uses every currency's rate against the euro from central
 banks and other official sources, blended by Frankfurter (frankfurter.dev),
@@ -98,17 +103,57 @@ press a global hotkey or watch a window come and go. A person checks that:
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
   line reads "⌥Space is used by another app"; the app keeps running.
 
+Text shortcuts in the search field, with the panel open over another app that
+has its own Edit menu (nothing should reach that app instead):
+
+- Command-A selects the whole Query; typing then replaces it.
+- Command-C copies the selected part of the Query (paste it into TextEdit), not
+  the selected Result; Command-X cuts it.
+- Command-V pastes plain text from the clipboard into the Query, and the list
+  follows the pasted Query.
+- Command-Z undoes the last typing, cut or paste, and Shift-Command-Z redoes it;
+  the list follows each time.
+
+The mouse:
+
+- Moving the pointer over a row selects it. With the pointer resting over the
+  list, typing does not move the selection to the row under the pointer, and
+  neither does scrolling the list.
+- A single click on a row opens its app, file or folder, or copies an Instant
+  Answer row or a recalled calculation, exactly as Return does, and hides the
+  panel. Pressing on a row and releasing outside it opens nothing.
+- The scroll wheel and two fingers on the trackpad scroll a list longer than
+  eight rows; no scroller appears.
+- Clicking in the Query places the caret there; typing still goes to the field
+  after clicking anywhere in the panel.
+- The pointer over the rows works as soon as the panel appears, without first
+  clicking it, while the app you were in stays active.
+
 Instant Answers:
 
-- Typing a calculation ("120 + 15%") shows its answer (138) as the first row,
-  large and bold, with the Kind label "Answer", above any app, file or folder;
-  it updates as each character is typed.
-- Return on the answer puts it on the clipboard as plain text (paste it into
-  TextEdit to check) and hides the panel; nothing is pasted by itself. Return on
-  any other row still opens it.
-- "3pm PST in Kathmandu" shows the time there with the time zone under it.
-- A currency conversion ("100 usd to eur", "100 usd to npr") shows the date of
-  the exchange rates and "· Frankfurter" under the answer. On the first launch
+- Typing a calculation ("120 + 15%") shows its answer in the search field,
+  after the Query: the field reads "120 + 15%  = 138", with "= 138" in grey,
+  not part of the Query (the caret stays after "15%", and Backspace deletes
+  the "%"). No row shows the answer; any app, file or folder is listed below.
+  The answer moves along as each character is typed and never covers the caret
+  or reaches the field's right edge.
+- While the answer is selected, as it is when it appears, "= 138" is in the
+  accent colour and no row is highlighted. Down selects the first row (the
+  answer turns grey), and Up from there selects the answer again.
+- Return on the answer, or a click on "= 138", puts it on the clipboard as plain
+  text (paste it into TextEdit to check) and hides the panel; nothing is pasted
+  by itself. Clicking between the Query and "=" places the caret instead.
+  Return on any other row still opens it.
+- An answer too long to fit after the Query ("5 kilometres per hour to metres
+  per second") is the first row instead, large and bold, with the Kind label
+  "Answer", as before.
+- "3pm PST in Kathmandu" shows the time there after the Query; its note, the
+  time zone, is left out when it does not fit at the right of the field.
+- A currency conversion ("100 usd to eur", "100 usd to npr") shows its answer
+  after the Query and, small at the right of the field, the date of the
+  exchange rates and "· Frankfurter". When one of the two rates is more than a
+  week older than the other, the answer is the first row instead, with its note
+  ("Rate for NPR from …, older than the others") under it. On the first launch
   with a network, it is answered within a few seconds;
   `~/Library/Application Support/io.github.dilipbk.ferrolight/` then holds
   `exchange-rates.txt`. "1 btc to usd" and "1 xau to usd" have no answer.
@@ -121,9 +166,10 @@ Instant Answers:
   once `exchange-rates.txt` is deleted. Checking it again downloads at once if
   the rates are due.
 - After copying a few answers, typing `=` lists them newest first, each as
-  "Query =" in grey and its answer in bold, at the size of any other row;
-  Return on one copies its answer again and moves it to the top. "Clear
-  calculation history" in the menu empties the list, also after a relaunch.
+  "Query =" in grey and its answer in bold, at the size of any other row, never
+  in the search field; Return on one, or a click, copies its answer again and
+  moves it to the top. "Clear calculation history" in the menu empties the
+  list, also after a relaunch.
 
 Files and folders (start with no saved index: quit Ferrolight and delete
 `~/Library/Application Support/io.github.dilipbk.ferrolight/` first). macOS keys
