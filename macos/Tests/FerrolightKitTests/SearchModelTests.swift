@@ -394,9 +394,11 @@ extension SearchModelTests {
     }
 
     /// The one Result `=` shows while no calculation is kept.
-    private let noCalculations = SearchResult(
-        name: "No calculations yet", locator: "=", kind: .answer, tier: nil, copied: "",
-        note: "Press Return on an answer to keep it here")
+    private var noCalculations: SearchResult {
+        SearchResult(
+            name: "No calculations yet", locator: "=", kind: .answer, tier: nil, copied: "",
+            note: "Press Return on an answer to keep it here")
+    }
 
     func testWithNoCalculationKeptEqualsShowsOneRowSayingHowToKeepOne() throws {
         let data = try TempFolder("model-recall-empty")
