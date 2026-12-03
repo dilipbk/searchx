@@ -1,20 +1,40 @@
 //! Bounded selection: the best `limit` candidates seen so far, without sorting every match.
 
+use crate::files::FILE_KEY;
 use crate::{Index, Tier};
+
+/// The worst Tier an app can match with and still rank above every file and folder.
+const APPS_FIRST_DOWN_TO: Tier = Tier::Initials;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Candidate {
     pub tier: Tier,
-    /// The Item's place within its Tier before its length counts: apps first,
-    /// then files and folders, most recently modified first. Lower is better.
+    /// The Item's place within its band and Tier before its length counts: apps
+    /// first, then files and folders, most recently modified first. Lower is better.
     pub key: u64,
     /// The number of characters in the folded name.
     pub length: u32,
     pub index: u32,
 }
 
+impl Candidate {
+    /// The band the candidate ranks in, before its Tier counts: 0 for an app that
+    /// matches by its name, a prefix, the start of a word or its initials, which
+    /// ranks above every file and folder; 1 for everything else.
+    #[inline]
+    pub fn band(&self) -> u8 {
+        u8::from(self.key & FILE_KEY != 0 || self.tier > APPS_FIRST_DOWN_TO)
+    }
+}
+
 /// Holds at most `limit` candidates, best first, and never a Loose one beside a
 /// better one: once a better candidate is seen, Loose ones are dropped and refused.
+///
+/// The shortcuts that let a scan skip work ([`Top::worst_kept_tier`] and
+/// [`Top::worst_tier_worth_checking`]) assume a better Tier always ranks first,
+/// which holds among the candidates of one store: all apps, or all files and
+/// folders. A Top is therefore filled from one store only; the Tops of the two
+/// stores are combined with [`Top::merge`], which uses the full order.
 pub(crate) struct Top {
     limit: usize,
     best: Vec<Candidate>,

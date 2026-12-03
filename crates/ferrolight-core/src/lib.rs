@@ -171,7 +171,9 @@ const ITEMS_PER_CHUNK: usize = 16 * 1024;
 /// in its first chunk lets it skip work in the rest.
 const MIN_CHUNKS_PER_TASK: usize = 4;
 
-/// The order key of every app: apps come first within a Tier.
+/// The order key of every app: apps come first within a Tier. (Apps that match
+/// with Initials or better also rank above every file and folder; see
+/// [`Core::search`].)
 const APP_KEY: u64 = 0;
 
 impl Core {
@@ -321,9 +323,15 @@ impl Core {
 
     /// The best `limit` Results for `query`, best first.
     ///
-    /// A better Tier always ranks first. Within a Tier, apps come first; then
-    /// files and folders, the most recently modified first; then shorter names,
-    /// then names in alphabetical order, then Items in the order they were added.
+    /// Apps come before files and folders: an app that matches with Initials or
+    /// a better Tier ranks above every file and folder, whatever Tier they match
+    /// with, and these apps are ranked by Tier among themselves. Everything else
+    /// follows, a better Tier first, so an app that matches only by Substring or
+    /// Loose ranks with the files and folders by Tier. Within a Tier, apps come
+    /// first; then files and folders, the most recently modified first; then
+    /// shorter names, then names in alphabetical order, then Items in the order
+    /// they were added.
+    ///
     /// Loose Results are returned only when no Item matches in a better Tier, so a
     /// limit is never filled up with them. An Item whose name starts with a dot is
     /// returned only when the Query starts with a dot too.
@@ -338,6 +346,10 @@ impl Core {
         if limit == 0 {
             return Vec::new();
         }
+        // Apps and files are selected apart, then merged in ranked order. Within
+        // either a better Tier always ranks first, which lets a scan skip work,
+        // and an app that ranks above every file is kept however many files match
+        // better than it.
         let apps = index.scan(&index.apps, &query, limit);
         let files = index.scan(&index.files.names, &query, limit);
         apps.merge(files, &index)
@@ -437,8 +449,9 @@ impl Index {
         }
     }
 
-    /// Ranked order: Tier, then key, then length, then alphabetical, then the
-    /// order Items were added.
+    /// Ranked order: band (apps matching at Initials or better before everything
+    /// else; see [`Candidate::band`]), then Tier, then key, then length, then
+    /// alphabetical, then the order Items were added.
     pub(crate) fn order(&self, a: &Candidate, b: &Candidate) -> Ordering {
         let (names_a, names_b) = (self.names_of(a), self.names_of(b));
         // The first eight bytes, read big-endian, order names as their text does
@@ -446,8 +459,8 @@ impl Index {
         // without reading the folded text.
         let first_bytes_a = names_a.prefixes[a.index as usize].swap_bytes();
         let first_bytes_b = names_b.prefixes[b.index as usize].swap_bytes();
-        (a.tier, a.key, a.length, first_bytes_a)
-            .cmp(&(b.tier, b.key, b.length, first_bytes_b))
+        (a.band(), a.tier, a.key, a.length, first_bytes_a)
+            .cmp(&(b.band(), b.tier, b.key, b.length, first_bytes_b))
             .then_with(|| {
                 names_a
                     .folded(a.index as usize)
