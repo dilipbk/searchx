@@ -3,7 +3,8 @@
 //! When a folder is indexed, a saved index for it is loaded if there is one, so
 //! it can be searched at once. A background thread then starts watching the
 //! folder, reads all of it and brings the index in line (catching up on what
-//! changed while nothing was running), and from then on follows the changes the
+//! changed while nothing was running; with no saved index, each folder is added
+//! as soon as it is listed, see [`crate::first_read`]), and from then on follows the
 //! operating system reports (see [`FOLLOWED_CHANGES`]): each batch of changed
 //! paths is turned into the folders to list again. If the watcher reports that it lost track (an overflow)
 //! or an error, the whole folder is read again; if watching cannot start at all,
@@ -23,6 +24,7 @@ use notify::{Config, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::disk::Reader;
 use crate::files::{EntryKind, Files};
+use crate::first_read;
 use crate::reconcile::{update, Outcome, Target};
 use crate::saved::{self, Counts};
 use crate::{read_index, write_index, Index, IndexState};
@@ -59,6 +61,9 @@ pub(crate) struct Shared {
     pub unreadable_folders: AtomicUsize,
     pub non_unicode_names: AtomicUsize,
     pub loaded_saved_index: AtomicBool,
+    /// Lets this crate's tests stop a first reading part-way.
+    #[cfg(test)]
+    pub hold: crate::first_read::Hold,
 }
 
 /// The folder being indexed.
@@ -284,11 +289,18 @@ impl Shared {
             return;
         };
         let reader = Reader::new(&folder.root, &self.cancel);
-        let targets = [Target {
-            entry: root,
-            deep: true,
-        }];
-        if let Outcome::Done { changed } = update(&self.index, &reader, &targets) {
+        let first_reading = read_index(&self.index).files.children(root).is_empty();
+        let outcome = if first_reading {
+            // Nothing to compare with: add each folder as soon as it is listed.
+            first_read::read(self, &reader, root, &folder.root)
+        } else {
+            let targets = [Target {
+                entry: root,
+                deep: true,
+            }];
+            update(&self.index, &reader, &targets)
+        };
+        if let Outcome::Done { changed } = outcome {
             folder.changed |= changed;
             self.unreadable_folders
                 .store(reader.unreadable_folders.into_inner(), Ordering::Relaxed);
