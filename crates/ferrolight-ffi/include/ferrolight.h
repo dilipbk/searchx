@@ -49,6 +49,16 @@ extern "C" {
 #define FERROLIGHT_TIER_SUBSTRING 4u
 #define FERROLIGHT_TIER_LOOSE 5u
 
+/*
+ * What ferrolight_core_index_folder returns: indexing started; the root is not
+ * UTF-8 text naming a folder that can be reached; or indexing could not start
+ * for another reason (a null core, a data directory that is not UTF-8, or the
+ * system refused).
+ */
+#define FERROLIGHT_INDEX_FOLDER_STARTED 0u
+#define FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER 1u
+#define FERROLIGHT_INDEX_FOLDER_COULD_NOT_START 2u
+
 /* A core: the Items and everything that answers a Query over them. Opaque. */
 typedef struct FerrolightCore FerrolightCore;
 
@@ -113,6 +123,22 @@ bool ferrolight_results_get(const FerrolightResults *results, size_t index, Ferr
 
 /* Frees Results and their text. Null is ignored. */
 void ferrolight_results_free(FerrolightResults *results);
+
+/*
+ * Starts indexing the folder at `root` (UTF-8, `root_len` bytes): every file and
+ * folder in it is found by name, and the index follows changes on disk until the
+ * core is freed or another folder is indexed. Files and folders indexed before
+ * are forgotten.
+ *
+ * `data_dir` (UTF-8, `data_dir_len` bytes) is where the index is saved: now and
+ * then while it changes, when indexing stops, and on ferrolight_core_save_index.
+ * A saved index of the same folder found there is loaded before this returns,
+ * so it can be searched at once. Null or empty means the index is never saved.
+ *
+ * Everything else happens in the background; ferrolight_core_index_status says
+ * what. Returns a FERROLIGHT_INDEX_FOLDER_ code.
+ */
+uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);
 
 #ifdef __cplusplus
 }

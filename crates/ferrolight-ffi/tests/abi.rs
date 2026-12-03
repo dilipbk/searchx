@@ -1,16 +1,25 @@
 //! The boundary as a native interface sees it: the C header and the functions
 //! behind it, called with raw pointers and lengths exactly as C would call them.
 
-use std::ptr;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant, SystemTime};
+use std::{ptr, thread};
 
 use ferrolight_ffi::{
-    ferrolight_abi_version, ferrolight_core_free, ferrolight_core_new,
-    ferrolight_core_replace_items, ferrolight_core_search, ferrolight_results_count,
-    ferrolight_results_free, ferrolight_results_get, FerrolightCore, FerrolightItem,
-    FerrolightResult, FerrolightResults,
+    ferrolight_abi_version, ferrolight_core_free, ferrolight_core_index_folder,
+    ferrolight_core_new, ferrolight_core_replace_items, ferrolight_core_search,
+    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCore,
+    FerrolightItem, FerrolightResult, FerrolightResults,
 };
 
 const KIND_APP: u32 = 0;
+const KIND_FILE: u32 = 1;
+const KIND_FOLDER: u32 = 2;
+const INDEX_FOLDER_STARTED: u32 = 0;
+const INDEX_FOLDER_NOT_A_FOLDER: u32 = 1;
+const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
 const TIER_EXACT_NAME: u32 = 0;
 const TIER_NAME_PREFIX: u32 = 1;
 const TIER_WORD_PREFIX: u32 = 2;
@@ -97,6 +106,81 @@ fn ranked(core: *const FerrolightCore, query: &[u8]) -> Vec<Row> {
 fn free(core: *mut FerrolightCore) {
     // SAFETY: freed once, and not used again.
     unsafe { ferrolight_core_free(core) };
+}
+
+/// A folder of its own under the system's temporary folder, removed when dropped.
+struct TempFolder {
+    path: PathBuf,
+}
+
+impl TempFolder {
+    fn new(label: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "ferrolight-ffi-{label}-{}-{}-{nanos}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&path).unwrap();
+        Self { path }
+    }
+
+    /// The folder's own path as text.
+    fn text(&self) -> &str {
+        self.path.to_str().unwrap()
+    }
+
+    /// The path of `relative`, written with `/` between its parts, as text.
+    fn at(&self, relative: &str) -> String {
+        let path = relative
+            .split('/')
+            .fold(self.path.clone(), |path, part| path.join(part));
+        path.to_str().unwrap().to_string()
+    }
+
+    /// Creates an empty file at `relative`, and the folders it is in; returns its path.
+    fn file(&self, relative: &str) -> String {
+        let path = self.at(relative);
+        fs::create_dir_all(PathBuf::from(&path).parent().unwrap()).unwrap();
+        fs::write(&path, b"").unwrap();
+        path
+    }
+}
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        // Windows may hold a just-closed folder for a moment; try a few times.
+        for _ in 0..10 {
+            if fs::remove_dir_all(&self.path).is_ok() || !self.path.exists() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// Indexes the folder at `root`, saving in `data_dir` if given, as C would call it.
+fn index_folder(core: *mut FerrolightCore, root: &[u8], data_dir: Option<&[u8]>) -> u32 {
+    let (data_dir, data_dir_len) =
+        data_dir.map_or((ptr::null(), 0), |dir| (dir.as_ptr(), dir.len()));
+    // SAFETY: `root` and `data_dir` outlive the call.
+    unsafe { ferrolight_core_index_folder(core, root.as_ptr(), root.len(), data_dir, data_dir_len) }
+}
+
+/// Waits up to fifteen seconds for `condition` to hold, as the index fills by itself.
+fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !condition() {
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "after 15 s, still not {what}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -300,9 +384,74 @@ fn an_unknown_kind_code_is_refused_and_changes_nothing() {
 }
 
 #[test]
+fn files_and_folders_of_an_indexed_folder_come_back_with_their_kind_codes_and_full_paths() {
+    let tree = TempFolder::new("found");
+    let receipt = tree.file("Documents/Taxes/receipt 2024.pdf");
+    let core = ferrolight_core_new();
+
+    assert_eq!(
+        index_folder(core, tree.text().as_bytes(), None),
+        INDEX_FOLDER_STARTED
+    );
+
+    eventually("the receipt is found", || {
+        ranked(core, b"receipt")
+            == [row(
+                "receipt 2024.pdf",
+                &receipt,
+                KIND_FILE,
+                TIER_NAME_PREFIX,
+            )]
+    });
+    assert_eq!(
+        ranked(core, b"taxes"),
+        [row(
+            "Taxes",
+            &tree.at("Documents/Taxes"),
+            KIND_FOLDER,
+            TIER_EXACT_NAME
+        )]
+    );
+    free(core);
+}
+
+#[test]
+fn indexing_a_path_that_is_not_a_folder_is_refused_with_its_code() {
+    let tree = TempFolder::new("notafolder");
+    let plain = tree.file("plain.txt");
+    let mut not_utf8 = tree.text().as_bytes().to_vec();
+    not_utf8.extend_from_slice(b"/\xFF");
+    let core = ferrolight_core_new();
+
+    for root in [
+        tree.at("missing").as_bytes(),
+        plain.as_bytes(),
+        b"",
+        &not_utf8,
+    ] {
+        assert_eq!(
+            index_folder(core, root, None),
+            INDEX_FOLDER_NOT_A_FOLDER,
+            "{}",
+            String::from_utf8_lossy(root)
+        );
+    }
+    // SAFETY: a null root of length zero is a documented argument.
+    let null_root = unsafe { ferrolight_core_index_folder(core, ptr::null(), 0, ptr::null(), 0) };
+    assert_eq!(null_root, INDEX_FOLDER_NOT_A_FOLDER);
+    free(core);
+}
+
+#[test]
 fn a_null_core_is_handled_by_every_call() {
     let query = b"saf";
     let replacement = items(&[(b"Safari", b"/a")]);
+    let tree = TempFolder::new("nullcore");
+
+    assert_eq!(
+        index_folder(ptr::null_mut(), tree.text().as_bytes(), None),
+        INDEX_FOLDER_COULD_NOT_START
+    );
 
     // SAFETY: null is a documented argument for each of these calls.
     unsafe {
@@ -425,6 +574,10 @@ fn header_declares_every_exported_function_and_code() {
         "size_t ferrolight_results_count(const FerrolightResults *results);",
         "bool ferrolight_results_get(const FerrolightResults *results, size_t index, FerrolightResult *out);",
         "void ferrolight_results_free(FerrolightResults *results);",
+        "uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);",
+        "#define FERROLIGHT_INDEX_FOLDER_STARTED 0u",
+        "#define FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER 1u",
+        "#define FERROLIGHT_INDEX_FOLDER_COULD_NOT_START 2u",
         "#define FERROLIGHT_KIND_APP 0u",
         "#define FERROLIGHT_KIND_FILE 1u",
         "#define FERROLIGHT_KIND_FOLDER 2u",
@@ -460,7 +613,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 8, "every exported function was checked");
+    assert_eq!(exported, 9, "every exported function was checked");
 }
 
 #[test]

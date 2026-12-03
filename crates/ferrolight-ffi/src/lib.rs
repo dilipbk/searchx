@@ -11,6 +11,7 @@
 //! runs its body inside [`guard`] and returns an empty or null answer instead.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::{ptr, slice};
 
 use ferrolight_core::{Core, Item, Kind, Tier};
@@ -18,6 +19,13 @@ use ferrolight_core::{Core, Item, Kind, Tier};
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
 pub const ABI_VERSION: u32 = 3;
+
+/// What [`ferrolight_core_index_folder`] returns: indexing started.
+const INDEX_FOLDER_STARTED: u32 = 0;
+/// The root is not UTF-8 text naming a folder that can be reached.
+const INDEX_FOLDER_NOT_A_FOLDER: u32 = 1;
+/// Indexing could not start for another reason.
+const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
 
 /// A Core owned by a native interface, created by [`ferrolight_core_new`].
 pub struct FerrolightCore {
@@ -108,6 +116,25 @@ unsafe fn text(pointer: *const u8, len: usize) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// Copies `len` bytes at `pointer` as a path; `None` if they are not UTF-8,
+/// since replacing any of them would name another path.
+///
+/// # Safety
+///
+/// If `pointer` is not null, it must be valid for reads of `len` bytes.
+unsafe fn path_text(pointer: *const u8, len: usize) -> Option<String> {
+    if pointer.is_null() || len == 0 {
+        return Some(String::new());
+    }
+    if len > isize::MAX as usize {
+        return None;
+    }
+    // SAFETY: `pointer` is not null and, by this function's contract, valid for
+    // reads of `len` bytes, which is at most isize::MAX.
+    let bytes = unsafe { slice::from_raw_parts(pointer, len) };
+    std::str::from_utf8(bytes).ok().map(str::to_string)
+}
+
 /// Returns [`ABI_VERSION`].
 // The symbol name is unique to this crate and matches the C header.
 #[unsafe(no_mangle)]
@@ -192,6 +219,50 @@ pub unsafe extern "C" fn ferrolight_core_replace_items(
         let core = unsafe { &(*core).core };
         core.replace(kind, replacements);
         true
+    })
+}
+
+/// Starts indexing the folder at `root`, saving its index in `data_dir`, and
+/// returns a `FERROLIGHT_INDEX_FOLDER_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `root` and `data_dir`
+/// are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_index_folder(
+    core: *mut FerrolightCore,
+    root: *const u8,
+    root_len: usize,
+    data_dir: *const u8,
+    data_dir_len: usize,
+) -> u32 {
+    guard(INDEX_FOLDER_COULD_NOT_START, || {
+        if core.is_null() {
+            return INDEX_FOLDER_COULD_NOT_START;
+        }
+        // SAFETY: by this function's contract, `root` is null or valid for reads
+        // of `root_len` bytes.
+        let Some(root) = (unsafe { path_text(root, root_len) }) else {
+            return INDEX_FOLDER_NOT_A_FOLDER;
+        };
+        // The core reports only that it could not index the folder; a path that
+        // leads to no folder is told apart here, so the interface can say why.
+        if !Path::new(&root).is_dir() {
+            return INDEX_FOLDER_NOT_A_FOLDER;
+        }
+        // SAFETY: as for `root`.
+        let Some(data_dir) = (unsafe { path_text(data_dir, data_dir_len) }) else {
+            return INDEX_FOLDER_COULD_NOT_START;
+        };
+        let data_dir = (!data_dir.is_empty()).then(|| Path::new(&data_dir));
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &(*core).core };
+        match core.index_folder(Path::new(&root), data_dir) {
+            Ok(()) => INDEX_FOLDER_STARTED,
+            Err(_) => INDEX_FOLDER_COULD_NOT_START,
+        }
     })
 }
 
