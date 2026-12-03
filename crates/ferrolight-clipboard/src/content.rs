@@ -1,0 +1,105 @@
+//! What was copied, and where from.
+//!
+//! The `Debug` output of every type here that holds what was copied shows only
+//! its kind and size, so nothing copied ever reaches a log.
+
+use std::fmt;
+
+/// What a clipboard entry holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ContentKind {
+    Text,
+    RichText,
+    Image,
+}
+
+/// How an image's bytes are encoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ImageFormat {
+    Png,
+    Tiff,
+    Jpeg,
+    Gif,
+    Heic,
+    Bmp,
+}
+
+/// An image's size in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Dimensions {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What was copied.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Content {
+    /// Plain text.
+    Text(String),
+    /// Formatted text: its plain form, which is what is listed and searched, and
+    /// the formatted forms it was copied with, so a paste can keep the formatting.
+    RichText {
+        plain: String,
+        html: Option<Vec<u8>>,
+        rtf: Option<Vec<u8>>,
+    },
+    /// An image: its encoded bytes, how they are encoded, and its size if known.
+    Image {
+        bytes: Vec<u8>,
+        format: ImageFormat,
+        dimensions: Option<Dimensions>,
+    },
+}
+
+impl Content {
+    /// What this content is.
+    pub fn kind(&self) -> ContentKind {
+        match self {
+            Content::Text(_) => ContentKind::Text,
+            Content::RichText { .. } => ContentKind::RichText,
+            Content::Image { .. } => ContentKind::Image,
+        }
+    }
+}
+
+impl fmt::Debug for Content {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}", self.kind())
+    }
+}
+
+/// The app something was copied from, as far as the app knows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceApp {
+    /// Its stable identifier, such as a macOS bundle identifier.
+    pub identifier: Option<String>,
+    /// Its name as a person sees it.
+    pub name: Option<String>,
+}
+
+/// Something the app saw copied, to be recorded.
+pub struct Copied {
+    pub content: Content,
+    pub source_app: SourceApp,
+}
+
+impl Copied {
+    /// `content`, from an app that is not known.
+    pub fn new(content: Content) -> Self {
+        Copied {
+            content,
+            source_app: SourceApp::default(),
+        }
+    }
+
+    /// Plain text, from an app that is not known.
+    pub fn text(text: impl Into<String>) -> Self {
+        Copied::new(Content::Text(text.into()))
+    }
+
+    /// The same, copied from `source_app`.
+    pub fn with_source_app(self, source_app: SourceApp) -> Self {
+        Copied { source_app, ..self }
+    }
+}

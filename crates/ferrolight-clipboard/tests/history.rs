@@ -3,7 +3,9 @@
 
 mod support;
 
-use ferrolight_clipboard::{Content, ContentKind, Copied, Recorded, SourceApp};
+use ferrolight_clipboard::{
+    Content, ContentKind, Copied, Dimensions, ImageFormat, Recorded, SourceApp,
+};
 use support::{added, app, at, open, previews, TempFolder};
 
 #[test]
@@ -112,4 +114,79 @@ fn the_whole_entry_is_fetched_by_its_id() {
     );
     assert_eq!(entry.copied_at, at(90));
     assert!(!entry.pinned);
+}
+
+#[test]
+fn rich_text_is_listed_by_its_plain_form_and_keeps_its_formatting() {
+    let folder = TempFolder::new("rich");
+    let store = open(&folder);
+
+    let id = added(
+        store
+            .record(
+                Copied::new(Content::RichText {
+                    plain: "Quarterly results".to_string(),
+                    html: Some(b"<p>Quarterly <b>results</b></p>".to_vec()),
+                    rtf: Some(b"{\\rtf1 Quarterly {\\b results}}".to_vec()),
+                }),
+                at(0),
+            )
+            .unwrap(),
+    );
+
+    let listed = store.search("", 10);
+    assert_eq!(listed[0].kind, ContentKind::RichText);
+    assert_eq!(listed[0].preview, "Quarterly results");
+    assert_eq!(
+        store.get(id).unwrap().unwrap().content,
+        Content::RichText {
+            plain: "Quarterly results".to_string(),
+            html: Some(b"<p>Quarterly <b>results</b></p>".to_vec()),
+            rtf: Some(b"{\\rtf1 Quarterly {\\b results}}".to_vec()),
+        }
+    );
+}
+
+#[test]
+fn an_image_is_listed_with_its_dimensions_and_keeps_its_format() {
+    let folder = TempFolder::new("image");
+    let store = open(&folder);
+
+    let id = added(
+        store
+            .record(
+                Copied::new(Content::Image {
+                    bytes: vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 1, 2],
+                    format: ImageFormat::Png,
+                    dimensions: Some(Dimensions {
+                        width: 640,
+                        height: 480,
+                    }),
+                }),
+                at(0),
+            )
+            .unwrap(),
+    );
+
+    let listed = store.search("", 10);
+    assert_eq!(listed[0].kind, ContentKind::Image);
+    assert_eq!(listed[0].preview, "");
+    assert_eq!(
+        listed[0].dimensions,
+        Some(Dimensions {
+            width: 640,
+            height: 480
+        })
+    );
+    assert_eq!(
+        store.get(id).unwrap().unwrap().content,
+        Content::Image {
+            bytes: vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 1, 2],
+            format: ImageFormat::Png,
+            dimensions: Some(Dimensions {
+                width: 640,
+                height: 480,
+            }),
+        }
+    );
 }

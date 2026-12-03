@@ -5,8 +5,11 @@
 
 #![forbid(unsafe_code)]
 
+mod content;
 mod database;
 mod encoding;
+
+pub use crate::content::{Content, ContentKind, Copied, Dimensions, ImageFormat, SourceApp};
 
 use std::error::Error;
 use std::fmt;
@@ -28,66 +31,9 @@ impl Default for Settings {
     }
 }
 
-/// What a clipboard entry holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ContentKind {
-    Text,
-}
-
-/// What was copied.
-#[derive(Clone, PartialEq, Eq)]
-pub enum Content {
-    /// Plain text.
-    Text(String),
-}
-
-impl Content {
-    fn kind(&self) -> ContentKind {
-        match self {
-            Content::Text(_) => ContentKind::Text,
-        }
-    }
-}
-
-impl fmt::Debug for Content {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", self.kind())
-    }
-}
-
-/// The app something was copied from, as far as the app knows it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourceApp {
-    /// Its stable identifier, such as a macOS bundle identifier.
-    pub identifier: Option<String>,
-    /// Its name as a person sees it.
-    pub name: Option<String>,
-}
-
 /// Identifies one clipboard entry for as long as it is in the history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EntryId(i64);
-
-/// Something the app saw copied, to be recorded.
-pub struct Copied {
-    pub content: Content,
-    pub source_app: SourceApp,
-}
-
-impl Copied {
-    /// Plain text.
-    pub fn text(text: impl Into<String>) -> Self {
-        Copied {
-            content: Content::Text(text.into()),
-            source_app: SourceApp::default(),
-        }
-    }
-
-    /// The same, copied from `source_app`.
-    pub fn with_source_app(self, source_app: SourceApp) -> Self {
-        Copied { source_app, ..self }
-    }
-}
 
 /// What [`ClipboardStore::record`] did with what was copied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,8 +61,10 @@ pub struct Entry {
 pub struct EntrySummary {
     pub id: EntryId,
     pub kind: ContentKind,
-    /// The start of the text, on one line.
+    /// The start of the text, on one line. Empty for an image.
     pub preview: String,
+    /// An image's size, if known.
+    pub dimensions: Option<Dimensions>,
 }
 
 impl fmt::Debug for EntrySummary {
@@ -220,9 +168,7 @@ struct Inner {
 
 /// What the store keeps in memory about one entry.
 struct Listed {
-    id: EntryId,
-    kind: ContentKind,
-    preview: String,
+    summary: EntrySummary,
 }
 
 impl ClipboardStore {
@@ -285,7 +231,10 @@ impl ClipboardStore {
         inner.next_recency += 1;
         match recorded {
             Recorded::MovedToTop(id) => {
-                let position = inner.listed.iter().position(|listed| listed.id == id);
+                let position = inner
+                    .listed
+                    .iter()
+                    .position(|listed| listed.summary.id == id);
                 let moved = inner
                     .listed
                     .remove(position.expect("a kept entry is listed"));
@@ -310,11 +259,7 @@ impl ClipboardStore {
             .iter()
             .rev()
             .take(limit)
-            .map(|listed| EntrySummary {
-                id: listed.id,
-                kind: listed.kind,
-                preview: listed.preview.clone(),
-            })
+            .map(|listed| listed.summary.clone())
             .collect()
     }
 
@@ -347,10 +292,18 @@ impl ClipboardStore {
 
 impl Listed {
     fn new(id: EntryId, kind: ContentKind, about: &About) -> Self {
-        let preview = match &about.described {
-            Described::Text(text) => text.clone(),
+        let (preview, dimensions) = match &about.described {
+            Described::Text(text) | Described::RichText(text) => (text.clone(), None),
+            Described::Image { dimensions, .. } => (String::new(), *dimensions),
         };
-        Listed { id, kind, preview }
+        Listed {
+            summary: EntrySummary {
+                id,
+                kind,
+                preview,
+                dimensions,
+            },
+        }
     }
 }
 
