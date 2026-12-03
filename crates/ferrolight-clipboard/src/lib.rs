@@ -8,6 +8,7 @@
 mod content;
 mod database;
 mod encoding;
+mod fold;
 pub mod limits;
 
 pub use crate::content::{Content, ContentKind, Copied, Dimensions, ImageFormat, SourceApp};
@@ -177,6 +178,16 @@ struct Inner {
 /// What the store keeps in memory about one entry.
 struct Listed {
     summary: EntrySummary,
+    /// The folded text a Query is matched against.
+    searched: String,
+}
+
+impl Listed {
+    fn matches(&self, words: &[String]) -> bool {
+        words
+            .iter()
+            .all(|word| self.searched.contains(word.as_str()))
+    }
 }
 
 impl ClipboardStore {
@@ -267,12 +278,14 @@ impl ClipboardStore {
     }
 
     /// The entries that match `query`, at most `limit` of them.
-    pub fn search(&self, _query: &str, limit: usize) -> Vec<EntrySummary> {
+    pub fn search(&self, query: &str, limit: usize) -> Vec<EntrySummary> {
+        let words = fold::query_words(query);
         let inner = self.lock();
         inner
             .listed
             .iter()
             .rev()
+            .filter(|listed| listed.matches(&words))
             .take(limit)
             .map(|listed| listed.summary.clone())
             .collect()
@@ -337,6 +350,26 @@ impl Listed {
                 source_app_name: about.source_app.name.clone(),
                 copied_at,
                 pinned,
+            },
+            searched: {
+                let mut searched = String::new();
+                match &about.described {
+                    Described::Text(text) | Described::RichText(text) => {
+                        fold::fold_into(text, &mut searched);
+                    }
+                    Described::Image { .. } => {}
+                    Described::Files(paths) => {
+                        for path in paths {
+                            fold::fold_into(&path.to_string_lossy(), &mut searched);
+                            searched.push('\n');
+                        }
+                    }
+                }
+                if let Some(name) = &about.source_app.name {
+                    searched.push('\n');
+                    fold::fold_into(name, &mut searched);
+                }
+                searched
             },
         }
     }
