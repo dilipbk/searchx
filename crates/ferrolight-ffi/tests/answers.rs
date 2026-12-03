@@ -7,13 +7,19 @@ mod support;
 use std::ptr;
 
 use ferrolight_ffi::{
+    ferrolight_core_accept_exchange_rates, ferrolight_core_exchange_rates_due,
     ferrolight_core_free, ferrolight_core_index_folder, ferrolight_core_new,
-    ferrolight_core_replace_items, ferrolight_core_search, ferrolight_results_count,
-    ferrolight_results_free, ferrolight_results_get, FerrolightCore, FerrolightItem,
-    FerrolightResult,
+    ferrolight_core_replace_items, ferrolight_core_search, ferrolight_core_set_data_directory,
+    ferrolight_exchange_rates_url, ferrolight_results_count, ferrolight_results_free,
+    ferrolight_results_get, FerrolightCore, FerrolightItem, FerrolightResult,
 };
 
 use crate::support::{eventually, TempFolder};
+
+/// A response saved from the exchange-rate source: the European Central Bank's
+/// reference rates of 2 December 2026, with 1.0856 US dollars to the euro.
+const RATES_RESPONSE: &[u8] =
+    include_bytes!("../../ferrolight-answers/tests/fixtures/frankfurter-ecb-2026-12-02.json");
 
 const KIND_APP: u32 = 0;
 const KIND_FILE: u32 = 1;
@@ -220,4 +226,157 @@ fn the_answer_counts_toward_the_limit() {
     assert_eq!(search_limited(core, "120 + 15%", 0), []);
     assert_eq!(search_limited(core, "120 + 15%", 2).len(), 2);
     free(core);
+}
+
+/// Keeps the core's exchange rates and calculation history in `directory`.
+fn set_data_directory(core: *mut FerrolightCore, directory: &str) -> bool {
+    // SAFETY: `directory` outlives the call.
+    unsafe { ferrolight_core_set_data_directory(core, directory.as_ptr(), directory.len()) }
+}
+
+/// Hands the core the bytes of a response from the exchange-rate source.
+fn accept_exchange_rates(core: *mut FerrolightCore, response: &[u8]) -> bool {
+    // SAFETY: `response` outlives the call.
+    unsafe { ferrolight_core_accept_exchange_rates(core, response.as_ptr(), response.len()) }
+}
+
+fn exchange_rates_due(core: *const FerrolightCore) -> bool {
+    // SAFETY: the core is alive, or null, which is allowed.
+    unsafe { ferrolight_core_exchange_rates_due(core) }
+}
+
+#[test]
+fn the_url_to_download_the_exchange_rates_from_is_the_central_banks_rates_on_frankfurter() {
+    let mut len = usize::MAX;
+
+    // SAFETY: `len` is a valid place to write the length.
+    let url = unsafe { ferrolight_exchange_rates_url(&mut len) };
+
+    assert_eq!(
+        text(url, len),
+        "https://api.frankfurter.dev/v2/providers/ecb/rates"
+    );
+    // The length may also be left unread.
+    // SAFETY: a null length place is allowed.
+    assert_eq!(
+        unsafe { ferrolight_exchange_rates_url(ptr::null_mut()) },
+        url
+    );
+}
+
+#[test]
+fn exchange_rates_are_due_once_a_data_directory_to_keep_them_in_is_set() {
+    let data = TempFolder::new("rates-due");
+    let core = ferrolight_core_new();
+    assert!(!exchange_rates_due(core));
+
+    assert!(set_data_directory(core, data.text()));
+
+    assert!(exchange_rates_due(core));
+    free(core);
+}
+
+#[test]
+fn exchange_rates_handed_to_the_core_convert_currencies_and_are_not_due_again_that_day() {
+    let data = TempFolder::new("rates-accepted");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+    assert_eq!(search(core, "100 usd to eur"), []);
+
+    assert!(accept_exchange_rates(core, RATES_RESPONSE));
+
+    // 100 / 1.0856 = 92.1149...
+    assert_eq!(
+        search(core, "100 usd to eur"),
+        [answer(
+            "92.11 EUR",
+            "100 usd to eur",
+            "92.11 EUR",
+            "Exchange rates from 2 Dec 2026"
+        )]
+    );
+    assert!(!exchange_rates_due(core));
+    free(core);
+}
+
+#[test]
+fn exchange_rates_kept_by_one_core_are_used_by_the_next_with_the_same_data_directory() {
+    let data = TempFolder::new("rates-kept");
+    let first = ferrolight_core_new();
+    assert!(set_data_directory(first, data.text()));
+    assert!(accept_exchange_rates(first, RATES_RESPONSE));
+    free(first);
+
+    let next = ferrolight_core_new();
+    assert!(set_data_directory(next, data.text()));
+
+    assert!(!exchange_rates_due(next));
+    assert_eq!(
+        search(next, "100 usd to eur")
+            .first()
+            .map(|shown| shown.note.as_str()),
+        Some("Exchange rates from 2 Dec 2026")
+    );
+    free(next);
+}
+
+#[test]
+fn a_response_that_is_not_exchange_rates_is_refused_and_the_rates_before_are_kept() {
+    let data = TempFolder::new("rates-refused");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+    assert!(accept_exchange_rates(core, RATES_RESPONSE));
+
+    assert!(!accept_exchange_rates(
+        core,
+        b"<html>502 Bad Gateway</html>"
+    ));
+    assert!(!accept_exchange_rates(core, &RATES_RESPONSE[..100]));
+    assert!(!accept_exchange_rates(core, b""));
+
+    assert_eq!(
+        search(core, "100 usd to eur")
+            .first()
+            .map(|shown| shown.name.as_str()),
+        Some("92.11 EUR")
+    );
+    free(core);
+}
+
+#[test]
+fn exchange_rates_are_refused_without_a_data_directory_to_keep_them_in() {
+    let core = ferrolight_core_new();
+
+    assert!(!accept_exchange_rates(core, RATES_RESPONSE));
+
+    assert_eq!(search(core, "100 usd to eur"), []);
+    free(core);
+}
+
+#[test]
+fn a_data_directory_that_is_empty_or_not_utf8_is_refused() {
+    let data = TempFolder::new("bad-data-dir");
+    let mut not_utf8 = data.text().as_bytes().to_vec();
+    not_utf8.extend_from_slice(b"/\xFF");
+    let core = ferrolight_core_new();
+
+    assert!(!set_data_directory(core, ""));
+    // SAFETY: `not_utf8` outlives the call.
+    assert!(!unsafe {
+        ferrolight_core_set_data_directory(core, not_utf8.as_ptr(), not_utf8.len())
+    });
+    // SAFETY: a null directory of length zero is allowed.
+    assert!(!unsafe { ferrolight_core_set_data_directory(core, ptr::null(), 0) });
+
+    assert!(!exchange_rates_due(core));
+    free(core);
+}
+
+#[test]
+fn a_null_core_is_refused_by_every_answer_call() {
+    let data = TempFolder::new("null-core");
+
+    assert!(!set_data_directory(ptr::null_mut(), data.text()));
+    assert!(!exchange_rates_due(ptr::null()));
+    assert!(!accept_exchange_rates(ptr::null_mut(), RATES_RESPONSE));
 }

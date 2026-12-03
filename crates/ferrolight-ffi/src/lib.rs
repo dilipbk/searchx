@@ -20,6 +20,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::{ptr, slice};
 
+use ferrolight_answers::EXCHANGE_RATES_URL;
 use ferrolight_core::{Core, IndexState, Item, Kind, Tier};
 
 use crate::answers::{AnswerRow, Answers};
@@ -508,5 +509,103 @@ pub unsafe extern "C" fn ferrolight_results_free(results: *mut FerrolightResults
             // in ferrolight_core_search and is freed only here, once.
             drop(unsafe { Box::from_raw(results) });
         }
+    })
+}
+
+/// Keeps the core's exchange rates in the folder at `data_dir`, loading those
+/// saved there. Returns false, changing nothing, if `core` is null or
+/// `data_dir` is empty or not UTF-8.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `data_dir` is null or
+/// valid for reads of `data_dir_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_data_directory(
+    core: *mut FerrolightCore,
+    data_dir: *const u8,
+    data_dir_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `data_dir` is null or valid for
+        // reads of `data_dir_len` bytes.
+        let Some(data_dir) = (unsafe { path_text(data_dir, data_dir_len) }) else {
+            return false;
+        };
+        if data_dir.is_empty() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its answers synchronise every other call.
+        let core = unsafe { &*core };
+        core.answers.set_data_directory(Path::new(&data_dir));
+        true
+    })
+}
+
+/// Returns the URL the app downloads the exchange rates from, as UTF-8 text that
+/// lives as long as the program, and writes its length to `len` unless it is null.
+///
+/// # Safety
+///
+/// `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_exchange_rates_url(len: *mut usize) -> *const u8 {
+    guard(ptr::null(), || {
+        if !len.is_null() {
+            // SAFETY: `len` is not null and, by this function's contract, valid
+            // for writing one length.
+            unsafe { len.write(EXCHANGE_RATES_URL.len()) };
+        }
+        EXCHANGE_RATES_URL.as_ptr()
+    })
+}
+
+/// Whether the app should download the exchange rates now; false if `core` is
+/// null or has no data directory.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_exchange_rates_due(core: *const FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its answers synchronise every other call.
+        let core = unsafe { &*core };
+        core.answers.exchange_rates_due()
+    })
+}
+
+/// Hands the core the body of a response from the exchange-rate URL. True once
+/// its rates are saved and used; false, keeping the rates held before, otherwise.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `response` is null or
+/// valid for reads of `response_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_accept_exchange_rates(
+    core: *mut FerrolightCore,
+    response: *const u8,
+    response_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() || response.is_null() || response_len > isize::MAX as usize {
+            return false;
+        }
+        // SAFETY: `response` is not null and, by this function's contract, valid
+        // for reads of `response_len` bytes, which is at most isize::MAX.
+        let response = unsafe { slice::from_raw_parts(response, response_len) };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its answers synchronise every other call.
+        let core = unsafe { &*core };
+        core.answers.accept_exchange_rates(response)
     })
 }

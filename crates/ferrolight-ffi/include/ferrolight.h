@@ -226,6 +226,62 @@ bool ferrolight_core_save_index(FerrolightCore *core);
  */
 bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);
 
+/*
+ * Instant Answers keep two small files of their own in a data directory: the
+ * exchange rates last downloaded and the calculation history. Until one is set,
+ * no exchange rates are kept, so currency conversions have no answer, and no
+ * calculation is recorded; everything else is answered all the same.
+ */
+
+/*
+ * Keeps the exchange rates and the calculation history in the folder at
+ * `data_dir` (UTF-8, `data_dir_len` bytes), created when first written, and
+ * loads what is saved there now. Returns false, changing nothing, if `core` is
+ * null or `data_dir` is empty or not UTF-8. Reads two small files, so it is
+ * quick; it is separate from the file index's data directory, which
+ * ferrolight_core_index_folder is given.
+ */
+bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);
+
+/*
+ * The exchange rates are the only thing Ferrolight downloads. The core decides
+ * when and reads what comes back; the app does the request:
+ *
+ * 1. Now and then (at launch, then about once an hour), and only while the
+ *    person allows the download, the app asks ferrolight_core_exchange_rates_due.
+ * 2. If it says yes, the app sends a plain GET to ferrolight_exchange_rates_url,
+ *    with no cookies, no identifiers and nothing about the person.
+ * 3. On a 200 response, it hands the body to
+ *    ferrolight_core_accept_exchange_rates. Any failure is retried at the next
+ *    check, an hour later.
+ */
+
+/*
+ * Returns the URL to download the exchange rates from, as UTF-8 text that is
+ * never freed, and writes its length to `len` unless it is null. It is the
+ * European Central Bank's reference rates, as Frankfurter serves them.
+ */
+const uint8_t *ferrolight_exchange_rates_url(size_t *len);
+
+/*
+ * Whether the app should download the exchange rates now: a data directory is
+ * set and it holds none, or the ones it holds were downloaded more than 24 hours
+ * before now by the system clock (or more than 24 hours after it, so a clock
+ * that was wrong is not waited out). False if `core` is null. Quick.
+ */
+bool ferrolight_core_exchange_rates_due(const FerrolightCore *core);
+
+/*
+ * Hands the core the body of a response from ferrolight_exchange_rates_url
+ * (`response_len` bytes at `response`), downloaded just now. Returns true once
+ * the rates are read, saved in the data directory and used for every search
+ * that starts after. Returns false, keeping the rates held before, if `core` or
+ * `response` is null, no data directory is set, the bytes are not exchange
+ * rates from that source, or they could not be saved. Writes a file, so call it
+ * off the thread that draws the interface; searches meanwhile do not wait for it.
+ */
+bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *response, size_t response_len);
+
 #ifdef __cplusplus
 }
 #endif
