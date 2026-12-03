@@ -75,13 +75,15 @@ pub(crate) struct Row {
     pub kind: i64,
     pub copied_at: i64,
     pub pinned: bool,
+    pub fingerprint: Vec<u8>,
     pub about: Vec<u8>,
 }
 
 /// Every row, least recent first.
 pub(crate) fn rows(connection: &Connection) -> rusqlite::Result<Vec<Row>> {
     let mut statement = connection.prepare(
-        "SELECT id, recency, kind, copied_at, pinned, about FROM entry ORDER BY recency",
+        "SELECT id, recency, kind, copied_at, pinned, fingerprint, about
+         FROM entry ORDER BY recency",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(Row {
@@ -90,7 +92,8 @@ pub(crate) fn rows(connection: &Connection) -> rusqlite::Result<Vec<Row>> {
             kind: row.get(2)?,
             copied_at: row.get(3)?,
             pinned: row.get(4)?,
-            about: row.get(5)?,
+            fingerprint: row.get(5)?,
+            about: row.get(6)?,
         })
     })?;
     rows.collect()
@@ -199,6 +202,7 @@ pub(crate) struct WholeRow {
     pub kind: i64,
     pub copied_at: i64,
     pub pinned: bool,
+    pub fingerprint: Vec<u8>,
     pub about: Vec<u8>,
     pub payload: Vec<u8>,
 }
@@ -207,15 +211,17 @@ pub(crate) struct WholeRow {
 pub(crate) fn whole(connection: &Connection, id: i64) -> rusqlite::Result<Option<WholeRow>> {
     connection
         .query_row(
-            "SELECT kind, copied_at, pinned, about, payload FROM entry WHERE id = ?1",
+            "SELECT kind, copied_at, pinned, fingerprint, about, payload
+             FROM entry WHERE id = ?1",
             [id],
             |row| {
                 Ok(WholeRow {
                     kind: row.get(0)?,
                     copied_at: row.get(1)?,
                     pinned: row.get(2)?,
-                    about: row.get(3)?,
-                    payload: row.get(4)?,
+                    fingerprint: row.get(3)?,
+                    about: row.get(4)?,
+                    payload: row.get(5)?,
                 })
             },
         )

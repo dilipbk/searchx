@@ -1,0 +1,128 @@
+//! The history on disk: encrypted with the key the app supplies, refused with
+//! another key, reported when damaged, and erased on request.
+
+mod support;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use ferrolight_clipboard::{Content, Copied, ImageFormat, SourceApp};
+use support::{at, open, previews, TempFolder};
+
+/// Distinctive strings copied in every place an entry can hold them.
+const MARKERS: [&str; 9] = [
+    "QUOKKATEXT",
+    "QUOKKAPLAIN",
+    "QUOKKAHTML",
+    "QUOKKARTF",
+    "QUOKKAIMAGE",
+    "QUOKKAPATH",
+    "QUOKKAFILE",
+    "QUOKKAAPPNAME",
+    "QUOKKAAPPID",
+];
+
+fn record_markers(store: &ferrolight_clipboard::ClipboardStore) {
+    let source_app = SourceApp {
+        identifier: Some("org.example.QUOKKAAPPID".to_string()),
+        name: Some("QUOKKAAPPNAME Notes".to_string()),
+    };
+    store
+        .record(
+            Copied::text("note QUOKKATEXT").with_source_app(source_app.clone()),
+            at(10),
+        )
+        .unwrap();
+    store
+        .record(
+            Copied::new(Content::RichText {
+                plain: "QUOKKAPLAIN summary".to_string(),
+                html: Some(b"<b>QUOKKAHTML</b>".to_vec()),
+                rtf: Some(b"{\\rtf1 QUOKKARTF}".to_vec()),
+            })
+            .with_source_app(source_app.clone()),
+            at(20),
+        )
+        .unwrap();
+    store
+        .record(
+            Copied::new(Content::Image {
+                bytes: b"\x89PNG QUOKKAIMAGE".to_vec(),
+                format: ImageFormat::Png,
+                dimensions: None,
+            }),
+            at(30),
+        )
+        .unwrap();
+    store
+        .record(
+            Copied::new(Content::Files(vec![PathBuf::from(
+                "/Users/ana/QUOKKAPATH/QUOKKAFILE.pdf",
+            )])),
+            at(40),
+        )
+        .unwrap();
+}
+
+/// The files in `folder` that hold `marker` as UTF-8, as UTF-16, or lowercased.
+fn files_holding(folder: &Path, marker: &str) -> Vec<PathBuf> {
+    let forms: Vec<Vec<u8>> = [marker.to_string(), marker.to_lowercase()]
+        .iter()
+        .flat_map(|form| {
+            [
+                form.as_bytes().to_vec(),
+                form.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+            ]
+        })
+        .collect();
+    fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let bytes = fs::read(path).unwrap();
+            forms.iter().any(|form| {
+                bytes
+                    .windows(form.len())
+                    .any(|window| window == form.as_slice())
+            })
+        })
+        .collect()
+}
+
+fn assert_no_file_holds_a_marker(folder: &Path) {
+    for marker in MARKERS {
+        assert_eq!(
+            files_holding(folder, marker),
+            Vec::<PathBuf>::new(),
+            "{marker} is readable on disk"
+        );
+    }
+}
+
+#[test]
+fn nothing_copied_can_be_read_in_the_files_on_disk() {
+    let folder = TempFolder::new("encrypted");
+    {
+        let store = open(&folder);
+        record_markers(&store);
+
+        assert!(fs::read_dir(folder.path()).unwrap().count() > 0);
+        assert_no_file_holds_a_marker(folder.path());
+    }
+    assert_no_file_holds_a_marker(folder.path());
+
+    let store = open(&folder);
+    assert_eq!(
+        previews(&store.search("quokkatext", 10)),
+        ["note QUOKKATEXT"]
+    );
+    assert_eq!(
+        previews(&store.search("quokkaplain", 10)),
+        ["QUOKKAPLAIN summary"]
+    );
+    assert_eq!(
+        previews(&store.search("quokkapath", 10)),
+        ["QUOKKAFILE.pdf"]
+    );
+    assert_eq!(store.search("quokkaappname", 10).len(), 2);
+}

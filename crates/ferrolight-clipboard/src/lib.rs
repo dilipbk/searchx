@@ -10,6 +10,7 @@ mod database;
 mod encoding;
 mod fold;
 pub mod limits;
+mod seal;
 
 pub use crate::content::{Content, ContentKind, Copied, Dimensions, ImageFormat, SourceApp};
 
@@ -22,6 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 
 use crate::encoding::{About, Described};
+use crate::seal::{Keys, Part};
 
 /// How the store behaves, as set in the app's settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,8 +159,10 @@ pub struct StoreError(Reason);
 enum Reason {
     Database(rusqlite::Error),
     Io(std::io::Error),
-    /// What the store's files hold is not what this version wrote.
+    /// What the store's files hold is not what this version wrote with this key.
     Unreadable,
+    /// The operating system gave no random numbers for encrypting.
+    NoRandomness,
 }
 
 impl fmt::Display for StoreError {
@@ -167,6 +171,7 @@ impl fmt::Display for StoreError {
             Reason::Database(error) => write!(f, "{error}"),
             Reason::Io(error) => write!(f, "{error}"),
             Reason::Unreadable => write!(f, "an entry could not be read"),
+            Reason::NoRandomness => write!(f, "the operating system gave no random numbers"),
         }
     }
 }
@@ -176,7 +181,7 @@ impl Error for StoreError {
         match &self.0 {
             Reason::Database(error) => Some(error),
             Reason::Io(error) => Some(error),
-            Reason::Unreadable => None,
+            Reason::Unreadable | Reason::NoRandomness => None,
         }
     }
 }
@@ -184,6 +189,12 @@ impl Error for StoreError {
 impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
         StoreError(Reason::Database(error))
+    }
+}
+
+impl From<seal::NoRandomness> for StoreError {
+    fn from(_: seal::NoRandomness) -> Self {
+        StoreError(Reason::NoRandomness)
     }
 }
 
@@ -207,7 +218,7 @@ struct Inner {
     listed: Vec<Listed>,
     /// The `recency` the next entry copied gets.
     next_recency: i64,
-    fingerprint_key: [u8; 32],
+    keys: Keys,
     paused: bool,
     retention_days: u32,
 }
@@ -272,6 +283,7 @@ impl ClipboardStore {
     pub fn open(directory: &Path, key: [u8; 32], settings: Settings) -> Result<Self, OpenError> {
         std::fs::create_dir_all(directory)
             .map_err(|error| OpenError::Failed(StoreError(Reason::Io(error))))?;
+        let keys = Keys::derive(&key);
         let connection = database::open(directory)?;
         let paused = database::paused(&connection).map_err(database::OpenFailure::from)?;
         let rows = database::rows(&connection).map_err(database::OpenFailure::from)?;
@@ -279,7 +291,10 @@ impl ClipboardStore {
         let mut next_recency = 1;
         for row in rows {
             let kind = encoding::kind_from_code(row.kind).ok_or(damaged())?;
-            let about = encoding::decode_about(kind, &row.about).ok_or(damaged())?;
+            let about = keys
+                .open(Part::About, &row.fingerprint, &row.about)
+                .ok_or(damaged())?;
+            let about = encoding::decode_about(kind, &about).ok_or(damaged())?;
             listed.push(Listed::new(
                 EntryId(row.id),
                 kind,
@@ -294,7 +309,7 @@ impl ClipboardStore {
                 connection,
                 listed,
                 next_recency,
-                fingerprint_key: blake3::derive_key(FINGERPRINT_CONTEXT, &key),
+                keys,
                 paused,
                 retention_days: settings.retention_days,
             }),
@@ -311,12 +326,12 @@ impl ClipboardStore {
         let now = time_from_millis(millis(now));
         let kind = copied.content.kind();
         let encoded = encoding::encode(&copied.content, &copied.source_app);
-        let fingerprint = blake3::keyed_hash(&inner.fingerprint_key, &encoded.content);
+        let fingerprint = inner.keys.fingerprint(&encoded.content);
         let recency = inner.next_recency;
 
         let mut evicted = Vec::new();
         let transaction = inner.connection.transaction()?;
-        let recorded = match database::find(&transaction, fingerprint.as_bytes())? {
+        let recorded = match database::find(&transaction, &fingerprint)? {
             Some(id) => {
                 database::move_to_top(&transaction, id, recency, millis(now))?;
                 Recorded::MovedToTop(EntryId(id))
@@ -338,15 +353,16 @@ impl ClipboardStore {
                 for id in &evicted {
                     database::delete(&transaction, id.0)?;
                 }
+                let keys = &inner.keys;
                 let id = database::insert(
                     &transaction,
                     &database::NewRow {
                         recency,
                         kind: i64::from(encoding::kind_code(kind)),
                         copied_at: millis(now),
-                        fingerprint: fingerprint.as_bytes(),
-                        about: &encoded.about,
-                        payload: &encoded.payload,
+                        fingerprint: &fingerprint,
+                        about: &keys.seal(Part::About, &fingerprint, &encoded.about)?,
+                        payload: &keys.seal(Part::Payload, &fingerprint, &encoded.payload)?,
                     },
                 )?;
                 Recorded::Added(EntryId(id))
@@ -470,10 +486,16 @@ impl ClipboardStore {
             return Ok(None);
         };
         let unreadable = || StoreError(Reason::Unreadable);
+        let keys = &inner.keys;
         let kind = encoding::kind_from_code(row.kind).ok_or_else(unreadable)?;
-        let about = encoding::decode_about(kind, &row.about).ok_or_else(unreadable)?;
-        let content =
-            encoding::decode_content(about.described, &row.payload).ok_or_else(unreadable)?;
+        let about = keys
+            .open(Part::About, &row.fingerprint, &row.about)
+            .ok_or_else(unreadable)?;
+        let payload = keys
+            .open(Part::Payload, &row.fingerprint, &row.payload)
+            .ok_or_else(unreadable)?;
+        let about = encoding::decode_about(kind, &about).ok_or_else(unreadable)?;
+        let content = encoding::decode_content(about.described, &payload).ok_or_else(unreadable)?;
         Ok(Some(Entry {
             id,
             content,
@@ -592,10 +614,6 @@ fn preview(text: &str) -> String {
     }
     preview
 }
-
-/// Separates the key that recognises content copied again from any other use
-/// of the caller's key.
-const FINGERPRINT_CONTEXT: &str = "Ferrolight clipboard history 2026-12 content fingerprint";
 
 fn damaged() -> OpenError {
     OpenError::Damaged(StoreError(Reason::Unreadable))
