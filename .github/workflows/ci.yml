@@ -61,12 +61,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # The Rust toolchain is installed, and shown, by the next step's script.
       - name: Show versions
         run: |
           sw_vers
           xcodebuild -version
           swift --version
-          rustup show
       - name: Build the core as an xcframework
         run: scripts/build-core-xcframework.sh
       - name: Build

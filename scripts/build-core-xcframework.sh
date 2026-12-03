@@ -13,7 +13,21 @@ targets=(aarch64-apple-darwin x86_64-apple-darwin)
 # The macOS app supports macOS 14 and later; build the core for the same.
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
-rustup target add "${targets[@]}"
+# Install the toolchain rust-toolchain.toml pins, with the components it lists,
+# instead of leaving rustup to install it on first use, which rustup warns it
+# will stop doing.
+channel="$(sed -n 's/^channel *= *"\([^"]*\)".*$/\1/p' rust-toolchain.toml)"
+if [[ -z "$channel" ]]; then
+    echo "error: rust-toolchain.toml names no channel" >&2
+    exit 1
+fi
+component_args=()
+for component in $(sed -n 's/^components *= *\[\(.*\)\].*$/\1/p' rust-toolchain.toml | tr -d '" ' | tr ',' ' '); do
+    component_args+=(--component "$component")
+done
+rustup toolchain install "$channel" --profile minimal --no-self-update ${component_args[@]+"${component_args[@]}"}
+rustup target add --toolchain "$channel" "${targets[@]}"
+rustup show active-toolchain
 
 libs=()
 for target in "${targets[@]}"; do
