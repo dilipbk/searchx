@@ -3,7 +3,8 @@
 //!
 //! Each entry's name and its folded form sit next to each other in one text
 //! buffer, beside a mask of the characters it holds, its first bytes, its pairs of
-//! adjacent bytes and the offsets where its words start. An entry can be renamed
+//! adjacent bytes, the first byte of each of its first words and the offsets where
+//! its words start. An entry can be renamed
 //! or removed in place: its old text is left behind as garbage until the owner
 //! compacts the store, so entry numbers stay stable in between.
 
@@ -100,6 +101,10 @@ pub(crate) struct Names {
     pub prefixes: Vec<u64>,
     /// Which pairs of adjacent bytes occur in each folded name; see [`fold::pair_mask`].
     pub pairs: Vec<u64>,
+    /// The first byte of each of the first four words of each folded name, so most
+    /// names are ruled out of an Initials match without reading their text; see
+    /// [`fold::initials_key`].
+    pub initials: Vec<u32>,
     /// Each entry's place within a Tier before its length is considered: lower first.
     pub keys: Vec<u64>,
     /// [`HIDDEN`], [`DEAD`], [`FOLDER`] and [`ROOT`].
@@ -132,6 +137,7 @@ impl Names {
         push(&mut self.lengths, 0);
         push(&mut self.prefixes, 0);
         push(&mut self.pairs, 0);
+        push(&mut self.initials, 0);
         push(&mut self.keys, key);
         push(&mut self.flags, flags);
         push(&mut self.word_at, 0);
@@ -203,6 +209,14 @@ impl Names {
         } else {
             self.flags[index] &= !HIDDEN;
         }
+        // From the word starts as stored, which are the ones an Initials match uses.
+        let initials = fold::initials_key(
+            self.folded(index).as_bytes(),
+            self.word_starts(index)
+                .iter()
+                .map(|&start| usize::from(start)),
+        );
+        self.initials[index] = initials;
     }
 
     /// Marks entry `index` removed: it never matches again and its text is garbage.
@@ -256,6 +270,7 @@ impl Names {
             lengths: Vec::with_capacity(kept),
             prefixes: Vec::with_capacity(kept),
             pairs: Vec::with_capacity(kept),
+            initials: Vec::with_capacity(kept),
             keys: Vec::with_capacity(kept),
             flags: Vec::with_capacity(kept),
             word_starts: Vec::with_capacity(self.word_starts.len() - self.garbage_words),
@@ -283,6 +298,7 @@ impl Names {
             new.lengths.push(self.lengths[i]);
             new.prefixes.push(self.prefixes[i]);
             new.pairs.push(self.pairs[i]);
+            new.initials.push(self.initials[i]);
             new.keys.push(self.keys[i]);
             new.flags.push(self.flags[i]);
             new.word_count.push(self.word_count[i]);
@@ -300,6 +316,7 @@ impl Names {
         self.lengths.shrink_to_fit();
         self.prefixes.shrink_to_fit();
         self.pairs.shrink_to_fit();
+        self.initials.shrink_to_fit();
         self.keys.shrink_to_fit();
         self.flags.shrink_to_fit();
         self.word_starts.shrink_to_fit();
@@ -315,4 +332,26 @@ pub(crate) fn push<T>(column: &mut Vec<T>, value: T) {
         column.reserve_exact((column.len() / 8).max(64));
     }
     column.push(value);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Names;
+
+    fn initials_of(name: &str) -> [u8; 4] {
+        let mut names = Names::default();
+        let entry = names.push(name, 0, 0) as usize;
+        names.initials[entry].to_le_bytes()
+    }
+
+    #[test]
+    fn an_entrys_initials_are_the_first_byte_of_each_of_its_first_four_folded_words() {
+        assert_eq!(initials_of("Visual Studio Code"), *b"vsc\0");
+        assert_eq!(initials_of("Alpha Beta Charlie Delta Echo"), *b"abcd");
+        assert_eq!(initials_of("GitHubDesktop2024"), *b"ghd2");
+        assert_eq!(initials_of("Écran Partagé"), *b"ep\0\0");
+        // न and द both start with the byte 0xE0 in UTF-8.
+        assert_eq!(initials_of("नमस्ते दुनिया"), [0xE0, 0xE0, 0, 0]);
+        assert_eq!(initials_of("--"), [0; 4]);
+    }
 }

@@ -21,7 +21,7 @@ mod top;
 use std::cmp::Ordering;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::Ordering as AtomicOrdering;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::SystemTime;
 
@@ -858,12 +858,20 @@ impl Index {
             return Top::new(limit);
         }
         let chunks = names.len().div_ceil(ITEMS_PER_CHUNK);
+        // Set once any task keeps a candidate better than Loose.
+        let better_than_loose = AtomicBool::new(false);
         (0..chunks)
             .into_par_iter()
             .with_min_len(MIN_CHUNKS_PER_TASK)
             .fold(
                 || (Top::new(limit), vec![0; ITEMS_PER_CHUNK]),
                 |(mut top, mut survivors), chunk| {
+                    // A Loose candidate is shown only when nothing better is found
+                    // anywhere, so once any task keeps a better one, the rest stop
+                    // looking for Loose ones.
+                    if better_than_loose.load(AtomicOrdering::Relaxed) {
+                        top.refuse_loose();
+                    }
                     let start = chunk * ITEMS_PER_CHUNK;
                     let end = (start + ITEMS_PER_CHUNK).min(names.len());
                     // Collect the Items worth a closer look without a branch per Item:
@@ -888,6 +896,9 @@ impl Index {
                     }
                     for &offset in &survivors[..count] {
                         self.consider(names, start + offset as usize, query, filter, &mut top);
+                    }
+                    if top.keeps_better_than_loose() {
+                        better_than_loose.store(true, AtomicOrdering::Relaxed);
                     }
                     (top, survivors)
                 },
@@ -1072,26 +1083,31 @@ fn name_tier(names: &Names, index: usize, query: &FoldedQuery) -> Option<Tier> {
 /// The best Tier from WordPrefix down to `worst` that entry `index` matches `query` with.
 /// `worst` is WordPrefix or worse.
 fn word_tier(names: &Names, index: usize, query: &FoldedQuery, worst: Tier) -> Option<Tier> {
-    let name = names.folded(index);
-    let word_starts = names.word_starts(index);
+    // The name's text and word starts are read only once a test of its columns
+    // passes: most names a scan looks at fail every test, and reading them costs
+    // more than the tests do.
+    let name = || names.folded(index);
+    let word_starts = || names.word_starts(index);
     // Every Query word occurs whole in the name for a WordPrefix or a Substring,
     // so the name must hold every pair of adjacent bytes in the Query's words.
     let has_pairs = names.pairs[index] & query.pairs == query.pairs;
     // A plain chain of tests: a table of checks compiles to an indirect jump that
     // mispredicts several times per Item.
-    if has_pairs && query.starts_words_of(name, word_starts) {
+    if has_pairs && query.starts_words_of(name(), word_starts()) {
         Some(Tier::WordPrefix)
     } else if worst < Tier::Initials {
         None
-    } else if query.starts_initials_of(name, word_starts) {
+    } else if query.may_start_initials(names.initials[index])
+        && query.starts_initials_of(name(), word_starts())
+    {
         Some(Tier::Initials)
     } else if worst < Tier::Substring {
         None
-    } else if has_pairs && query.is_inside(name) {
+    } else if has_pairs && query.is_inside(name()) {
         Some(Tier::Substring)
     } else if worst < Tier::Loose {
         None
-    } else if query.is_in_order_in(name) {
+    } else if query.is_in_order_in(name()) {
         Some(Tier::Loose)
     } else {
         None

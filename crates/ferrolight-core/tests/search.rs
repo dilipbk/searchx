@@ -113,6 +113,41 @@ fn a_query_that_begins_the_first_letters_of_the_words_is_an_initials_match() {
 }
 
 #[test]
+fn initials_count_every_word_of_the_name_however_many_there_are() {
+    let core = core_with_apps(&["Alpha Beta Charlie Delta Echo Foxtrot"]);
+
+    assert_eq!(
+        ranked(&core, "abcdef"),
+        [hit("Alpha Beta Charlie Delta Echo Foxtrot", Tier::Initials)]
+    );
+    // The sixth letter is not the sixth initial, but it does come later in the name.
+    assert_eq!(
+        ranked(&core, "abcdex"),
+        [hit("Alpha Beta Charlie Delta Echo Foxtrot", Tier::Loose)]
+    );
+}
+
+#[test]
+fn a_query_longer_than_the_initials_is_not_an_initials_match() {
+    let core = core_with_apps(&["Visual Studio Code"]);
+
+    assert_eq!(
+        ranked(&core, "vsco"),
+        [hit("Visual Studio Code", Tier::Loose)]
+    );
+}
+
+#[test]
+fn initials_are_matched_on_the_folded_name() {
+    let core = core_with_apps(&["Écran Partagé", "नमस्ते दुनिया"]);
+
+    assert_eq!(ranked(&core, "ep"), [hit("Écran Partagé", Tier::Initials)]);
+    assert_eq!(ranked(&core, "नद"), [hit("नमस्ते दुनिया", Tier::Initials)]);
+    // Both letters start with the same byte in UTF-8, but क is not an initial.
+    assert_eq!(ranked(&core, "नक"), []);
+}
+
+#[test]
 fn a_query_inside_a_word_is_a_substring_match() {
     let core = core_with_apps(&["Visual Studio Code", "Safari"]);
 
@@ -212,14 +247,13 @@ fn the_limit_keeps_the_best_loose_matches_when_nothing_better_matched() {
 }
 
 /// 200,000 Items, enough to be scanned in parallel parts: every one a Loose match
-/// for "saf" except the Item at `better_at`, if any, which is "Safari".
-fn many_loose_matches_and(better_at: Option<usize>) -> Core {
+/// for "saf" except the one at `better`'s position, if any, which has its name.
+fn many_loose_matches_and(better: Option<(usize, &str)>) -> Core {
     let core = Core::new();
     for position in 0..200_000 {
-        let name = if Some(position) == better_at {
-            "Safari"
-        } else {
-            "Messages Archive Folder"
+        let name = match better {
+            Some((at, name)) if at == position => name,
+            _ => "Messages Archive Folder",
         };
         core.add(Item {
             kind: Kind::App,
@@ -232,14 +266,19 @@ fn many_loose_matches_and(better_at: Option<usize>) -> Core {
 
 #[test]
 fn one_better_match_anywhere_in_a_large_core_leaves_every_loose_match_out() {
-    for better_at in [0, 100_000, 199_999] {
-        let core = many_loose_matches_and(Some(better_at));
+    for (name, tier) in [
+        ("Safari", Tier::NamePrefix),
+        ("Stocks And Funds", Tier::Initials),
+    ] {
+        for at in [0, 100_000, 199_999] {
+            let core = many_loose_matches_and(Some((at, name)));
 
-        assert_eq!(
-            ranked(&core, "saf"),
-            [hit("Safari", Tier::NamePrefix)],
-            "with Safari at position {better_at}"
-        );
+            assert_eq!(
+                ranked(&core, "saf"),
+                [hit(name, tier)],
+                "with {name} at position {at}"
+            );
+        }
     }
 }
 
