@@ -100,6 +100,12 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         note_len: 0,
         lead: ptr::null(),
         lead_len: 0,
+        entry_id: 0,
+        copied_at_ms: 0,
+        source_app: ptr::null(),
+        source_app_len: 0,
+        content_kind: 0,
+        pinned: false,
     };
     // SAFETY: `result` is a valid place to write one Result.
     unsafe { ferrolight_results_get(results, index, &mut result) }.then_some(result)
@@ -142,8 +148,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_five() {
-    assert_eq!(ferrolight_abi_version(), 5);
+fn reports_abi_version_six() {
+    assert_eq!(ferrolight_abi_version(), 6);
 }
 
 #[test]
@@ -764,6 +770,34 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *response, size_t response_len);",
         "bool ferrolight_core_record_calculation(FerrolightCore *core, const uint8_t *query, size_t query_len, const uint8_t *answer, size_t answer_len);",
         "bool ferrolight_core_clear_calculations(FerrolightCore *core);",
+        "uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);",
+        "uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);",
+        "#define FERROLIGHT_KIND_CLIPBOARD 4u",
+        "#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u",
+        "#define FERROLIGHT_OPEN_CLIPBOARD_WRONG_KEY 1u",
+        "#define FERROLIGHT_OPEN_CLIPBOARD_DAMAGED 2u",
+        "#define FERROLIGHT_OPEN_CLIPBOARD_FAILED 3u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_ADDED 0u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_MOVED_TO_TOP 1u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_CONCEALED 2u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_TRANSIENT 3u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_PAUSED 4u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_EMPTY 5u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_TOO_LARGE 6u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_FULL 7u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_OFF 8u",
+        "#define FERROLIGHT_RECORD_CLIPBOARD_FAILED 9u",
+        "#define FERROLIGHT_CONTENT_NONE 0u",
+        "#define FERROLIGHT_CONTENT_TEXT 1u",
+        "#define FERROLIGHT_CONTENT_RICH_TEXT 2u",
+        "#define FERROLIGHT_CONTENT_IMAGE 3u",
+        "#define FERROLIGHT_CONTENT_FILES 4u",
+        "#define FERROLIGHT_IMAGE_PNG 1u",
+        "#define FERROLIGHT_IMAGE_TIFF 2u",
+        "#define FERROLIGHT_IMAGE_JPEG 3u",
+        "#define FERROLIGHT_IMAGE_GIF 4u",
+        "#define FERROLIGHT_IMAGE_HEIC 5u",
+        "#define FERROLIGHT_IMAGE_BMP 6u",
         // The fields in the order and of the sizes Rust lays them out in.
         "    uint64_t files;\n    uint64_t folders;\n    uint64_t unreadable_folders;\n    uint64_t non_unicode_names;\n    uint32_t state;\n    bool loaded_saved_index;\n} FerrolightIndexStatus;",
         "#define FERROLIGHT_INDEX_STATE_IDLE 0u",
@@ -810,7 +844,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 18, "every exported function was checked");
+    assert_eq!(exported, 20, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -847,6 +881,48 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "size_t note_len;",
             "const uint8_t *lead;",
             "size_t lead_len;",
+            "int64_t entry_id;",
+            "int64_t copied_at_ms;",
+            "const uint8_t *source_app;",
+            "size_t source_app_len;",
+            "uint32_t content_kind;",
+            "bool pinned;",
+        ]
+    );
+}
+
+#[test]
+fn header_declares_the_copied_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightText"),
+        ["const uint8_t *text;", "size_t len;"]
+    );
+    assert_eq!(
+        header_fields(&header, "FerrolightCopied"),
+        [
+            "uint32_t content_kind;",
+            "const uint8_t *text;",
+            "size_t text_len;",
+            "const uint8_t *html;",
+            "size_t html_len;",
+            "const uint8_t *rtf;",
+            "size_t rtf_len;",
+            "const uint8_t *image;",
+            "size_t image_len;",
+            "uint32_t image_format;",
+            "uint32_t image_width;",
+            "uint32_t image_height;",
+            "const FerrolightText *paths;",
+            "size_t path_count;",
+            "const uint8_t *source_app_id;",
+            "size_t source_app_id_len;",
+            "const uint8_t *source_app_name;",
+            "size_t source_app_name_len;",
+            "int64_t copied_at_ms;",
+            "bool concealed;",
+            "bool transient;",
         ]
     );
 }

@@ -1,0 +1,325 @@
+//! Clipboard history through the boundary, called with raw pointers and
+//! lengths exactly as C would call them: opening the encrypted store with the
+//! app's key, recording what was copied, listing it for the clipboard Scope,
+//! fetching an entry whole, and managing the history.
+
+mod support;
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, ptr};
+
+use ferrolight_ffi::{
+    ferrolight_core_free, ferrolight_core_new, ferrolight_core_open_clipboard,
+    ferrolight_core_record_clipboard, ferrolight_core_search, ferrolight_results_count,
+    ferrolight_results_free, ferrolight_results_get, FerrolightCopied, FerrolightCore,
+    FerrolightResult, FerrolightText,
+};
+
+use crate::support::TempFolder;
+
+const KIND_CLIPBOARD: u32 = 4;
+const TIER_NONE: u32 = u32::MAX;
+const CONTENT_TEXT: u32 = 1;
+const OPEN_CLIPBOARD_OPENED: u32 = 0;
+const RECORD_CLIPBOARD_ADDED: u32 = 0;
+
+/// The key the app would keep in the keychain.
+const KEY: [u8; 32] = [7; 32];
+
+/// Milliseconds since 1970 by the system clock, as the app passes the time.
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+const MINUTE_MS: i64 = 60 * 1000;
+
+/// One Result as read back across the boundary, every field copied out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Shown {
+    name: String,
+    locator: String,
+    kind: u32,
+    tier: u32,
+    copied: String,
+    note: String,
+    lead: String,
+    entry_id: i64,
+    copied_at_ms: i64,
+    source_app: String,
+    content_kind: u32,
+    pinned: bool,
+}
+
+/// Copies `len` bytes at `pointer` out as text.
+fn text(pointer: *const u8, len: usize) -> String {
+    if len == 0 {
+        return String::new();
+    }
+    // SAFETY: the boundary promises each pointer is valid for its length until
+    // what owns it is freed, which it is not yet.
+    let bytes = unsafe { std::slice::from_raw_parts(pointer, len) };
+    String::from_utf8(bytes.to_vec()).expect("text from the boundary is UTF-8")
+}
+
+/// A Result filled with values no Result has, to be written over.
+fn unwritten_result() -> FerrolightResult {
+    FerrolightResult {
+        name: ptr::null(),
+        name_len: 0,
+        locator: ptr::null(),
+        locator_len: 0,
+        kind: u32::MAX - 1,
+        tier: u32::MAX - 1,
+        copied: ptr::null(),
+        copied_len: 0,
+        note: ptr::null(),
+        note_len: 0,
+        lead: ptr::null(),
+        lead_len: 0,
+        entry_id: -7,
+        copied_at_ms: -7,
+        source_app: ptr::null(),
+        source_app_len: 0,
+        content_kind: u32::MAX - 1,
+        pinned: true,
+    }
+}
+
+/// Searches with a limit of `limit`, reads every Result and frees them.
+fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec<Shown> {
+    // SAFETY: `query` outlives the call.
+    let results = unsafe { ferrolight_core_search(core, query.as_ptr(), query.len(), limit) };
+    assert!(!results.is_null());
+    // SAFETY: `results` is alive until freed below.
+    let count = unsafe { ferrolight_results_count(results) };
+    let shown = (0..count)
+        .map(|index| {
+            let mut result = unwritten_result();
+            // SAFETY: `results` is alive and `result` is a valid place to write one.
+            assert!(unsafe { ferrolight_results_get(results, index, &mut result) });
+            Shown {
+                name: text(result.name, result.name_len),
+                locator: text(result.locator, result.locator_len),
+                kind: result.kind,
+                tier: result.tier,
+                copied: text(result.copied, result.copied_len),
+                note: text(result.note, result.note_len),
+                lead: text(result.lead, result.lead_len),
+                entry_id: result.entry_id,
+                copied_at_ms: result.copied_at_ms,
+                source_app: text(result.source_app, result.source_app_len),
+                content_kind: result.content_kind,
+                pinned: result.pinned,
+            }
+        })
+        .collect();
+    // SAFETY: freed once, and not used again.
+    unsafe { ferrolight_results_free(results) };
+    shown
+}
+
+/// The Results for `query`, at most 50.
+fn search(core: *const FerrolightCore, query: &str) -> Vec<Shown> {
+    search_limited(core, query, 50)
+}
+
+/// A clipboard entry as it should cross the boundary.
+fn entry(name: &str, id: i64, content_kind: u32, source_app: &str, copied_at_ms: i64) -> Shown {
+    Shown {
+        name: name.to_string(),
+        locator: String::new(),
+        kind: KIND_CLIPBOARD,
+        tier: TIER_NONE,
+        copied: String::new(),
+        note: String::new(),
+        lead: String::new(),
+        entry_id: id,
+        copied_at_ms,
+        source_app: source_app.to_string(),
+        content_kind,
+        pinned: false,
+    }
+}
+
+/// Opens the clipboard history in `folder` with `key`, as C would call it.
+fn open_clipboard(core: *mut FerrolightCore, folder: &Path, key: &[u8]) -> u32 {
+    let folder = folder.to_str().unwrap();
+    // SAFETY: `folder` and `key` outlive the call.
+    unsafe {
+        ferrolight_core_open_clipboard(core, folder.as_ptr(), folder.len(), key.as_ptr(), key.len())
+    }
+}
+
+/// Something copied, owning every byte the boundary is handed.
+#[derive(Default)]
+struct Copy {
+    content_kind: u32,
+    text: Vec<u8>,
+    html: Vec<u8>,
+    rtf: Vec<u8>,
+    image: Vec<u8>,
+    image_format: u32,
+    image_width: u32,
+    image_height: u32,
+    paths: Vec<Vec<u8>>,
+    source_app_id: Vec<u8>,
+    source_app_name: Vec<u8>,
+    copied_at_ms: i64,
+    concealed: bool,
+    transient: bool,
+}
+
+impl Copy {
+    /// Plain text, copied from `app` (its name; its identifier is made up from it).
+    fn text(text: &str, app: &str, copied_at_ms: i64) -> Self {
+        Copy {
+            content_kind: CONTENT_TEXT,
+            text: text.as_bytes().to_vec(),
+            source_app_id: format!("com.example.{}", app.replace(' ', "")).into_bytes(),
+            source_app_name: app.as_bytes().to_vec(),
+            copied_at_ms,
+            ..Copy::default()
+        }
+    }
+}
+
+/// Borrows `bytes` as the pointer and length C passes; null for none.
+fn borrowed(bytes: &[u8]) -> (*const u8, usize) {
+    if bytes.is_empty() {
+        (ptr::null(), 0)
+    } else {
+        (bytes.as_ptr(), bytes.len())
+    }
+}
+
+/// Records `copy` as C would call it; returns the code and the id written.
+fn record(core: *mut FerrolightCore, copy: &Copy) -> (u32, i64) {
+    let paths: Vec<FerrolightText> = copy
+        .paths
+        .iter()
+        .map(|path| FerrolightText {
+            text: path.as_ptr(),
+            len: path.len(),
+        })
+        .collect();
+    let (text, text_len) = borrowed(&copy.text);
+    let (html, html_len) = borrowed(&copy.html);
+    let (rtf, rtf_len) = borrowed(&copy.rtf);
+    let (image, image_len) = borrowed(&copy.image);
+    let (source_app_id, source_app_id_len) = borrowed(&copy.source_app_id);
+    let (source_app_name, source_app_name_len) = borrowed(&copy.source_app_name);
+    let copied = FerrolightCopied {
+        content_kind: copy.content_kind,
+        text,
+        text_len,
+        html,
+        html_len,
+        rtf,
+        rtf_len,
+        image,
+        image_len,
+        image_format: copy.image_format,
+        image_width: copy.image_width,
+        image_height: copy.image_height,
+        paths: if paths.is_empty() {
+            ptr::null()
+        } else {
+            paths.as_ptr()
+        },
+        path_count: paths.len(),
+        source_app_id,
+        source_app_id_len,
+        source_app_name,
+        source_app_name_len,
+        copied_at_ms: copy.copied_at_ms,
+        concealed: copy.concealed,
+        transient: copy.transient,
+    };
+    let mut id = -7;
+    // SAFETY: `copied`, every byte it points at and `id` outlive the call.
+    let code = unsafe { ferrolight_core_record_clipboard(core, &copied, &mut id) };
+    (code, id)
+}
+
+/// Records `copy` and returns the id of the entry it added.
+fn added(core: *mut FerrolightCore, copy: &Copy) -> i64 {
+    let (code, id) = record(core, copy);
+    assert_eq!(
+        code, RECORD_CLIPBOARD_ADDED,
+        "recording should add an entry"
+    );
+    assert!(id > 0);
+    id
+}
+
+fn free(core: *mut FerrolightCore) {
+    // SAFETY: freed once, and not used again.
+    unsafe { ferrolight_core_free(core) };
+}
+
+/// A core with the clipboard history open in `folder` with [`KEY`].
+fn core_with_history(folder: &TempFolder) -> *mut FerrolightCore {
+    let core = ferrolight_core_new();
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_OPENED
+    );
+    core
+}
+
+#[test]
+fn a_copied_text_is_listed_by_the_clipboard_scope() {
+    let folder = TempFolder::new("clip-listed");
+    let core = core_with_history(&folder);
+    let copied_at = now_ms() - 5 * MINUTE_MS;
+
+    let id = added(
+        core,
+        &Copy::text("Meet at the north entrance", "Mail", copied_at),
+    );
+
+    assert_eq!(
+        search(core, "/clipboard"),
+        [entry(
+            "Meet at the north entrance",
+            id,
+            CONTENT_TEXT,
+            "Mail",
+            copied_at
+        )]
+    );
+    assert!(fs::read_dir(&folder.path).unwrap().next().is_some());
+    free(core);
+}
+
+/// The names of the Results for `query`, with their Kind codes.
+fn names(core: *const FerrolightCore, query: &str) -> Vec<(String, u32)> {
+    search(core, query)
+        .into_iter()
+        .map(|shown| (shown.name, shown.kind))
+        .collect()
+}
+
+#[test]
+fn the_clipboard_scope_is_chosen_by_its_name_or_an_alias_in_any_case() {
+    let folder = TempFolder::new("clip-names");
+    let core = core_with_history(&folder);
+    added(core, &Copy::text("tracking number", "Mail", now_ms()));
+    let listed = vec![("tracking number".to_string(), KIND_CLIPBOARD)];
+
+    for query in [
+        "/clipboard",
+        "/clip",
+        "/cb",
+        "/CLIP",
+        "/Clipboard",
+        "  /cb  ",
+    ] {
+        assert_eq!(names(core, query), listed, "{query:?}");
+    }
+    free(core);
+}

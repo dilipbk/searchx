@@ -50,16 +50,26 @@ extern "C" {
  * it is shown like any answer row, with its note under its name, but cannot be
  * chosen. Return and a click on it do nothing, and it is never drawn in the
  * search field.
+ *
+ * FERROLIGHT_KIND_CLIPBOARD marks an entry of the clipboard history, listed by
+ * the clipboard Scope (see ferrolight_core_search). Its name is the entry's
+ * preview (see ferrolight_core_record_clipboard), its locator is empty, and it
+ * carries its entry_id, copied_at_ms, source_app, content_kind and pinned.
+ * One whose entry_id is 0 is a notice instead, such as "Clipboard history is
+ * off": it is shown with its note under its name but cannot be chosen, pinned
+ * or deleted.
  */
 #define FERROLIGHT_KIND_APP 0u
 #define FERROLIGHT_KIND_FILE 1u
 #define FERROLIGHT_KIND_FOLDER 2u
 #define FERROLIGHT_KIND_ANSWER 3u
+#define FERROLIGHT_KIND_CLIPBOARD 4u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
  * Loose Results come back only when nothing matched in a better Tier. An answer
- * is matched by no name, so its Tier code is FERROLIGHT_TIER_NONE.
+ * and a clipboard entry are matched by no name, so their Tier code is
+ * FERROLIGHT_TIER_NONE.
  */
 #define FERROLIGHT_TIER_EXACT_NAME 0u
 #define FERROLIGHT_TIER_NAME_PREFIX 1u
@@ -137,6 +147,29 @@ typedef struct FerrolightResult {
      */
     const uint8_t *lead;
     size_t lead_len;
+    /*
+     * A clipboard entry's id, which the clipboard calls take; 0 for a notice
+     * and for every Result that is not a clipboard entry.
+     */
+    int64_t entry_id;
+    /*
+     * When a clipboard entry was last copied, in milliseconds since 1970-01-01
+     * UTC, for the interface to show as "5 min ago"; 0 for every other Result.
+     */
+    int64_t copied_at_ms;
+    /*
+     * The name of the app a clipboard entry was copied from; empty when it is
+     * not known and for every other Result.
+     */
+    const uint8_t *source_app;
+    size_t source_app_len;
+    /*
+     * What a clipboard entry holds, a FERROLIGHT_CONTENT_ code;
+     * FERROLIGHT_CONTENT_NONE for every other Result.
+     */
+    uint32_t content_kind;
+    /* Whether a clipboard entry is pinned; false for every other Result. */
+    bool pinned;
 } FerrolightResult;
 
 /*
@@ -157,7 +190,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 5. Check it before making any other call. */
+/* The version of this boundary: 6. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -189,6 +222,14 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * zone, a count of days), its Instant Answer is the first Result, of Kind
  * FERROLIGHT_KIND_ANSWER, ahead of every app, file and folder; it counts toward
  * `limit`. "Now" is read from the system clock in the system's time zone.
+ *
+ * A Query that starts with a Scope, written `/` and the Scope's name or an
+ * alias in any case (spaces before it ignored), is narrowed to that Scope, and
+ * the words after the first space filter within it. The one Scope so far is
+ * the clipboard history, named `clipboard`, with the aliases `clip` and `cb`:
+ * it returns the clipboard entries instead of answers, apps, files and
+ * folders, as Results of Kind FERROLIGHT_KIND_CLIPBOARD, pinned entries first,
+ * then the others, each newest first. Ordinary Queries never list them.
  */
 FerrolightResults *ferrolight_core_search(const FerrolightCore *core, const uint8_t *query, size_t query_len, size_t limit);
 
@@ -346,6 +387,147 @@ bool ferrolight_core_record_calculation(FerrolightCore *core, const uint8_t *que
  * `core` is null or the history could not be written.
  */
 bool ferrolight_core_clear_calculations(FerrolightCore *core);
+
+/*
+ * The clipboard history: what the person copied, kept encrypted in one
+ * database file in a data directory, with a 32-byte key the app keeps in the
+ * operating system's keychain. The app reads the clipboard and the app it was
+ * copied from and records each change; the core keeps, refuses, lists, pins,
+ * deletes and forgets (ADR 0004). The store is open while the person keeps a
+ * history and closed while it is off; nothing is recorded or listed while it
+ * is closed. Every call on it may run at the same time as any other call; one
+ * that writes the database (opening, recording, pinning, deleting, clearing,
+ * pausing, changing how long entries are kept) can take a few milliseconds,
+ * longer for a large image, and a clipboard Scope search meanwhile waits for it,
+ * so call those off the thread that draws the interface.
+ */
+
+/* What ferrolight_core_open_clipboard returns. */
+#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u
+/* The history in the directory was made with another key. Nothing was changed. */
+#define FERROLIGHT_OPEN_CLIPBOARD_WRONG_KEY 1u
+/* The directory holds files that are not a history this version can read. Nothing was changed. */
+#define FERROLIGHT_OPEN_CLIPBOARD_DAMAGED 2u
+/* A null core, a key that is not 32 bytes, a data directory that is empty or not UTF-8, or one that could not be read or written. */
+#define FERROLIGHT_OPEN_CLIPBOARD_FAILED 3u
+
+/* What ferrolight_core_record_clipboard returns: it is the newest entry now. */
+#define FERROLIGHT_RECORD_CLIPBOARD_ADDED 0u
+/* The same content was kept already: that entry is the newest now, with the new time. */
+#define FERROLIGHT_RECORD_CLIPBOARD_MOVED_TO_TOP 1u
+/* Not kept: marked as concealed, as password managers mark passwords. */
+#define FERROLIGHT_RECORD_CLIPBOARD_CONCEALED 2u
+/* Not kept: marked as transient, to be pasted once and not remembered. */
+#define FERROLIGHT_RECORD_CLIPBOARD_TRANSIENT 3u
+/* Not kept: recording is paused. */
+#define FERROLIGHT_RECORD_CLIPBOARD_PAUSED 4u
+/* Not kept: it holds no text, no image bytes and no files. */
+#define FERROLIGHT_RECORD_CLIPBOARD_EMPTY 5u
+/* Not kept: text over 1 MiB, or an image over 20 MiB. */
+#define FERROLIGHT_RECORD_CLIPBOARD_TOO_LARGE 6u
+/* Not kept: the history holds 5,000 entries and every one is pinned. */
+#define FERROLIGHT_RECORD_CLIPBOARD_FULL 7u
+/* Not kept: no history is open, as while the person keeps none. */
+#define FERROLIGHT_RECORD_CLIPBOARD_OFF 8u
+/*
+ * Not kept: a null core or copy, a content or image format code that is not
+ * known, a path that is not UTF-8, a time the system cannot hold, or the
+ * database could not be written.
+ */
+#define FERROLIGHT_RECORD_CLIPBOARD_FAILED 9u
+
+/* Content codes: what a clipboard entry holds. None for every other Result. */
+#define FERROLIGHT_CONTENT_NONE 0u
+#define FERROLIGHT_CONTENT_TEXT 1u
+#define FERROLIGHT_CONTENT_RICH_TEXT 2u
+#define FERROLIGHT_CONTENT_IMAGE 3u
+#define FERROLIGHT_CONTENT_FILES 4u
+
+/* Image format codes: how an image's bytes are encoded. */
+#define FERROLIGHT_IMAGE_PNG 1u
+#define FERROLIGHT_IMAGE_TIFF 2u
+#define FERROLIGHT_IMAGE_JPEG 3u
+#define FERROLIGHT_IMAGE_GIF 4u
+#define FERROLIGHT_IMAGE_HEIC 5u
+#define FERROLIGHT_IMAGE_BMP 6u
+
+/* UTF-8 text as a pointer and a length, one of a list. */
+typedef struct FerrolightText {
+    const uint8_t *text;
+    size_t len;
+} FerrolightText;
+
+/*
+ * Something copied: what the app hands to ferrolight_core_record_clipboard,
+ * and what ferrolight_clipboard_entry_read gives back of a kept entry. Fields
+ * the content kind does not use are null, zero or false.
+ */
+typedef struct FerrolightCopied {
+    /* A FERROLIGHT_CONTENT_ code. */
+    uint32_t content_kind;
+    /* Text: the text. Rich text: its plain form, which is listed and searched. */
+    const uint8_t *text;
+    size_t text_len;
+    /* Rich text: its HTML form; null if it has none. Bytes, kept as they are. */
+    const uint8_t *html;
+    size_t html_len;
+    /* Rich text: its RTF form; null if it has none. Bytes, kept as they are. */
+    const uint8_t *rtf;
+    size_t rtf_len;
+    /* An image: its encoded bytes, kept as they are. */
+    const uint8_t *image;
+    size_t image_len;
+    /* An image: a FERROLIGHT_IMAGE_ code. */
+    uint32_t image_format;
+    /* An image: its size in pixels; 0 by 0 when it is not known. */
+    uint32_t image_width;
+    uint32_t image_height;
+    /* Files and folders: their full paths, UTF-8, `path_count` of them. */
+    const FerrolightText *paths;
+    size_t path_count;
+    /* The app it was copied from: its stable identifier, such as a bundle identifier; empty if not known. */
+    const uint8_t *source_app_id;
+    size_t source_app_id_len;
+    /* The app it was copied from: its name as the person sees it; empty if not known. */
+    const uint8_t *source_app_name;
+    size_t source_app_name_len;
+    /* When it was copied, in milliseconds since 1970-01-01 UTC. */
+    int64_t copied_at_ms;
+    /*
+     * Whether the app that copied it marked it as concealed (as password
+     * managers mark passwords) or as transient (to be pasted once). Such a
+     * copy is never kept, and the app should not read its content at all: its
+     * content kind may then be FERROLIGHT_CONTENT_NONE, with nothing else set.
+     * Always false in what ferrolight_clipboard_entry_read gives back.
+     */
+    bool concealed;
+    bool transient;
+} FerrolightCopied;
+
+/*
+ * Opens the clipboard history kept in the folder at `data_dir` (UTF-8,
+ * `data_dir_len` bytes) with the 32-byte `key` (`key_len` must be 32), creating
+ * the folder and an empty history there if there is none, and returns a
+ * FERROLIGHT_OPEN_CLIPBOARD_ code. A history open before is closed first,
+ * whatever this returns. The core keeps only keys derived from `key` and
+ * overwrites its copy of `key` with zeros; the app wipes its own. On
+ * FERROLIGHT_OPEN_CLIPBOARD_WRONG_KEY or _DAMAGED, the history cannot be read
+ * with this key: erase it with ferrolight_core_erase_clipboard and open again
+ * to start over. Reads the whole history's list, which for a full one takes
+ * well under a second.
+ */
+uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);
+
+/*
+ * Records something copied in the open history, and returns a
+ * FERROLIGHT_RECORD_CLIPBOARD_ code; on _ADDED or _MOVED_TO_TOP, writes the
+ * entry's id to `id` unless it is null. Copying the same content again, from
+ * any app, moves its entry to the top instead of keeping it twice. Recording
+ * also forgets unpinned entries copied before the retention period, and the
+ * least recently copied unpinned entry when 5,000 are kept. Writes the
+ * database; call it off the thread that draws the interface.
+ */
+uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);
 
 #ifdef __cplusplus
 }
