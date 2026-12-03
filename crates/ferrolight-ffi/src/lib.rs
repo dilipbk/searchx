@@ -37,7 +37,7 @@ use crate::scope::{Chosen, Scope};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 8;
+pub const ABI_VERSION: u32 = 9;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -100,9 +100,14 @@ pub struct FerrolightCore {
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
 pub struct FerrolightResults {
     rows: Vec<Row>,
-    /// The text that would finish the Query as the top Result's name
-    /// (Completion); empty when there is none.
+    /// The text that would finish the Query as the top Result's name, or a
+    /// Scope's name being typed (Completion); empty when there is none.
     completion: String,
+    /// The label of the Scope the Query is narrowed to, once a space follows
+    /// its name; empty otherwise.
+    scope_label: String,
+    /// The bytes of the Query that Scope takes, the spaces after it included.
+    scope_prefix: usize,
 }
 
 #[derive(Default)]
@@ -796,7 +801,19 @@ pub unsafe extern "C" fn ferrolight_core_search(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &*core };
-        let (rows, completion) = match scope::choose(&query) {
+        let chosen = scope::choose(&query);
+        let (scope_label, scope_prefix) = match &chosen {
+            Chosen::One { scope, words }
+                if !words.is_empty() || query.ends_with(char::is_whitespace) =>
+            {
+                (
+                    scope::named(*scope).label.to_string(),
+                    query.len() - words.len(),
+                )
+            }
+            _ => (String::new(), 0),
+        };
+        let (rows, completion) = match chosen {
             Chosen::One {
                 scope: Scope::Clipboard,
                 words,
@@ -806,14 +823,18 @@ pub unsafe extern "C" fn ferrolight_core_search(
                     .into_iter()
                     .map(Row::from)
                     .collect(),
-                String::new(),
+                scope_name_completion(&query, Scope::Clipboard, words),
             ),
             Chosen::One {
                 scope: Scope::Items(items),
                 words,
             } => {
                 let found = core.core.search_in(words, Some(items), limit);
-                let completion = completion(words, &found);
+                let completion = if words.is_empty() {
+                    scope_name_completion(&query, Scope::Items(items), words)
+                } else {
+                    completion(words, &found)
+                };
                 let rows = found.into_iter().map(item_row).collect();
                 (with_suggestions(core, &query, rows, limit), completion)
             }
@@ -830,8 +851,36 @@ pub unsafe extern "C" fn ferrolight_core_search(
                 (with_suggestions(core, &query, rows, limit), completion)
             }
         };
-        Box::into_raw(Box::new(FerrolightResults { rows, completion }))
+        Box::into_raw(Box::new(FerrolightResults {
+            rows,
+            completion,
+            scope_label,
+            scope_prefix,
+        }))
     })
+}
+
+/// While `scope`'s name is being typed (nothing after it yet, not even a
+/// space), the rest of its name and the space that makes it a chip: "le " for
+/// "/fi", " " for an alias typed whole. Empty when the letters typed do not
+/// begin its name, or anything follows them.
+fn scope_name_completion(query: &str, scope: Scope, words: &str) -> String {
+    if !words.is_empty() || query.ends_with(char::is_whitespace) {
+        return String::new();
+    }
+    let typed = query
+        .trim_start()
+        .strip_prefix('/')
+        .unwrap_or_default()
+        .to_lowercase();
+    let named = scope::named(scope);
+    if named.spellings().any(|spelling| spelling == typed) {
+        " ".to_string()
+    } else if let Some(rest) = named.name.strip_prefix(typed.as_str()) {
+        format!("{rest} ")
+    } else {
+        String::new()
+    }
 }
 
 /// The Results of a Query narrowed to no Scope: its Instant Answer or the
@@ -1025,6 +1074,42 @@ pub unsafe extern "C" fn ferrolight_results_completion(
             unsafe { len.write(completion.len()) };
         }
         start_or_null(completion.as_bytes())
+    })
+}
+
+/// Returns the label of the Scope the Query the Results were found for is
+/// narrowed to, once a space follows the Scope's name, valid until the Results
+/// are freed; writes its length to `label_len` and the bytes of the Query the
+/// Scope takes, the spaces after it included, to `prefix_len`, unless either is
+/// null. Null, with both lengths 0, when there is no such Scope or `results`
+/// is null.
+///
+/// # Safety
+///
+/// `results` is null or came from [`ferrolight_core_search`] and has not been
+/// freed. `label_len` and `prefix_len` are each null or valid for writing one
+/// length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_results_scope(
+    results: *const FerrolightResults,
+    label_len: *mut usize,
+    prefix_len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, `results` is null or live.
+        let (label, prefix) = unsafe { results.as_ref() }.map_or(("", 0), |results| {
+            (results.scope_label.as_str(), results.scope_prefix)
+        });
+        if !label_len.is_null() {
+            // SAFETY: `label_len` is not null and, by this function's contract,
+            // valid for writing one length.
+            unsafe { label_len.write(label.len()) };
+        }
+        if !prefix_len.is_null() {
+            // SAFETY: as for `label_len`.
+            unsafe { prefix_len.write(if label.is_empty() { 0 } else { prefix }) };
+        }
+        start_or_null(label.as_bytes())
     })
 }
 

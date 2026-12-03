@@ -216,7 +216,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 8. Check it before making any other call. */
+/* The version of this boundary: 9. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -270,7 +270,13 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * Completion. ferrolight_results_completion gives the text that would finish
  * the Query as the first Result's name, when that Result is an app, file,
  * folder or settings page chosen before and its name starts with what was
- * typed (within a Scope, with the words after it); none after a space.
+ * typed (within a Scope, with the words after it); none after a space. While
+ * a Scope's name is being typed, with nothing after it, it finishes the name
+ * and adds the space that makes it a chip ("le " for "/fi").
+ *
+ * The chip. Once a space follows a Scope's name, ferrolight_results_scope
+ * gives the Scope's label and how much of the Query it takes, so the
+ * interface can show the Scope as a chip and the rest as what is typed.
  *
  * Scopes. A Query that starts, after any spaces, with `/` and letters up to the
  * first space (or its end) may be narrowed to a Scope; the words after that
@@ -322,6 +328,18 @@ bool ferrolight_results_get(const FerrolightResults *results, size_t index, Ferr
  * or `results` is null.
  */
 const uint8_t *ferrolight_results_completion(const FerrolightResults *results, size_t *len);
+
+/*
+ * The Scope the Query the Results were found for is narrowed to, as a chip,
+ * once a space follows the Scope's name ("/file " or "/fi report"): its label
+ * ("Files"), valid until the Results are freed. Writes the label's length to
+ * `label_len` and the number of bytes of the Query the Scope takes, the spaces
+ * after it included, to `prefix_len`, unless either is null; the rest of the
+ * Query is the words that filter within the Scope. Returns null, with both
+ * lengths 0, when there is no such Scope (no Scope, several that fit, or a
+ * Scope's name still being typed) or `results` is null.
+ */
+const uint8_t *ferrolight_results_scope(const FerrolightResults *results, size_t *label_len, size_t *prefix_len);
 
 /* Frees Results and their text. Null is ignored. */
 void ferrolight_results_free(FerrolightResults *results);

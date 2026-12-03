@@ -28,7 +28,7 @@ pub(crate) struct Named<S> {
 
 impl<S> Named<S> {
     /// The Scope's name, then its aliases.
-    fn spellings(&self) -> impl Iterator<Item = &'static str> + '_ {
+    pub fn spellings(&self) -> impl Iterator<Item = &'static str> + '_ {
         std::iter::once(self.name).chain(self.aliases.iter().copied())
     }
 }

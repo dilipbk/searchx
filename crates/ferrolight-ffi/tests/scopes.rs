@@ -13,8 +13,8 @@ use ferrolight_ffi::{
     ferrolight_core_record_calculation, ferrolight_core_record_pick, ferrolight_core_replace_items,
     ferrolight_core_search, ferrolight_core_set_data_directory,
     ferrolight_core_set_query_history_paused, ferrolight_results_completion,
-    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCore,
-    FerrolightItem, FerrolightResult,
+    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get,
+    ferrolight_results_scope, FerrolightCore, FerrolightItem, FerrolightResult,
 };
 
 use crate::support::{eventually, TempFolder};
@@ -114,6 +114,24 @@ fn names(core: *const FerrolightCore, query: &str) -> Vec<String> {
 
 fn completion(core: *const FerrolightCore, query: &str) -> String {
     search_limited(core, query, 50).1
+}
+
+/// The Scope the Results say the Query is narrowed to, as a chip: its label
+/// and the bytes of the Query it takes; none while there is no chip.
+fn chip(core: *const FerrolightCore, query: &str) -> Option<(String, usize)> {
+    // SAFETY: `query` outlives the call.
+    let results = unsafe { ferrolight_core_search(core, query.as_ptr(), query.len(), 50) };
+    assert!(!results.is_null());
+    let (mut label_len, mut prefix_len) = (usize::MAX, usize::MAX);
+    // SAFETY: `results` is alive, and the lengths valid places to write.
+    let label = unsafe { ferrolight_results_scope(results, &mut label_len, &mut prefix_len) };
+    let chip = (!label.is_null()).then(|| (text(label, label_len), prefix_len));
+    if label.is_null() {
+        assert_eq!((label_len, prefix_len), (0, 0));
+    }
+    // SAFETY: freed once, and not used again.
+    unsafe { ferrolight_results_free(results) };
+    chip
 }
 
 fn replace(core: *mut FerrolightCore, kind: u32, names: &[&str]) -> bool {
@@ -533,4 +551,55 @@ fn a_null_core_is_refused_by_the_query_history_calls() {
         ));
         assert!(!ferrolight_core_query_history_paused(ptr::null()));
     }
+}
+
+// The Scope as a chip, and Completion of a Scope's name.
+
+#[test]
+fn once_a_space_follows_a_scopes_name_the_results_say_which_scope_and_how_much_it_takes() {
+    let core = sample_core();
+
+    assert_eq!(chip(core, "/file report"), Some(("Files".to_string(), 6)));
+    assert_eq!(chip(core, "/fi notes"), Some(("Files".to_string(), 4)));
+    assert_eq!(
+        chip(core, "  /docs   plan"),
+        Some(("Documents".to_string(), 10))
+    );
+    assert_eq!(chip(core, "/app "), Some(("Apps".to_string(), 5)));
+    assert_eq!(
+        chip(core, "/clipboard "),
+        Some(("Clipboard history".to_string(), 11))
+    );
+    free(core);
+}
+
+#[test]
+fn there_is_no_chip_while_a_scopes_name_is_typed_or_no_single_scope_fits() {
+    let core = sample_core();
+
+    for query in ["/file", "/f ", "/usr/local", "saf", "", "/ file"] {
+        assert_eq!(chip(core, query), None, "{query:?}");
+    }
+    let mut len = usize::MAX;
+    let mut prefix = usize::MAX;
+    // SAFETY: null is a documented argument, and the lengths valid places to write.
+    assert!(unsafe { ferrolight_results_scope(ptr::null(), &mut len, &mut prefix) }.is_null());
+    assert_eq!((len, prefix), (0, 0));
+    free(core);
+}
+
+#[test]
+fn a_scopes_name_being_typed_is_completed_with_the_space_that_makes_it_a_chip() {
+    let core = sample_core();
+
+    assert_eq!(completion(core, "/fi"), "le ");
+    assert_eq!(completion(core, "/FI"), "le ");
+    assert_eq!(completion(core, "/c"), "lipboard ");
+    assert_eq!(completion(core, "/docs"), " ");
+    // Letters in order choose a Scope but begin no name: nothing to add.
+    assert_eq!(completion(core, "/dcmts"), "");
+    // Several fit, or the chip is already there.
+    assert_eq!(completion(core, "/f"), "");
+    assert_eq!(completion(core, "/file "), "");
+    free(core);
 }
