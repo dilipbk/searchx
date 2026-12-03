@@ -4,6 +4,7 @@
 //! its kind and size, so nothing copied ever reaches a log.
 
 use std::fmt;
+use std::path::PathBuf;
 
 /// What a clipboard entry holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -11,6 +12,7 @@ pub enum ContentKind {
     Text,
     RichText,
     Image,
+    Files,
 }
 
 /// How an image's bytes are encoded.
@@ -50,6 +52,8 @@ pub enum Content {
         format: ImageFormat,
         dimensions: Option<Dimensions>,
     },
+    /// Files and folders, by their paths.
+    Files(Vec<PathBuf>),
 }
 
 impl Content {
@@ -59,6 +63,7 @@ impl Content {
             Content::Text(_) => ContentKind::Text,
             Content::RichText { .. } => ContentKind::RichText,
             Content::Image { .. } => ContentKind::Image,
+            Content::Files(_) => ContentKind::Files,
         }
     }
 }

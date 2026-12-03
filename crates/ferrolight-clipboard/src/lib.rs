@@ -65,6 +65,11 @@ pub struct EntrySummary {
     pub preview: String,
     /// An image's size, if known.
     pub dimensions: Option<Dimensions>,
+    /// The name of the app it was copied from, if known.
+    pub source_app_name: Option<String>,
+    /// When it was last copied.
+    pub copied_at: SystemTime,
+    pub pinned: bool,
 }
 
 impl fmt::Debug for EntrySummary {
@@ -72,6 +77,8 @@ impl fmt::Debug for EntrySummary {
         f.debug_struct("EntrySummary")
             .field("id", &self.id)
             .field("kind", &self.kind)
+            .field("copied_at", &self.copied_at)
+            .field("pinned", &self.pinned)
             .finish_non_exhaustive()
     }
 }
@@ -183,7 +190,13 @@ impl ClipboardStore {
         for row in rows {
             let kind = encoding::kind_from_code(row.kind).ok_or(damaged())?;
             let about = encoding::decode_about(kind, &row.about).ok_or(damaged())?;
-            listed.push(Listed::new(EntryId(row.id), kind, &about));
+            listed.push(Listed::new(
+                EntryId(row.id),
+                kind,
+                time_from_millis(row.copied_at),
+                row.pinned,
+                &about,
+            ));
             next_recency = row.recency + 1;
         }
         Ok(ClipboardStore {
@@ -235,9 +248,10 @@ impl ClipboardStore {
                     .listed
                     .iter()
                     .position(|listed| listed.summary.id == id);
-                let moved = inner
+                let mut moved = inner
                     .listed
                     .remove(position.expect("a kept entry is listed"));
+                moved.summary.copied_at = now;
                 inner.listed.push(moved);
             }
             Recorded::Added(id) => {
@@ -245,7 +259,7 @@ impl ClipboardStore {
                     source_app: copied.source_app,
                     described: encoding::described(copied.content),
                 };
-                inner.listed.push(Listed::new(id, kind, &about));
+                inner.listed.push(Listed::new(id, kind, now, false, &about));
             }
         }
         Ok(recorded)
@@ -291,10 +305,27 @@ impl ClipboardStore {
 }
 
 impl Listed {
-    fn new(id: EntryId, kind: ContentKind, about: &About) -> Self {
+    fn new(
+        id: EntryId,
+        kind: ContentKind,
+        copied_at: SystemTime,
+        pinned: bool,
+        about: &About,
+    ) -> Self {
         let (preview, dimensions) = match &about.described {
             Described::Text(text) | Described::RichText(text) => (text.clone(), None),
             Described::Image { dimensions, .. } => (String::new(), *dimensions),
+            Described::Files(paths) => {
+                let names: Vec<_> = paths
+                    .iter()
+                    .map(|path| {
+                        path.file_name()
+                            .unwrap_or(path.as_os_str())
+                            .to_string_lossy()
+                    })
+                    .collect();
+                (names.join(", "), None)
+            }
         };
         Listed {
             summary: EntrySummary {
@@ -302,6 +333,9 @@ impl Listed {
                 kind,
                 preview,
                 dimensions,
+                source_app_name: about.source_app.name.clone(),
+                copied_at,
+                pinned,
             },
         }
     }

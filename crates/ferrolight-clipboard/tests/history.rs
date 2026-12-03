@@ -3,6 +3,8 @@
 
 mod support;
 
+use std::path::PathBuf;
+
 use ferrolight_clipboard::{
     Content, ContentKind, Copied, Dimensions, ImageFormat, Recorded, SourceApp,
 };
@@ -22,6 +24,25 @@ fn a_copied_text_is_listed() {
     assert_eq!(listed[0].kind, ContentKind::Text);
     assert_eq!(listed[0].preview, "Meet at the north entrance");
     assert_eq!(recorded, Recorded::Added(listed[0].id));
+}
+
+#[test]
+fn a_listed_entry_shows_the_app_it_was_copied_from_and_when() {
+    let folder = TempFolder::new("summary");
+    let store = open(&folder);
+
+    store
+        .record(
+            Copied::text("tracking number 1Z999AA10123456784")
+                .with_source_app(app("com.apple.mail", "Mail")),
+            at(45),
+        )
+        .unwrap();
+
+    let listed = store.search("", 10);
+    assert_eq!(listed[0].source_app_name.as_deref(), Some("Mail"));
+    assert_eq!(listed[0].copied_at, at(45));
+    assert!(!listed[0].pinned);
 }
 
 #[test]
@@ -52,10 +73,9 @@ fn copying_the_same_content_again_moves_it_to_the_top_instead_of_keeping_it_twic
     let again = store.record(Copied::text("invoice 4471"), at(30)).unwrap();
 
     assert_eq!(again, Recorded::MovedToTop(id));
-    assert_eq!(
-        previews(&store.search("", 10)),
-        ["invoice 4471", "something else"]
-    );
+    let listed = store.search("", 10);
+    assert_eq!(previews(&listed), ["invoice 4471", "something else"]);
+    assert_eq!(listed[0].copied_at, at(30));
     assert_eq!(store.get(id).unwrap().unwrap().copied_at, at(30));
 }
 
@@ -188,5 +208,34 @@ fn an_image_is_listed_with_its_dimensions_and_keeps_its_format() {
                 height: 480,
             }),
         }
+    );
+}
+
+#[test]
+fn copied_files_are_listed_by_their_names_and_keep_their_paths() {
+    let folder = TempFolder::new("files");
+    let store = open(&folder);
+
+    let id = added(
+        store
+            .record(
+                Copied::new(Content::Files(vec![
+                    PathBuf::from("/Users/ana/Documents/report.pdf"),
+                    PathBuf::from("/Users/ana/Pictures/site plan.png"),
+                ])),
+                at(0),
+            )
+            .unwrap(),
+    );
+
+    let listed = store.search("", 10);
+    assert_eq!(listed[0].kind, ContentKind::Files);
+    assert_eq!(listed[0].preview, "report.pdf, site plan.png");
+    assert_eq!(
+        store.get(id).unwrap().unwrap().content,
+        Content::Files(vec![
+            PathBuf::from("/Users/ana/Documents/report.pdf"),
+            PathBuf::from("/Users/ana/Pictures/site plan.png"),
+        ])
     );
 }

@@ -7,6 +7,8 @@
 //! rest, which only fetching the whole entry needs: the formatted forms of rich
 //! text and an image's bytes. Opening the store reads only the `about` parts.
 
+use std::path::{Path, PathBuf};
+
 use crate::{Content, ContentKind, Dimensions, ImageFormat, SourceApp};
 
 /// An entry's content and source app, written as its two kept parts.
@@ -31,6 +33,7 @@ pub(crate) enum Described {
         format: ImageFormat,
         dimensions: Option<Dimensions>,
     },
+    Files(Vec<PathBuf>),
 }
 
 pub(crate) fn encode(content: &Content, source_app: &SourceApp) -> Encoded {
@@ -58,6 +61,12 @@ pub(crate) fn encode(content: &Content, source_app: &SourceApp) -> Encoded {
                 }
             }
             payload.bytes(bytes);
+        }
+        Content::Files(paths) => {
+            described.u64(paths.len());
+            for path in paths {
+                described.bytes(&path_bytes(path));
+            }
         }
     }
     let described = described.0;
@@ -88,6 +97,7 @@ pub(crate) fn described(content: Content) -> Described {
         Content::Image {
             format, dimensions, ..
         } => Described::Image { format, dimensions },
+        Content::Files(paths) => Described::Files(paths),
     }
 }
 
@@ -112,6 +122,14 @@ pub(crate) fn decode_about(kind: ContentKind, about: &[u8]) -> Option<About> {
                 _ => return None,
             },
         },
+        ContentKind::Files => {
+            let count = reader.u64()?;
+            let mut paths = Vec::new();
+            for _ in 0..count {
+                paths.push(path_from_bytes(reader.bytes()?)?);
+            }
+            Described::Files(paths)
+        }
     };
     reader.end()?;
     Some(About {
@@ -135,6 +153,7 @@ pub(crate) fn decode_content(described: Described, payload: &[u8]) -> Option<Con
             format,
             dimensions,
         },
+        Described::Files(paths) => Content::Files(paths),
     };
     reader.end()?;
     Some(content)
@@ -146,6 +165,7 @@ pub(crate) fn kind_code(kind: ContentKind) -> u8 {
         ContentKind::Text => 1,
         ContentKind::RichText => 2,
         ContentKind::Image => 3,
+        ContentKind::Files => 4,
     }
 }
 
@@ -155,8 +175,53 @@ pub(crate) fn kind_from_code(code: i64) -> Option<ContentKind> {
         1 => Some(ContentKind::Text),
         2 => Some(ContentKind::RichText),
         3 => Some(ContentKind::Image),
+        4 => Some(ContentKind::Files),
         _ => None,
     }
+}
+
+/// A path's bytes exactly as the operating system holds them: bytes on Unix,
+/// UTF-16 code units on Windows.
+#[cfg(unix)]
+fn path_bytes(path: &Path) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str().as_bytes().to_vec()
+}
+
+#[cfg(unix)]
+fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(bytes)))
+}
+
+#[cfg(windows)]
+fn path_bytes(path: &Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str()
+        .encode_wide()
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+#[cfg(windows)]
+fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let (units, rest) = bytes.as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    let units: Vec<u16> = units.iter().map(|unit| u16::from_le_bytes(*unit)).collect();
+    Some(PathBuf::from(std::ffi::OsString::from_wide(&units)))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn path_bytes(path: &Path) -> Vec<u8> {
+    path.to_string_lossy().into_owned().into_bytes()
+}
+
+#[cfg(not(any(unix, windows)))]
+fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
+    Some(PathBuf::from(std::str::from_utf8(bytes).ok()?))
 }
 
 fn format_code(format: ImageFormat) -> u8 {
@@ -194,14 +259,18 @@ impl Writer {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 
+    fn u64(&mut self, value: usize) {
+        let value = u64::try_from(value).expect("a count fits in 64 bits");
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+
     fn raw(&mut self, bytes: &[u8]) {
         self.0.extend_from_slice(bytes);
     }
 
     /// Bytes, after their length.
     fn bytes(&mut self, bytes: &[u8]) {
-        let len = u64::try_from(bytes.len()).expect("a length fits in 64 bits");
-        self.0.extend_from_slice(&len.to_le_bytes());
+        self.u64(bytes.len());
         self.0.extend_from_slice(bytes);
     }
 
@@ -239,13 +308,18 @@ impl<'a> Reader<'a> {
         Some(u32::from_le_bytes(*value))
     }
 
+    fn u64(&mut self) -> Option<usize> {
+        let (value, rest) = self.0.split_first_chunk::<8>()?;
+        self.0 = rest;
+        usize::try_from(u64::from_le_bytes(*value)).ok()
+    }
+
     fn bytes(&mut self) -> Option<&'a [u8]> {
-        let (len, rest) = self.0.split_first_chunk::<8>()?;
-        let len = usize::try_from(u64::from_le_bytes(*len)).ok()?;
-        if rest.len() < len {
+        let len = self.u64()?;
+        if self.0.len() < len {
             return None;
         }
-        let (bytes, rest) = rest.split_at(len);
+        let (bytes, rest) = self.0.split_at(len);
         self.0 = rest;
         Some(bytes)
     }
