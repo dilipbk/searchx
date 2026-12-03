@@ -188,10 +188,12 @@ typedef struct FerrolightResult {
     /* Whether a clipboard entry is pinned; false for every other Result. */
     bool pinned;
     /*
-     * Whether what was learned put an app, file or folder where it is, so the
-     * interface can offer to forget it (see ferrolight_core_forget): it was
-     * chosen for this very Query, so it is first, or it is listed with nothing
-     * typed. False for every other Result.
+     * Whether what was learned put an app, file, folder or settings page where
+     * it is, so the interface can offer to forget it (see
+     * ferrolight_core_forget): it was chosen for this very Query, so it is
+     * first, or it is listed with nothing typed (or nothing after a Scope)
+     * because it was opened before. Also true for a past Query offered as a
+     * Suggestion. False for every other Result.
      */
     bool forgettable;
 } FerrolightResult;
@@ -358,9 +360,9 @@ bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, siz
  * a Result whose `forgettable` is true, with the Query it was found for. For an
  * app, file, folder or settings page and a Query, it forgets the Item's Pick
  * for that Query, so it goes back to where it matches; the Frecency the Pick
- * added stays. With nothing typed (an empty or blank Query), it forgets
- * everything learned about the Item, its Frecency and every Pick of it, so it
- * is no longer listed then. For a Suggestion (FERROLIGHT_KIND_SUGGESTION), it
+ * added stays. With nothing typed (an empty or blank Query, or a Scope with
+ * nothing after it), it forgets everything learned about the Item, its
+ * Frecency and every Pick of it, so it is no longer listed first then. For a Suggestion (FERROLIGHT_KIND_SUGGESTION), it
  * forgets the past Query at `locator` from the Query History. Returns true
  * once forgotten and saved; false if there was nothing to forget, `core` is
  * null, the Kind code is none of those, or the change could not be saved (it

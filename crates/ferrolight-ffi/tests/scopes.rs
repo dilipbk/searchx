@@ -245,6 +245,36 @@ fn a_scope_with_nothing_after_it_lists_its_items() {
 }
 
 #[test]
+fn in_a_scope_listed_with_nothing_typed_only_what_was_opened_is_forgettable() {
+    let core = sample_core();
+    assert!(search(core, "/settings")
+        .iter()
+        .all(|shown| !shown.forgettable));
+
+    record(core, "", KIND_SETTINGS, &locator(KIND_SETTINGS, "Wi-Fi"));
+
+    let shown = search(core, "/settings");
+    assert_eq!(shown[0].name, "Wi-Fi");
+    assert_eq!(
+        shown
+            .iter()
+            .map(|shown| shown.forgettable)
+            .collect::<Vec<_>>(),
+        [true, false, false]
+    );
+    // Forgetting it there forgets it, as with nothing typed at all.
+    assert!(forget(
+        core,
+        "/settings",
+        KIND_SETTINGS,
+        &locator(KIND_SETTINGS, "Wi-Fi")
+    ));
+    assert_eq!(names(core, "/settings"), ["Displays", "Sound", "Wi-Fi"]);
+    assert!(search(core, "").is_empty());
+    free(core);
+}
+
+#[test]
 fn file_type_scopes_and_the_folder_scope_go_by_the_index() {
     let tree = TempFolder::new("scopes");
     tree.file("Docs/plan.pdf");

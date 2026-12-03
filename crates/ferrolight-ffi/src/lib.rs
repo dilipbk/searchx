@@ -898,7 +898,10 @@ fn item_row(result: SearchResult) -> Row {
     Row {
         kind: kind_code(result.kind),
         tier: result.tier.map_or(TIER_NONE, tier_code),
-        forgettable: result.why.picked == Some(Picked::ThisQuery) || result.tier.is_none(),
+        // Picked for this very Query, or listed with nothing typed because it
+        // was opened before.
+        forgettable: result.why.picked == Some(Picked::ThisQuery)
+            || (result.tier.is_none() && result.why.opened_before),
         name: result.name,
         locator: result.locator,
         ..Row::default()
@@ -1303,7 +1306,13 @@ pub unsafe extern "C" fn ferrolight_core_forget(
         let Some(kind) = chosen_kind_from_code(kind) else {
             return false;
         };
-        let forgotten = if query.trim().is_empty() {
+        // Nothing typed, or a Scope with nothing after it: the Item is listed
+        // because it was opened before.
+        let nothing_typed = match scope::choose(&query) {
+            Chosen::One { words, .. } => words.trim().is_empty(),
+            _ => query.trim().is_empty(),
+        };
+        let forgotten = if nothing_typed {
             core.core.forget_item(kind, &locator)
         } else {
             core.core.forget_pick(&query, kind, &locator)
