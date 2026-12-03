@@ -682,12 +682,14 @@ fn what_is_learned_is_kept_in_one_plain_text_file_in_the_data_directory() {
     let person = learning_in(&data);
     person.choose("notes", Kind::File, "notes-2024.md");
 
-    let files: Vec<PathBuf> = fs::read_dir(data.path())
+    // Beside it, the Query History the Pick's Query was recorded in.
+    let mut files: Vec<String> = fs::read_dir(data.path())
         .unwrap()
-        .map(|entry| entry.unwrap().path())
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(files.len(), 1, "one file: {files:?}");
-    let text = fs::read_to_string(&files[0]).unwrap();
+    files.sort();
+    assert_eq!(files, ["learned.txt", "queries.txt"]);
+    let text = fs::read_to_string(data.path().join("learned.txt")).unwrap();
     assert!(text.starts_with("Ferrolight learned ranking 1\n"), "{text}");
     assert!(text.contains("notes-2024.md"), "{text}");
     assert!(text.contains("notes"), "{text}");
@@ -699,12 +701,7 @@ fn a_damaged_file_of_what_was_learned_is_ignored() {
     let before = learning_in(&data);
     before.choose("notes", Kind::File, "notes-2024.md");
     drop(before);
-    let path = fs::read_dir(data.path())
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    let path = data.path().join("learned.txt");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, &text[..text.len() / 2]).unwrap();
 

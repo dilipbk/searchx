@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use ferrolight_core::{Core, Item, Kind};
+use ferrolight_core::{Core, FileType, Item, Kind, Scope};
 
 const FILES: usize = 1_000_000;
 const FOLDERS: usize = 100_000;
@@ -466,6 +466,41 @@ fn time_queries(core: &Core) -> Vec<String> {
     slow
 }
 
+/// The Queries timed within a Scope: a word, and nothing typed, which lists
+/// the Scope's Items and so reads every name.
+const SCOPED: [(&str, &str, Scope); 4] = [
+    ("documents", "report", Scope::FileType(FileType::Document)),
+    ("folders", "notes", Scope::Folders),
+    ("images, none", "", Scope::FileType(FileType::Image)),
+    ("files, none", "", Scope::Files),
+];
+
+/// Times every Query in [`SCOPED`], prints a table, and returns the ones over budget.
+fn time_scoped_queries(core: &Core) -> Vec<String> {
+    println!(
+        "{:<16} {:<18} {:>8} {:>10} {:>10}",
+        "Scope", "text", "Results", "median", "worst"
+    );
+    let mut slow = Vec::new();
+    for (label, query, scope) in SCOPED {
+        let mut durations = Vec::with_capacity(RUNS);
+        let mut found = 0;
+        for _ in 0..RUNS {
+            let started = Instant::now();
+            let results = core.search_in(query, Some(scope), LIMIT);
+            durations.push(started.elapsed());
+            found = results.len();
+        }
+        let worst = *durations.iter().max().unwrap();
+        let median = median(durations);
+        println!("{label:<16} {query:<18} {found:>8} {median:>10.2?} {worst:>10.2?}");
+        if median >= BUDGET {
+            slow.push(format!("{label} ({query:?}): {median:.2?}"));
+        }
+    }
+    slow
+}
+
 fn live_bytes() -> isize {
     LIVE_BYTES.load(Ordering::Relaxed)
 }
@@ -513,6 +548,7 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
     );
 
     let mut slow = time_queries(&core);
+    slow.extend(time_scoped_queries(&core));
 
     // Learning: as much as is ever kept, about files that churn removes next.
     let removed = every_third_file(&folders, 0xF11E5, FILES);

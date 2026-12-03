@@ -52,7 +52,27 @@ public struct IconProvider {
             return icon
         }
         let pictures = ClipboardPictures(core: core, fileIcon: icon)
-        return IconProvider({ _, path in icon(path) }, clipboard: pictures.picture(for:))
+        let suggestion = suggestionSymbol
+        let settingsApp = systemSettingsApp
+        return IconProvider(
+            { kind, path in
+                switch kind {
+                // A settings page's locator is a URL; it takes the app's icon.
+                case .settingsPage: return icon(settingsApp)
+                case .suggestion: return suggestion
+                case .app, .file, .folder, .answer, .clipboard: return icon(path)
+                }
+            }, clipboard: pictures.picture(for:))
+    }
+
+    /// Where System Settings is, whose icon every settings page takes.
+    static let systemSettingsApp = "/System/Applications/System Settings.app"
+
+    /// The symbol beside a Suggestion: a past Query or a Scope to type.
+    static var suggestionSymbol: NSImage {
+        NSImage(
+            systemSymbolName: "arrow.uturn.backward.circle", accessibilityDescription: "Suggestion")
+            ?? NSImage()
     }
 
     /// One fixed, plain icon for each Kind, so screenshots look the same on every
@@ -72,13 +92,15 @@ public struct IconProvider {
             NSImage(systemSymbolName: "equal.circle.fill", accessibilityDescription: "Answer")
             ?? app
         let pictures = ClipboardPictures(core: core, fileIcon: { _ in file })
+        let suggestion = suggestionSymbol
         return IconProvider(
             { kind, _ in
                 switch kind {
-                case .app: return app
+                case .app, .settingsPage: return app
                 case .file: return file
                 case .folder: return folder
                 case .answer, .clipboard: return answer
+                case .suggestion: return suggestion
                 }
             },
             clipboard: { entry in entry.content == .files ? file : pictures.picture(for: entry) })

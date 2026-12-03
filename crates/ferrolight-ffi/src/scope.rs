@@ -2,22 +2,28 @@
 //! what is searched. Which Scope a Query starts with is chosen here, from a
 //! table of each Scope's name and aliases.
 //!
-//! There is one Scope so far, the clipboard history; piece 5 adds the others
-//! (`/file`, `/folder`, `/app`, `/settings`, ...) to [`SCOPES`] and shows a
-//! chosen Scope as a chip.
+//! No alias is a folder found at the root of a Mac or Linux disk (`/users`,
+//! `/applications`, `/library`, `/home`): typed with what follows it, such a
+//! path is searched as typed.
+
+use ferrolight_core::FileType;
 
 /// A Scope a Query can be narrowed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
     /// The clipboard history: its entries instead of apps, files and folders.
     Clipboard,
+    /// Apps, settings pages, files or folders, or files of one type.
+    Items(ferrolight_core::Scope),
 }
 
-/// A Scope with the name and aliases it is typed as, all in lower case.
-struct Named<S> {
-    scope: S,
-    name: &'static str,
+/// A Scope with the name and aliases it is typed as, all in lower case, and
+/// what it lists, as a Suggestion of it says.
+pub(crate) struct Named<S> {
+    pub scope: S,
+    pub name: &'static str,
     aliases: &'static [&'static str],
+    pub label: &'static str,
 }
 
 impl<S> Named<S> {
@@ -27,12 +33,71 @@ impl<S> Named<S> {
     }
 }
 
-/// Every Scope.
-const SCOPES: &[Named<Scope>] = &[Named {
-    scope: Scope::Clipboard,
-    name: "clipboard",
-    aliases: &["clip", "cb"],
-}];
+/// Every Scope, in the order they are offered when several fit.
+pub(crate) const SCOPES: &[Named<Scope>] = &[
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::Apps),
+        name: "app",
+        aliases: &["apps"],
+        label: "Apps",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::Files),
+        name: "file",
+        aliases: &["files"],
+        label: "Files",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::Folders),
+        name: "folder",
+        aliases: &["folders", "dir"],
+        label: "Folders",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::FileType(FileType::Document)),
+        name: "doc",
+        aliases: &["docs", "documents"],
+        label: "Documents",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::FileType(FileType::Image)),
+        name: "image",
+        aliases: &["images", "photos", "pictures"],
+        label: "Images",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::FileType(FileType::Video)),
+        name: "video",
+        aliases: &["videos", "movies"],
+        label: "Videos",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::FileType(FileType::Audio)),
+        name: "audio",
+        aliases: &["music"],
+        label: "Audio",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::SettingsPages),
+        name: "settings",
+        aliases: &["prefs"],
+        label: "Settings pages",
+    },
+    Named {
+        scope: Scope::Clipboard,
+        name: "clipboard",
+        aliases: &["clip", "cb"],
+        label: "Clipboard history",
+    },
+];
+
+/// The name and label of `scope` in [`SCOPES`].
+pub(crate) fn named(scope: Scope) -> &'static Named<Scope> {
+    SCOPES
+        .iter()
+        .find(|named| named.scope == scope)
+        .expect("every Scope is in the table")
+}
 
 /// The Scope a Query starts with, if any.
 #[derive(Debug, PartialEq, Eq)]
@@ -42,9 +107,9 @@ pub(crate) enum Chosen<'q, S = Scope> {
     /// The Query is narrowed to `scope`, and `words`, what follows the first
     /// space, filter within it.
     One { scope: S, words: &'q str },
-    /// What was typed fits these Scopes equally well, in the table's order.
-    /// Piece 5 offers them as Suggestions to pick from; until then the Query is
-    /// an ordinary one. With one Scope in the table this cannot happen yet.
+    /// What was typed fits these Scopes equally well, in the table's order:
+    /// they are offered as Suggestions to pick from, before the Results of the
+    /// Query as an ordinary one.
     Several(Vec<S>),
 }
 
@@ -130,7 +195,8 @@ fn in_order(typed: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{choose_from, Chosen, Named};
+    use super::{choose, choose_from, Chosen, Named, Scope, SCOPES};
+    use ferrolight_core::FileType;
 
     /// A table with more Scopes than the app has yet, named by text, as piece 5
     /// might fill it: two that start alike, and one whose name begins another's.
@@ -139,21 +205,25 @@ mod tests {
             scope: "file",
             name: "file",
             aliases: &[],
+            label: "",
         },
         Named {
             scope: "folder",
             name: "folder",
             aliases: &["dir"],
+            label: "",
         },
         Named {
             scope: "doc",
             name: "doc",
             aliases: &[],
+            label: "",
         },
         Named {
             scope: "docker",
             name: "docker",
             aliases: &["dk"],
+            label: "",
         },
     ];
 
@@ -201,5 +271,78 @@ mod tests {
         for query in ["/x", "/usr/local", "/", "/ file", "file", "/files", "/fx"] {
             assert_eq!(chosen(query), Chosen::None, "{query:?}");
         }
+    }
+
+    fn items(scope: ferrolight_core::Scope, words: &str) -> Chosen<'_> {
+        Chosen::One {
+            scope: Scope::Items(scope),
+            words,
+        }
+    }
+
+    #[test]
+    fn every_scope_of_the_app_is_chosen_by_its_name_aliases_and_beginnings() {
+        use ferrolight_core::Scope as Items;
+        assert_eq!(choose("/app saf"), items(Items::Apps, "saf"));
+        assert_eq!(choose("/ap"), items(Items::Apps, ""));
+        assert_eq!(choose("/files tax"), items(Items::Files, "tax"));
+        assert_eq!(choose("/dir"), items(Items::Folders, ""));
+        assert_eq!(
+            choose("/documents"),
+            items(Items::FileType(FileType::Document), "")
+        );
+        assert_eq!(
+            choose("/photos beach"),
+            items(Items::FileType(FileType::Image), "beach")
+        );
+        assert_eq!(choose("/v"), items(Items::FileType(FileType::Video), ""));
+        assert_eq!(choose("/au"), items(Items::FileType(FileType::Audio), ""));
+        assert_eq!(choose("/se wifi"), items(Items::SettingsPages, "wifi"));
+        assert_eq!(
+            choose("/c invoice"),
+            Chosen::One {
+                scope: Scope::Clipboard,
+                words: "invoice"
+            }
+        );
+    }
+
+    #[test]
+    fn beginnings_several_scopes_share_offer_them_all() {
+        let several = |query| match choose(query) {
+            Chosen::Several(scopes) => scopes
+                .into_iter()
+                .map(|scope| super::named(scope).name)
+                .collect::<Vec<_>>(),
+            other => panic!("{query:?} chose {other:?}"),
+        };
+        assert_eq!(several("/f"), ["file", "folder"]);
+        assert_eq!(several("/a"), ["app", "audio"]);
+        assert_eq!(several("/d"), ["folder", "doc"]);
+        assert_eq!(several("/m"), ["video", "audio"]);
+        assert_eq!(several("/p"), ["image", "settings"]);
+    }
+
+    #[test]
+    fn folders_at_the_root_of_a_disk_are_searched_as_typed() {
+        for query in [
+            "/users",
+            "/Users/me",
+            "/applications",
+            "/Applications/Safari.app",
+            "/library",
+            "/home",
+            "/usr/local",
+            "/etc",
+            "/opt",
+            "/tmp",
+            "/var",
+            "/private",
+            "/system",
+            "/volumes",
+        ] {
+            assert_eq!(choose(query), Chosen::None, "{query:?}");
+        }
+        assert!(SCOPES.len() >= 9);
     }
 }

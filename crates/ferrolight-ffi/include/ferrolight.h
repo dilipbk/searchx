@@ -60,12 +60,27 @@ extern "C" {
  * One whose entry_id is 0 is a notice instead, such as "Clipboard history is
  * off": it is shown with its note under its name but cannot be chosen, pinned
  * or deleted.
+ *
+ * FERROLIGHT_KIND_SETTINGS marks a page of the system's settings, such as
+ * Displays, which the interface lists and gives the core like the apps (see
+ * ferrolight_core_replace_items); its locator is what the interface opens it
+ * by. It is ranked, chosen and learned about like an app.
+ *
+ * FERROLIGHT_KIND_SUGGESTION marks a Suggestion: text for the interface to
+ * put in the search field, in place of the Query, when it is chosen; its
+ * locator is that text and its name what to show. It is either a past Query
+ * from the Query History, which is `forgettable` (see ferrolight_core_forget),
+ * or a Scope to pick when several fit what was typed, such as `/file` for
+ * `/f`, whose locator ends with a space and whose note says what it lists
+ * ("Files").
  */
 #define FERROLIGHT_KIND_APP 0u
 #define FERROLIGHT_KIND_FILE 1u
 #define FERROLIGHT_KIND_FOLDER 2u
 #define FERROLIGHT_KIND_ANSWER 3u
 #define FERROLIGHT_KIND_CLIPBOARD 4u
+#define FERROLIGHT_KIND_SETTINGS 5u
+#define FERROLIGHT_KIND_SUGGESTION 6u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
@@ -173,10 +188,12 @@ typedef struct FerrolightResult {
     /* Whether a clipboard entry is pinned; false for every other Result. */
     bool pinned;
     /*
-     * Whether what was learned put an app, file or folder where it is, so the
-     * interface can offer to forget it (see ferrolight_core_forget): it was
-     * chosen for this very Query, so it is first, or it is listed with nothing
-     * typed. False for every other Result.
+     * Whether what was learned put an app, file, folder or settings page where
+     * it is, so the interface can offer to forget it (see
+     * ferrolight_core_forget): it was chosen for this very Query, so it is
+     * first, or it is listed with nothing typed (or nothing after a Scope)
+     * because it was opened before. Also true for a past Query offered as a
+     * Suggestion. False for every other Result.
      */
     bool forgettable;
 } FerrolightResult;
@@ -199,7 +216,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 7. Check it before making any other call. */
+/* The version of this boundary: 8. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -215,9 +232,10 @@ void ferrolight_core_free(FerrolightCore *core);
 /*
  * Replaces every Item of the Kind with code `kind` by the `count` Items at
  * `items`; Items of other Kinds are kept. Returns false, changing nothing, if
- * `core` is null, the Kind code is not FERROLIGHT_KIND_APP or `items` is null
- * while `count` is not zero: only apps are given to the core this way, and files
- * and folders come from ferrolight_core_index_folder.
+ * `core` is null, the Kind code is neither FERROLIGHT_KIND_APP nor
+ * FERROLIGHT_KIND_SETTINGS or `items` is null while `count` is not zero: only
+ * apps and settings pages are given to the core this way, and files and
+ * folders come from ferrolight_core_index_folder.
  */
 bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const FerrolightItem *items, size_t count);
 
@@ -244,6 +262,16 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * FERROLIGHT_KIND_ANSWER, ahead of every app, file and folder; it counts toward
  * `limit`. "Now" is read from the system clock in the system's time zone.
  *
+ * Suggestions. Up to two past Queries from the Query History that start with
+ * what was typed come right after the first Result, as Results of Kind
+ * FERROLIGHT_KIND_SUGGESTION (the most used first, then the most recent); with
+ * no other Result they are the only ones. They count toward `limit`.
+ *
+ * Completion. ferrolight_results_completion gives the text that would finish
+ * the Query as the first Result's name, when that Result is an app, file,
+ * folder or settings page chosen before and its name starts with what was
+ * typed (within a Scope, with the words after it); none after a space.
+ *
  * Scopes. A Query that starts, after any spaces, with `/` and letters up to the
  * first space (or its end) may be narrowed to a Scope; the words after that
  * space filter within it. Nobody has to remember a Scope's exact name: each
@@ -251,13 +279,25 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * first of these that some Scope fits: (1) they are exactly a Scope's name or
  * an alias; (2) they begin a Scope's name or alias and no other Scope's; (3)
  * they appear in order in one Scope's name and in no other's. When nothing
- * fits, or several Scopes fit equally, the Query is an ordinary one, so a path
- * such as `/usr/local` is searched as typed (piece 5 will offer Scopes that
- * fit equally as Suggestions, and show a chosen Scope as a chip).
+ * fits, the Query is an ordinary one, so a path such as `/usr/local` is
+ * searched as typed; no alias is a folder at the root of a Mac or Linux disk.
+ * When several Scopes fit equally (`/f` for `/file` and `/folder`), each is
+ * first offered as a Suggestion, in the order below, then the Query is
+ * searched as an ordinary one.
  *
- * The clipboard history is the first Scope, named `clipboard`, with the
- * aliases `clip` and `cb`; while it is the only one, `/c`, `/cl` and `/clpbrd`
- * choose it too. It returns the clipboard entries whose text, file paths or
+ * The Scopes, by name, then aliases: `app` (`apps`) for apps; `file` (`files`)
+ * for files and never folders; `folder` (`folders`, `dir`) for folders; `doc`
+ * (`docs`, `documents`), `image` (`images`, `photos`, `pictures`), `video`
+ * (`videos`, `movies`) and `audio` (`music`) for files of that type, told by
+ * their extension in any case (the lists are in
+ * crates/ferrolight-core/src/names.rs); `settings` (`prefs`) for settings
+ * pages; and `clipboard` (`clip`, `cb`) for the clipboard history. Within any
+ * but the clipboard, Results are ranked as without a Scope, among the Items
+ * of the Scope alone, with no answers; with nothing after the Scope, its Items
+ * are listed: the ones opened most first, then apps and settings pages
+ * alphabetically, files and folders the most recently changed first.
+ *
+ * The clipboard Scope returns the clipboard entries whose text, file paths or
  * source app's name hold every filtering word (ignoring case and accents)
  * instead of answers, apps, files and folders, as Results of Kind
  * FERROLIGHT_KIND_CLIPBOARD: pinned entries first, then the others, each newest
@@ -273,6 +313,15 @@ size_t ferrolight_results_count(const FerrolightResults *results);
  * writing nothing, if `results` or `out` is null or `index` is not below the count.
  */
 bool ferrolight_results_get(const FerrolightResults *results, size_t index, FerrolightResult *out);
+
+/*
+ * The Completion of the Query the Results were found for (see
+ * ferrolight_core_search): the text that would finish it as the first
+ * Result's name, valid until the Results are freed. Writes its length to `len`
+ * unless `len` is null. Returns null, with a length of 0, when there is none
+ * or `results` is null.
+ */
+const uint8_t *ferrolight_results_completion(const FerrolightResults *results, size_t *len);
 
 /* Frees Results and their text. Null is ignored. */
 void ferrolight_results_free(FerrolightResults *results);
@@ -291,30 +340,33 @@ void ferrolight_results_free(FerrolightResults *results);
  */
 
 /*
- * Records that the app, file or folder of Kind code `kind` (FERROLIGHT_KIND_APP,
- * _FILE or _FOLDER) at the locator of `locator_len` bytes at `locator`, as a
- * Result gave it, was chosen now for the Query of `query_len` bytes at `query`:
- * call it when the person opens a Result, with the Query they had typed. It
- * counts toward the Item's Frecency, and is a Pick for the Query unless the
- * Query is empty or blank. The Query is folded as for a search, so the Pick
- * counts for it however it is written. Returns true once recorded and saved;
- * false, recording nothing, if `core` is null, the Kind code is not one of
- * those three or the locator is empty; false too if what is learned could not
- * be saved, though it is still used until the core is freed.
+ * Records that the app, file, folder or settings page of Kind code `kind`
+ * (FERROLIGHT_KIND_APP, _FILE, _FOLDER or _SETTINGS) at the locator of
+ * `locator_len` bytes at `locator`, as a Result gave it, was chosen now for
+ * the Query of `query_len` bytes at `query`: call it when the person opens a
+ * Result, with the Query they had typed. It counts toward the Item's
+ * Frecency, and is a Pick for the Query unless the Query is empty or blank;
+ * the Query is recorded in the Query History too. The Query is folded as for
+ * a search, so the Pick counts for it however it is written. Returns true once
+ * recorded and saved; false, recording nothing, if `core` is null, the Kind
+ * code is not one of those four or the locator is empty; false too if what is
+ * learned could not be saved, though it is still used until the core is freed.
  */
 bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
 
 /*
- * Forgets what put the app, file or folder of Kind code `kind` at `locator`
- * where it is among the Results for the Query of `query_len` bytes at `query`:
- * call it for a Result whose `forgettable` is true, with the Query it was found
- * for. For a Query, it forgets the Item's Pick for that Query, so it goes back
- * to where it matches; the Frecency the Pick added stays. With nothing typed
- * (an empty or blank Query), it forgets everything learned about the Item, its
- * Frecency and every Pick of it, so it is no longer listed then. Returns true
+ * Forgets what put the Result of Kind code `kind` at `locator` where it is
+ * among the Results for the Query of `query_len` bytes at `query`: call it for
+ * a Result whose `forgettable` is true, with the Query it was found for. For an
+ * app, file, folder or settings page and a Query, it forgets the Item's Pick
+ * for that Query, so it goes back to where it matches; the Frecency the Pick
+ * added stays. With nothing typed (an empty or blank Query, or a Scope with
+ * nothing after it), it forgets everything learned about the Item, its
+ * Frecency and every Pick of it, so it is no longer listed first then. For a Suggestion (FERROLIGHT_KIND_SUGGESTION), it
+ * forgets the past Query at `locator` from the Query History. Returns true
  * once forgotten and saved; false if there was nothing to forget, `core` is
- * null, the Kind code is not an app, file or folder, or the change could not be
- * saved (it still holds until the core is freed).
+ * null, the Kind code is none of those, or the change could not be saved (it
+ * still holds until the core is freed).
  */
 bool ferrolight_core_forget(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
 
@@ -326,6 +378,34 @@ bool ferrolight_core_forget(FerrolightCore *core, const uint8_t *query, size_t q
  * the core is freed).
  */
 bool ferrolight_core_forget_learned(FerrolightCore *core);
+
+/*
+ * The Query History: the Queries a Result was chosen for (an Item opened, see
+ * ferrolight_core_record_pick, or an answer copied, see
+ * ferrolight_core_record_calculation), kept only on the device in
+ * `queries.txt` in the data directory, and offered back as Suggestions. Each is
+ * kept once, however it was written, as last typed, with a fading score of how
+ * often and how recently it was chosen. At most 500 are kept; past that the
+ * least used are forgotten, and one unused for about 100 days fades out by
+ * itself. One entry is forgotten with ferrolight_core_forget.
+ */
+
+/*
+ * Forgets every Query in the Query History. Returns true once saved; false if
+ * `core` is null or the file could not be written.
+ */
+bool ferrolight_core_clear_query_history(FerrolightCore *core);
+
+/*
+ * Pauses recording Queries (`paused` true), or takes it up again. While
+ * paused, Queries recorded before are still suggested. The choice is kept with
+ * the history. Returns true once saved; false if `core` is null or the file
+ * could not be written (the choice holds until the core is freed).
+ */
+bool ferrolight_core_set_query_history_paused(FerrolightCore *core, bool paused);
+
+/* Whether recording Queries is paused; false for null. */
+bool ferrolight_core_query_history_paused(const FerrolightCore *core);
 
 /*
  * Starts indexing the folder at `root` (UTF-8, `root_len` bytes): every file and
@@ -363,22 +443,23 @@ bool ferrolight_core_save_index(FerrolightCore *core);
 bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);
 
 /*
- * The core keeps three small files of its own in a data directory: the
+ * The core keeps four small files of its own in a data directory: the
  * exchange rates last downloaded and the calculation history, for Instant
- * Answers, and what was learned from what was chosen. Until one is set, no
- * exchange rates are kept, so currency conversions have no answer, no
- * calculation is recorded, and what is learned is used but forgotten when the
- * core is freed; everything else is answered all the same.
+ * Answers, what was learned from what was chosen, and the Query History. Until
+ * one is set, no exchange rates are kept, so currency conversions have no
+ * answer, no calculation is recorded, and what is learned and the Queries
+ * recorded are used but forgotten when the core is freed; everything else is
+ * answered all the same.
  */
 
 /*
- * Keeps the exchange rates, the calculation history and what is learned in
- * the folder at `data_dir` (UTF-8, `data_dir_len` bytes), created when first
- * written, and loads what is saved there now, in place of anything learned so
- * far. Returns false, changing nothing, if `core` is null or `data_dir` is
- * empty or not UTF-8. Reads three small files, so it is quick; it is separate
- * from the file index's data directory, which ferrolight_core_index_folder is
- * given.
+ * Keeps the exchange rates, the calculation history, what is learned and the
+ * Query History in the folder at `data_dir` (UTF-8, `data_dir_len` bytes),
+ * created when first written, and loads what is saved there now, in place of
+ * anything learned or recorded so far. Returns false, changing nothing, if
+ * `core` is null or `data_dir` is empty or not UTF-8. Reads four small files,
+ * so it is quick; it is separate from the file index's data directory, which
+ * ferrolight_core_index_folder is given.
  */
 bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);
 
@@ -459,7 +540,8 @@ bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *
  * an answer Result, with its locator and its copied text. It becomes the newest;
  * the same Query with the same answer recorded before moves to the top instead
  * of being kept twice, and the oldest past 100 is forgotten. The Query is kept
- * without the spaces around it. Returns true once recorded and saved; false,
+ * without the spaces around it, and recorded in the Query History too (unless
+ * that is paused). Returns true once recorded and saved; false,
  * changing nothing, if `core` is null, no data directory is set, the Query or
  * the answer is blank or longer than 4096 bytes, or the history could not be
  * saved. Writes a small file without waiting for the disk.
