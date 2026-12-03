@@ -10,10 +10,12 @@ mod fold;
 mod indexer;
 mod learned;
 mod names;
+mod queries;
 mod query;
 mod rank;
 mod reconcile;
 mod saved;
+mod stored;
 mod top;
 
 use std::cmp::Ordering;
@@ -31,6 +33,7 @@ use crate::learned::Memory;
 use crate::names::{
     Names, APP, AUDIO, CLASS, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE, ROOT, SETTINGS_PAGE, VIDEO,
 };
+use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
 
@@ -262,6 +265,8 @@ pub struct Core {
     /// What is learned from what is chosen. Taken after the index, never
     /// before it.
     memory: Mutex<Memory>,
+    /// The Queries Results were chosen for.
+    queries: Mutex<QueryHistory>,
 }
 
 /// Everything a Query is answered from.
@@ -325,6 +330,13 @@ impl Core {
     /// to use, so a poisoned lock is used.
     fn memory(&self) -> MutexGuard<'_, Memory> {
         self.memory
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The Query History; see [`Core::memory`].
+    fn queries(&self) -> MutexGuard<'_, QueryHistory> {
+        self.queries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -649,13 +661,15 @@ impl Core {
     /// learned. Without a data directory, what is learned is used but not kept.
     pub fn set_data_directory(&self, data_dir: &Path) {
         *self.memory() = Memory::open(data_dir);
+        *self.queries() = QueryHistory::open(data_dir);
     }
 
     /// Records that the Item of `kind` at `locator` (as a Result gave it) was
     /// chosen at `at` for `query`, and saves what is learned.
     ///
     /// It counts toward the Item's Frecency, and is a Pick for the Query unless
-    /// the Query is empty or blank. The Query is folded as for a search, so the
+    /// the Query is empty or blank; the Query is also recorded in the Query
+    /// History (see [`Core::record_query`]). The Query is folded as for a search, so the
     /// Pick counts for it however it is written. At most 1,000 Items and 1,000
     /// Picks are kept: past that the least used Items and the Picks chosen
     /// longest ago are forgotten, and an Item whose Frecency has faded for about
@@ -672,8 +686,68 @@ impl Core {
         locator: &str,
         at: SystemTime,
     ) -> io::Result<()> {
-        self.memory()
-            .record(fold::fold_query(query), kind, locator, files::seconds(at))
+        let at = files::seconds(at);
+        let learned = self
+            .memory()
+            .record(fold::fold_query(query), kind, locator, at);
+        let recorded = self.queries().record(query, at);
+        learned.and(recorded)
+    }
+
+    /// Records in the Query History that a Result was chosen for `query` at
+    /// `at`, as when an answer is copied, and saves it. A blank Query is not
+    /// recorded, nor anything while remembering is paused. At most 500 Queries
+    /// are kept; past that the least used are forgotten, and one unused for
+    /// about 100 days fades out by itself.
+    ///
+    /// # Errors
+    ///
+    /// If the history could not be saved; it is still used until the Core is
+    /// dropped.
+    pub fn record_query(&self, query: &str, at: SystemTime) -> io::Result<()> {
+        self.queries().record(query, files::seconds(at))
+    }
+
+    /// Past Queries in the Query History that start with `typed` and are longer
+    /// than it, ignoring case, accents and repeated spaces, as Suggestions: the
+    /// most used first, then the most recent; at most `limit`. Each is written
+    /// as it was last typed.
+    pub fn suggestions(&self, typed: &str, limit: usize) -> Vec<String> {
+        self.queries().suggestions(typed, limit)
+    }
+
+    /// Forgets `query` from the Query History, however it is written, and
+    /// saves; returns whether it was kept.
+    ///
+    /// # Errors
+    ///
+    /// If the history could not be saved.
+    pub fn forget_query(&self, query: &str) -> io::Result<bool> {
+        self.queries().forget(query)
+    }
+
+    /// Forgets every Query in the Query History, and saves.
+    ///
+    /// # Errors
+    ///
+    /// If the history could not be saved.
+    pub fn clear_query_history(&self) -> io::Result<()> {
+        self.queries().clear()
+    }
+
+    /// Pauses recording Queries, or takes it up again, and saves the choice.
+    /// While paused, Queries recorded before are still suggested.
+    ///
+    /// # Errors
+    ///
+    /// If the history could not be saved; the choice holds until the Core is
+    /// dropped.
+    pub fn set_query_history_paused(&self, paused: bool) -> io::Result<()> {
+        self.queries().set_paused(paused)
+    }
+
+    pub fn query_history_paused(&self) -> bool {
+        self.queries().paused()
     }
 
     /// Forgets the Pick of the Item of `kind` at `locator` for `query`, and
@@ -923,6 +997,41 @@ impl Index {
             }
         }
     }
+}
+
+/// The text that would finish `typed` as `name` (Completion): the rest of
+/// `name` after the part that matches what was typed, ignoring case, accents
+/// and repeated spaces as a search does. `None` when `name` does not start with
+/// what was typed, when nothing is left of it, or when what was typed is blank
+/// or ends with a space, since the next word is then still to come.
+pub fn completion(typed: &str, name: &str) -> Option<String> {
+    if typed.ends_with(char::is_whitespace) {
+        return None;
+    }
+    let wanted = fold::fold_query(typed);
+    if wanted.is_empty() {
+        return None;
+    }
+    let ends = name
+        .char_indices()
+        .map(|(at, _)| at)
+        .skip(1)
+        .chain(std::iter::once(name.len()));
+    for end in ends {
+        let part = &name[..end];
+        if part.ends_with(char::is_whitespace) {
+            continue;
+        }
+        let folded = fold::fold_query(part);
+        if folded == wanted {
+            let rest = &name[end..];
+            return (!rest.is_empty()).then(|| rest.to_string());
+        }
+        if folded.len() > wanted.len() {
+            return None;
+        }
+    }
+    None
 }
 
 /// The Tier entry `index` of `names` matches `query` with, if any: what a scan
