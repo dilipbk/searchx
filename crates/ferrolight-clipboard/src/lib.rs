@@ -8,6 +8,7 @@
 mod content;
 mod database;
 mod encoding;
+pub mod limits;
 
 pub use crate::content::{Content, ContentKind, Copied, Dimensions, ImageFormat, SourceApp};
 
@@ -313,7 +314,7 @@ impl Listed {
         about: &About,
     ) -> Self {
         let (preview, dimensions) = match &about.described {
-            Described::Text(text) | Described::RichText(text) => (text.clone(), None),
+            Described::Text(text) | Described::RichText(text) => (preview(text), None),
             Described::Image { dimensions, .. } => (String::new(), *dimensions),
             Described::Files(paths) => {
                 let names: Vec<_> = paths
@@ -324,7 +325,7 @@ impl Listed {
                             .to_string_lossy()
                     })
                     .collect();
-                (names.join(", "), None)
+                (preview(&names.join(", ")), None)
             }
         };
         Listed {
@@ -339,6 +340,30 @@ impl Listed {
             },
         }
     }
+}
+
+/// The start of `text` on one line: its words with one space between them, cut
+/// after [`limits::PREVIEW_CHARACTERS`] characters.
+fn preview(text: &str) -> String {
+    let mut preview = String::new();
+    let mut characters = 0;
+    for word in text.split_whitespace() {
+        if characters > 0 {
+            if characters == limits::PREVIEW_CHARACTERS {
+                break;
+            }
+            preview.push(' ');
+            characters += 1;
+        }
+        for character in word.chars() {
+            if characters == limits::PREVIEW_CHARACTERS {
+                return preview;
+            }
+            preview.push(character);
+            characters += 1;
+        }
+    }
+    preview
 }
 
 /// Separates the key that recognises content copied again from any other use

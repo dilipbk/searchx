@@ -46,6 +46,34 @@ fn a_listed_entry_shows_the_app_it_was_copied_from_and_when() {
 }
 
 #[test]
+fn a_preview_is_the_start_of_the_text_on_one_line_of_at_most_200_characters() {
+    let folder = TempFolder::new("preview");
+    let store = open(&folder);
+
+    store
+        .record(
+            Copied::text(
+                "  Minutes of the café meeting\n\n\t- budget approved for the new roof\r\n\
+                 - next meeting on Thursday at the library, bring the signed forms and the \
+                 keys to the shed; anyone who cannot come should send a note to the \
+                 secretary before the end of the week\n",
+            ),
+            at(0),
+        )
+        .unwrap();
+
+    assert_eq!(
+        store.search("", 10)[0].preview,
+        concat!(
+            "Minutes of the café meeting - budget approved for ",
+            "the new roof - next meeting on Thursday at the lib",
+            "rary, bring the signed forms and the keys to the s",
+            "hed; anyone who cannot come should send a note to ",
+        )
+    );
+}
+
+#[test]
 fn entries_are_listed_newest_first() {
     let folder = TempFolder::new("newest");
     let store = open(&folder);
