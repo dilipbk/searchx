@@ -529,6 +529,9 @@ extension CoreTests {
         let edit = try XCTUnwrap(core.search("textedit", limit: 50).first)
         let chosen = try XCTUnwrap(core.search("tex", limit: 50).last)
         XCTAssertTrue(core.recordPick(query: "", result: edit))
+        // Chosen twice, so it is listed first however fast this runs: Frecency
+        // counts time in whole seconds.
+        XCTAssertTrue(core.recordPick(query: "tex", result: chosen))
         XCTAssertTrue(core.recordPick(query: "tex", result: chosen))
         let studio = try XCTUnwrap(core.search("", limit: 50).first)
         XCTAssertEqual(studio.name, "Tex Studio")
