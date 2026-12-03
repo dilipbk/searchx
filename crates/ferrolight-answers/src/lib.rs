@@ -10,6 +10,10 @@
 //! rates, is passed in a [`Context`]. It reads no clock for the date, no file and
 //! no network.
 //!
+//! The exchange rates come from an [`ExchangeRateCache`], which keeps the last
+//! rates the app downloaded in the data directory and says when a new download
+//! is due. The app does the download; this crate never touches the network.
+//!
 //! Inside, a Query is tried in turn as:
 //!
 //! - a time-zone question (`time_zones`), parsed here with `jiff` and its bundled
@@ -21,6 +25,7 @@
 //!   its own module (`engine`) with a time budget, then one rule for writing
 //!   numbers (`display`).
 
+mod cache;
 mod calculation;
 mod dates;
 mod display;
@@ -28,11 +33,13 @@ mod engine;
 mod gate;
 mod rates;
 mod rewrite;
+mod source;
 mod time_zones;
 mod tokens;
 
 use jiff::ZonedDateTime;
 
+pub use crate::cache::{ExchangeRateCache, RatesRefused, EXCHANGE_RATES_URL, REFRESH_AFTER};
 pub use crate::rates::ExchangeRates;
 
 /// What an Instant Answer may depend on besides the Query itself.
