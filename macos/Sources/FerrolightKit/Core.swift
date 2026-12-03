@@ -350,7 +350,8 @@ public struct SearchResult: Sendable, Hashable {
     /// Where an Item is found; for an answer, the Query it answers.
     public let locator: String
     public let kind: Kind
-    /// How well an Item's name matched; nil for an answer, which matches no name.
+    /// How well an Item's name matched; nil for an answer, which matches no
+    /// name, and for an Item listed with nothing typed.
     public let tier: Tier?
     /// An answer's text to copy when it is chosen; empty for an Item.
     public let copied: String
@@ -364,6 +365,13 @@ public struct SearchResult: Sendable, Hashable {
     /// A clipboard entry's id, time, source app, content and whether it is
     /// pinned; nil for every other Result, and for a clipboard notice.
     public let clipboard: ClipboardDetails?
+    /// One line saying why an app, file or folder is ranked where it is, such
+    /// as "Its name starts with “tex” · you chose it for “te”"; nil for an
+    /// answer and a clipboard entry.
+    public let why: String?
+    /// Whether an app, file or folder is first because it was chosen for this
+    /// very Query, so that Pick can be forgotten.
+    public let isPicked: Bool
 
     /// Whether Return or a click does anything with this Result. A notice
     /// cannot be chosen: an answer with nothing to copy, such as "No
@@ -387,7 +395,8 @@ public struct SearchResult: Sendable, Hashable {
 
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
-        note: String? = nil, lead: String? = nil, clipboard: ClipboardDetails? = nil
+        note: String? = nil, lead: String? = nil, clipboard: ClipboardDetails? = nil,
+        why: String? = nil, isPicked: Bool = false
     ) {
         self.name = name
         self.locator = locator
@@ -397,6 +406,8 @@ public struct SearchResult: Sendable, Hashable {
         self.note = note
         self.lead = lead
         self.clipboard = clipboard
+        self.why = why
+        self.isPicked = isPicked
     }
 }
 
@@ -408,7 +419,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 6
+    public static let expectedABIVersion: UInt32 = 7
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -475,11 +486,12 @@ public final class Core: @unchecked Sendable {
             guard ferrolight_results_get(found, index, &result),
                 let kind = Kind(code: result.kind)
             else { continue }
-            // An answer and a clipboard entry have no Tier; an Item always has one.
+            // An answer and a clipboard entry have no Tier, nor has an Item
+            // listed with nothing typed.
             let tier = Tier(code: result.tier)
-            guard kind == .answer || kind == .clipboard || tier != nil else { continue }
             let note = Self.string(result.note, result.note_len)
             let lead = Self.string(result.lead, result.lead_len)
+            let why = Self.string(result.why, result.why_len)
             results.append(
                 SearchResult(
                     name: Self.string(result.name, result.name_len),
@@ -489,7 +501,9 @@ public final class Core: @unchecked Sendable {
                     copied: Self.string(result.copied, result.copied_len),
                     note: note.isEmpty ? nil : note,
                     lead: lead.isEmpty ? nil : lead,
-                    clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil))
+                    clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
+                    why: why.isEmpty ? nil : why,
+                    isPicked: result.picked))
         }
         return results
     }
@@ -559,9 +573,10 @@ public final class Core: @unchecked Sendable {
         ferrolight_core_save_index(handle)
     }
 
-    /// Keeps the exchange rates and the calculation history in the folder at
-    /// `path`, created when first written, and loads what is saved there. False
-    /// if the core refused the path. Reads two small files.
+    /// Keeps the exchange rates, the calculation history and what is learned
+    /// from what is chosen in the folder at `path`, created when first written,
+    /// and loads what is saved there. False if the core refused the path. Reads
+    /// three small files.
     @discardableResult
     public func setDataDirectory(_ path: String) -> Bool {
         var path = path
@@ -637,6 +652,53 @@ public final class Core: @unchecked Sendable {
     private static func data(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> Data {
         guard let pointer, length > 0 else { return Data() }
         return Data(bytes: pointer, count: length)
+    }
+}
+
+// What is learned from what is chosen: kept by the core, only on this Mac.
+extension Core {
+    /// Records that `result`, an app, file or folder, was chosen for `query`:
+    /// a Pick for the Query, unless it is blank, and a use toward the Item's
+    /// Frecency, so the core ranks it higher next time. False for any other
+    /// Result, and if what is learned could not be saved, though it is still
+    /// used. Writes a small file without waiting for the disk.
+    @discardableResult
+    public func recordPick(query: String, result: SearchResult) -> Bool {
+        guard [.app, .file, .folder].contains(result.kind) else { return false }
+        var query = query
+        var locator = result.locator
+        return query.withUTF8 { queryBytes in
+            locator.withUTF8 { locatorBytes in
+                ferrolight_core_record_pick(
+                    handle, queryBytes.baseAddress, queryBytes.count, result.kind.code,
+                    locatorBytes.baseAddress, locatorBytes.count)
+            }
+        }
+    }
+
+    /// Forgets the Pick that puts `result` first for `query`. False if there
+    /// was none or it could not be saved. What it added to the Item's
+    /// Frecency stays.
+    @discardableResult
+    public func forgetPick(query: String, result: SearchResult) -> Bool {
+        guard [.app, .file, .folder].contains(result.kind) else { return false }
+        var query = query
+        var locator = result.locator
+        return query.withUTF8 { queryBytes in
+            locator.withUTF8 { locatorBytes in
+                ferrolight_core_forget_pick(
+                    handle, queryBytes.baseAddress, queryBytes.count, result.kind.code,
+                    locatorBytes.baseAddress, locatorBytes.count)
+            }
+        }
+    }
+
+    /// Forgets everything learned from what was chosen, so Results are ranked
+    /// as on the first day. False if it could not be saved, though it is
+    /// forgotten all the same until the app quits.
+    @discardableResult
+    public func forgetLearned() -> Bool {
+        ferrolight_core_forget_learned(handle)
     }
 }
 

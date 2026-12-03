@@ -162,6 +162,44 @@ extension SearchPanelTests {
         }
     }
 
+    func testCommandIAndShiftCommandDeleteAreTheRankingKeys() throws {
+        let keys: [(String, NSEvent.ModifierFlags, SearchPanel.RankingKey?)] = [
+            ("i", [.command], .toggleWhy),
+            ("I", [.command, .shift], nil),
+            ("i", [], nil),
+            ("\u{7F}", [.command, .shift], .forgetPick),
+            ("\u{7F}", [.command], nil),
+            ("\u{7F}", [.command, .shift, .option], nil),
+        ]
+        for (key, modifiers, expected) in keys {
+            let event = try keyDown(key, modifiers)
+            XCTAssertEqual(
+                SearchPanel.rankingKey(for: event), expected,
+                "\(key.unicodeScalars.first!.value) with \(modifiers.rawValue)")
+        }
+    }
+
+    func testCommandIShowsWhyAndShiftCommandDeleteForgetsThePickOfTheSelection() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app,
+            items: ["Notes", "Notes Helper"].map { Item(name: $0, locator: "/Applications/\($0).app") })
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "notes"
+        model.selectNext()
+        model.openSelection()
+        model.query = "notes"
+        XCTAssertEqual(model.results.first?.name, "Notes Helper")
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: try keyDown("i", [.command])))
+        XCTAssertTrue(model.showsWhy)
+        XCTAssertTrue(panel.performKeyEquivalent(with: try keyDown("\u{7F}", [.command, .shift])))
+
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+    }
+
     func testCommandPPinsAndCommandDeleteDeletesTheSelectedClipboardEntry() throws {
         let folder = try TempFolder("panel-clip")
         let core = try coreWithClipboardHistory(in: folder)

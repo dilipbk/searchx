@@ -259,6 +259,20 @@ public final class AppController: NSObject, NSMenuDelegate {
         model.refresh()
     }
 
+    /// Asks first, then forgets everything learned from what was chosen, so
+    /// Results are ranked as on the first day.
+    @objc private func forgetLearned() {
+        let alert = NSAlert()
+        alert.messageText = "Forget what Ferrolight has learned?"
+        alert.informativeText =
+            "Results will be ranked as on the first day: what you chose for each search, and how often you opened things, is forgotten. It cannot be undone."
+        alert.addButton(withTitle: "Forget")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        model.forgetEverythingLearned()
+    }
+
     /// Shows the panel with `/clipboard ` in the search field and the caret
     /// after it, so the clipboard history is listed at once and typing filters it.
     @objc public func showClipboardHistory() {
@@ -540,6 +554,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private func panelShown() {
+        model.showsWhy = false
         // The index may have changed while the panel was hidden.
         shownStatus = core.indexStatus()
         model.refresh()
@@ -643,6 +658,13 @@ public final class AppController: NSObject, NSMenuDelegate {
         clear.target = self
         clear.toolTip = "Type = to see the calculations whose answers you copied."
         menu.addItem(clear)
+        let forget = NSMenuItem(
+            title: "Forget what Ferrolight learned…",
+            action: #selector(AppController.forgetLearned), keyEquivalent: "")
+        forget.target = self
+        forget.toolTip =
+            "Ferrolight puts first what you chose before for the same search, and leads with what you open often. This forgets all of it. Command-I in Ferrolight shows why each Result is where it is."
+        menu.addItem(forget)
         menu.addItem(.separator())
         addClipboardItems(to: menu)
         menu.addItem(.separator())

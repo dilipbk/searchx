@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 6)
+        XCTAssertEqual(Core.abiVersion, 7)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -25,7 +25,7 @@ final class CoreTests: XCTestCase {
             [
                 SearchResult(
                     name: "Safari", locator: "/Applications/Safari.app", kind: .app,
-                    tier: .namePrefix)
+                    tier: .namePrefix, why: "Its name starts with “saf”")
             ])
     }
 
@@ -43,10 +43,10 @@ final class CoreTests: XCTestCase {
             [
                 SearchResult(
                     name: "Notes", locator: "/Applications/Notes.app", kind: .app,
-                    tier: .exactName),
+                    tier: .exactName, why: "Its name is “notes”"),
                 SearchResult(
                     name: "Notes Helper", locator: "/Applications/Notes Helper.app", kind: .app,
-                    tier: .namePrefix),
+                    tier: .namePrefix, why: "Its name starts with “notes”"),
             ])
     }
 
@@ -61,7 +61,7 @@ final class CoreTests: XCTestCase {
             [
                 SearchResult(
                     name: "Café Ünïcode 東京", locator: "/Applications/Café 東京.app", kind: .app,
-                    tier: .namePrefix)
+                    tier: .namePrefix, why: "Its name starts with “café”")
             ])
         XCTAssertEqual(core.search("東京", limit: 50).map(\.name), ["Café Ünïcode 東京"])
     }
@@ -85,7 +85,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(core.search("notes", limit: 2).count, 2)
     }
 
-    func testAnEmptyQueryHasNoResults() throws {
+    func testAnEmptyQueryHasNoResultsUntilSomethingWasOpened() throws {
         let core = try XCTUnwrap(Core())
         core.replaceItems(kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
 
@@ -104,14 +104,15 @@ final class CoreTests: XCTestCase {
             core.search("receipt", limit: 50),
             [
                 SearchResult(
-                    name: "receipt 2024.pdf", locator: receipt, kind: .file, tier: .namePrefix)
+                    name: "receipt 2024.pdf", locator: receipt, kind: .file, tier: .namePrefix,
+                    why: "Its name starts with “receipt”")
             ])
         XCTAssertEqual(
             core.search("taxes", limit: 50),
             [
                 SearchResult(
                     name: "Taxes", locator: tree.at("Documents/Taxes"), kind: .folder,
-                    tier: .exactName)
+                    tier: .exactName, why: "Its name is “taxes”")
             ])
     }
 
@@ -216,7 +217,7 @@ extension CoreTests {
                     note: nil),
                 SearchResult(
                     name: "Budget 120 + 15%", locator: "/Applications/Budget.app", kind: .app,
-                    tier: .substring),
+                    tier: .substring, why: "Its name contains “120”, “+” and “15%”"),
             ])
         XCTAssertEqual(Kind.answer.label, "Answer")
     }
@@ -468,5 +469,85 @@ extension CoreTests {
         XCTAssertTrue(core.clearClipboardEverything())
         XCTAssertEqual(
             core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+    }
+}
+
+// What is learned from what is chosen.
+extension CoreTests {
+    private func coreWithTexApps() throws -> Core {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app,
+            items: ["Tex", "TextEdit", "Tex Studio"].map {
+                Item(name: $0, locator: "/Applications/\($0).app")
+            })
+        return core
+    }
+
+    func testAResultChosenForAQueryIsFirstForItNextTimeAndSaysWhy() throws {
+        let core = try coreWithTexApps()
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "TextEdit", "Tex Studio"])
+        let studio = try XCTUnwrap(core.search("tex", limit: 50).last)
+
+        XCTAssertTrue(core.recordPick(query: "tex", result: studio))
+
+        let first = try XCTUnwrap(core.search("tex", limit: 50).first)
+        XCTAssertEqual(first.name, "Tex Studio")
+        XCTAssertTrue(first.isPicked)
+        XCTAssertEqual(first.why, "You chose it for “tex” · its name starts with “tex”")
+        XCTAssertEqual(core.search("tex", limit: 50).dropFirst().map(\.isPicked), [false, false])
+    }
+
+    func testWithNothingTypedTheItemsOpenedMostAreListedWithoutATier() throws {
+        let core = try coreWithTexApps()
+        let edit = try XCTUnwrap(core.search("textedit", limit: 50).first)
+
+        XCTAssertTrue(core.recordPick(query: "", result: edit))
+
+        XCTAssertEqual(
+            core.search("", limit: 50),
+            [
+                SearchResult(
+                    name: "TextEdit", locator: "/Applications/TextEdit.app", kind: .app, tier: nil,
+                    why: "Opened before")
+            ])
+    }
+
+    func testAForgottenPickAndEverythingForgottenRankAsOnTheFirstDay() throws {
+        let core = try coreWithTexApps()
+        let studio = try XCTUnwrap(core.search("tex", limit: 50).last)
+        core.recordPick(query: "tex", result: studio)
+
+        XCTAssertTrue(core.forgetPick(query: "tex", result: studio))
+        XCTAssertFalse(core.forgetPick(query: "tex", result: studio))
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "Tex Studio", "TextEdit"])
+
+        XCTAssertTrue(core.forgetLearned())
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "TextEdit", "Tex Studio"])
+        XCTAssertEqual(core.search("", limit: 50), [])
+    }
+
+    func testOnlyAppsFilesAndFoldersAreRecordedAsChosen() throws {
+        let core = try coreWithTexApps()
+        let answer = try XCTUnwrap(core.search("1 + 1", limit: 50).first)
+        XCTAssertEqual(answer.kind, .answer)
+        XCTAssertNil(answer.why)
+
+        XCTAssertFalse(core.recordPick(query: "1 + 1", result: answer))
+        XCTAssertEqual(core.search("", limit: 50), [])
+    }
+
+    func testWhatIsLearnedIsKeptInTheDataDirectoryForTheNextCore() throws {
+        let data = try TempFolder("learned")
+        let before = try coreWithTexApps()
+        XCTAssertTrue(before.setDataDirectory(data.path))
+        let studio = try XCTUnwrap(before.search("tex", limit: 50).last)
+        XCTAssertTrue(before.recordPick(query: "tex", result: studio))
+
+        let after = try coreWithTexApps()
+        XCTAssertTrue(after.setDataDirectory(data.path))
+
+        XCTAssertEqual(after.search("tex", limit: 50).first?.name, "Tex Studio")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: data.at("learned.txt")))
     }
 }

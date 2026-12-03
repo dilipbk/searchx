@@ -21,7 +21,9 @@ public struct ClipboardPaste: Sendable, Hashable {
 /// It decides nothing about the Results (ADR 0004): it passes the Query to the
 /// core and keeps what comes back, in the order it comes back, with any Instant
 /// Answer first because the core put it there, and clipboard entries filtered
-/// and ordered by the core too.
+/// and ordered by the core too. With nothing typed, the core lists the apps,
+/// files and folders opened most. Opening one tells the core it was chosen for
+/// the Query, and the core learns from that how to rank them next time.
 @MainActor
 public final class SearchModel: ObservableObject {
     /// The most Results asked of the core for one Query.
@@ -36,6 +38,10 @@ public final class SearchModel: ObservableObject {
 
     /// The position of the selected Result in `results`; nil when there are none.
     @Published public private(set) var selectedIndex: Int?
+
+    /// Whether each app, file and folder shows why it is ranked where it is
+    /// (Command-I), in place of the line under its name.
+    @Published public var showsWhy = false
 
     /// Called when the window should go away: after choosing a Result, or on Esc.
     public var onDismiss: () -> Void = {}
@@ -98,9 +104,10 @@ public final class SearchModel: ObservableObject {
         }
     }
 
-    /// Enter: opens the selected app, file or folder, or copies the selected
-    /// answer's text and has the core record the calculation, so `=` recalls it;
-    /// then asks to be dismissed. On a clipboard entry, asks to be dismissed
+    /// Enter: opens the selected app, file or folder, after telling the core it
+    /// was chosen for the Query, or copies the selected answer's text and has
+    /// the core record the calculation, so `=` recalls it; then asks to be
+    /// dismissed. On a clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
     /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
@@ -118,9 +125,36 @@ public final class SearchModel: ObservableObject {
             onDismiss()
             paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
         case .app, .file, .folder:
+            core.recordPick(query: query, result: result)
             open(result)
             onDismiss()
         }
+    }
+
+    /// Command-I: shows why each app, file and folder is ranked where it is, or
+    /// hides it again.
+    public func toggleWhy() {
+        showsWhy.toggle()
+    }
+
+    /// Shift-Command-Delete: forgets the Pick that puts the selected Result
+    /// first for this Query, and asks the core again, the same Result still
+    /// selected wherever it now ranks. Returns false, doing nothing, when the
+    /// selected Result was not picked for this Query.
+    @discardableResult
+    public func forgetPickOfSelection() -> Bool {
+        guard let result = selectedResult, result.isPicked else { return false }
+        core.forgetPick(query: query, result: result)
+        refresh()
+        return true
+    }
+
+    /// Forgets everything learned from what was chosen, and asks the core again.
+    public func forgetEverythingLearned() {
+        if !core.forgetLearned() {
+            NSLog("Ferrolight could not save that it forgot what it learned")
+        }
+        refresh()
     }
 
     /// Command-P: pins the selected clipboard entry, or unpins it if it is

@@ -82,6 +82,23 @@ public struct SearchView: View {
         return parent
     }
 
+    /// The key that forgets the Pick of the selected Result, as the line under
+    /// a picked Result says while the reasons are shown.
+    static let forgetPickHint = "⇧⌘⌫ forgets this"
+
+    /// The line under a Result: while the reasons are shown (`showsWhy`), why an
+    /// app, file or folder is ranked where it is, and for one picked for this
+    /// very Query, the key that forgets that; otherwise, and for any other
+    /// Result, its usual line (see `subtitle(for:home:now:)`).
+    static func line(
+        for result: SearchResult, home: String, showsWhy: Bool, now: Date = Date()
+    ) -> String? {
+        if showsWhy, let why = result.why {
+            return result.isPicked ? why + " · " + forgetPickHint : why
+        }
+        return subtitle(for: result, home: home, now: now)
+    }
+
     /// The line under a clipboard entry: "Pinned" if it is, the app it was
     /// copied from if known, and how long before `now` it was copied, joined by
     /// " · ".
@@ -255,7 +272,8 @@ public struct SearchView: View {
                         // A notice that cannot be chosen is never drawn as chosen.
                         ResultRowView(
                             result: result,
-                            subtitle: Self.subtitle(for: result, home: home),
+                            subtitle: Self.line(
+                                for: result, home: home, showsWhy: model.showsWhy),
                             icons: icons,
                             isSelected: index == model.selectedIndex && result.isChoosable
                         )

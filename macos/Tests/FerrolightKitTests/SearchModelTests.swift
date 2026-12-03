@@ -22,9 +22,11 @@ final class SearchModelTests: XCTestCase {
         return model
     }
 
+    /// Safari as "saf" finds it.
     private func safari() -> SearchResult {
         SearchResult(
-            name: "Safari", locator: "/Applications/Safari.app", kind: .app, tier: .namePrefix)
+            name: "Safari", locator: "/Applications/Safari.app", kind: .app, tier: .namePrefix,
+            why: "Its name starts with “saf”")
     }
 
     func testTypingAQueryShowsTheCoresResultsInRankedOrderWithTheFirstSelected() throws {
@@ -742,5 +744,86 @@ final class SearchModelClipboardTests: XCTestCase {
 
         XCTAssertEqual(core.search("/clipboard", limit: 50).count, 3)
         XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+}
+
+// What the core learns from what is chosen, and why a Result is where it is.
+extension SearchModelTests {
+    func testEnterTellsTheCoreWhatWasChosenSoTheSameQueryPutsItFirstNextTime() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        model.selectNext()
+
+        model.openSelection()
+        model.query = ""
+        model.query = "notes"
+
+        XCTAssertEqual(opened.map(\.name), ["Notes Helper"])
+        XCTAssertEqual(model.results.map(\.name), ["Notes Helper", "Notes"])
+        XCTAssertEqual(model.results.map(\.isPicked), [true, false])
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+    }
+
+    func testWithNothingTypedTheAppsOpenedMostAreListedWithTheFirstSelected() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+
+        model.query = ""
+
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+        XCTAssertEqual(model.selectedIndex, 0)
+        model.openSelection()
+        XCTAssertEqual(opened.map(\.name), ["Safari", "Safari"])
+    }
+
+    func testCommandIShowsWhyEachResultIsWhereItIsAndHidesItAgain() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        XCTAssertFalse(model.showsWhy)
+
+        model.toggleWhy()
+        XCTAssertTrue(model.showsWhy)
+        XCTAssertEqual(model.selectedResult?.why, "Its name starts with “saf”")
+
+        model.toggleWhy()
+        XCTAssertFalse(model.showsWhy)
+    }
+
+    func testForgettingThePickOfTheSelectionPutsItBackWhereItMatchesStillSelected() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        model.selectNext()
+        model.openSelection()
+        model.query = "notes"
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+
+        XCTAssertTrue(model.forgetPickOfSelection())
+
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+        XCTAssertFalse(model.selectedResult?.isPicked ?? true)
+    }
+
+    func testForgettingDoesNothingWhenTheSelectionWasNotPickedForTheQuery() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+
+        XCTAssertFalse(model.forgetPickOfSelection())
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
+    }
+
+    func testForgettingEverythingLearnedRanksAsOnTheFirstDay() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        model.selectNext()
+        model.openSelection()
+        model.query = "notes"
+
+        model.forgetEverythingLearned()
+
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
+        model.query = ""
+        XCTAssertEqual(model.results, [])
     }
 }

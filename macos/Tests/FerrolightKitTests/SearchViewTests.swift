@@ -186,3 +186,37 @@ final class SearchViewTests: XCTestCase {
         }
     }
 }
+
+// The line under a Result while the reasons are shown (Command-I).
+extension SearchViewTests {
+    func testWhileTheReasonsAreShownAFileSaysWhyInPlaceOfItsFolder() {
+        let file = SearchResult(
+            name: "notes-2024.md", locator: "/Users/me/Documents/notes-2024.md", kind: .file,
+            tier: .namePrefix, why: "Its name starts with “notes” · opened before")
+
+        XCTAssertEqual(
+            SearchView.line(for: file, home: "/Users/me", showsWhy: false), "~/Documents")
+        XCTAssertEqual(
+            SearchView.line(for: file, home: "/Users/me", showsWhy: true),
+            "Its name starts with “notes” · opened before")
+    }
+
+    func testAResultPickedForTheQuerySaysWhichKeyForgetsIt() {
+        let app = SearchResult(
+            name: "Tex Studio", locator: "/Applications/Tex Studio.app", kind: .app,
+            tier: .namePrefix, why: "You chose it for “tex” · its name starts with “tex”",
+            isPicked: true)
+
+        XCTAssertNil(SearchView.line(for: app, home: "/Users/me", showsWhy: false))
+        XCTAssertEqual(
+            SearchView.line(for: app, home: "/Users/me", showsWhy: true),
+            "You chose it for “tex” · its name starts with “tex” · ⇧⌘⌫ forgets this")
+    }
+
+    func testAnAnswerKeepsItsNoteWhileTheReasonsAreShown() {
+        let shown = answer("91.87 EUR", to: "100 usd to eur", note: "Rates of 2 Dec 2026")
+
+        XCTAssertEqual(
+            SearchView.line(for: shown, home: "/Users/me", showsWhy: true), "Rates of 2 Dec 2026")
+    }
+}
