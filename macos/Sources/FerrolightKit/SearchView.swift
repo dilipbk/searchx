@@ -15,10 +15,27 @@ public struct SearchView: View {
 
     @ObservedObject var model: SearchModel
     let icons: IconProvider
+    /// The home folder, written as `~` in the folder shown under a file or folder.
+    let home: String
 
-    public init(model: SearchModel, icons: IconProvider) {
+    /// A view of `model`, with icons from `icons`, writing paths inside `home` from `~`.
+    public init(model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory()) {
         self.model = model
         self.icons = icons
+        self.home = home
+    }
+
+    /// The folder a file or folder is in, as shown under its name, with the home
+    /// folder written as `~` (as in `~/Documents/Taxes`); nil for an app.
+    static func subtitle(for result: SearchResult, home: String) -> String? {
+        guard result.kind != .app else { return nil }
+        let parent = (result.locator as NSString).deletingLastPathComponent
+        let home = home.hasSuffix("/") && home.count > 1 ? String(home.dropLast()) : home
+        if parent == home { return "~" }
+        if parent.hasPrefix(home + "/") {
+            return "~" + String(parent.dropFirst(home.count))
+        }
+        return parent
     }
 
     /// The height of the window for `resultCount` Results, and whether it shows
@@ -94,7 +111,8 @@ public struct SearchView: View {
                     ForEach(Array(model.results.enumerated()), id: \.offset) { index, result in
                         ResultRowView(
                             result: result,
-                            icon: icons.icon(for: result.locator),
+                            subtitle: Self.subtitle(for: result, home: home),
+                            icons: icons,
                             isSelected: index == model.selectedIndex
                         )
                         .id(index)
@@ -116,20 +134,32 @@ public struct SearchView: View {
 
 private struct ResultRowView: View {
     let result: SearchResult
-    let icon: NSImage
+    let subtitle: String?
+    let icons: IconProvider
     let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(nsImage: icon)
+            // Asked for here, as the row is drawn, so only rows on screen fetch icons.
+            Image(nsImage: icons.icon(for: result))
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 28, height: 28)
-            Text(result.name)
-                .font(.system(size: 15))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(result.name)
+                    .font(.system(size: 15))
+                    .lineLimit(1)
+                    // A file's name keeps its end, where its extension is, as in Finder.
+                    .truncationMode(result.kind == .app ? .tail : .middle)
+                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                }
+            }
             Spacer(minLength: 12)
             Text(result.kind.label)
                 .font(.system(size: 11, weight: .medium))
@@ -172,7 +202,7 @@ struct QueryField: NSViewRepresentable {
         // A plain placeholderString draws almost as dark as typed text offscreen and
         // on some systems; a fainter colour keeps it from reading as a Query.
         field.placeholderAttributedString = NSAttributedString(
-            string: "Search apps",
+            string: "Search apps and files",
             attributes: [
                 .foregroundColor: NSColor.tertiaryLabelColor,
                 .font: NSFont.systemFont(ofSize: 24, weight: .regular),

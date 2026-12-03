@@ -112,11 +112,24 @@ fn index_from_scratch(root: &std::path::Path, data: &std::path::Path) -> (Core, 
     let core = Core::new();
     core.index_folder(root, Some(data)).unwrap();
     println!("  index_folder returned after {:.2?}", started.elapsed());
-    while core.index_status().state == IndexState::Scanning {
+    let mut first_found = None;
+    loop {
+        let status = core.index_status();
+        if first_found.is_none() && status.files > 0 {
+            first_found = Some(started.elapsed());
+        }
+        if status.state != IndexState::Scanning {
+            break;
+        }
         assert!(started.elapsed() < SANITY, "reading the tree took too long");
         std::thread::sleep(Duration::from_millis(1));
     }
-    (core, started.elapsed())
+    let done = started.elapsed();
+    println!(
+        "  first files searchable after {:.2?}",
+        first_found.unwrap_or(done)
+    );
+    (core, done)
 }
 
 fn live_bytes() -> isize {

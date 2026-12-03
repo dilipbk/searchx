@@ -27,6 +27,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/Ferrolight"
 
+# The ...UsageDescription sentences are what macOS shows when it asks whether
+# Ferrolight may list a protected folder while indexing the home folder.
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -54,6 +56,16 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Ferrolight lists the names of the files in your Desktop folder so you can find them, never reads what is in them, and sends nothing anywhere.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Ferrolight lists the names of the files in your Documents folder so you can find them, never reads what is in them, and sends nothing anywhere.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Ferrolight lists the names of the files in your Downloads folder so you can find them, never reads what is in them, and sends nothing anywhere.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>Ferrolight lists the names of the files on removable drives so you can find them, never reads what is in them, and sends nothing anywhere.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>Ferrolight lists the names of the files on network drives so you can find them, never reads what is in them, and sends nothing anywhere.</string>
 </dict>
 </plist>
 PLIST

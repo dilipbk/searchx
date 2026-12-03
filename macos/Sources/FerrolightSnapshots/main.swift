@@ -19,23 +19,93 @@ let sampleApps = [
     "Microsoft Remote Desktop Connection Assistant for Enterprise Deployments and Shared Workstations",
 ]
 
-/// Each screen state, named for its file: a Query typed and the arrow presses after it.
-let states: [(name: String, query: String, downPresses: Int)] = [
-    ("empty-query", "", 0),
-    ("query-saf", "saf", 0),
-    ("query-saf-second-selected", "saf", 1),
-    ("no-matches", "zqxw", 0),
-    ("long-name", "micro", 0),
-    ("many-results", "a", 0),
+/// The sample files and folders, as paths inside a made-up home folder, with how
+/// many days ago each last changed; a path that ends in "/" is a folder. They are
+/// written to a temporary folder and indexed by a real core, so their rows are
+/// genuine Results too, ranked by the core.
+let sampleFiles: [(path: String, daysAgo: Double)] = [
+    ("Notes/", 2),
+    ("Notes/Groceries.txt", 2),
+    ("Documents/Notes.txt", 1),
+    ("Documents/Work/Meeting notes.md", 4),
+    ("Documents/Work/Offsite 2025/Notes from the offsite.pdf", 9),
+    (
+        "Documents/Clients/Northwind Traders/2025/Quarterly Business Reviews/"
+            + "Q3 Final Deliverables/Drafts/Northwind Traders quarterly business review"
+            + " presentation with appendix, speaker comments and revised forecasts v12 final.pdf",
+        3
+    ),
 ]
 
+/// Each screen state, named for its file: a Query typed, the arrow presses after
+/// it, and whether the sample files are indexed beside the sample apps.
+typealias SnapshotState = (name: String, query: String, downPresses: Int, files: Bool)
+
+let states: [SnapshotState] = [
+    ("empty-query", "", 0, false),
+    ("query-saf", "saf", 0, false),
+    ("query-saf-second-selected", "saf", 1, false),
+    ("no-matches", "zqxw", 0, false),
+    ("long-name", "micro", 0, false),
+    ("many-results", "a", 0, false),
+    ("files-query-notes", "notes", 0, true),
+    ("files-query-notes-file-selected", "notes", 2, true),
+    ("files-long-name", "quarterly", 0, true),
+]
+
+/// A core holding the sample apps.
 @MainActor
-func model(for state: (name: String, query: String, downPresses: Int)) throws -> SearchModel {
+func appsCore() throws -> Core {
     guard let core = Core() else { throw SnapshotError.render("could not create the core") }
     core.replaceItems(
         kind: .app,
         items: sampleApps.map { Item(name: $0, locator: "/Applications/\($0).app") })
-    let model = SearchModel(core: core, open: { _ in })
+    return core
+}
+
+/// Writes the sample files into `home`, the made-up home folder, and returns a
+/// core holding the sample apps and indexing that folder, once its index is
+/// watching.
+@MainActor
+func filesCore(home: String) throws -> Core {
+    let files = FileManager.default
+    for (path, _) in sampleFiles {
+        let full = home + "/" + path
+        if path.hasSuffix("/") {
+            try files.createDirectory(atPath: full, withIntermediateDirectories: true)
+        } else {
+            try files.createDirectory(
+                atPath: (full as NSString).deletingLastPathComponent,
+                withIntermediateDirectories: true)
+            guard files.createFile(atPath: full, contents: Data()) else {
+                throw SnapshotError.render("could not create \(full)")
+            }
+        }
+    }
+    // Dated once everything exists: adding an entry to a folder changes its date.
+    for (path, daysAgo) in sampleFiles {
+        try files.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)],
+            ofItemAtPath: home + "/" + path)
+    }
+    let core = try appsCore()
+    let started = core.indexFolder(home, dataDirectory: nil)
+    guard started == .started else {
+        throw SnapshotError.render("indexing the sample files did not start: \(started)")
+    }
+    let deadline = Date().addingTimeInterval(30)
+    while core.indexStatus().state != .watching {
+        guard Date() < deadline else {
+            throw SnapshotError.render("the sample files were not indexed after 30 s")
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+    return core
+}
+
+@MainActor
+func model(for state: SnapshotState, apps: Core, files: Core) -> SearchModel {
+    let model = SearchModel(core: state.files ? files : apps, open: { _ in })
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
     return model
@@ -141,13 +211,22 @@ func run() throws {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
 
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "ferrolight-snapshots-\(UUID().uuidString)", isDirectory: true
+    ).path
+    defer { try? FileManager.default.removeItem(atPath: home) }
+    let apps = try appsCore()
+    let files = try filesCore(home: home)
+
     var failures = 0
     for state in states {
         for appearance in appearances {
             let file = directory.appendingPathComponent(
                 "search-\(state.name)-\(appearance.name).png")
             do {
-                let view = SearchView(model: try model(for: state), icons: .placeholder)
+                let view = SearchView(
+                    model: model(for: state, apps: apps, files: files), icons: .placeholder,
+                    home: home)
                 let bitmap = try render(view, appearance: appearance.appearance)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")

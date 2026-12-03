@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 2)
+        XCTAssertEqual(Core.abiVersion, 3)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -90,5 +90,113 @@ final class CoreTests: XCTestCase {
         core.replaceItems(kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
 
         XCTAssertEqual(core.search("", limit: 50), [])
+    }
+
+    func testFilesAndFoldersOfAnIndexedFolderComeBackWithTheirKindAndFullPath() throws {
+        let tree = try TempFolder("found")
+        let receipt = try tree.file("Documents/Taxes/receipt 2024.pdf")
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+
+        XCTAssertEqual(
+            core.search("receipt", limit: 50),
+            [
+                SearchResult(
+                    name: "receipt 2024.pdf", locator: receipt, kind: .file, tier: .namePrefix)
+            ])
+        XCTAssertEqual(
+            core.search("taxes", limit: 50),
+            [
+                SearchResult(
+                    name: "Taxes", locator: tree.at("Documents/Taxes"), kind: .folder,
+                    tier: .exactName)
+            ])
+    }
+
+    func testIndexingAPathThatIsNotAFolderIsRefused() throws {
+        let tree = try TempFolder("notafolder")
+        let plain = try tree.file("plain.txt")
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertEqual(core.indexFolder(tree.at("missing"), dataDirectory: nil), .notAFolder)
+        XCTAssertEqual(core.indexFolder(plain, dataDirectory: nil), .notAFolder)
+        XCTAssertEqual(core.indexStatus().state, .idle)
+    }
+
+    func testACoreThatIndexesNoFolderReportsAnIdleEmptyIndex() throws {
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertEqual(
+            core.indexStatus(),
+            IndexStatus(
+                files: 0, folders: 0, unreadableFolders: 0, nonUnicodeNames: 0, state: .idle,
+                loadedSavedIndex: false))
+    }
+
+    func testTheStatusCountsTheIndexedFilesAndFoldersAndSaysWhenTheIndexIsWatching() throws {
+        let tree = try TempFolder("status")
+        try tree.file("a/one.txt")
+        try tree.file("a/b/two.txt")
+        try tree.file("three.txt")
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+
+        XCTAssertEqual(
+            core.indexStatus(),
+            IndexStatus(
+                files: 3, folders: 2, unreadableFolders: 0, nonUnicodeNames: 0, state: .watching,
+                loadedSavedIndex: false))
+    }
+
+    func testASavedIndexIsWrittenToTheDataDirectoryAndSearchedAtOnceByTheNextCore() throws {
+        let tree = try TempFolder("saved")
+        let receipt = try tree.file("receipt.pdf")
+        let data = try TempFolder("saved-data")
+        do {
+            let core = try XCTUnwrap(Core())
+            XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: data.path), .started)
+            waitUntilWatching(core)
+
+            XCTAssertTrue(core.saveIndex())
+
+            XCTAssertFalse(data.isEmpty, "the data directory holds the saved index")
+        }
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: data.path), .started)
+
+        XCTAssertTrue(core.indexStatus().loadedSavedIndex)
+        XCTAssertEqual(core.search("receipt", limit: 50).map(\.locator), [receipt])
+    }
+
+    func testSavingFailsWithoutADataDirectory() throws {
+        let tree = try TempFolder("nosave")
+        let core = try XCTUnwrap(Core())
+        XCTAssertFalse(core.saveIndex())
+
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
+
+        XCTAssertFalse(core.saveIndex())
+    }
+
+    func testSearchesMayRunWhileTheAppsAreReplacedOnOtherThreads() throws {
+        let core = try XCTUnwrap(Core())
+
+        DispatchQueue.concurrentPerform(iterations: 6) { thread in
+            for n in 0..<100 {
+                if thread == 0 {
+                    core.replaceItems(
+                        kind: .app, items: [Item(name: "Note Taker \(n)", locator: "/a")])
+                } else {
+                    XCTAssertLessThanOrEqual(core.search("note", limit: 50).count, 1)
+                }
+            }
+        }
+
+        XCTAssertEqual(core.search("note taker", limit: 50).map(\.name), ["Note Taker 99"])
     }
 }

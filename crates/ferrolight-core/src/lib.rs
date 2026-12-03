@@ -5,6 +5,7 @@
 
 mod disk;
 mod files;
+mod first_read;
 mod fold;
 mod indexer;
 mod names;
@@ -268,6 +269,9 @@ impl Core {
     /// Everything else happens in the background: reading the folder (to build
     /// the index, or to catch up with what changed while nothing was running) and
     /// then following changes as they happen. [`Core::index_status`] tells which.
+    /// When the index starts with nothing, the reading adds each folder's files
+    /// and folders as soon as that folder is listed, so they are found while the
+    /// rest is read; a catch-up after a saved index adds its changes at the end.
     /// Files and folders added with [`Core::add_path`] are forgotten.
     ///
     /// # Errors

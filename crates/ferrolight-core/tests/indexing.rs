@@ -282,6 +282,37 @@ fn caches_is_skipped_only_directly_inside_library() {
 }
 
 #[test]
+fn other_apps_containers_directly_inside_library_have_their_contents_skipped() {
+    // Reading inside these makes macOS ask whether Ferrolight may access data
+    // from other apps, so they are never read; the folders themselves are found.
+    let tree = TempFolder::new("containers");
+    tree.file("Library/Containers/com.example.notes/Data/needle.db");
+    tree.file("Library/Group Containers/group.com.example/needle.sqlite");
+    tree.file("Library/Daemon Containers/0A1B2C/needle.plist");
+    tree.file("Library/Preferences/needle.plist");
+    tree.file("Work/Containers/needle.txt");
+    let core = indexing(&tree);
+
+    assert_eq!(
+        found(&core, "needle"),
+        [
+            file(tree.at("Library/Preferences/needle.plist")),
+            file(tree.at("Work/Containers/needle.txt")),
+        ]
+    );
+    assert_eq!(
+        found(&core, "containers"),
+        [
+            folder(tree.at("Library/Containers")),
+            folder(tree.at("Library/Daemon Containers")),
+            folder(tree.at("Library/Group Containers")),
+            folder(tree.at("Work/Containers")),
+        ]
+    );
+    assert_eq!(found(&core, "com.example"), []);
+}
+
+#[test]
 fn the_contents_of_a_dot_folder_are_skipped_and_the_folder_is_found_only_by_a_dot_query() {
     let tree = TempFolder::new("dotfolder");
     tree.file(".git/objects/needle");

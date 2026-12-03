@@ -23,7 +23,7 @@ use crate::files::{EntryKind, Files};
 use crate::{read_index, write_index, Index};
 
 /// How many changes are applied per hold of the write lock.
-const CHANGES_PER_LOCK: usize = 2048;
+pub(crate) const CHANGES_PER_LOCK: usize = 2048;
 
 /// What to bring in line with the disk: a folder of the index (or its root) and
 /// whether every folder inside it is listed too.
