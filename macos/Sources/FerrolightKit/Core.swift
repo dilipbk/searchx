@@ -174,7 +174,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 4
+    public static let expectedABIVersion: UInt32 = 5
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -313,6 +313,19 @@ public final class Core: @unchecked Sendable {
         var path = path
         return path.withUTF8 { bytes in
             ferrolight_core_set_data_directory(handle, bytes.baseAddress, bytes.count)
+        }
+    }
+
+    /// Tells the core the region this Mac is set to, an ISO 3166 code such as
+    /// "NP" (`Locale.current.region?.identifier`), so that a currency name
+    /// several currencies share, such as "rupees" or "$", means the one used
+    /// there. Empty clears it. False if the core refused the code because it
+    /// is not two letters, such as "419", a region made of several countries.
+    @discardableResult
+    public func setRegion(_ code: String) -> Bool {
+        var code = code
+        return code.withUTF8 { bytes in
+            ferrolight_core_set_region(handle, bytes.baseAddress, bytes.count)
         }
     }
 

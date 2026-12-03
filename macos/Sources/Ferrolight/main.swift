@@ -143,7 +143,10 @@ func checkAnswers(_ controller: AppController) -> String? {
         return "exchange rates are still due after the saved response was handed over"
     }
     let rateNote = "Exchange rates from 3 Dec 2026 · Frankfurter"
-    let conversions = [("100 usd to eur", "91.87 EUR"), ("100 usd to npr", "14,849.79 NPR")]
+    let conversions = [
+        ("100 usd to eur", "91.87 EUR"), ("100 usd to npr", "14,849.79 NPR"),
+        ("100 usd to nrs", "14,849.79 NPR"),
+    ]
     for (query, expected) in conversions {
         model.query = query
         guard let converted = model.results.first, converted.kind == .answer,
@@ -161,6 +164,17 @@ func checkAnswers(_ controller: AppController) -> String? {
         return "gold should not be converted: \(model.results)"
     }
     print("Query \"1 xau to usd\": no answer")
+
+    // A name several currencies share, read as the one of the region the
+    // core is given: in Nepal, 100 / 161.64 × 1.0885 = 0.67 US dollars.
+    guard core.setRegion("NP") else { return "the core refused the region NP" }
+    model.query = "100 rs to usd"
+    guard let rupees = model.results.first, rupees.kind == .answer, rupees.name == "0.67 USD"
+    else {
+        return "Query \"100 rs to usd\" in Nepal should be answered 0.67 USD: \(model.results)"
+    }
+    print("Query \"100 rs to usd\" in Nepal: first Result \(rupees.name)")
+    core.setRegion("")
 
     // Return on an answer, through a model that copies into a list rather than
     // onto this Mac's pasteboard.

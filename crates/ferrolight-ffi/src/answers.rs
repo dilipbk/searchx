@@ -60,6 +60,9 @@ pub(crate) struct Answers {
     rates: RwLock<Option<ExchangeRates>>,
     /// The calculation history, once a data directory to keep it in is set.
     history: Mutex<Option<History>>,
+    /// The region the computer is set to, as an upper-case ISO 3166 code, once
+    /// the interface has said.
+    region: RwLock<Option<String>>,
 }
 
 impl Answers {
@@ -73,6 +76,31 @@ impl Answers {
     /// The exchange rates searches convert with, if any.
     fn rates(&self) -> Option<ExchangeRates> {
         self.rates
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Reads currency names several currencies share as those of `region`, an
+    /// ISO 3166 code of two ASCII letters in any case, from now on; an empty
+    /// `region` clears it. False, changing nothing, for anything else.
+    pub fn set_region(&self, region: &str) -> bool {
+        let region = match region.len() {
+            0 => None,
+            2 if region.bytes().all(|b| b.is_ascii_alphabetic()) => {
+                Some(region.to_ascii_uppercase())
+            }
+            _ => return false,
+        };
+        *self
+            .region
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = region;
+        true
+    }
+
+    fn region(&self) -> Option<String> {
+        self.region
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
@@ -188,7 +216,7 @@ impl Answers {
         let context = Context {
             now,
             exchange_rates: self.rates(),
-            region: None,
+            region: self.region(),
         };
         answer(query, &context)
             .map(|answer| AnswerRow {

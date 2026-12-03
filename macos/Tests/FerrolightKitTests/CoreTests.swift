@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 4)
+        XCTAssertEqual(Core.abiVersion, 5)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -255,6 +255,22 @@ extension CoreTests {
                     copied: "91.87 EUR", note: "Exchange rates from 3 Dec 2026 · Frankfurter")
             ])
         XCTAssertEqual(core.search("100 usd to npr", limit: 50).first?.name, "14,849.79 NPR")
+    }
+
+    func testTheRegionGivenToTheCoreChoosesWhichRupeeRsMeans() throws {
+        let data = try TempFolder("core-region")
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        XCTAssertTrue(core.acceptExchangeRates(try sampleExchangeRates()))
+        // Without a region, the Indian rupee: 100 / 100.8 × 1.0885 = 1.0798…
+        XCTAssertEqual(core.search("100 rs to usd", limit: 50).first?.name, "1.08 USD")
+
+        XCTAssertTrue(core.setRegion("NP"))
+
+        // In Nepal, the Nepalese rupee: 100 / 161.64 × 1.0885 = 0.6734…
+        XCTAssertEqual(core.search("100 rs to usd", limit: 50).first?.name, "0.67 USD")
+        XCTAssertFalse(core.setRegion("419"), "a region made of several countries")
+        XCTAssertEqual(core.search("100 rs to usd", limit: 50).first?.name, "0.67 USD")
     }
 
     func testAResponseThatIsNotExchangeRatesIsRefused() throws {

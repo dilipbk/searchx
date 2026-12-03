@@ -40,6 +40,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private var hotKey: HotKey?
+    /// Tells the core the region again whenever the person changes it.
+    private var regionObserver: NSObjectProtocol?
     private var statusItem: NSStatusItem?
     private var hotKeyMenuItem: NSMenuItem?
     private var indexMenuItem: NSMenuItem?
@@ -99,15 +101,16 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     /// Starts the app: apps listed, the saved exchange rates and calculations
-    /// loaded, menu-bar item shown, hotkey registered, the app folders watched,
-    /// the home folder indexed in the background and the exchange rates
-    /// downloaded when due. The panel stays hidden until it is asked for, and
-    /// finds apps at once.
+    /// loaded, the Mac's region given to the core, menu-bar item shown, hotkey
+    /// registered, the app folders watched, the home folder indexed in the
+    /// background and the exchange rates downloaded when due. The panel stays
+    /// hidden until it is asked for, and finds apps at once.
     public func start() {
         loadApps()
         if !core.setDataDirectory(Self.dataDirectory.path) {
             NSLog("Ferrolight could not use %@ for its data", Self.dataDirectory.path)
         }
+        followRegion()
         installStatusItem()
         let status = registerHotKey()
         if status != .registered {
@@ -161,6 +164,25 @@ public final class AppController: NSObject, NSMenuDelegate {
             NSLog("Ferrolight could not clear the calculation history")
         }
         model.refresh()
+    }
+
+    /// Gives the core the region this Mac is set to in System Settings, which
+    /// decides what a currency name several currencies share means ("rupees"
+    /// in Nepal are Nepalese rupees), now and whenever the person changes it.
+    private func followRegion() {
+        giveCoreTheRegion()
+        regionObserver = NotificationCenter.default.addObserver(
+            forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.giveCoreTheRegion() }
+        }
+    }
+
+    private func giveCoreTheRegion() {
+        let region = Locale.current.region?.identifier ?? ""
+        if !core.setRegion(region) {
+            NSLog("Ferrolight could not read currency names for the region %@", region)
+        }
     }
 
     private func hotKeyPressed() {

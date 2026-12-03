@@ -151,7 +151,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 4. Check it before making any other call. */
+/* The version of this boundary: 5. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -249,6 +249,23 @@ bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexSta
  * ferrolight_core_index_folder is given.
  */
 bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);
+
+/*
+ * Sets the region the computer is set to, from the operating system's own
+ * setting: an ISO 3166 code of two ASCII letters in any case (UTF-8,
+ * `region_len` bytes), such as "NP" from Locale.current.region on macOS.
+ * Currencies are understood however people write them, and a name several
+ * currencies share ("rupees", "rs", "dollars", "$", "pesos", "¥") then means
+ * the one used there: "100 rs to usd" is read in Nepalese rupees in Nepal and
+ * in Indian rupees in India. With no region, or in one that uses none of
+ * them, it means a fixed default, listed with every such name in
+ * crates/ferrolight-answers/src/currency_names.rs; the answer always names
+ * its currency by its ISO code. Empty clears the region. Returns false,
+ * changing nothing, if `core` is null or `region` is neither empty nor two
+ * ASCII letters (such as "419", a region made of several countries). Quick;
+ * every search that starts after uses it.
+ */
+bool ferrolight_core_set_region(FerrolightCore *core, const uint8_t *region, size_t region_len);
 
 /*
  * The exchange rates are the only thing Ferrolight downloads. The core decides

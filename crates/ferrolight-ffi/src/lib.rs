@@ -28,7 +28,7 @@ use crate::answers::{AnswerRow, Answers};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -554,6 +554,35 @@ pub unsafe extern "C" fn ferrolight_core_set_data_directory(
         let core = unsafe { &*core };
         core.answers.set_data_directory(Path::new(&data_dir));
         true
+    })
+}
+
+/// Sets the region the computer is set to, an ISO 3166 code of two ASCII
+/// letters in any case, so that a currency name several currencies share means
+/// the one used there; empty clears it. Returns false, changing nothing, if
+/// `core` is null or `region` is anything else.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `region` is null or
+/// valid for reads of `region_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_region(
+    core: *mut FerrolightCore,
+    region: *const u8,
+    region_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `region` is null or valid for
+        // reads of `region_len` bytes.
+        let region = unsafe { text(region, region_len) };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its answers synchronise every other call.
+        let core = unsafe { &*core };
+        core.answers.set_region(&region)
     })
 }
 

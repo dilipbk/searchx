@@ -10,9 +10,9 @@ use ferrolight_ffi::{
     ferrolight_core_accept_exchange_rates, ferrolight_core_clear_calculations,
     ferrolight_core_exchange_rates_due, ferrolight_core_free, ferrolight_core_index_folder,
     ferrolight_core_new, ferrolight_core_record_calculation, ferrolight_core_replace_items,
-    ferrolight_core_search, ferrolight_core_set_data_directory, ferrolight_exchange_rates_url,
-    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCore,
-    FerrolightItem, FerrolightResult,
+    ferrolight_core_search, ferrolight_core_set_data_directory, ferrolight_core_set_region,
+    ferrolight_exchange_rates_url, ferrolight_results_count, ferrolight_results_free,
+    ferrolight_results_get, FerrolightCore, FerrolightItem, FerrolightResult,
 };
 
 use crate::support::{eventually, TempFolder};
@@ -390,6 +390,58 @@ fn a_data_directory_that_is_empty_or_not_utf8_is_refused() {
     free(core);
 }
 
+/// Tells the core the region the computer is set to.
+fn set_region(core: *mut FerrolightCore, region: &str) -> bool {
+    // SAFETY: `region` outlives the call.
+    unsafe { ferrolight_core_set_region(core, region.as_ptr(), region.len()) }
+}
+
+/// What "100 rs to usd" is answered, converting with the saved rates.
+fn rupees_in_dollars(core: *const FerrolightCore) -> Option<String> {
+    search(core, "100 rs to usd")
+        .into_iter()
+        .find(|shown| shown.kind == KIND_ANSWER)
+        .map(|shown| shown.name)
+}
+
+#[test]
+fn the_region_set_on_the_core_chooses_which_rupee_rs_means() {
+    let data = TempFolder::new("region");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+    assert!(accept_exchange_rates(core, RATES_RESPONSE));
+    // Without a region, the Indian rupee: 100 / 100.8 × 1.0885 = 1.0798…
+    assert_eq!(rupees_in_dollars(core).as_deref(), Some("1.08 USD"));
+
+    assert!(set_region(core, "NP"));
+
+    // In Nepal, the Nepalese rupee: 100 / 161.64 × 1.0885 = 0.6734…
+    assert_eq!(rupees_in_dollars(core).as_deref(), Some("0.67 USD"));
+    // In any case.
+    assert!(set_region(core, "in"));
+    assert_eq!(rupees_in_dollars(core).as_deref(), Some("1.08 USD"));
+    free(core);
+}
+
+#[test]
+fn a_region_that_is_not_two_letters_is_refused_and_an_empty_one_clears_it() {
+    let data = TempFolder::new("region-refused");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+    assert!(accept_exchange_rates(core, RATES_RESPONSE));
+    assert!(set_region(core, "NP"));
+
+    for refused in ["419", "Nepal", "N", "NP ", "ÑP"] {
+        assert!(!set_region(core, refused), "{refused:?} is not a region");
+    }
+    assert_eq!(rupees_in_dollars(core).as_deref(), Some("0.67 USD"));
+    assert!(!set_region(ptr::null_mut(), "NP"));
+
+    assert!(set_region(core, ""));
+    assert_eq!(rupees_in_dollars(core).as_deref(), Some("1.08 USD"));
+    free(core);
+}
+
 #[test]
 fn a_null_core_is_refused_by_every_answer_call() {
     let data = TempFolder::new("null-core");
@@ -397,6 +449,7 @@ fn a_null_core_is_refused_by_every_answer_call() {
     assert!(!set_data_directory(ptr::null_mut(), data.text()));
     assert!(!exchange_rates_due(ptr::null()));
     assert!(!accept_exchange_rates(ptr::null_mut(), RATES_RESPONSE));
+    assert!(!set_region(ptr::null_mut(), "NP"));
 }
 
 /// Records that `answer` was copied for the calculation `query`.
@@ -607,6 +660,11 @@ fn every_answer_call_may_run_on_one_core_at_the_same_time_as_searches() {
         threads.spawn(|| {
             for _ in 0..10 {
                 assert!(set_data_directory(core.get(), data.text()));
+            }
+        });
+        threads.spawn(|| {
+            for region in ["NP", "IN", "", "US"].repeat(10) {
+                assert!(set_region(core.get(), region));
             }
         });
         for _ in 0..3 {
