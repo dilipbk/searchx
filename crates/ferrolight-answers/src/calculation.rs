@@ -1,7 +1,11 @@
 //! Calculations and conversions: the gate, then the rewrite step, then the
 //! engine, then the display rule.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
+
+use jiff::civil::Date;
+use jiff::ToSpan;
 
 use crate::display::Style;
 use crate::engine::Part;
@@ -41,7 +45,7 @@ fn evaluate(
     }
     let expression = rewrite::rewrite(tokens, rates);
     let evaluation = engine::evaluate(&expression.text, rates, deadline)?;
-    let (style, note) = match (evaluation.used_exchange_rates, rates) {
+    let (style, note) = match (!evaluation.currencies.is_empty(), rates) {
         (false, _) => (
             expression.base.map_or(
                 Style::Decimal {
@@ -59,8 +63,10 @@ fn evaluate(
             if !converted {
                 return None;
             }
-            let date = rates.date().strftime("%-d %b %Y");
-            (Style::Money, Some(format!("Exchange rates from {date}")))
+            (
+                Style::Money,
+                Some(money_note(&evaluation.currencies, rates)),
+            )
         }
         (true, None) => return None,
     };
@@ -73,6 +79,43 @@ fn evaluate(
         copied: written.copied,
         note,
     })
+}
+
+/// How much older than the newest rate in the table a rate may be before the
+/// note under an answer that used it names it.
+const OLD_RATE_DAYS: i32 = 7;
+
+/// The note under converted money: the date of the oldest rate used, naming
+/// the currencies whose rates are more than [`OLD_RATE_DAYS`] older than the
+/// newest in the table, then the source of the rates if the table names one.
+fn money_note(currencies: &BTreeSet<String>, rates: &ExchangeRates) -> String {
+    let newest = rates.date();
+    let dated: Vec<(&String, Date)> = currencies
+        .iter()
+        .filter_map(|code| Some((code, rates.date_of(code)?)))
+        .collect();
+    let oldest = dated.iter().map(|&(_, date)| date).min().unwrap_or(newest);
+    let old: Vec<&str> = dated
+        .iter()
+        .filter(|&&(_, date)| {
+            date.checked_add(OLD_RATE_DAYS.days())
+                .is_ok_and(|week_later| week_later < newest)
+        })
+        .map(|&(code, _)| code.as_str())
+        .collect();
+    let day = oldest.strftime("%-d %b %Y");
+    let dated = match old.as_slice() {
+        [] => format!("Exchange rates from {day}"),
+        [code] => format!("Rate for {code} from {day}, older than the others"),
+        [first @ .., last] => format!(
+            "Rates for {} and {last} from {day}, older than the others",
+            first.join(", ")
+        ),
+    };
+    match rates.source() {
+        Some(source) => format!("{dated} · {source}"),
+        None => dated,
+    }
 }
 
 /// The currency code an amount of money was written in, such as `EUR` in

@@ -160,3 +160,114 @@ fn reads_a_currency_symbol_before_the_amount() {
         Some("1,178.88 NPR")
     );
 }
+
+/// Rates as a source publishes them, each currency on its own day: most on
+/// 2 December 2026, the Nepalese rupee on 1 December, the Swiss franc a week
+/// before the newest and the yen twelve days before it.
+fn dated_rates() -> ExchangeRates {
+    ExchangeRates::dated(
+        "EUR",
+        [
+            ("USD", 1.25, date(2026, 12, 2)),
+            ("GBP", 0.8, date(2026, 12, 2)),
+            ("NPR", 147.36, date(2026, 12, 1)),
+            ("CHF", 0.9, date(2026, 11, 25)),
+            ("JPY", 160.0, date(2026, 11, 20)),
+        ],
+    )
+    .expect("usable rates")
+}
+
+fn ask_with_dated_rates(query: &str) -> Option<InstantAnswer> {
+    let context = Context {
+        exchange_rates: Some(dated_rates()),
+        ..context()
+    };
+    answer(query, &context)
+}
+
+#[test]
+fn names_the_date_of_the_older_of_the_two_rates_used() {
+    // 100 / 1.25 × 147.36 = 11,788.8; the rupee's rate is a day older.
+    let to_rupees = ask_with_dated_rates("100 usd to npr").unwrap();
+    assert_eq!(to_rupees.shown, "11,788.80 NPR");
+    assert_eq!(
+        to_rupees.note.as_deref(),
+        Some("Exchange rates from 1 Dec 2026")
+    );
+    // 100 / 1.25 × 0.8 = 64; both rates are from 2 December.
+    assert_eq!(
+        ask_with_dated_rates("100 usd to gbp")
+            .and_then(|answer| answer.note)
+            .as_deref(),
+        Some("Exchange rates from 2 Dec 2026")
+    );
+    // The base currency is current on every day: only the rupee's date counts.
+    assert_eq!(
+        ask_with_dated_rates("100 eur to npr")
+            .and_then(|answer| answer.note)
+            .as_deref(),
+        Some("Exchange rates from 1 Dec 2026")
+    );
+}
+
+/// A rate the source has not updated for over a week is still used, but the
+/// note says which one it is and how old.
+#[test]
+fn says_which_rate_is_old_when_one_used_is_more_than_a_week_older_than_the_newest() {
+    // 100 / 1.25 × 160 = 12,800; the yen's rate is from 20 November, twelve
+    // days before the newest, 2 December.
+    let to_yen = ask_with_dated_rates("100 usd to jpy").unwrap();
+    assert_eq!(to_yen.shown, "12,800.00 JPY");
+    assert_eq!(
+        to_yen.note.as_deref(),
+        Some("Rate for JPY from 20 Nov 2026, older than the others")
+    );
+    // The franc's, from 25 November, is exactly a week older: not called old.
+    assert_eq!(
+        ask_with_dated_rates("100 usd to chf")
+            .and_then(|answer| answer.note)
+            .as_deref(),
+        Some("Exchange rates from 25 Nov 2026")
+    );
+    // Both old: both named, with the older date.
+    let old_table = ExchangeRates::dated(
+        "EUR",
+        [
+            ("USD", 1.25, date(2026, 12, 2)),
+            ("JPY", 160.0, date(2026, 11, 20)),
+            ("CHF", 0.9, date(2026, 11, 22)),
+        ],
+    );
+    let context = Context {
+        exchange_rates: old_table,
+        ..context()
+    };
+    assert_eq!(
+        answer("100 chf to jpy", &context)
+            .and_then(|answer| answer.note)
+            .as_deref(),
+        Some("Rates for CHF and JPY from 20 Nov 2026, older than the others")
+    );
+}
+
+#[test]
+fn names_the_source_of_the_rates_after_their_date() {
+    let context = Context {
+        exchange_rates: Some(dated_rates().with_source("Frankfurter")),
+        ..context()
+    };
+
+    assert_eq!(
+        answer("100 usd to gbp", &context)
+            .and_then(|answer| answer.note)
+            .as_deref(),
+        Some("Exchange rates from 2 Dec 2026 · Frankfurter")
+    );
+    assert_eq!(
+        answer("100 usd to jpy", &context)
+            .and_then(|answer| answer.note)
+            .as_deref(),
+        Some("Rate for JPY from 20 Nov 2026, older than the others · Frankfurter")
+    );
+}
