@@ -43,6 +43,21 @@ impl Default for Settings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EntryId(i64);
 
+impl EntryId {
+    /// The number this id is handed out as, such as across the app's boundary.
+    /// It names the same entry for as long as the entry is in the history, also
+    /// after the store is opened again, and is never given to another entry.
+    pub fn number(self) -> i64 {
+        self.0
+    }
+
+    /// The id handed out as `number`. A number no entry has names nothing:
+    /// getting, pinning and deleting it find no entry.
+    pub fn from_number(number: i64) -> Self {
+        EntryId(number)
+    }
+}
+
 /// What [`ClipboardStore::record`] did with what was copied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recorded {
