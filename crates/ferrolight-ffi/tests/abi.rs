@@ -9,9 +9,10 @@ use std::{ptr, thread};
 
 use ferrolight_ffi::{
     ferrolight_abi_version, ferrolight_core_free, ferrolight_core_index_folder,
-    ferrolight_core_new, ferrolight_core_replace_items, ferrolight_core_search,
-    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCore,
-    FerrolightItem, FerrolightResult, FerrolightResults,
+    ferrolight_core_index_status, ferrolight_core_new, ferrolight_core_replace_items,
+    ferrolight_core_search, ferrolight_results_count, ferrolight_results_free,
+    ferrolight_results_get, FerrolightCore, FerrolightIndexStatus, FerrolightItem,
+    FerrolightResult, FerrolightResults,
 };
 
 const KIND_APP: u32 = 0;
@@ -20,6 +21,9 @@ const KIND_FOLDER: u32 = 2;
 const INDEX_FOLDER_STARTED: u32 = 0;
 const INDEX_FOLDER_NOT_A_FOLDER: u32 = 1;
 const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
+const INDEX_STATE_IDLE: u32 = 0;
+const INDEX_STATE_SCANNING: u32 = 1;
+const INDEX_STATE_WATCHING: u32 = 2;
 const TIER_EXACT_NAME: u32 = 0;
 const TIER_NAME_PREFIX: u32 = 1;
 const TIER_WORD_PREFIX: u32 = 2;
@@ -169,6 +173,20 @@ fn index_folder(core: *mut FerrolightCore, root: &[u8], data_dir: Option<&[u8]>)
         data_dir.map_or((ptr::null(), 0), |dir| (dir.as_ptr(), dir.len()));
     // SAFETY: `root` and `data_dir` outlive the call.
     unsafe { ferrolight_core_index_folder(core, root.as_ptr(), root.len(), data_dir, data_dir_len) }
+}
+
+/// The index status, read into a place filled with values no status has.
+fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
+    let mut status = FerrolightIndexStatus {
+        files: u64::MAX,
+        folders: u64::MAX,
+        unreadable_folders: u64::MAX,
+        non_unicode_names: u64::MAX,
+        state: u32::MAX,
+        loaded_saved_index: true,
+    };
+    // SAFETY: `status` is a valid place to write one status.
+    unsafe { ferrolight_core_index_status(core, &mut status) }.then_some(status)
 }
 
 /// Waits up to fifteen seconds for `condition` to hold, as the index fills by itself.
@@ -384,6 +402,24 @@ fn an_unknown_kind_code_is_refused_and_changes_nothing() {
 }
 
 #[test]
+fn a_core_that_indexes_no_folder_reports_an_idle_empty_index() {
+    let core = ferrolight_core_new();
+
+    assert_eq!(
+        status(core),
+        Some(FerrolightIndexStatus {
+            files: 0,
+            folders: 0,
+            unreadable_folders: 0,
+            non_unicode_names: 0,
+            state: INDEX_STATE_IDLE,
+            loaded_saved_index: false,
+        })
+    );
+    free(core);
+}
+
+#[test]
 fn files_and_folders_of_an_indexed_folder_come_back_with_their_kind_codes_and_full_paths() {
     let tree = TempFolder::new("found");
     let receipt = tree.file("Documents/Taxes/receipt 2024.pdf");
@@ -443,6 +479,51 @@ fn indexing_a_path_that_is_not_a_folder_is_refused_with_its_code() {
 }
 
 #[test]
+fn the_status_counts_the_indexed_files_and_folders_and_says_when_the_index_is_watching() {
+    let tree = TempFolder::new("status");
+    tree.file("a/one.txt");
+    tree.file("a/b/two.txt");
+    tree.file("three.txt");
+    let core = ferrolight_core_new();
+
+    assert_eq!(
+        index_folder(core, tree.text().as_bytes(), None),
+        INDEX_FOLDER_STARTED
+    );
+    let state = status(core).unwrap().state;
+    assert!(
+        state == INDEX_STATE_SCANNING || state == INDEX_STATE_WATCHING,
+        "a folder being indexed is scanned, then watched: {state}"
+    );
+
+    eventually("the index is watching", || {
+        status(core).unwrap().state == INDEX_STATE_WATCHING
+    });
+    assert_eq!(
+        status(core),
+        Some(FerrolightIndexStatus {
+            files: 3,
+            folders: 2,
+            unreadable_folders: 0,
+            non_unicode_names: 0,
+            state: INDEX_STATE_WATCHING,
+            loaded_saved_index: false,
+        })
+    );
+    free(core);
+}
+
+#[test]
+fn reading_the_status_into_a_null_place_is_refused() {
+    let core = ferrolight_core_new();
+
+    // SAFETY: a null output place is a documented argument.
+    assert!(!unsafe { ferrolight_core_index_status(core, ptr::null_mut()) });
+
+    free(core);
+}
+
+#[test]
 fn a_null_core_is_handled_by_every_call() {
     let query = b"saf";
     let replacement = items(&[(b"Safari", b"/a")]);
@@ -452,6 +533,7 @@ fn a_null_core_is_handled_by_every_call() {
         index_folder(ptr::null_mut(), tree.text().as_bytes(), None),
         INDEX_FOLDER_COULD_NOT_START
     );
+    assert_eq!(status(ptr::null()), None);
 
     // SAFETY: null is a documented argument for each of these calls.
     unsafe {
@@ -575,6 +657,13 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_results_get(const FerrolightResults *results, size_t index, FerrolightResult *out);",
         "void ferrolight_results_free(FerrolightResults *results);",
         "uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);",
+        "bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);",
+        // The fields in the order and of the sizes Rust lays them out in.
+        "    uint64_t files;\n    uint64_t folders;\n    uint64_t unreadable_folders;\n    uint64_t non_unicode_names;\n    uint32_t state;\n    bool loaded_saved_index;\n} FerrolightIndexStatus;",
+        "#define FERROLIGHT_INDEX_STATE_IDLE 0u",
+        "#define FERROLIGHT_INDEX_STATE_SCANNING 1u",
+        "#define FERROLIGHT_INDEX_STATE_WATCHING 2u",
+        "#define FERROLIGHT_INDEX_STATE_NOT_WATCHING 3u",
         "#define FERROLIGHT_INDEX_FOLDER_STARTED 0u",
         "#define FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER 1u",
         "#define FERROLIGHT_INDEX_FOLDER_COULD_NOT_START 2u",
@@ -613,7 +702,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 9, "every exported function was checked");
+    assert_eq!(exported, 10, "every exported function was checked");
 }
 
 #[test]

@@ -14,7 +14,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::{ptr, slice};
 
-use ferrolight_core::{Core, Item, Kind, Tier};
+use ferrolight_core::{Core, IndexState, Item, Kind, Tier};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
@@ -68,6 +68,25 @@ pub struct FerrolightResult {
     pub tier: u32,
 }
 
+/// What the file index holds and what it is doing, read by
+/// [`ferrolight_core_index_status`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FerrolightIndexStatus {
+    /// File Items in the index, links and packages included.
+    pub files: u64,
+    /// Folder Items in the index.
+    pub folders: u64,
+    /// Folders whose contents could not be read, as last counted.
+    pub unreadable_folders: u64,
+    /// Names left out because they are not valid Unicode, as last counted.
+    pub non_unicode_names: u64,
+    /// What the index is doing, as a `FERROLIGHT_INDEX_STATE_` code.
+    pub state: u32,
+    /// Whether the index started from a saved index rather than from nothing.
+    pub loaded_saved_index: bool,
+}
+
 /// Runs `body`, returning `fallback` instead if it panics, so no panic unwinds
 /// into the caller's language.
 fn guard<T>(fallback: T, body: impl FnOnce() -> T) -> T {
@@ -86,6 +105,15 @@ fn kind_code(kind: Kind) -> u32 {
         Kind::App => 0,
         Kind::File => 1,
         Kind::Folder => 2,
+    }
+}
+
+fn state_code(state: IndexState) -> u32 {
+    match state {
+        IndexState::Idle => 0,
+        IndexState::Scanning => 1,
+        IndexState::Watching => 2,
+        IndexState::NotWatching => 3,
     }
 }
 
@@ -263,6 +291,40 @@ pub unsafe extern "C" fn ferrolight_core_index_folder(
             Ok(()) => INDEX_FOLDER_STARTED,
             Err(_) => INDEX_FOLDER_COULD_NOT_START,
         }
+    })
+}
+
+/// Writes the file index's status to `out` and returns true; returns false,
+/// writing nothing, if `core` or `out` is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `out` is null or valid
+/// for writing one status.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_index_status(
+    core: *const FerrolightCore,
+    out: *mut FerrolightIndexStatus,
+) -> bool {
+    guard(false, || {
+        if core.is_null() || out.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let status = unsafe { &(*core).core }.index_status();
+        let status = FerrolightIndexStatus {
+            files: status.files as u64,
+            folders: status.folders as u64,
+            unreadable_folders: status.unreadable_folders as u64,
+            non_unicode_names: status.non_unicode_names as u64,
+            state: state_code(status.state),
+            loaded_saved_index: status.loaded_saved_index,
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one status.
+        unsafe { out.write(status) };
+        true
     })
 }
 

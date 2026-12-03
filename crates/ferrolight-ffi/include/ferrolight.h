@@ -59,6 +59,19 @@ extern "C" {
 #define FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER 1u
 #define FERROLIGHT_INDEX_FOLDER_COULD_NOT_START 2u
 
+/*
+ * Index state codes: what the file index is doing. Idle: no folder is indexed.
+ * Scanning: the folder is being read, to build the index or to catch up with the
+ * disk; a first reading adds its files and folders only once it is done.
+ * Watching: the index is in line with the disk and follows changes as they
+ * happen. Not watching: changes cannot be followed as they happen, so the whole
+ * folder is read again every few minutes.
+ */
+#define FERROLIGHT_INDEX_STATE_IDLE 0u
+#define FERROLIGHT_INDEX_STATE_SCANNING 1u
+#define FERROLIGHT_INDEX_STATE_WATCHING 2u
+#define FERROLIGHT_INDEX_STATE_NOT_WATCHING 3u
+
 /* A core: the Items and everything that answers a Query over them. Opaque. */
 typedef struct FerrolightCore FerrolightCore;
 
@@ -86,6 +99,24 @@ typedef struct FerrolightResult {
     /* A FERROLIGHT_TIER_ code. */
     uint32_t tier;
 } FerrolightResult;
+
+/*
+ * What the file index holds and what it is doing:
+ * - files: file Items in the index, links and packages included;
+ * - folders: folder Items in the index;
+ * - unreadable_folders: folders whose contents could not be read, as last counted;
+ * - non_unicode_names: names left out because they are not Unicode, as last counted;
+ * - state: a FERROLIGHT_INDEX_STATE_ code;
+ * - loaded_saved_index: whether the index started from a saved index.
+ */
+typedef struct FerrolightIndexStatus {
+    uint64_t files;
+    uint64_t folders;
+    uint64_t unreadable_folders;
+    uint64_t non_unicode_names;
+    uint32_t state;
+    bool loaded_saved_index;
+} FerrolightIndexStatus;
 
 /* The version of this boundary: 3. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
@@ -139,6 +170,13 @@ void ferrolight_results_free(FerrolightResults *results);
  * what. Returns a FERROLIGHT_INDEX_FOLDER_ code.
  */
 uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);
+
+/*
+ * Writes the file index's status to `out` and returns true. Returns false,
+ * writing nothing, if `core` or `out` is null. It does not wait for a reading of
+ * the folder to finish, so it may be called often.
+ */
+bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);
 
 #ifdef __cplusplus
 }
