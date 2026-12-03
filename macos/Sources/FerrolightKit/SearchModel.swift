@@ -21,7 +21,9 @@ public struct ClipboardPaste: Sendable, Hashable {
 /// It decides nothing about the Results (ADR 0004): it passes the Query to the
 /// core and keeps what comes back, in the order it comes back, with any Instant
 /// Answer first because the core put it there, and clipboard entries filtered
-/// and ordered by the core too.
+/// and ordered by the core too. With nothing typed, the core lists the apps,
+/// files and folders opened most. Opening one tells the core it was chosen for
+/// the Query, and the core learns from that how to rank them next time.
 @MainActor
 public final class SearchModel: ObservableObject {
     /// The most Results asked of the core for one Query.
@@ -98,9 +100,10 @@ public final class SearchModel: ObservableObject {
         }
     }
 
-    /// Enter: opens the selected app, file or folder, or copies the selected
-    /// answer's text and has the core record the calculation, so `=` recalls it;
-    /// then asks to be dismissed. On a clipboard entry, asks to be dismissed
+    /// Enter: opens the selected app, file or folder, after telling the core it
+    /// was chosen for the Query, or copies the selected answer's text and has
+    /// the core record the calculation, so `=` recalls it; then asks to be
+    /// dismissed. On a clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
     /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
@@ -118,9 +121,39 @@ public final class SearchModel: ObservableObject {
             onDismiss()
             paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
         case .app, .file, .folder:
+            core.recordPick(query: query, result: result)
             open(result)
             onDismiss()
         }
+    }
+
+    /// Shift-Command-Delete: forgets what was learned that put the selected
+    /// Result where it is, and asks the core again. For a Query, that is its
+    /// Pick for the Query, and the Result stays selected wherever it now ranks;
+    /// with nothing typed, it is everything learned about it, so it leaves the
+    /// list and the one that took its place is selected. Returns false, doing
+    /// nothing, when the selected Result is not forgettable.
+    @discardableResult
+    public func forgetSelection() -> Bool {
+        guard let index = selectedIndex, let result = selectedResult, result.isForgettable
+        else { return false }
+        core.forget(query: query, result: result)
+        let found = core.search(query, limit: Self.resultLimit)
+        results = found
+        if let kept = found.firstIndex(where: { $0.isSame(as: result) }) {
+            selectedIndex = kept
+        } else {
+            selectedIndex = found.isEmpty ? nil : min(index, found.count - 1)
+        }
+        return true
+    }
+
+    /// Forgets everything learned from what was chosen, and asks the core again.
+    public func forgetEverythingLearned() {
+        if !core.forgetLearned() {
+            NSLog("Ferrolight could not save that it forgot what it learned")
+        }
+        refresh()
     }
 
     /// Command-P: pins the selected clipboard entry, or unpins it if it is

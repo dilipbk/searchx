@@ -94,6 +94,28 @@ exchange rates" in the menu to stop it; currencies are then converted only with
 rates already saved. The rates and the calculations are kept in the same folder
 as the index.
 
+### What Ferrolight learns
+
+Ferrolight learns from what you open, and from nothing else. Opening an app,
+file or folder from the list is a Pick for what you had typed: the next time you
+type the same thing, it comes first, above anything that matches better. A
+longer Query that starts with one you picked for leads with that thing among the
+names that match as well, and things you open often or recently lead the names
+that match as well; neither ever lifts a worse match above a better one. Once
+most of what you pick are files and folders, they come before apps within each
+kind of match, and apps are no longer lifted above files that match better.
+With nothing typed, the panel lists what you open most.
+
+When the selected row is there because of what Ferrolight learned (first
+because you chose it for this Query, or listed with nothing typed), it shows
+"⇧⌘⌫ Forget" at its right; no other row does. Shift-Command-Delete then forgets
+that Pick, and the row goes back to where it matches; with nothing typed, it
+forgets everything learned about that thing, so it leaves the list. "Forget
+what Ferrolight learned…" in the menu-bar menu forgets everything, after
+asking. What is learned is kept only on this Mac, in `learned.txt` in the same
+folder as the index: at most 1,000 things and 1,000 Picks, fading out after
+about 100 days unused.
+
 ### Clipboard history
 
 After the first launch Ferrolight asks once: "Keep a history of what you
@@ -193,9 +215,16 @@ press a global hotkey or watch a window come and go. A person checks that:
 - There is no Dock icon and no app switcher entry.
 - The menu-bar item shows "Show Ferrolight", "Show calculation history",
   "Show clipboard history", the hotkey line, the file index line, "Download
-  exchange rates", "Clear calculation history", "Clipboard history", "Pause
-  clipboard history", "Keep for", "Clear clipboard history" and "Quit
-  Ferrolight", and each works.
+  exchange rates", "Clear calculation history", "Forget what Ferrolight
+  learned…", "Clipboard history", "Pause clipboard history", "Keep for",
+  "Clear clipboard history" and "Quit Ferrolight", and each works.
+- Learning: type "no", choose something other than the first row with the
+  arrows and Return; show the panel again, type "no": it is first, and shows
+  "⇧⌘⌫ Forget" while selected (other rows do not). Shift-Command-Delete puts it
+  back where it matches. With nothing typed, the things just opened are listed;
+  Shift-Command-Delete on one takes it off the list. After quitting and
+  reopening, all of this is still there; "Forget what Ferrolight learned…"
+  asks, then the order is as on the first day.
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
   line reads "⌥Space is used by another app"; the app keeps running.

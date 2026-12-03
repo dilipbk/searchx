@@ -744,3 +744,87 @@ final class SearchModelClipboardTests: XCTestCase {
         XCTAssertEqual(model.results.map(\.name), ["Safari"])
     }
 }
+
+// What the core learns from what is chosen, and forgetting it.
+extension SearchModelTests {
+    func testEnterTellsTheCoreWhatWasChosenSoTheSameQueryPutsItFirstNextTime() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        model.selectNext()
+
+        model.openSelection()
+        model.query = ""
+        model.query = "notes"
+
+        XCTAssertEqual(opened.map(\.name), ["Notes Helper"])
+        XCTAssertEqual(model.results.map(\.name), ["Notes Helper", "Notes"])
+        XCTAssertEqual(model.results.map(\.isForgettable), [true, false])
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+    }
+
+    func testWithNothingTypedTheAppsOpenedMostAreListedWithTheFirstSelected() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+
+        model.query = ""
+
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+        XCTAssertEqual(model.selectedIndex, 0)
+        model.openSelection()
+        XCTAssertEqual(opened.map(\.name), ["Safari", "Safari"])
+    }
+
+    func testForgettingAPickedSelectionPutsItBackWhereItMatchesStillSelected() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        model.selectNext()
+        model.openSelection()
+        model.query = "notes"
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+
+        XCTAssertTrue(model.forgetSelection())
+
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+        XCTAssertEqual(model.selectedResult?.isForgettable, false)
+    }
+
+    func testForgettingWithNothingTypedTakesTheSelectionOffTheListAndSelectsTheNext() throws {
+        let model = try makeModel(apps: ["Safari", "Notes", "Mail"])
+        for app in ["mail", "notes", "notes", "safari", "safari", "safari"] {
+            model.query = app
+            model.openSelection()
+        }
+        model.query = ""
+        XCTAssertEqual(model.results.map(\.name), ["Safari", "Notes", "Mail"])
+        model.selectNext()
+
+        XCTAssertTrue(model.forgetSelection())
+
+        XCTAssertEqual(model.results.map(\.name), ["Safari", "Mail"])
+        XCTAssertEqual(model.selectedResult?.name, "Mail")
+    }
+
+    func testForgettingDoesNothingWhenNothingLearnedPutTheSelectionThere() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+
+        XCTAssertFalse(model.forgetSelection())
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
+    }
+
+    func testForgettingEverythingLearnedRanksAsOnTheFirstDay() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        model.selectNext()
+        model.openSelection()
+        model.query = "notes"
+
+        model.forgetEverythingLearned()
+
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
+        model.query = ""
+        XCTAssertEqual(model.results, [])
+    }
+}

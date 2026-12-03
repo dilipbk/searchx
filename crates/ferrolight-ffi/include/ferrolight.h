@@ -172,6 +172,13 @@ typedef struct FerrolightResult {
     uint32_t content_kind;
     /* Whether a clipboard entry is pinned; false for every other Result. */
     bool pinned;
+    /*
+     * Whether what was learned put an app, file or folder where it is, so the
+     * interface can offer to forget it (see ferrolight_core_forget): it was
+     * chosen for this very Query, so it is first, or it is listed with nothing
+     * typed. False for every other Result.
+     */
+    bool forgettable;
 } FerrolightResult;
 
 /*
@@ -192,7 +199,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 6. Check it before making any other call. */
+/* The version of this boundary: 7. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -216,9 +223,21 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
 
 /*
  * Searches for the Query of `query_len` bytes at `query`, returning at most
- * `limit` Results, best first. An empty or blank Query has no Results. Returns
- * null if `core` is null or the search failed; otherwise free the Results with
- * ferrolight_results_free.
+ * `limit` Results, best first. Returns null if `core` is null or the search
+ * failed; otherwise free the Results with ferrolight_results_free.
+ *
+ * Apps, files and folders are ranked by how well their names match (their
+ * Tier) and by what was learned from what was chosen (see
+ * ferrolight_core_record_pick): the ones chosen for this very Query come
+ * first, the one chosen last first; within a Tier, one chosen for a shorter
+ * Query this one starts with comes first, then the ones opened before, by
+ * Frecency; and once most Picks are of files and folders, they come before
+ * apps within each Tier. One first because it was chosen for this very Query
+ * is `forgettable`.
+ *
+ * With nothing typed (an empty or blank Query), the apps, files and folders
+ * opened most are returned, best first, with no Tier (FERROLIGHT_TIER_NONE);
+ * none until something was chosen. Each is `forgettable`.
  *
  * When the Query is calculable (a calculation, a conversion, a time in another
  * zone, a count of days), its Instant Answer is the first Result, of Kind
@@ -259,6 +278,56 @@ bool ferrolight_results_get(const FerrolightResults *results, size_t index, Ferr
 void ferrolight_results_free(FerrolightResults *results);
 
 /*
+ * What is learned from what is chosen, kept only on the device: each Pick (an
+ * app, file or folder chosen for a Query), each Item's Frecency (how often and
+ * how recently it was opened, halving every 30 days without use) and so
+ * Affinity (whether most Picks are of files and folders). It is kept in the
+ * data directory (see ferrolight_core_set_data_directory), in a plain-text
+ * file of its own, `learned.txt`; until one is set it is used but not kept. At
+ * most 1,000 Items and 1,000 Picks are kept: past that the least used Items and
+ * the Picks chosen longest ago are forgotten, and an Item unused for about 100
+ * days fades out with its Picks. Each of these calls is quick, and saving
+ * writes one small file without waiting for the disk.
+ */
+
+/*
+ * Records that the app, file or folder of Kind code `kind` (FERROLIGHT_KIND_APP,
+ * _FILE or _FOLDER) at the locator of `locator_len` bytes at `locator`, as a
+ * Result gave it, was chosen now for the Query of `query_len` bytes at `query`:
+ * call it when the person opens a Result, with the Query they had typed. It
+ * counts toward the Item's Frecency, and is a Pick for the Query unless the
+ * Query is empty or blank. The Query is folded as for a search, so the Pick
+ * counts for it however it is written. Returns true once recorded and saved;
+ * false, recording nothing, if `core` is null, the Kind code is not one of
+ * those three or the locator is empty; false too if what is learned could not
+ * be saved, though it is still used until the core is freed.
+ */
+bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
+
+/*
+ * Forgets what put the app, file or folder of Kind code `kind` at `locator`
+ * where it is among the Results for the Query of `query_len` bytes at `query`:
+ * call it for a Result whose `forgettable` is true, with the Query it was found
+ * for. For a Query, it forgets the Item's Pick for that Query, so it goes back
+ * to where it matches; the Frecency the Pick added stays. With nothing typed
+ * (an empty or blank Query), it forgets everything learned about the Item, its
+ * Frecency and every Pick of it, so it is no longer listed then. Returns true
+ * once forgotten and saved; false if there was nothing to forget, `core` is
+ * null, the Kind code is not an app, file or folder, or the change could not be
+ * saved (it still holds until the core is freed).
+ */
+bool ferrolight_core_forget(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
+
+/*
+ * Forgets everything learned from what was chosen: every Pick, every Item's
+ * Frecency and so Affinity, so Results are ranked as on the first day. Returns
+ * true once forgotten and saved, also when nothing was learned; false if `core`
+ * is null or the file could not be written (it is still all forgotten until
+ * the core is freed).
+ */
+bool ferrolight_core_forget_learned(FerrolightCore *core);
+
+/*
  * Starts indexing the folder at `root` (UTF-8, `root_len` bytes): every file and
  * folder in it is found by name, and the index follows changes on disk until the
  * core is freed or another folder is indexed. Files and folders indexed before
@@ -294,19 +363,22 @@ bool ferrolight_core_save_index(FerrolightCore *core);
 bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);
 
 /*
- * Instant Answers keep two small files of their own in a data directory: the
- * exchange rates last downloaded and the calculation history. Until one is set,
- * no exchange rates are kept, so currency conversions have no answer, and no
- * calculation is recorded; everything else is answered all the same.
+ * The core keeps three small files of its own in a data directory: the
+ * exchange rates last downloaded and the calculation history, for Instant
+ * Answers, and what was learned from what was chosen. Until one is set, no
+ * exchange rates are kept, so currency conversions have no answer, no
+ * calculation is recorded, and what is learned is used but forgotten when the
+ * core is freed; everything else is answered all the same.
  */
 
 /*
- * Keeps the exchange rates and the calculation history in the folder at
- * `data_dir` (UTF-8, `data_dir_len` bytes), created when first written, and
- * loads what is saved there now. Returns false, changing nothing, if `core` is
- * null or `data_dir` is empty or not UTF-8. Reads two small files, so it is
- * quick; it is separate from the file index's data directory, which
- * ferrolight_core_index_folder is given.
+ * Keeps the exchange rates, the calculation history and what is learned in
+ * the folder at `data_dir` (UTF-8, `data_dir_len` bytes), created when first
+ * written, and loads what is saved there now, in place of anything learned so
+ * far. Returns false, changing nothing, if `core` is null or `data_dir` is
+ * empty or not UTF-8. Reads three small files, so it is quick; it is separate
+ * from the file index's data directory, which ferrolight_core_index_folder is
+ * given.
  */
 bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);
 

@@ -206,7 +206,7 @@ fn a_result_from_disk_carries_its_name_kind_tier_and_locator() {
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].kind, Kind::File);
     assert_eq!(results[0].name, "annual report.pdf");
-    assert_eq!(results[0].tier, Tier::NamePrefix);
+    assert_eq!(results[0].tier, Some(Tier::NamePrefix));
     assert_eq!(
         results[0].locator,
         tree.at("Reports/annual report.pdf").to_str().unwrap()

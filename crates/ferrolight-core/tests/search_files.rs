@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use ferrolight_core::{Core, Item, Kind, SearchResult, Tier};
+use ferrolight_core::{Core, Item, Kind, SearchResult, Tier, Why};
 
 /// A folder that holds the files of these tests. Nothing is read from it.
 fn home() -> PathBuf {
@@ -47,7 +47,13 @@ fn add_app(core: &Core, name: &str) {
 fn ranked(core: &Core, query: &str) -> Vec<(Kind, String, Tier)> {
     core.search(query, 50)
         .into_iter()
-        .map(|result| (result.kind, result.name, result.tier))
+        .map(|result| {
+            (
+                result.kind,
+                result.name,
+                result.tier.expect("a Query has Tiers"),
+            )
+        })
         .collect()
 }
 
@@ -79,7 +85,8 @@ fn a_file_is_found_by_its_name_with_its_full_path_as_locator() {
             kind: Kind::File,
             name: "report.pdf".to_string(),
             locator: locator(&at(&["Documents", "report.pdf"])),
-            tier: Tier::NamePrefix,
+            tier: Some(Tier::NamePrefix),
+            why: Why::default(),
         }]
     );
 }
@@ -96,7 +103,8 @@ fn a_folder_is_found_by_its_name_with_kind_folder() {
             kind: Kind::Folder,
             name: "ferrolight".to_string(),
             locator: locator(&at(&["Projects", "ferrolight"])),
-            tier: Tier::ExactName,
+            tier: Some(Tier::ExactName),
+            why: Why::default(),
         }]
     );
 }

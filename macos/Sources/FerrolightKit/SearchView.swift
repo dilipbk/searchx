@@ -82,6 +82,10 @@ public struct SearchView: View {
         return parent
     }
 
+    /// Shown at the right of the selected row when what was learned put it
+    /// there: the key that forgets it.
+    static let forgetHint = "⇧⌘⌫ Forget"
+
     /// The line under a clipboard entry: "Pinned" if it is, the app it was
     /// copied from if known, and how long before `now` it was copied, joined by
     /// " · ".
@@ -340,6 +344,14 @@ private struct ResultRowView: View {
                 }
             }
             Spacer(minLength: 12)
+            // Only on the selected row: the way to undo what was learned, where
+            // learning visibly put the Result.
+            if isSelected && result.isForgettable {
+                Text(SearchView.forgetHint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.8))
+                    .layoutPriority(1)
+            }
             Text(result.kind.label)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)

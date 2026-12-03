@@ -110,6 +110,7 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 source_app_len: 0,
                 content_kind: 0,
                 pinned: false,
+                forgettable: false,
             };
             // SAFETY: `results` is alive and `result` is a valid place to write one.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });

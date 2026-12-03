@@ -143,13 +143,27 @@ public final class SearchPanel: NSPanel {
         }
     }
 
+    /// Whether a key equivalent is Shift-Command-Delete, which forgets what
+    /// was learned that put the selected Result where it is.
+    static func isForgetKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers
+        else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        // The Delete key, which deletes backwards, types DEL.
+        return modifiers == [.command, .shift] && key == "\u{7F}"
+    }
+
     // Ferrolight has no Edit menu, whose key equivalents would otherwise send
     // the text actions, so the panel sends them to the search field itself.
     // Command-C copies the field's selected text, never the selected Result.
     // Command-P and Command-Delete pin and delete a selected clipboard entry;
     // with anything else selected, Command-Delete deletes the Query back to its
-    // start, as in any text field.
+    // start, as in any text field. Shift-Command-Delete forgets what was
+    // learned that put the selected Result where it is.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if Self.isForgetKey(event), model.forgetSelection() {
+            return true
+        }
         if let key = Self.clipboardKey(for: event) {
             let done =
                 key == .pin ? model.togglePinOfSelection() : model.deleteSelection()

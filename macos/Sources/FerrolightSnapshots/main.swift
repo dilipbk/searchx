@@ -43,13 +43,16 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 /// recorded and no clipboard history open; the sample apps and files, with the
 /// saved exchange rates and a few recorded calculations; the sample apps with
 /// exchange rates of which one is old; the sample apps with a clipboard
-/// history holding a copy of each kind, one pinned; or with an empty one.
+/// history holding a copy of each kind, one pinned; or with an empty one; or
+/// the sample apps and files after a few of them were chosen (see
+/// `learnedChoices`), so the core has learned from them.
 enum Sample {
     case apps
     case files
     case oldRates
     case clipboard
     case emptyClipboard
+    case learned
 }
 
 /// Each screen state, named for its file: a Query typed, the arrow presses after
@@ -91,6 +94,26 @@ let states: [SnapshotState] = [
     ("clipboard-filtered", "/c invoice", 0, .clipboard),
     ("clipboard-off", "/clipboard ", 0, .apps),
     ("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
+    // After a few choices: with nothing typed, what was opened most, the
+    // selected row saying how to forget it; a file chosen for "notes" first
+    // for it, above the app named Notes, saying the same; and a row nothing
+    // learned put there, selected, without it.
+    ("learned-nothing-typed", "", 0, .learned),
+    ("learned-picked", "notes", 0, .learned),
+    ("learned-unpicked-selected", "notes", 1, .learned),
+]
+
+/// What is chosen before the learned screen states are drawn, in order: the
+/// Query typed, and the name of the Result chosen with Return; an empty Query
+/// opens the Item by that name with nothing typed.
+let learnedChoices: [(query: String, name: String)] = [
+    ("saf", "Safari"),
+    ("saf", "Safari"),
+    ("saf", "Safari"),
+    ("term", "Terminal"),
+    ("term", "Terminal"),
+    ("notes", "Meeting notes.md"),
+    ("", "Notes.txt"),
 ]
 
 /// The key the sample clipboard histories are opened with.
@@ -278,6 +301,29 @@ func filesCore(home: String, data: String) throws -> Core {
     return core
 }
 
+/// The sample apps and files, indexed from `home`, after `learnedChoices`
+/// were made through the search model as the app makes them.
+@MainActor
+func learnedCore(home: String, data: String) throws -> Core {
+    let core = try filesCore(home: home, data: data)
+    for (query, name) in learnedChoices {
+        if query.isEmpty {
+            guard let item = core.search(name, limit: 50).first(where: { $0.name == name }),
+                core.recordPick(query: "", result: item)
+            else { throw SnapshotError.render("could not open \(name) with nothing typed") }
+            continue
+        }
+        let chooser = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        chooser.query = query
+        guard let index = chooser.results.firstIndex(where: { $0.name == name }) else {
+            throw SnapshotError.render("\(query) does not find \(name)")
+        }
+        chooser.select(at: index)
+        chooser.openSelection()
+    }
+    return core
+}
+
 /// A core holding the sample apps, with exchange rates of which one is old,
 /// kept in `data`.
 @MainActor
@@ -299,6 +345,7 @@ struct SampleCores {
     let oldRates: Core
     let clipboard: Core
     let emptyClipboard: Core
+    let learned: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
@@ -307,6 +354,7 @@ struct SampleCores {
         case .oldRates: return oldRates
         case .clipboard: return clipboard
         case .emptyClipboard: return emptyClipboard
+        case .learned: return learned
         }
     }
 }
@@ -456,10 +504,15 @@ func run() throws {
     let emptyClipboardData = scratch.appendingPathComponent(
         "data-clipboard-empty", isDirectory: true
     ).path
+    // The learned sample has a home folder of its own, written as `~` in its
+    // rows as the files sample's is in theirs.
+    let learnedHome = scratch.appendingPathComponent("learned/home", isDirectory: true).path
+    let learnedData = scratch.appendingPathComponent("learned/data", isDirectory: true).path
     let cores = try SampleCores(
         apps: appsCore(), files: filesCore(home: home, data: data),
         oldRates: oldRatesCore(data: oldRatesData), clipboard: clipboardCore(data: clipboardData),
-        emptyClipboard: emptyClipboardCore(data: emptyClipboardData))
+        emptyClipboard: emptyClipboardCore(data: emptyClipboardData),
+        learned: learnedCore(home: learnedHome, data: learnedData))
 
     var failures = 0
     for state in states {
@@ -471,7 +524,8 @@ func run() throws {
                 let icons = IconProvider.placeholder(
                     clipboardEntries: cores.core(for: state.sample))
                 let view = SearchView(
-                    model: model(for: state, cores: cores), icons: icons, home: home)
+                    model: model(for: state, cores: cores), icons: icons,
+                    home: state.sample == .learned ? learnedHome : home)
                 let bitmap = try render(view, appearance: appearance.appearance)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")

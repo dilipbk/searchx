@@ -41,6 +41,7 @@ fn a_time_without_a_place_is_read_in_the_systems_time_zone() {
         source_app_len: 0,
         content_kind: 0,
         pinned: false,
+        forgettable: false,
     };
     // SAFETY: `results` is alive and `result` is a valid place to write one.
     assert!(unsafe { ferrolight_results_get(results, 0, &mut result) });

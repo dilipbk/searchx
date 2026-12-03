@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 6)
+        XCTAssertEqual(Core.abiVersion, 7)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -85,7 +85,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(core.search("notes", limit: 2).count, 2)
     }
 
-    func testAnEmptyQueryHasNoResults() throws {
+    func testAnEmptyQueryHasNoResultsUntilSomethingWasOpened() throws {
         let core = try XCTUnwrap(Core())
         core.replaceItems(kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
 
@@ -468,5 +468,102 @@ extension CoreTests {
         XCTAssertTrue(core.clearClipboardEverything())
         XCTAssertEqual(
             core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+    }
+}
+
+// What is learned from what is chosen.
+extension CoreTests {
+    private func coreWithTexApps() throws -> Core {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app,
+            items: ["Tex", "TextEdit", "Tex Studio"].map {
+                Item(name: $0, locator: "/Applications/\($0).app")
+            })
+        return core
+    }
+
+    func testAResultChosenForAQueryIsFirstForItNextTimeAndForgettable() throws {
+        let core = try coreWithTexApps()
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "TextEdit", "Tex Studio"])
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.isForgettable), [false, false, false])
+        let studio = try XCTUnwrap(core.search("tex", limit: 50).last)
+
+        XCTAssertTrue(core.recordPick(query: "tex", result: studio))
+
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex Studio", "Tex", "TextEdit"])
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.isForgettable), [true, false, false])
+    }
+
+    func testWithNothingTypedTheItemsOpenedMostAreListedForgettableWithoutATier() throws {
+        let core = try coreWithTexApps()
+        let edit = try XCTUnwrap(core.search("textedit", limit: 50).first)
+
+        XCTAssertTrue(core.recordPick(query: "", result: edit))
+
+        XCTAssertEqual(
+            core.search("", limit: 50),
+            [
+                SearchResult(
+                    name: "TextEdit", locator: "/Applications/TextEdit.app", kind: .app, tier: nil,
+                    isForgettable: true)
+            ])
+    }
+
+    func testForgettingAPickPutsItBackAndForgettingEverythingRanksAsOnTheFirstDay() throws {
+        let core = try coreWithTexApps()
+        let studio = try XCTUnwrap(core.search("tex", limit: 50).last)
+        core.recordPick(query: "tex", result: studio)
+
+        XCTAssertTrue(core.forget(query: "tex", result: studio))
+        XCTAssertFalse(core.forget(query: "tex", result: studio))
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "Tex Studio", "TextEdit"])
+
+        XCTAssertTrue(core.forgetLearned())
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "TextEdit", "Tex Studio"])
+        XCTAssertEqual(core.search("", limit: 50), [])
+    }
+
+    func testForgettingWithNothingTypedTakesAnItemOffTheList() throws {
+        let core = try coreWithTexApps()
+        let edit = try XCTUnwrap(core.search("textedit", limit: 50).first)
+        let chosen = try XCTUnwrap(core.search("tex", limit: 50).last)
+        XCTAssertTrue(core.recordPick(query: "", result: edit))
+        // Chosen twice, so it is listed first however fast this runs: Frecency
+        // counts time in whole seconds.
+        XCTAssertTrue(core.recordPick(query: "tex", result: chosen))
+        XCTAssertTrue(core.recordPick(query: "tex", result: chosen))
+        let studio = try XCTUnwrap(core.search("", limit: 50).first)
+        XCTAssertEqual(studio.name, "Tex Studio")
+
+        XCTAssertTrue(core.forget(query: "", result: studio))
+
+        XCTAssertEqual(core.search("", limit: 50).map(\.name), ["TextEdit"])
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "TextEdit", "Tex Studio"])
+    }
+
+    func testOnlyAppsFilesAndFoldersAreRecordedAsChosen() throws {
+        let core = try coreWithTexApps()
+        let answer = try XCTUnwrap(core.search("1 + 1", limit: 50).first)
+        XCTAssertEqual(answer.kind, .answer)
+        XCTAssertFalse(answer.isForgettable)
+
+        XCTAssertFalse(core.recordPick(query: "1 + 1", result: answer))
+        XCTAssertFalse(core.forget(query: "1 + 1", result: answer))
+        XCTAssertEqual(core.search("", limit: 50), [])
+    }
+
+    func testWhatIsLearnedIsKeptInTheDataDirectoryForTheNextCore() throws {
+        let data = try TempFolder("learned")
+        let before = try coreWithTexApps()
+        XCTAssertTrue(before.setDataDirectory(data.path))
+        let studio = try XCTUnwrap(before.search("tex", limit: 50).last)
+        XCTAssertTrue(before.recordPick(query: "tex", result: studio))
+
+        let after = try coreWithTexApps()
+        XCTAssertTrue(after.setDataDirectory(data.path))
+
+        XCTAssertEqual(after.search("tex", limit: 50).first?.name, "Tex Studio")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: data.at("learned.txt")))
     }
 }
