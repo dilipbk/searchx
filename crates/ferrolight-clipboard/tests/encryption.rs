@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use ferrolight_clipboard::{
     ClipboardStore, Content, Copied, ImageFormat, OpenError, Settings, SourceApp,
 };
-use support::{at, open, previews, TempFolder};
+use support::{at, open, previews, TempFolder, KEY};
 
 /// Distinctive strings copied in every place an entry can hold them.
 const MARKERS: [&str; 9] = [
@@ -171,4 +171,74 @@ fn opening_with_another_key_changes_nothing_on_disk() {
         previews(&open(&folder).search("", 10)),
         ["kept with the first key"]
     );
+}
+
+#[test]
+fn a_damaged_store_is_reported_and_left_as_it_is() {
+    let folder = TempFolder::new("damaged");
+    {
+        let store = open(&folder);
+        store
+            .record(Copied::text("soon to be damaged"), at(10))
+            .unwrap();
+    }
+    for path in every_file(folder.path()).keys() {
+        fs::write(path, b"this is not a clipboard history").unwrap();
+    }
+    let before = every_file(folder.path());
+
+    let opened = ClipboardStore::open(folder.path(), KEY, Settings::default());
+
+    assert!(matches!(opened, Err(OpenError::Damaged(_))));
+    assert_eq!(every_file(folder.path()), before);
+}
+
+#[test]
+fn a_store_cut_short_is_reported_as_damaged() {
+    let folder = TempFolder::new("cut-short");
+    {
+        let store = open(&folder);
+        for n in 0..200 {
+            store
+                .record(
+                    Copied::text(format!("entry {n} {}", "padding ".repeat(50))),
+                    at(n),
+                )
+                .unwrap();
+        }
+    }
+    for (path, bytes) in every_file(folder.path()) {
+        fs::write(path, &bytes[..bytes.len() / 2]).unwrap();
+    }
+
+    let opened = ClipboardStore::open(folder.path(), KEY, Settings::default());
+
+    assert!(matches!(opened, Err(OpenError::Damaged(_))));
+}
+
+#[test]
+fn erasing_a_store_starts_it_over_and_leaves_other_files_alone() {
+    let folder = TempFolder::new("erased");
+    {
+        let store = open(&folder);
+        store
+            .record(Copied::text("before erasing"), at(10))
+            .unwrap();
+    }
+    for path in every_file(folder.path()).keys() {
+        fs::write(path, b"this is not a clipboard history").unwrap();
+    }
+    let settings_file = folder.path().join("settings.toml");
+    fs::write(&settings_file, b"retention_days = 30\n").unwrap();
+
+    ClipboardStore::erase(folder.path()).unwrap();
+
+    assert_eq!(
+        every_file(folder.path()),
+        BTreeMap::from([(settings_file, b"retention_days = 30\n".to_vec())])
+    );
+    let store = open(&folder);
+    assert!(store.search("", 10).is_empty());
+    store.record(Copied::text("after erasing"), at(20)).unwrap();
+    assert_eq!(previews(&store.search("", 10)), ["after erasing"]);
 }

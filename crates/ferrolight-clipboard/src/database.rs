@@ -77,6 +77,18 @@ pub(crate) fn open(directory: &Path, new_key_check: &[u8]) -> Result<Connection,
     Ok(connection)
 }
 
+/// Deletes the database file in `directory` and the files SQLite keeps beside
+/// it, if they are there. Nothing else in the directory is touched.
+pub(crate) fn erase(directory: &Path) -> std::io::Result<()> {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        match std::fs::remove_file(directory.join(format!("{FILE_NAME}{suffix}"))) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The value sealed with the store's key when it was made.
 pub(crate) fn key_check(connection: &Connection) -> rusqlite::Result<Option<Vec<u8>>> {
     connection

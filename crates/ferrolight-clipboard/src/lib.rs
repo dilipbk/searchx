@@ -329,6 +329,14 @@ impl ClipboardStore {
         })
     }
 
+    /// Deletes the store in `directory`, every entry and setting in it, so the
+    /// next [`ClipboardStore::open`] makes a new one. Other files in the
+    /// directory are left alone. For when the store is damaged or its key is
+    /// lost; call it only while no store is open on the directory.
+    pub fn erase(directory: &Path) -> Result<(), StoreError> {
+        database::erase(directory).map_err(|error| StoreError(Reason::Io(error)))
+    }
+
     /// Records what was copied at `now`.
     pub fn record(&self, copied: Copied, now: SystemTime) -> Result<Recorded, StoreError> {
         let mut inner = self.lock();
