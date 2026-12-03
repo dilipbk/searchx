@@ -1,15 +1,25 @@
-//! The speed gate: the core answers a Query over one million names in under 10 ms.
+//! The speed gate: the core answers a Query over one million file names in under 10 ms.
+//!
+//! The files are laid out in a folder tree built in memory, so the gate measures
+//! searching, not reading the disk; `crawl.rs` measures that. It also prints the
+//! memory the index takes per file and checks it stays within budget, and times
+//! the Queries again after a third of the files were removed and replaced.
 //!
 //! Ignored by plain `cargo test`; CI runs it in release mode with
 //! `cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture`.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use ferrolight_core::{Core, Item, Kind};
 
-const ITEMS: usize = 1_000_000;
+const FILES: usize = 1_000_000;
+const FOLDERS: usize = 100_000;
+const APPS: usize = 200;
+/// The most memory the index may take per file, all in.
+const MEMORY_PER_FILE: usize = 200;
 const RUNS: usize = 15;
 const LIMIT: usize = 50;
 const BUDGET: Duration = Duration::from_millis(10);
@@ -260,61 +270,138 @@ fn median(mut durations: Vec<Duration>) -> Duration {
     durations[durations.len() / 2]
 }
 
-#[test]
-#[ignore = "slow; run in release mode by CI as the speed gate"]
-fn a_query_over_one_million_names_is_answered_in_under_ten_milliseconds() {
-    let bytes_at_start = LIVE_BYTES.load(Ordering::Relaxed);
-    let mut generator = Generator(0x5EED_F00D);
-    let items: Vec<Item> = (0..ITEMS)
-        .map(|_| Item {
-            kind: Kind::App,
-            name: synthetic_name(&mut generator),
-            locator: String::new(),
-        })
-        .collect();
-    let total_chars: usize = items.iter().map(|item| item.name.chars().count()).sum();
-    let non_ascii = items.iter().filter(|item| !item.name.is_ascii()).count();
-    println!(
-        "{ITEMS} names, average {:.1} characters, {:.1}% non-ASCII",
-        total_chars as f64 / ITEMS as f64,
-        100.0 * non_ascii as f64 / ITEMS as f64
-    );
-
-    let bytes_of_items = LIVE_BYTES.load(Ordering::Relaxed) - bytes_at_start;
-    let started = Instant::now();
-    let mut core = Core::new();
-    for item in items {
-        core.add(item);
+/// The folder the synthetic tree hangs from. Nothing is read from it.
+fn home() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(r"C:\Users\someone")
+    } else {
+        PathBuf::from("/Users/someone")
     }
-    let build = started.elapsed();
-    let bytes_of_core = LIVE_BYTES.load(Ordering::Relaxed) - bytes_at_start;
-    let per_item = |bytes: isize| bytes as f64 / ITEMS as f64;
-    println!("index build: {build:.2?}");
-    println!(
-        "memory per Item: {:.1} bytes in the Core, of which {:.1} are the Item and its name",
-        per_item(bytes_of_core),
-        per_item(bytes_of_items)
-    );
+}
 
-    let queries = [
-        ("one character", "a"),
-        ("two characters", "re"),
-        ("four characters", "repo"),
-        ("full word", "report"),
-        ("several words", "quarterly report"),
-        ("initials", "vsc"),
-        ("non-ASCII", "नमस्ते"),
-        ("accented", "resume"),
-        ("loose", "qrtrly"),
-        ("no match", "zqxjvw"),
-    ];
+const FOLDER_WORDS: &[&str] = &[
+    "Documents",
+    "Downloads",
+    "Desktop",
+    "Pictures",
+    "Music",
+    "Projects",
+    "src",
+    "assets",
+    "docs",
+    "notes",
+    "archive",
+    "clients",
+    "invoices",
+    "photos",
+    "2023",
+    "2024",
+    "2025",
+    "work",
+    "personal",
+    "drafts",
+    "exports",
+    "backup",
+    "old",
+    "shared",
+    "design",
+];
 
+/// A folder tree of [`FOLDERS`] folders under [`home`], each inside a random
+/// earlier one, so depths vary from one to a dozen or more.
+fn synthetic_folders(generator: &mut Generator) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = Vec::with_capacity(FOLDERS);
+    for n in 0..FOLDERS {
+        let parent = if n < 12 {
+            home()
+        } else {
+            folders[generator.below(n)].clone()
+        };
+        let name = format!("{} {}", generator.pick(FOLDER_WORDS), generator.below(1000));
+        folders.push(parent.join(name));
+    }
+    folders
+}
+
+/// A modification time within the five years before a fixed day.
+fn synthetic_time(generator: &mut Generator) -> SystemTime {
+    SystemTime::UNIX_EPOCH
+        + Duration::from_secs(1_750_000_000 - generator.below(5 * 365 * 86_400) as u64)
+}
+
+/// Adds the synthetic tree's folders, then `count` files in random folders.
+/// Calls `at_each_file` after each file with how many have been added.
+fn add_tree(
+    core: &Core,
+    folders: &[PathBuf],
+    seed: u64,
+    count: usize,
+    mut at_each_file: impl FnMut(usize),
+) {
+    let mut generator = Generator(seed);
+    for folder in folders {
+        core.add_path(Kind::Folder, folder, synthetic_time(&mut generator));
+    }
+    for n in 0..count {
+        let path = folders[generator.below(folders.len())].join(synthetic_name(&mut generator));
+        core.add_path(Kind::File, &path, synthetic_time(&mut generator));
+        at_each_file(n + 1);
+    }
+}
+
+/// The paths of every third file [`add_tree`] adds with the same arguments.
+fn every_third_file(folders: &[PathBuf], seed: u64, count: usize) -> Vec<PathBuf> {
+    let mut generator = Generator(seed);
+    for _ in folders {
+        synthetic_time(&mut generator);
+    }
+    let mut paths = Vec::with_capacity(count / 3 + 1);
+    for n in 0..count {
+        let path = folders[generator.below(folders.len())].join(synthetic_name(&mut generator));
+        synthetic_time(&mut generator);
+        if n % 3 == 0 {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn add_apps(core: &Core, generator: &mut Generator) {
+    for n in 0..APPS {
+        let words = 1 + generator.below(3);
+        let name = (0..words)
+            .map(|_| generator.pick(APP_WORDS))
+            .collect::<Vec<_>>()
+            .join(" ");
+        core.add(Item {
+            kind: Kind::App,
+            locator: format!("/Applications/{name} {n}.app"),
+            name,
+        });
+    }
+}
+
+const QUERIES: [(&str, &str); 10] = [
+    ("one character", "a"),
+    ("two characters", "re"),
+    ("four characters", "repo"),
+    ("full word", "report"),
+    ("several words", "quarterly report"),
+    ("initials", "vsc"),
+    ("non-ASCII", "नमस्ते"),
+    ("accented", "resume"),
+    ("loose", "qrtrly"),
+    ("no match", "zqxjvw"),
+];
+
+/// Times every Query, prints a table, and returns the ones over budget.
+fn time_queries(core: &Core) -> Vec<String> {
     println!(
         "{:<16} {:<18} {:>8} {:>10} {:>10}",
         "Query", "text", "Results", "median", "worst"
     );
     let mut slow = Vec::new();
-    for (label, query) in queries {
+    for (label, query) in QUERIES {
         let mut durations = Vec::with_capacity(RUNS);
         let mut found = 0;
         for _ in 0..RUNS {
@@ -330,9 +417,89 @@ fn a_query_over_one_million_names_is_answered_in_under_ten_milliseconds() {
             slow.push(format!("{label} ({query:?}): {median:.2?}"));
         }
     }
+    slow
+}
+
+fn live_bytes() -> isize {
+    LIVE_BYTES.load(Ordering::Relaxed)
+}
+
+#[test]
+#[ignore = "slow; run in release mode by CI as the speed gate"]
+fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
+    let mut generator = Generator(0x5EED_F00D);
+    let folders = synthetic_folders(&mut generator);
+    let depths: Vec<usize> = folders
+        .iter()
+        .map(|folder| folder.strip_prefix(home()).unwrap().components().count())
+        .collect();
+    println!(
+        "{FILES} files in {FOLDERS} folders (depth 1 to {}, average {:.1}), and {APPS} apps",
+        depths.iter().max().unwrap(),
+        depths.iter().sum::<usize>() as f64 / FOLDERS as f64,
+    );
+
+    let bytes_at_start = live_bytes();
+    let core = Core::new();
+    let mut bytes_at_half = 0;
+    let started = Instant::now();
+    add_tree(&core, &folders, 0xF11E5, FILES, |added| {
+        if added == FILES / 2 {
+            bytes_at_half = live_bytes() - bytes_at_start;
+        }
+    });
+    add_apps(&core, &mut generator);
+    let build = started.elapsed();
+    let bytes_of_core = live_bytes() - bytes_at_start;
+    let status = core.index_status();
+    println!(
+        "index build: {build:.2?}; the index holds {} files and {} folders",
+        status.files, status.folders
+    );
+    let per_file = |bytes: isize, files: usize| bytes as f64 / files as f64;
+    println!(
+        "memory: {:.1} bytes per file with {FILES} files ({:.0} MB); {:.1} bytes per file with {} files ({:.0} MB)",
+        per_file(bytes_of_core, FILES),
+        bytes_of_core as f64 / 1e6,
+        per_file(bytes_at_half, FILES / 2),
+        FILES / 2,
+        bytes_at_half as f64 / 1e6,
+    );
+
+    let mut slow = time_queries(&core);
+
+    // Churn: remove a third of the files, add as many new ones, and time again.
+    let removed = every_third_file(&folders, 0xF11E5, FILES);
+    let started = Instant::now();
+    for path in &removed {
+        core.remove_path(path);
+    }
+    let mut generator = Generator(0xC4A2);
+    for _ in 0..removed.len() {
+        let path = folders[generator.below(folders.len())].join(synthetic_name(&mut generator));
+        core.add_path(Kind::File, &path, synthetic_time(&mut generator));
+    }
+    let churn = started.elapsed();
+    let count = removed.len();
+    drop(removed);
+    let status = core.index_status();
+    println!(
+        "churn: removed and added {count} files in {churn:.2?}; the index holds {} files, using {:.1} bytes per file",
+        status.files,
+        per_file(live_bytes() - bytes_at_start, status.files),
+    );
+    slow.extend(
+        time_queries(&core)
+            .into_iter()
+            .map(|q| format!("after churn: {q}")),
+    );
 
     assert!(
         slow.is_empty(),
         "Queries over the {BUDGET:?} budget: {slow:?}"
+    );
+    assert!(
+        per_file(bytes_of_core, FILES) <= MEMORY_PER_FILE as f64,
+        "the index takes more than {MEMORY_PER_FILE} bytes per file"
     );
 }
