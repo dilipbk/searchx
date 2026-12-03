@@ -70,6 +70,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.controller = controller
         }
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            controller?.saveIndexBeforeQuitting()
+        }
+    }
 }
 
 MainActor.assumeIsolated {
