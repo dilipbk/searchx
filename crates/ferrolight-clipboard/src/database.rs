@@ -62,6 +62,11 @@ pub(crate) fn open(directory: &Path, new_key_check: &[u8]) -> Result<Connection,
     let mut connection = Connection::open(directory.join(FILE_NAME))?;
     let _mode: String = connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
+    // Deleted, cleared and pruned entries' encrypted bytes are overwritten with
+    // zeros rather than left in free pages, where a key that leaked later could
+    // still open them.
+    let _secure_delete: i64 =
+        connection.query_row("PRAGMA secure_delete = ON", [], |row| row.get(0))?;
 
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version == 0 {
