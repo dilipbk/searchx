@@ -220,6 +220,11 @@ public final class SearchPanel: NSPanel {
 
     private func focusQueryField() {
         guard let field = queryField else { return }
+        // The Query may have been set while the panel was hidden, as "Show
+        // calculation history" does, before SwiftUI put it in the field.
+        if field.stringValue != model.query {
+            field.stringValue = model.query
+        }
         makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
     }

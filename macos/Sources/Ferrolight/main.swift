@@ -191,11 +191,15 @@ func checkAnswers(_ controller: AppController) -> String? {
     }
     print("Query \"=\": first Result \(recalled.lead ?? "") \(recalled.name)")
     guard core.clearCalculations() else { return "the calculation history was not cleared" }
-    recorder.query = "="
-    guard recorder.results.isEmpty else {
-        return "Query \"=\" should recall nothing once cleared: \(recorder.results)"
+    recorder.showCalculationHistory()
+    guard recorder.query == "=", let notice = recorder.results.first,
+        recorder.results.count == 1, notice.name == "No calculations yet", !notice.isChoosable
+    else {
+        return "Query \"=\" should say \"No calculations yet\" once cleared: \(recorder.results)"
     }
-    print("calculation history cleared")
+    recorder.openSelection()
+    guard copied == ["138"] else { return "Return on the notice should copy nothing: \(copied)" }
+    print("calculation history cleared; Query \"=\": \(notice.name) (\(notice.note ?? "no note"))")
     return nil
 }
 

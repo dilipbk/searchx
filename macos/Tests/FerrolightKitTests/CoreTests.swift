@@ -305,6 +305,15 @@ extension CoreTests {
                     lead: "120 + 15% ="),
             ])
         XCTAssertTrue(core.clearCalculations())
-        XCTAssertEqual(core.search("=", limit: 50), [])
+        // With nothing kept, one notice that cannot be chosen says how to keep one.
+        let notice = try XCTUnwrap(core.search("=", limit: 50).first)
+        XCTAssertEqual(
+            core.search("=", limit: 50),
+            [
+                SearchResult(
+                    name: "No calculations yet", locator: "=", kind: .answer, tier: nil,
+                    copied: "", note: "Press Return on an answer to keep it here")
+            ])
+        XCTAssertFalse(notice.isChoosable)
     }
 }

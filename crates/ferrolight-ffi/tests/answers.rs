@@ -475,6 +475,29 @@ fn recalled(query: &str, answer: &str) -> Shown {
     }
 }
 
+/// What the Query `=` shows while no calculation is kept: one answer Result
+/// with nothing to copy, saying how the history fills up.
+fn empty_history() -> Shown {
+    Shown {
+        note: "Press Return on an answer to keep it here".to_string(),
+        ..self::answer("No calculations yet", "=", "", "")
+    }
+}
+
+#[test]
+fn the_query_made_of_an_equals_sign_says_how_the_history_fills_up_while_it_is_empty() {
+    let data = TempFolder::new("recall-empty");
+    let core = ferrolight_core_new();
+    assert_eq!(search(core, "="), [empty_history()]);
+    assert!(set_data_directory(core, data.text()));
+
+    assert_eq!(search(core, " = "), [empty_history()]);
+
+    assert!(record(core, "1 + 1", "2"));
+    assert_eq!(search(core, "="), [recalled("1 + 1", "2")]);
+    free(core);
+}
+
 #[test]
 fn a_recorded_calculation_is_recalled_by_the_query_made_of_an_equals_sign() {
     let data = TempFolder::new("recall");
@@ -555,7 +578,7 @@ fn recalling_finds_no_items_even_with_an_equals_sign_in_their_names() {
     let core = ferrolight_core_new();
     replace_apps(core, &[("x = y", "/Applications/Equals.app")]);
     assert!(set_data_directory(core, data.text()));
-    assert_eq!(search(core, "="), []);
+    assert_eq!(search(core, "="), [empty_history()]);
 
     assert!(record(core, "1 + 1", "2"));
 
@@ -579,7 +602,7 @@ fn a_calculation_is_not_recorded_without_a_data_directory_or_with_a_blank_query_
     assert!(!record(core, &"1".repeat(5000), "2"));
     assert!(!record(ptr::null_mut(), "1 + 1", "2"));
 
-    assert_eq!(search(core, "="), []);
+    assert_eq!(search(core, "="), [empty_history()]);
     free(core);
 }
 
@@ -598,11 +621,11 @@ fn clearing_the_history_forgets_every_calculation_for_this_core_and_the_next() {
 
     assert!(clear_calculations(core));
 
-    assert_eq!(search(core, "="), []);
+    assert_eq!(search(core, "="), [empty_history()]);
     free(core);
     let next = ferrolight_core_new();
     assert!(set_data_directory(next, data.text()));
-    assert_eq!(search(next, "="), []);
+    assert_eq!(search(next, "="), [empty_history()]);
     // Recording starts again from nothing.
     assert!(record(next, "3 + 3", "6"));
     assert_eq!(search(next, "="), [recalled("3 + 3", "6")]);

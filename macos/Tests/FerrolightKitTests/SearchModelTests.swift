@@ -393,6 +393,65 @@ extension SearchModelTests {
         XCTAssertEqual(model.selectedResult?.kind, .answer)
     }
 
+    /// The one Result `=` shows while no calculation is kept.
+    private let noCalculations = SearchResult(
+        name: "No calculations yet", locator: "=", kind: .answer, tier: nil, copied: "",
+        note: "Press Return on an answer to keep it here")
+
+    func testWithNoCalculationKeptEqualsShowsOneRowSayingHowToKeepOne() throws {
+        let data = try TempFolder("model-recall-empty")
+        let (core, model) = try makeCoreAndModel(apps: [])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+
+        model.query = "="
+
+        XCTAssertEqual(model.results, [noCalculations])
+        XCTAssertFalse(model.results[0].isChoosable)
+    }
+
+    func testReturnAndAClickOnTheRowSayingHowToKeepACalculationDoNothing() throws {
+        let data = try TempFolder("model-recall-empty-choose")
+        let (core, model) = try makeCoreAndModel(apps: [])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        model.query = "="
+
+        model.openSelection()
+        model.activate(at: 0)
+
+        XCTAssertEqual(copied, [])
+        XCTAssertEqual(opened, [])
+        XCTAssertEqual(dismissals, 0)
+        XCTAssertEqual(core.search("=", limit: SearchModel.resultLimit), [noCalculations])
+    }
+
+    func testClickingAnInstantAnswerKeepsItsCalculationForEquals() throws {
+        let data = try TempFolder("model-recall-click-answer")
+        let (core, model) = try makeCoreAndModel(apps: [])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        model.query = "120 + 15%"
+
+        model.activate(at: 0)
+
+        XCTAssertEqual(copied, ["138"])
+        model.query = "="
+        XCTAssertEqual(model.results.map(\.lead), ["120 + 15% ="])
+    }
+
+    func testShowingTheCalculationHistoryTypesEqualsSoItIsListedAtOnce() throws {
+        let data = try TempFolder("model-show-history")
+        let (core, model) = try makeCoreAndModel(apps: ["Safari"])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        model.query = "120 + 15%"
+        model.openSelection()
+        model.query = "saf"
+
+        model.showCalculationHistory()
+
+        XCTAssertEqual(model.query, "=")
+        XCTAssertEqual(model.results.map(\.lead), ["120 + 15% ="])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
     func testACurrencyConversionIsAnsweredWithTheRatesHandedToTheCore() throws {
         let data = try TempFolder("model-rates")
         let (core, model) = try makeCoreAndModel(apps: [])

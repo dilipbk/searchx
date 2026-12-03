@@ -145,6 +145,13 @@ public final class AppController: NSObject, NSMenuDelegate {
         panel.show()
     }
 
+    /// Shows the panel with `=` in the search field, so the Calculation History
+    /// is listed at once.
+    @objc public func showCalculationHistory() {
+        model.showCalculationHistory()
+        panel.show()
+    }
+
     @objc private func quit() {
         NSApp.terminate(nil)
     }
@@ -318,6 +325,13 @@ public final class AppController: NSObject, NSMenuDelegate {
             title: "Show Ferrolight", action: #selector(AppController.showPanel), keyEquivalent: "")
         show.target = self
         menu.addItem(show)
+        let history = NSMenuItem(
+            title: "Show calculation history",
+            action: #selector(AppController.showCalculationHistory), keyEquivalent: "")
+        history.target = self
+        history.toolTip =
+            "The calculations whose answers you copied with Return, newest first. Typing = in Ferrolight shows them too."
+        menu.addItem(history)
         menu.addItem(.separator())
         let hotKeyLine = NSMenuItem(
             title: hotKeyStatus?.menuTitle ?? "Hotkey: \(HotKey.optionSpace)", action: nil,

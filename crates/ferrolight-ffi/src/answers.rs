@@ -14,6 +14,11 @@ use crate::history::{Calculation, History};
 /// The Query that recalls past calculations instead of searching.
 const RECALL: &str = "=";
 
+/// What the Query `=` shows while no calculation is kept: a notice, an answer
+/// Result with nothing to copy, saying how the history fills up.
+const NO_CALCULATIONS: &str = "No calculations yet";
+const HOW_CALCULATIONS_ARE_KEPT: &str = "Press Return on an answer to keep it here";
+
 /// The longest Query or answer a calculation is recorded with, in bytes.
 const MAX_RECORDED: usize = 4096;
 
@@ -152,14 +157,21 @@ impl Answers {
     }
 
     /// The past calculations as answer Results, newest first: each shows its
-    /// answer, led by "Query =", and copies the answer.
+    /// answer, led by "Query =", and copies the answer. With none kept, one
+    /// notice instead, with nothing to copy, saying how the history fills up.
     fn recalled(&self) -> Vec<AnswerRow> {
         let history = lock(&self.history);
-        let Some(history) = history.as_ref() else {
-            return Vec::new();
-        };
-        history
-            .calculations()
+        let calculations = history.as_ref().map_or(&[][..], History::calculations);
+        if calculations.is_empty() {
+            return vec![AnswerRow {
+                shown: NO_CALCULATIONS.to_string(),
+                copied: String::new(),
+                note: HOW_CALCULATIONS_ARE_KEPT.to_string(),
+                query: RECALL.to_string(),
+                lead: String::new(),
+            }];
+        }
+        calculations
             .iter()
             .map(|calculation| AnswerRow {
                 shown: calculation.answer.clone(),

@@ -81,9 +81,11 @@ public final class SearchModel: ObservableObject {
 
     /// Enter: opens the selected app, file or folder, or copies the selected
     /// answer's text and has the core record the calculation, so `=` recalls it;
-    /// then asks to be dismissed. Does nothing when nothing is selected.
+    /// then asks to be dismissed. Does nothing when nothing is selected, nor for
+    /// a notice that cannot be chosen, such as the one `=` shows while no
+    /// calculation is kept.
     public func openSelection() {
-        guard let result = selectedResult else { return }
+        guard let result = selectedResult, result.isChoosable else { return }
         if result.kind == .answer {
             copy(result.copied)
             core.recordCalculation(query: result.locator, answer: result.copied)
@@ -105,6 +107,16 @@ public final class SearchModel: ObservableObject {
     /// Esc: asks to be dismissed without opening anything.
     public func cancel() {
         onDismiss()
+    }
+
+    /// The Query for which the core lists the Calculation History.
+    public static let calculationHistoryQuery = "="
+
+    /// Shows the Calculation History, as the menu-bar item does: types `=`, so
+    /// the core lists the calculations at once, newest first and the first
+    /// selected, or says how they are kept while there are none.
+    public func showCalculationHistory() {
+        query = Self.calculationHistoryQuery
     }
 
     private func search() {

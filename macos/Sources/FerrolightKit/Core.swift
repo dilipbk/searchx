@@ -152,6 +152,13 @@ public struct SearchResult: Sendable, Hashable {
     /// nil for everything else.
     public let lead: String?
 
+    /// Whether Return or a click does anything with this Result. An answer with
+    /// nothing to copy is a notice, such as "No calculations yet", which `=`
+    /// shows while the Calculation History is empty: it cannot be chosen.
+    public var isChoosable: Bool {
+        kind != .answer || !copied.isEmpty
+    }
+
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
         note: String? = nil, lead: String? = nil

@@ -130,11 +130,12 @@ public struct SearchView: View {
 
     /// The first Result when it is drawn in the field after the Query instead
     /// of as a row: an Instant Answer that fits. Nil when the first Result is
-    /// anything else, a recalled calculation (one of the list `=` shows), or an
-    /// answer whose note warns that an exchange rate is old.
+    /// anything else, a recalled calculation (one of the list `=` shows), a
+    /// notice that cannot be chosen (what `=` shows while no calculation is
+    /// kept), or an answer whose note warns that an exchange rate is old.
     static func inlineAnswer(in results: [SearchResult], query: String) -> SearchResult? {
         guard let first = results.first, first.kind == .answer, first.lead == nil,
-            first.note?.contains(oldRateWarning) != true,
+            first.isChoosable, first.note?.contains(oldRateWarning) != true,
             answerFits(query: query, answer: first.name, font: fieldFont, width: fieldWidth)
         else { return nil }
         return first
@@ -221,11 +222,12 @@ public struct SearchView: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.offset) { index, result in
+                        // A notice that cannot be chosen is never drawn as chosen.
                         ResultRowView(
                             result: result,
                             subtitle: Self.subtitle(for: result, home: home),
                             icons: icons,
-                            isSelected: index == model.selectedIndex
+                            isSelected: index == model.selectedIndex && result.isChoosable
                         )
                         .id(index)
                     }
@@ -318,8 +320,13 @@ private struct ResultRowView: View {
     /// The row's first line. A live answer is what the person came for: large
     /// and bold. A recalled calculation is one of a list, at the size of any
     /// other row: its lead (the Query and an equals sign) quiet, its answer bold.
+    /// A notice that cannot be chosen is plain text at that size.
     private var title: Text {
         let strong = isSelected ? Color.white : Color.primary
+        if !result.isChoosable {
+            return Text(result.name).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(strong)
+        }
         if let lead = result.lead {
             let quiet = isSelected ? Color.white.opacity(0.85) : Color.secondary
             return Text(lead + " ").font(.system(size: 15)).foregroundStyle(quiet)

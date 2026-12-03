@@ -44,6 +44,12 @@ extern "C" {
  * ferrolight_core_search). Its name is the text to show, its `copied` text is
  * what Return copies, its note is shown beside it, and its locator is the Query
  * it answers, which is what ferrolight_core_record_calculation is given back.
+ *
+ * An answer whose `copied` text is empty is a notice, with nothing to copy,
+ * such as the one the Query `=` shows while the calculation history is empty:
+ * it is shown like any answer row, with its note under its name, but cannot be
+ * chosen. Return and a click on it do nothing, and it is never drawn in the
+ * search field.
  */
 #define FERROLIGHT_KIND_APP 0u
 #define FERROLIGHT_KIND_FILE 1u
@@ -314,8 +320,11 @@ bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *
  * recalls it: ferrolight_core_search then returns the history, newest first, as
  * Results of Kind FERROLIGHT_KIND_ANSWER whose name is the answer, led by
  * "Query =" in their lead, copying the answer, with the Query as the locator;
- * it finds no Items. It is kept in the data directory, in a plain file holding
- * only the Queries and answers.
+ * it finds no Items. While no calculation is kept (or no data directory is
+ * set), `=` returns one notice instead (see FERROLIGHT_KIND_ANSWER): its name
+ * "No calculations yet", its note "Press Return on an answer to keep it here",
+ * nothing to copy, and `=` as its locator. The history is kept in the data
+ * directory, in a plain file holding only the Queries and answers.
  */
 
 /*
