@@ -1,5 +1,6 @@
 //! Instant Answers joined to search: the answer a Query has, put before the
-//! Items the core finds for it, and the exchange rates it converts with.
+//! Items the core finds for it, the exchange rates it converts with, and the
+//! calculations recalled by the Query `=`.
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, RwLock};
@@ -7,6 +8,20 @@ use std::time::SystemTime;
 
 use ferrolight_answers::{answer, Context, ExchangeRateCache, ExchangeRates};
 use jiff::{Timestamp, ZonedDateTime};
+
+use crate::history::{Calculation, History};
+
+/// The Query that recalls past calculations instead of searching.
+const RECALL: &str = "=";
+
+/// The longest Query or answer a calculation is recorded with, in bytes.
+const MAX_RECORDED: usize = 4096;
+
+/// Whether `query` recalls past calculations: `=` alone, spaces around it
+/// ignored. Such a Query finds no Items.
+pub(crate) fn recalls(query: &str) -> bool {
+    query.trim() == RECALL
+}
 
 /// The system clock's time, unless it is set outside what can be written as a date.
 fn now() -> Option<Timestamp> {
@@ -41,6 +56,8 @@ pub(crate) struct Answers {
     cache: Mutex<Option<ExchangeRateCache>>,
     /// The rates searches convert with: the cache's, copied.
     rates: RwLock<Option<ExchangeRates>>,
+    /// The calculation history, once a data directory to keep it in is set.
+    history: Mutex<Option<History>>,
 }
 
 impl Answers {
@@ -59,12 +76,68 @@ impl Answers {
             .clone()
     }
 
-    /// Keeps the exchange rates in `directory` from now on, loading those saved there.
+    /// Keeps the exchange rates and the calculation history in `directory` from
+    /// now on, loading those saved there.
     pub fn set_data_directory(&self, directory: &Path) {
         let mut cache = lock(&self.cache);
         let opened = ExchangeRateCache::open(directory);
         self.set_rates(opened.rates().cloned());
         *cache = Some(opened);
+        // Read under the lock, so no calculation is being recorded meanwhile.
+        let mut history = lock(&self.history);
+        *history = Some(History::open(directory));
+    }
+
+    /// Records that `answer` was copied for the calculation `query`, newest
+    /// first. False, changing nothing, without a data directory, for a blank or
+    /// overlong Query or answer, or if the history could not be saved.
+    pub fn record(&self, query: &str, answer: &str) -> bool {
+        let query = query.trim();
+        if query.is_empty()
+            || answer.trim().is_empty()
+            || query.len() > MAX_RECORDED
+            || answer.len() > MAX_RECORDED
+        {
+            return false;
+        }
+        let mut history = lock(&self.history);
+        let Some(history) = history.as_mut() else {
+            return false;
+        };
+        history
+            .record(Calculation {
+                query: query.to_string(),
+                answer: answer.to_string(),
+            })
+            .is_ok()
+    }
+
+    /// Forgets every recorded calculation. True once forgotten, in memory and on
+    /// disk, or when there is no data directory and so nothing to forget.
+    pub fn clear(&self) -> bool {
+        match lock(&self.history).as_mut() {
+            Some(history) => history.clear().is_ok(),
+            None => true,
+        }
+    }
+
+    /// The past calculations as answer Results, newest first: each shown as
+    /// "Query = answer", copying the answer.
+    fn recalled(&self) -> Vec<AnswerRow> {
+        let history = lock(&self.history);
+        let Some(history) = history.as_ref() else {
+            return Vec::new();
+        };
+        history
+            .calculations()
+            .iter()
+            .map(|calculation| AnswerRow {
+                shown: format!("{} = {}", calculation.query, calculation.answer),
+                copied: calculation.answer.clone(),
+                note: String::new(),
+                query: calculation.query.clone(),
+            })
+            .collect()
     }
 
     /// Whether the app should download the exchange rates now; never without a
@@ -97,9 +170,12 @@ impl Answers {
         true
     }
 
-    /// The answer Results that come first for `query`: its Instant Answer, if it
-    /// has one.
+    /// The answer Results that come first for `query`: the past calculations
+    /// if it [`recalls`] them, or else its Instant Answer, if it has one.
     pub fn rows(&self, query: &str) -> Vec<AnswerRow> {
+        if recalls(query) {
+            return self.recalled();
+        }
         let query = query.trim();
         // A clock outside what can be written as a date gives no "now", and so
         // no answer; the Items are still found.

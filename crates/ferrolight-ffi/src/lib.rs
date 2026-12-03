@@ -15,6 +15,7 @@
 //! run on one Core from many threads at once.
 
 mod answers;
+mod history;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
@@ -420,19 +421,20 @@ pub unsafe extern "C" fn ferrolight_core_search(
             .take(limit)
             .map(Row::from)
             .collect();
-        rows.extend(
-            core.core
-                .search(&query, limit - rows.len())
-                .into_iter()
-                .map(|result| Row {
-                    kind: kind_code(result.kind),
-                    tier: tier_code(result.tier),
-                    name: result.name,
-                    locator: result.locator,
-                    copied: String::new(),
-                    note: String::new(),
-                }),
-        );
+        // A Query that recalls past calculations finds no Items.
+        let items = if answers::recalls(&query) {
+            Vec::new()
+        } else {
+            core.core.search(&query, limit - rows.len())
+        };
+        rows.extend(items.into_iter().map(|result| Row {
+            kind: kind_code(result.kind),
+            tier: tier_code(result.tier),
+            name: result.name,
+            locator: result.locator,
+            copied: String::new(),
+            note: String::new(),
+        }));
         Box::into_raw(Box::new(FerrolightResults { rows }))
     })
 }
@@ -607,5 +609,55 @@ pub unsafe extern "C" fn ferrolight_core_accept_exchange_rates(
         // that is not being freed; its answers synchronise every other call.
         let core = unsafe { &*core };
         core.answers.accept_exchange_rates(response)
+    })
+}
+
+/// Records that the answer of `answer_len` bytes at `answer` was copied for the
+/// calculation of `query_len` bytes at `query`. True once recorded and saved.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `query` and `answer`
+/// are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_record_calculation(
+    core: *mut FerrolightCore,
+    query: *const u8,
+    query_len: usize,
+    answer: *const u8,
+    answer_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `query` is null or valid for
+        // reads of `query_len` bytes.
+        let query = unsafe { text(query, query_len) };
+        // SAFETY: as for `query`.
+        let answer = unsafe { text(answer, answer_len) };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its answers synchronise every other call.
+        let core = unsafe { &*core };
+        core.answers.record(&query, &answer)
+    })
+}
+
+/// Forgets every recorded calculation. True once forgotten; false if `core` is
+/// null or the history could not be written.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clear_calculations(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its answers synchronise every other call.
+        let core = unsafe { &*core };
+        core.answers.clear()
     })
 }

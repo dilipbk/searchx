@@ -282,6 +282,35 @@ bool ferrolight_core_exchange_rates_due(const FerrolightCore *core);
  */
 bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *response, size_t response_len);
 
+/*
+ * The calculation history: each calculation whose answer the person copied,
+ * newest first, at most 100. A Query of `=` alone (spaces around it ignored)
+ * recalls it: ferrolight_core_search then returns the history, newest first, as
+ * Results of Kind FERROLIGHT_KIND_ANSWER shown as "Query = answer", copying the
+ * answer, with the Query as the locator; it finds no Items. It is kept in the
+ * data directory, in a plain file holding only the Queries and answers.
+ */
+
+/*
+ * Records that the answer of `answer_len` bytes at `answer` was copied for the
+ * calculation of `query_len` bytes at `query`: call it when the person chooses
+ * an answer Result, with its locator and its copied text. It becomes the newest;
+ * the same Query with the same answer recorded before moves to the top instead
+ * of being kept twice, and the oldest past 100 is forgotten. The Query is kept
+ * without the spaces around it. Returns true once recorded and saved; false,
+ * changing nothing, if `core` is null, no data directory is set, the Query or
+ * the answer is blank or longer than 4096 bytes, or the history could not be
+ * saved. Writes a small file without waiting for the disk.
+ */
+bool ferrolight_core_record_calculation(FerrolightCore *core, const uint8_t *query, size_t query_len, const uint8_t *answer, size_t answer_len);
+
+/*
+ * Forgets every recorded calculation, in memory and in the data directory.
+ * Returns true once forgotten, also when there was nothing to forget; false if
+ * `core` is null or the history could not be written.
+ */
+bool ferrolight_core_clear_calculations(FerrolightCore *core);
+
 #ifdef __cplusplus
 }
 #endif

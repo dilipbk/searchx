@@ -759,6 +759,8 @@ fn header_declares_every_exported_function_and_code() {
         "const uint8_t *ferrolight_exchange_rates_url(size_t *len);",
         "bool ferrolight_core_exchange_rates_due(const FerrolightCore *core);",
         "bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *response, size_t response_len);",
+        "bool ferrolight_core_record_calculation(FerrolightCore *core, const uint8_t *query, size_t query_len, const uint8_t *answer, size_t answer_len);",
+        "bool ferrolight_core_clear_calculations(FerrolightCore *core);",
         // The fields in the order and of the sizes Rust lays them out in.
         "    uint64_t files;\n    uint64_t folders;\n    uint64_t unreadable_folders;\n    uint64_t non_unicode_names;\n    uint32_t state;\n    bool loaded_saved_index;\n} FerrolightIndexStatus;",
         "#define FERROLIGHT_INDEX_STATE_IDLE 0u",
@@ -805,7 +807,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 15, "every exported function was checked");
+    assert_eq!(exported, 17, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

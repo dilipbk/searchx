@@ -4,14 +4,15 @@
 
 mod support;
 
-use std::ptr;
+use std::{ptr, thread};
 
 use ferrolight_ffi::{
-    ferrolight_core_accept_exchange_rates, ferrolight_core_exchange_rates_due,
-    ferrolight_core_free, ferrolight_core_index_folder, ferrolight_core_new,
-    ferrolight_core_replace_items, ferrolight_core_search, ferrolight_core_set_data_directory,
-    ferrolight_exchange_rates_url, ferrolight_results_count, ferrolight_results_free,
-    ferrolight_results_get, FerrolightCore, FerrolightItem, FerrolightResult,
+    ferrolight_core_accept_exchange_rates, ferrolight_core_clear_calculations,
+    ferrolight_core_exchange_rates_due, ferrolight_core_free, ferrolight_core_index_folder,
+    ferrolight_core_new, ferrolight_core_record_calculation, ferrolight_core_replace_items,
+    ferrolight_core_search, ferrolight_core_set_data_directory, ferrolight_exchange_rates_url,
+    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCore,
+    FerrolightItem, FerrolightResult,
 };
 
 use crate::support::{eventually, TempFolder};
@@ -379,4 +380,225 @@ fn a_null_core_is_refused_by_every_answer_call() {
     assert!(!set_data_directory(ptr::null_mut(), data.text()));
     assert!(!exchange_rates_due(ptr::null()));
     assert!(!accept_exchange_rates(ptr::null_mut(), RATES_RESPONSE));
+}
+
+/// Records that `answer` was copied for the calculation `query`.
+fn record(core: *mut FerrolightCore, query: &str, answer: &str) -> bool {
+    // SAFETY: `query` and `answer` outlive the call.
+    unsafe {
+        ferrolight_core_record_calculation(
+            core,
+            query.as_ptr(),
+            query.len(),
+            answer.as_ptr(),
+            answer.len(),
+        )
+    }
+}
+
+/// A recalled calculation as it should cross the boundary.
+fn recalled(query: &str, answer: &str) -> Shown {
+    self::answer(&format!("{query} = {answer}"), query, answer, "")
+}
+
+#[test]
+fn a_recorded_calculation_is_recalled_by_the_query_made_of_an_equals_sign() {
+    let data = TempFolder::new("recall");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+
+    assert!(record(core, "120 + 15%", "138"));
+
+    assert_eq!(search(core, "="), [recalled("120 + 15%", "138")]);
+    free(core);
+}
+
+#[test]
+fn calculations_are_recalled_newest_first_and_one_copied_again_moves_to_the_top() {
+    let data = TempFolder::new("recall-order");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+
+    assert!(record(core, "120 + 15%", "138"));
+    assert!(record(core, "15% of 80", "12"));
+    assert!(record(core, "100 usd to eur", "92.11 EUR"));
+    assert!(record(core, "120 + 15%", "138"));
+    // The same Query with another answer is another calculation.
+    assert!(record(core, "100 usd to eur", "91.50 EUR"));
+
+    assert_eq!(
+        search(core, "="),
+        [
+            recalled("100 usd to eur", "91.50 EUR"),
+            recalled("120 + 15%", "138"),
+            recalled("100 usd to eur", "92.11 EUR"),
+            recalled("15% of 80", "12"),
+        ]
+    );
+    free(core);
+}
+
+#[test]
+fn at_most_a_hundred_calculations_are_kept_and_the_oldest_are_forgotten() {
+    let data = TempFolder::new("recall-limit");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+
+    for n in 1..=105 {
+        assert!(record(core, &format!("{n} + 1"), &(n + 1).to_string()));
+    }
+
+    let kept = search_limited(core, "=", 500);
+    assert_eq!(kept.len(), 100);
+    assert_eq!(kept[0], recalled("105 + 1", "106"));
+    assert_eq!(kept[99], recalled("6 + 1", "7"));
+    free(core);
+}
+
+#[test]
+fn the_history_is_kept_in_the_data_directory_for_the_next_core() {
+    let data = TempFolder::new("recall-kept");
+    let first = ferrolight_core_new();
+    assert!(set_data_directory(first, data.text()));
+    assert!(record(first, "  2^10 ", "1024"));
+    // Tabs, line breaks and backslashes survive the file.
+    assert!(record(first, "a\tb\\c", "x\ny\rz"));
+    free(first);
+
+    let next = ferrolight_core_new();
+    assert!(set_data_directory(next, data.text()));
+
+    assert_eq!(
+        search(next, "="),
+        [recalled("a\tb\\c", "x\ny\rz"), recalled("2^10", "1024")]
+    );
+    free(next);
+}
+
+#[test]
+fn recalling_finds_no_items_even_with_an_equals_sign_in_their_names() {
+    let data = TempFolder::new("recall-only");
+    let core = ferrolight_core_new();
+    replace_apps(core, &[("x = y", "/Applications/Equals.app")]);
+    assert!(set_data_directory(core, data.text()));
+    assert_eq!(search(core, "="), []);
+
+    assert!(record(core, "1 + 1", "2"));
+
+    assert_eq!(search(core, " = "), [recalled("1 + 1", "2")]);
+    assert_eq!(
+        search(core, "x =").first().map(|shown| shown.kind),
+        Some(KIND_APP)
+    );
+    free(core);
+}
+
+#[test]
+fn a_calculation_is_not_recorded_without_a_data_directory_or_with_a_blank_query_or_answer() {
+    let data = TempFolder::new("recall-refused");
+    let core = ferrolight_core_new();
+    assert!(!record(core, "1 + 1", "2"));
+    assert!(set_data_directory(core, data.text()));
+
+    assert!(!record(core, "  ", "2"));
+    assert!(!record(core, "1 + 1", ""));
+    assert!(!record(core, &"1".repeat(5000), "2"));
+    assert!(!record(ptr::null_mut(), "1 + 1", "2"));
+
+    assert_eq!(search(core, "="), []);
+    free(core);
+}
+
+fn clear_calculations(core: *mut FerrolightCore) -> bool {
+    // SAFETY: the core is alive, or null, which is allowed.
+    unsafe { ferrolight_core_clear_calculations(core) }
+}
+
+#[test]
+fn clearing_the_history_forgets_every_calculation_for_this_core_and_the_next() {
+    let data = TempFolder::new("recall-cleared");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+    assert!(record(core, "1 + 1", "2"));
+    assert!(record(core, "2 + 2", "4"));
+
+    assert!(clear_calculations(core));
+
+    assert_eq!(search(core, "="), []);
+    free(core);
+    let next = ferrolight_core_new();
+    assert!(set_data_directory(next, data.text()));
+    assert_eq!(search(next, "="), []);
+    // Recording starts again from nothing.
+    assert!(record(next, "3 + 3", "6"));
+    assert_eq!(search(next, "="), [recalled("3 + 3", "6")]);
+    free(next);
+}
+
+#[test]
+fn clearing_succeeds_with_nothing_to_clear_and_is_refused_for_a_null_core() {
+    let core = ferrolight_core_new();
+
+    assert!(clear_calculations(core));
+    assert!(!clear_calculations(ptr::null_mut()));
+
+    free(core);
+}
+
+/// A core shared between threads, as the header allows for every call but freeing.
+struct SharedCore(*mut FerrolightCore);
+
+// SAFETY: the boundary lets every call but ferrolight_core_free run on one core
+// from any threads at the same time, and the test frees it only after they end.
+unsafe impl Sync for SharedCore {}
+
+impl SharedCore {
+    fn get(&self) -> *mut FerrolightCore {
+        self.0
+    }
+}
+
+#[test]
+fn every_answer_call_may_run_on_one_core_at_the_same_time_as_searches() {
+    let data = TempFolder::new("answers-together");
+    let core = SharedCore(ferrolight_core_new());
+    assert!(set_data_directory(core.get(), data.text()));
+
+    thread::scope(|threads| {
+        threads.spawn(|| {
+            for _ in 0..20 {
+                assert!(accept_exchange_rates(core.get(), RATES_RESPONSE));
+                exchange_rates_due(core.get());
+            }
+        });
+        threads.spawn(|| {
+            for n in 0..50 {
+                assert!(record(
+                    core.get(),
+                    &format!("{n} * 2"),
+                    &(n * 2).to_string()
+                ));
+                if n % 10 == 9 {
+                    assert!(clear_calculations(core.get()));
+                }
+            }
+        });
+        threads.spawn(|| {
+            for _ in 0..10 {
+                assert!(set_data_directory(core.get(), data.text()));
+            }
+        });
+        for _ in 0..3 {
+            threads.spawn(|| {
+                for _ in 0..50 {
+                    assert_eq!(search(core.get(), "120 + 15%")[0].name, "138");
+                    assert!(search(core.get(), "=").len() <= 50);
+                    search(core.get(), "100 usd to eur");
+                }
+            });
+        }
+    });
+
+    assert_eq!(search(core.get(), "100 usd to eur")[0].name, "92.11 EUR");
+    free(core.get());
 }
