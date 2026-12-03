@@ -40,13 +40,16 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 ]
 
 /// What a screen state searches: the sample apps alone, with no calculation
-/// recorded; the sample apps and files, with the saved exchange rates and a few
-/// recorded calculations; or the sample apps with exchange rates of which one
-/// is old.
+/// recorded and no clipboard history open; the sample apps and files, with the
+/// saved exchange rates and a few recorded calculations; the sample apps with
+/// exchange rates of which one is old; the sample apps with a clipboard
+/// history holding a copy of each kind, one pinned; or with an empty one.
 enum Sample {
     case apps
     case files
     case oldRates
+    case clipboard
+    case emptyClipboard
 }
 
 /// Each screen state, named for its file: a Query typed, the arrow presses after
@@ -79,7 +82,108 @@ let states: [SnapshotState] = [
     // The calculation history, and what "=" says while it is empty.
     ("answer-recall", "=", 0, .files),
     ("answer-recall-empty", "=", 0, .apps),
+    // The clipboard history through its Scope: an entry of each kind, the
+    // pinned one first, as "Show clipboard history" types it; the image
+    // selected; filtered by a word after the Scope's first letter; and what it
+    // says while it is off and while it is empty.
+    ("clipboard", "/clipboard ", 0, .clipboard),
+    ("clipboard-image-selected", "/clipboard ", 2, .clipboard),
+    ("clipboard-filtered", "/c invoice", 0, .clipboard),
+    ("clipboard-off", "/clipboard ", 0, .apps),
+    ("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
 ]
+
+/// The key the sample clipboard histories are opened with.
+let sampleClipboardKey = Data(repeating: 7, count: 32)
+
+/// A made-up photo of 1200 by 800 pixels, a sunset over hills, as copied from
+/// Preview; its thumbnail is drawn from these bytes like any copied image's.
+func sampleImage() throws -> Data {
+    let width = 1200
+    let height = 800
+    guard
+        let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0),
+        let context = NSGraphicsContext(bitmapImageRep: bitmap)
+    else { throw SnapshotError.render("could not draw the sample image") }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    NSGradient(
+        starting: NSColor(srgbRed: 0.99, green: 0.66, blue: 0.30, alpha: 1),
+        ending: NSColor(srgbRed: 0.80, green: 0.25, blue: 0.47, alpha: 1)
+    )?.draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: 90)
+    NSColor(srgbRed: 1, green: 0.94, blue: 0.62, alpha: 1).setFill()
+    NSBezierPath(ovalIn: NSRect(x: 720, y: 380, width: 260, height: 260)).fill()
+    NSColor(srgbRed: 0.24, green: 0.20, blue: 0.42, alpha: 1).setFill()
+    let hills = NSBezierPath()
+    hills.move(to: .zero)
+    hills.line(to: NSPoint(x: 0, y: 330))
+    hills.curve(
+        to: NSPoint(x: 1200, y: 280), controlPoint1: NSPoint(x: 420, y: 560),
+        controlPoint2: NSPoint(x: 780, y: 60))
+    hills.line(to: NSPoint(x: 1200, y: 0))
+    hills.close()
+    hills.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    guard let png = bitmap.representation(using: .png, properties: [:]) else {
+        throw SnapshotError.render("could not encode the sample image")
+    }
+    return png
+}
+
+/// A core holding the sample apps, with a clipboard history opened in `data`.
+@MainActor
+func emptyClipboardCore(data: String) throws -> Core {
+    let core = try appsCore()
+    guard core.openClipboard(directory: data, key: sampleClipboardKey) == .opened else {
+        throw SnapshotError.render("the clipboard history did not open in \(data)")
+    }
+    return core
+}
+
+/// A core holding the sample apps, with a clipboard history in `data` holding a
+/// copy of each kind, copied minutes to a day before now, the invoice pinned.
+@MainActor
+func clipboardCore(data: String) throws -> Core {
+    let core = try emptyClipboardCore(data: data)
+    let now = Date()
+    func record(_ content: ClipboardContent, from app: String, _ identifier: String,
+        minutesAgo: Double) throws -> Int64
+    {
+        let recorded = core.recordClipboard(
+            Copied(
+                content: content,
+                sourceApp: ClipboardSourceApp(identifier: identifier, name: app),
+                copiedAt: now.addingTimeInterval(-minutesAgo * 60)))
+        guard case .added(let id) = recorded else {
+            throw SnapshotError.render("the sample \(content.kind) was not kept: \(recorded)")
+        }
+        return id
+    }
+    _ = try record(
+        .text("ssh deploy@build-server.local"), from: "Terminal", "com.apple.Terminal",
+        minutesAgo: 26 * 60)
+    let invoice = try record(
+        .text("Invoice 2291 for March: 1,240.00 EUR due 15 April"), from: "Mail",
+        "com.apple.mail", minutesAgo: 3 * 60)
+    _ = try record(
+        .richText(
+            plain: "Quarterly review: revenue up 12%, two designers hired, launch moved to May",
+            html: Data("<p><b>Quarterly review:</b> revenue up 12%</p>".utf8), rtf: nil),
+        from: "Pages", "com.apple.iWork.Pages", minutesAgo: 40)
+    _ = try record(
+        .image(try sampleImage(), format: .png, width: 1200, height: 800), from: "Preview",
+        "com.apple.Preview", minutesAgo: 12)
+    _ = try record(
+        .files(["/Users/ana/Documents/Invoice 2304.pdf", "/Users/ana/Documents/Receipts"]),
+        from: "Finder", "com.apple.finder", minutesAgo: 2)
+    guard core.pinClipboardEntry(invoice, pinned: true) else {
+        throw SnapshotError.render("the sample invoice could not be pinned")
+    }
+    return core
+}
 
 /// A response from the exchange-rate source with the Nepalese rupee's rate
 /// dated more than a week before the US dollar's, so converting between them
@@ -193,12 +297,16 @@ struct SampleCores {
     let apps: Core
     let files: Core
     let oldRates: Core
+    let clipboard: Core
+    let emptyClipboard: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
         case .apps: return apps
         case .files: return files
         case .oldRates: return oldRates
+        case .clipboard: return clipboard
+        case .emptyClipboard: return emptyClipboard
         }
     }
 }
@@ -344,9 +452,14 @@ func run() throws {
     let home = scratch.appendingPathComponent("home", isDirectory: true).path
     let data = scratch.appendingPathComponent("data", isDirectory: true).path
     let oldRatesData = scratch.appendingPathComponent("data-old-rates", isDirectory: true).path
+    let clipboardData = scratch.appendingPathComponent("data-clipboard", isDirectory: true).path
+    let emptyClipboardData = scratch.appendingPathComponent(
+        "data-clipboard-empty", isDirectory: true
+    ).path
     let cores = try SampleCores(
         apps: appsCore(), files: filesCore(home: home, data: data),
-        oldRates: oldRatesCore(data: oldRatesData))
+        oldRates: oldRatesCore(data: oldRatesData), clipboard: clipboardCore(data: clipboardData),
+        emptyClipboard: emptyClipboardCore(data: emptyClipboardData))
 
     var failures = 0
     for state in states {
@@ -354,8 +467,11 @@ func run() throws {
             let file = directory.appendingPathComponent(
                 "search-\(state.name)-\(appearance.name).png")
             do {
+                // Placeholder icons, but a copied image's real thumbnail.
+                let icons = IconProvider.placeholder(
+                    clipboardEntries: cores.core(for: state.sample))
                 let view = SearchView(
-                    model: model(for: state, cores: cores), icons: .placeholder, home: home)
+                    model: model(for: state, cores: cores), icons: icons, home: home)
                 let bitmap = try render(view, appearance: appearance.appearance)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")
