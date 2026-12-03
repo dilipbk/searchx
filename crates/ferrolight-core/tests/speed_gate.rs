@@ -7,6 +7,12 @@
 //! picked for a Query), and once more after a third of the files, among them
 //! most of the Items learned about, were removed and replaced.
 //!
+//! Before each timing the Queries are run untimed for a while, so the machine
+//! settles after the index is built or changed and the index is warm, as it is
+//! when a person types. Each Query's median is then taken over rounds that run
+//! every Query once, so a burst of noise from the machine is spread over every
+//! Query's runs instead of landing on one Query's.
+//!
 //! Ignored by plain `cargo test`; CI runs it in release mode with
 //! `cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture`.
 
@@ -23,6 +29,8 @@ const APPS: usize = 200;
 /// The most memory the index may take per file, all in.
 const MEMORY_PER_FILE: usize = 200;
 const RUNS: usize = 15;
+/// How long the Queries are run untimed before they are timed.
+const WARM_UP: Duration = Duration::from_secs(1);
 const LIMIT: usize = 50;
 const BUDGET: Duration = Duration::from_millis(10);
 /// As many Items as are ever learned about, and how many of them are apps.
@@ -270,7 +278,7 @@ fn synthetic_name(generator: &mut Generator) -> String {
     }
 }
 
-fn median(mut durations: Vec<Duration>) -> Duration {
+fn median(durations: &mut [Duration]) -> Duration {
     durations.sort();
     durations[durations.len() / 2]
 }
@@ -440,24 +448,38 @@ fn learn(core: &Core, files: &[PathBuf]) -> (usize, usize) {
     (apps.len(), files.len())
 }
 
+/// Runs every Query in turn, untimed, for at least [`WARM_UP`].
+fn warm_up(core: &Core) {
+    let started = Instant::now();
+    while started.elapsed() < WARM_UP {
+        for (_, query) in QUERIES {
+            core.search(query, LIMIT);
+        }
+    }
+}
+
 /// Times every Query, prints a table, and returns the ones over budget.
 fn time_queries(core: &Core) -> Vec<String> {
+    warm_up(core);
+    let mut durations = vec![Vec::with_capacity(RUNS); QUERIES.len()];
+    let mut found = [0; QUERIES.len()];
+    for _ in 0..RUNS {
+        for (n, (_, query)) in QUERIES.iter().enumerate() {
+            let started = Instant::now();
+            let results = core.search(query, LIMIT);
+            durations[n].push(started.elapsed());
+            found[n] = results.len();
+        }
+    }
     println!(
         "{:<16} {:<18} {:>8} {:>10} {:>10}",
         "Query", "text", "Results", "median", "worst"
     );
     let mut slow = Vec::new();
-    for (label, query) in QUERIES {
-        let mut durations = Vec::with_capacity(RUNS);
-        let mut found = 0;
-        for _ in 0..RUNS {
-            let started = Instant::now();
-            let results = core.search(query, LIMIT);
-            durations.push(started.elapsed());
-            found = results.len();
-        }
-        let worst = *durations.iter().max().unwrap();
-        let median = median(durations);
+    for (n, (label, query)) in QUERIES.into_iter().enumerate() {
+        let worst = *durations[n].iter().max().unwrap();
+        let median = median(&mut durations[n]);
+        let found = found[n];
         println!("{label:<16} {query:<18} {found:>8} {median:>10.2?} {worst:>10.2?}");
         if median >= BUDGET {
             slow.push(format!("{label} ({query:?}): {median:.2?}"));
