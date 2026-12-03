@@ -10,8 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, ptr};
 
 use ferrolight_ffi::{
-    ferrolight_core_close_clipboard, ferrolight_core_erase_clipboard, ferrolight_core_free,
-    ferrolight_core_new, ferrolight_core_open_clipboard, ferrolight_core_record_clipboard,
+    ferrolight_clipboard_entry_free, ferrolight_clipboard_entry_read,
+    ferrolight_core_clipboard_entry, ferrolight_core_close_clipboard,
+    ferrolight_core_erase_clipboard, ferrolight_core_free, ferrolight_core_new,
+    ferrolight_core_open_clipboard, ferrolight_core_record_clipboard,
     ferrolight_core_replace_items, ferrolight_core_search, ferrolight_results_count,
     ferrolight_results_free, ferrolight_results_get, FerrolightCopied, FerrolightCore,
     FerrolightItem, FerrolightResult, FerrolightText,
@@ -23,12 +25,22 @@ const KIND_CLIPBOARD: u32 = 4;
 const TIER_NONE: u32 = u32::MAX;
 const CONTENT_NONE: u32 = 0;
 const CONTENT_TEXT: u32 = 1;
+const CONTENT_RICH_TEXT: u32 = 2;
+const CONTENT_IMAGE: u32 = 3;
+const CONTENT_FILES: u32 = 4;
+const IMAGE_PNG: u32 = 1;
 const OPEN_CLIPBOARD_OPENED: u32 = 0;
 const OPEN_CLIPBOARD_WRONG_KEY: u32 = 1;
 const OPEN_CLIPBOARD_DAMAGED: u32 = 2;
 const OPEN_CLIPBOARD_FAILED: u32 = 3;
 const RECORD_CLIPBOARD_ADDED: u32 = 0;
+const RECORD_CLIPBOARD_MOVED_TO_TOP: u32 = 1;
+const RECORD_CLIPBOARD_CONCEALED: u32 = 2;
+const RECORD_CLIPBOARD_TRANSIENT: u32 = 3;
+const RECORD_CLIPBOARD_EMPTY: u32 = 5;
+const RECORD_CLIPBOARD_TOO_LARGE: u32 = 6;
 const RECORD_CLIPBOARD_OFF: u32 = 8;
+const RECORD_CLIPBOARD_FAILED: u32 = 9;
 
 /// The key the app would keep in the keychain.
 const KEY: [u8; 32] = [7; 32];
@@ -161,7 +173,7 @@ fn open_clipboard(core: *mut FerrolightCore, folder: &Path, key: &[u8]) -> u32 {
 }
 
 /// Something copied, owning every byte the boundary is handed.
-#[derive(Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Copy {
     content_kind: u32,
     text: Vec<u8>,
@@ -180,17 +192,146 @@ struct Copy {
 }
 
 impl Copy {
-    /// Plain text, copied from `app` (its name; its identifier is made up from it).
-    fn text(text: &str, app: &str, copied_at_ms: i64) -> Self {
+    /// Nothing yet, copied from `app` (its name; its identifier is made up from it).
+    fn from_app(app: &str, copied_at_ms: i64) -> Self {
         Copy {
-            content_kind: CONTENT_TEXT,
-            text: text.as_bytes().to_vec(),
             source_app_id: format!("com.example.{}", app.replace(' ', "")).into_bytes(),
             source_app_name: app.as_bytes().to_vec(),
             copied_at_ms,
             ..Copy::default()
         }
     }
+
+    /// Plain text, copied from `app`.
+    fn text(text: &str, app: &str, copied_at_ms: i64) -> Self {
+        Copy {
+            content_kind: CONTENT_TEXT,
+            text: text.as_bytes().to_vec(),
+            ..Copy::from_app(app, copied_at_ms)
+        }
+    }
+
+    /// Rich text with its plain, HTML and RTF forms, copied from `app`.
+    fn rich_text(plain: &str, html: &str, rtf: &str, app: &str, copied_at_ms: i64) -> Self {
+        Copy {
+            content_kind: CONTENT_RICH_TEXT,
+            text: plain.as_bytes().to_vec(),
+            html: html.as_bytes().to_vec(),
+            rtf: rtf.as_bytes().to_vec(),
+            ..Copy::from_app(app, copied_at_ms)
+        }
+    }
+
+    /// A PNG image of `width` by `height` pixels, copied from `app`.
+    fn image(bytes: &[u8], width: u32, height: u32, app: &str, copied_at_ms: i64) -> Self {
+        Copy {
+            content_kind: CONTENT_IMAGE,
+            image: bytes.to_vec(),
+            image_format: IMAGE_PNG,
+            image_width: width,
+            image_height: height,
+            ..Copy::from_app(app, copied_at_ms)
+        }
+    }
+
+    /// Files and folders by their paths, copied from `app`.
+    fn files(paths: &[&str], app: &str, copied_at_ms: i64) -> Self {
+        Copy {
+            content_kind: CONTENT_FILES,
+            paths: paths.iter().map(|path| path.as_bytes().to_vec()).collect(),
+            ..Copy::from_app(app, copied_at_ms)
+        }
+    }
+
+    /// The same, marked as concealed.
+    fn concealed(self) -> Self {
+        Copy {
+            concealed: true,
+            ..self
+        }
+    }
+
+    /// The same, marked as transient.
+    fn transient(self) -> Self {
+        Copy {
+            transient: true,
+            ..self
+        }
+    }
+}
+
+/// Copies `len` bytes at `pointer` out; empty for null.
+fn copied_bytes(pointer: *const u8, len: usize) -> Vec<u8> {
+    if pointer.is_null() || len == 0 {
+        return Vec::new();
+    }
+    // SAFETY: the boundary promises each pointer is valid for its length until
+    // the entry is freed, which it is not yet.
+    unsafe { std::slice::from_raw_parts(pointer, len) }.to_vec()
+}
+
+/// Entry `id` as the boundary gives it back whole, copied out; `None` if it
+/// gives nothing back.
+fn entry_content(core: *const FerrolightCore, id: i64) -> Option<Copy> {
+    // SAFETY: `core` is null or alive.
+    let entry = unsafe { ferrolight_core_clipboard_entry(core, id) };
+    if entry.is_null() {
+        return None;
+    }
+    let mut read = FerrolightCopied {
+        content_kind: u32::MAX,
+        text: ptr::null(),
+        text_len: 0,
+        html: ptr::null(),
+        html_len: 0,
+        rtf: ptr::null(),
+        rtf_len: 0,
+        image: ptr::null(),
+        image_len: 0,
+        image_format: u32::MAX,
+        image_width: u32::MAX,
+        image_height: u32::MAX,
+        paths: ptr::null(),
+        path_count: usize::MAX,
+        source_app_id: ptr::null(),
+        source_app_id_len: 0,
+        source_app_name: ptr::null(),
+        source_app_name_len: 0,
+        copied_at_ms: -7,
+        concealed: true,
+        transient: true,
+    };
+    // SAFETY: `entry` is alive and `read` is a valid place to write one copy.
+    assert!(unsafe { ferrolight_clipboard_entry_read(entry, &mut read) });
+    let paths = if read.path_count == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: the boundary promises `paths` is valid for `path_count` texts
+        // until the entry is freed.
+        unsafe { std::slice::from_raw_parts(read.paths, read.path_count) }
+            .iter()
+            .map(|path| copied_bytes(path.text, path.len))
+            .collect()
+    };
+    let content = Copy {
+        content_kind: read.content_kind,
+        text: copied_bytes(read.text, read.text_len),
+        html: copied_bytes(read.html, read.html_len),
+        rtf: copied_bytes(read.rtf, read.rtf_len),
+        image: copied_bytes(read.image, read.image_len),
+        image_format: read.image_format,
+        image_width: read.image_width,
+        image_height: read.image_height,
+        paths,
+        source_app_id: copied_bytes(read.source_app_id, read.source_app_id_len),
+        source_app_name: copied_bytes(read.source_app_name, read.source_app_name_len),
+        copied_at_ms: read.copied_at_ms,
+        concealed: read.concealed,
+        transient: read.transient,
+    };
+    // SAFETY: freed once, and not used again.
+    unsafe { ferrolight_clipboard_entry_free(entry) };
+    Some(content)
 }
 
 /// Borrows `bytes` as the pointer and length C passes; null for none.
@@ -688,5 +829,255 @@ fn erasing_closes_the_history_and_leaves_other_files_in_the_folder_alone() {
         OPEN_CLIPBOARD_OPENED
     );
     assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    free(core);
+}
+
+/// The start of a PNG file, enough to be kept as one.
+const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR some image bytes";
+
+#[test]
+fn each_kind_of_content_is_listed_and_given_back_whole() {
+    let folder = TempFolder::new("clip-kinds");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    let text = Copy::text("Meet at the north entrance", "Mail", now - 4000);
+    let rich = Copy::rich_text(
+        "Quarterly summary",
+        "<b>Quarterly</b> summary",
+        "{\\rtf1 {\\b Quarterly} summary}",
+        "Pages",
+        now - 3000,
+    );
+    let image = Copy::image(PNG_BYTES, 640, 480, "Preview", now - 2000);
+    let files = Copy::files(
+        &[
+            "/Users/ana/Documents/report.pdf",
+            "/Users/ana/Pictures/Café",
+        ],
+        "Finder",
+        now - 1000,
+    );
+    let ids: Vec<i64> = [&text, &rich, &image, &files]
+        .iter()
+        .map(|copy| added(core, copy))
+        .collect();
+
+    assert_eq!(
+        search(core, "/clipboard"),
+        [
+            entry(
+                "report.pdf, Café",
+                ids[3],
+                CONTENT_FILES,
+                "Finder",
+                now - 1000
+            ),
+            entry(
+                "Image 640 × 480",
+                ids[2],
+                CONTENT_IMAGE,
+                "Preview",
+                now - 2000
+            ),
+            entry(
+                "Quarterly summary",
+                ids[1],
+                CONTENT_RICH_TEXT,
+                "Pages",
+                now - 3000
+            ),
+            entry(
+                "Meet at the north entrance",
+                ids[0],
+                CONTENT_TEXT,
+                "Mail",
+                now - 4000
+            ),
+        ]
+    );
+    for (id, copy) in ids.iter().zip([&text, &rich, &image, &files]) {
+        assert_eq!(entry_content(core, *id).as_ref(), Some(copy));
+    }
+    free(core);
+}
+
+#[test]
+fn an_image_of_unknown_size_and_blank_text_are_named_by_what_they_are() {
+    let folder = TempFolder::new("clip-names-of-kinds");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    added(core, &Copy::image(PNG_BYTES, 0, 0, "Preview", now - 2));
+    added(core, &Copy::text(" \n\t ", "Notes", now - 1));
+
+    assert_eq!(
+        names(core, "/clipboard"),
+        [
+            ("Blank text".to_string(), KIND_CLIPBOARD),
+            ("Image".to_string(), KIND_CLIPBOARD)
+        ]
+    );
+    free(core);
+}
+
+#[test]
+fn copying_the_same_content_again_moves_its_entry_to_the_top_with_the_new_time() {
+    let folder = TempFolder::new("clip-again");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    let first = added(core, &Copy::text("copied twice", "Notes", now - 3000));
+    added(core, &Copy::text("copied once", "Notes", now - 2000));
+
+    let again = record(core, &Copy::text("copied twice", "Safari", now - 1000));
+
+    assert_eq!(again, (RECORD_CLIPBOARD_MOVED_TO_TOP, first));
+    let shown = search(core, "/clipboard");
+    assert_eq!(
+        shown.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["copied twice", "copied once"]
+    );
+    assert_eq!(shown[0].copied_at_ms, now - 1000);
+    free(core);
+}
+
+#[test]
+fn concealed_and_transient_copies_are_never_kept_and_need_no_content() {
+    let folder = TempFolder::new("clip-refused");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+
+    for (copy, refused) in [
+        (
+            Copy::from_app("Passwords", now).concealed(),
+            RECORD_CLIPBOARD_CONCEALED,
+        ),
+        (
+            Copy::from_app("Authenticator", now).transient(),
+            RECORD_CLIPBOARD_TRANSIENT,
+        ),
+        (
+            Copy::text("hunter2", "Passwords", now).concealed(),
+            RECORD_CLIPBOARD_CONCEALED,
+        ),
+        (
+            Copy::text("481 516", "Authenticator", now).transient(),
+            RECORD_CLIPBOARD_TRANSIENT,
+        ),
+        (Copy::text("", "Notes", now), RECORD_CLIPBOARD_EMPTY),
+        (Copy::files(&[], "Finder", now), RECORD_CLIPBOARD_EMPTY),
+        (
+            Copy::text(&"x".repeat(1024 * 1024 + 1), "Notes", now),
+            RECORD_CLIPBOARD_TOO_LARGE,
+        ),
+    ] {
+        assert_eq!(record(core, &copy), (refused, -7));
+    }
+    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    free(core);
+}
+
+#[test]
+fn what_cannot_be_read_as_a_copy_is_not_recorded() {
+    let folder = TempFolder::new("clip-unreadable");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    let unknown_content = Copy {
+        content_kind: 99,
+        ..Copy::text("text", "Notes", now)
+    };
+    let no_content = Copy::from_app("Notes", now);
+    let unknown_format = Copy {
+        image_format: 99,
+        ..Copy::image(PNG_BYTES, 1, 1, "Preview", now)
+    };
+    let mut path_not_utf8 = Copy::files(&["/Users/ana/ok.txt"], "Finder", now);
+    path_not_utf8.paths.push(b"/Users/ana/\xFF.txt".to_vec());
+
+    for copy in [unknown_content, no_content, unknown_format, path_not_utf8] {
+        assert_eq!(record(core, &copy), (RECORD_CLIPBOARD_FAILED, -7));
+    }
+    let copied = FerrolightCopied {
+        paths: ptr::null(),
+        path_count: 2,
+        ..zeroed_copy(CONTENT_FILES)
+    };
+    // SAFETY: a null list of paths with a count, a null copy and a null core
+    // are documented arguments.
+    unsafe {
+        assert_eq!(
+            ferrolight_core_record_clipboard(core, &copied, ptr::null_mut()),
+            RECORD_CLIPBOARD_FAILED
+        );
+        assert_eq!(
+            ferrolight_core_record_clipboard(core, ptr::null(), ptr::null_mut()),
+            RECORD_CLIPBOARD_FAILED
+        );
+        let text = zeroed_copy(CONTENT_TEXT);
+        assert_eq!(
+            ferrolight_core_record_clipboard(ptr::null_mut(), &text, ptr::null_mut()),
+            RECORD_CLIPBOARD_FAILED
+        );
+    }
+    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    free(core);
+}
+
+/// A copy of `content_kind` with every pointer null and every number zero.
+fn zeroed_copy(content_kind: u32) -> FerrolightCopied {
+    FerrolightCopied {
+        content_kind,
+        text: ptr::null(),
+        text_len: 0,
+        html: ptr::null(),
+        html_len: 0,
+        rtf: ptr::null(),
+        rtf_len: 0,
+        image: ptr::null(),
+        image_len: 0,
+        image_format: 0,
+        image_width: 0,
+        image_height: 0,
+        paths: ptr::null(),
+        path_count: 0,
+        source_app_id: ptr::null(),
+        source_app_id_len: 0,
+        source_app_name: ptr::null(),
+        source_app_name_len: 0,
+        copied_at_ms: 0,
+        concealed: false,
+        transient: false,
+    }
+}
+
+#[test]
+fn an_entry_is_given_back_only_while_it_is_in_an_open_history() {
+    let folder = TempFolder::new("clip-entry-gone");
+    let core = core_with_history(&folder);
+    let id = added(core, &Copy::text("kept", "Notes", now_ms()));
+
+    assert!(entry_content(core, id).is_some());
+    assert!(entry_content(core, id + 1).is_none());
+    assert!(entry_content(core, 0).is_none());
+    assert!(entry_content(ptr::null(), id).is_none());
+    assert!(close_clipboard(core));
+    assert!(entry_content(core, id).is_none());
+
+    let mut out = zeroed_copy(CONTENT_NONE);
+    // SAFETY: a null entry and a null output place are documented arguments.
+    unsafe {
+        assert!(!ferrolight_clipboard_entry_read(ptr::null(), &mut out));
+        ferrolight_clipboard_entry_free(ptr::null_mut());
+    }
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_OPENED
+    );
+    // SAFETY: `core` is alive; the entry is freed below.
+    let entry = unsafe { ferrolight_core_clipboard_entry(core, id) };
+    assert!(!entry.is_null());
+    // SAFETY: a null output place is a documented argument; `entry` is freed once.
+    unsafe {
+        assert!(!ferrolight_clipboard_entry_read(entry, ptr::null_mut()));
+        ferrolight_clipboard_entry_free(entry);
+    }
     free(core);
 }

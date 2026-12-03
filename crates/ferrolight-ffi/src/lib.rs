@@ -26,7 +26,7 @@ use std::{ptr, slice};
 
 use ferrolight_answers::EXCHANGE_RATES_URL;
 use ferrolight_clipboard::{
-    Content, ContentKind, Copied, Dimensions, ImageFormat, Recorded, Refusal, SourceApp,
+    Content, ContentKind, Copied, Dimensions, Entry, ImageFormat, Recorded, Refusal, SourceApp,
 };
 use ferrolight_core::{Core, IndexState, Item, Kind, Tier};
 use zeroize::Zeroize;
@@ -161,6 +161,103 @@ fn image_format_from_code(code: u32) -> Option<ImageFormat> {
         5 => Some(ImageFormat::Heic),
         6 => Some(ImageFormat::Bmp),
         _ => None,
+    }
+}
+
+fn image_format_code(format: ImageFormat) -> u32 {
+    match format {
+        ImageFormat::Png => 1,
+        ImageFormat::Tiff => 2,
+        ImageFormat::Jpeg => 3,
+        ImageFormat::Gif => 4,
+        ImageFormat::Heic => 5,
+        ImageFormat::Bmp => 6,
+        // A format the store learned after this boundary was written.
+        _ => 0,
+    }
+}
+
+/// One clipboard entry, whole, owning its bytes, created by
+/// [`ferrolight_core_clipboard_entry`] and read by [`ferrolight_clipboard_entry_read`].
+pub struct FerrolightClipboardEntry {
+    content_kind: u32,
+    text: String,
+    html: Vec<u8>,
+    rtf: Vec<u8>,
+    image: Vec<u8>,
+    image_format: u32,
+    image_width: u32,
+    image_height: u32,
+    paths: Vec<String>,
+    /// `paths` as the boundary hands them out, pointing into their text.
+    path_texts: Vec<FerrolightText>,
+    source_app_id: String,
+    source_app_name: String,
+    copied_at_ms: i64,
+}
+
+impl FerrolightClipboardEntry {
+    fn new(entry: Entry) -> Self {
+        let mut whole = FerrolightClipboardEntry {
+            content_kind: content_code(entry.content.kind()),
+            text: String::new(),
+            html: Vec::new(),
+            rtf: Vec::new(),
+            image: Vec::new(),
+            image_format: 0,
+            image_width: 0,
+            image_height: 0,
+            paths: Vec::new(),
+            path_texts: Vec::new(),
+            source_app_id: entry.source_app.identifier.unwrap_or_default(),
+            source_app_name: entry.source_app.name.unwrap_or_default(),
+            copied_at_ms: clipboard::millis(entry.copied_at),
+        };
+        match entry.content {
+            Content::Text(text) => whole.text = text,
+            Content::RichText { plain, html, rtf } => {
+                whole.text = plain;
+                whole.html = html.unwrap_or_default();
+                whole.rtf = rtf.unwrap_or_default();
+            }
+            Content::Image {
+                bytes,
+                format,
+                dimensions,
+            } => {
+                whole.image = bytes;
+                whole.image_format = image_format_code(format);
+                if let Some(size) = dimensions {
+                    whole.image_width = size.width;
+                    whole.image_height = size.height;
+                }
+            }
+            Content::Files(paths) => {
+                whole.paths = paths
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect();
+            }
+        }
+        // Each String's text stays where it is when the entry moves.
+        whole.path_texts = whole
+            .paths
+            .iter()
+            .map(|path| FerrolightText {
+                text: path.as_ptr(),
+                len: path.len(),
+            })
+            .collect();
+        whole
+    }
+}
+
+/// The start of `bytes`, or null when there are none.
+fn start_or_null(bytes: &[u8]) -> *const u8 {
+    if bytes.is_empty() {
+        ptr::null()
+    } else {
+        bytes.as_ptr()
     }
 }
 
@@ -1015,6 +1112,104 @@ pub unsafe extern "C" fn ferrolight_core_open_clipboard(
             Opening::WrongKey => OPEN_CLIPBOARD_WRONG_KEY,
             Opening::Damaged => OPEN_CLIPBOARD_DAMAGED,
             Opening::Failed => OPEN_CLIPBOARD_FAILED,
+        }
+    })
+}
+
+/// Entry `id` of the open clipboard history, whole; null if `core` is null, no
+/// history is open, it holds no such entry, or the entry could not be read.
+/// Otherwise the caller frees it with [`ferrolight_clipboard_entry_free`].
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clipboard_entry(
+    core: *const FerrolightCore,
+    id: i64,
+) -> *mut FerrolightClipboardEntry {
+    guard(ptr::null_mut(), || {
+        if core.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        match core.clipboard.entry(id) {
+            Some(entry) => Box::into_raw(Box::new(FerrolightClipboardEntry::new(entry))),
+            None => ptr::null_mut(),
+        }
+    })
+}
+
+/// Writes what `entry` holds to `out` and returns true; returns false, writing
+/// nothing, if `entry` or `out` is null. The pointers written stay valid until
+/// the entry is freed.
+///
+/// # Safety
+///
+/// `entry` is null or came from [`ferrolight_core_clipboard_entry`] and has not
+/// been freed. `out` is null or valid for writing one copy.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_clipboard_entry_read(
+    entry: *const FerrolightClipboardEntry,
+    out: *mut FerrolightCopied,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `entry` is null or live.
+        let Some(entry) = (unsafe { entry.as_ref() }) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        let read = FerrolightCopied {
+            content_kind: entry.content_kind,
+            text: start_or_null(entry.text.as_bytes()),
+            text_len: entry.text.len(),
+            html: start_or_null(&entry.html),
+            html_len: entry.html.len(),
+            rtf: start_or_null(&entry.rtf),
+            rtf_len: entry.rtf.len(),
+            image: start_or_null(&entry.image),
+            image_len: entry.image.len(),
+            image_format: entry.image_format,
+            image_width: entry.image_width,
+            image_height: entry.image_height,
+            paths: if entry.path_texts.is_empty() {
+                ptr::null()
+            } else {
+                entry.path_texts.as_ptr()
+            },
+            path_count: entry.path_texts.len(),
+            source_app_id: start_or_null(entry.source_app_id.as_bytes()),
+            source_app_id_len: entry.source_app_id.len(),
+            source_app_name: start_or_null(entry.source_app_name.as_bytes()),
+            source_app_name_len: entry.source_app_name.len(),
+            copied_at_ms: entry.copied_at_ms,
+            concealed: false,
+            transient: false,
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one copy.
+        unsafe { out.write(read) };
+        true
+    })
+}
+
+/// Frees an entry. Null is ignored.
+///
+/// # Safety
+///
+/// `entry` is null or came from [`ferrolight_core_clipboard_entry`] and has not
+/// been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_clipboard_entry_free(entry: *mut FerrolightClipboardEntry) {
+    guard((), || {
+        if !entry.is_null() {
+            // SAFETY: by this function's contract, `entry` came from Box::into_raw
+            // in ferrolight_core_clipboard_entry and is freed only here, once.
+            drop(unsafe { Box::from_raw(entry) });
         }
     })
 }

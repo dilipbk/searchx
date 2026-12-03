@@ -12,7 +12,8 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ferrolight_clipboard::{
-    ClipboardStore, ContentKind, Copied, EntrySummary, OpenError, Recorded, Settings,
+    ClipboardStore, ContentKind, Copied, Entry, EntryId, EntrySummary, OpenError, Recorded,
+    Settings,
 };
 
 /// What opening the clipboard history did.
@@ -102,6 +103,12 @@ impl Clipboard {
         ClipboardStore::erase(directory).is_ok()
     }
 
+    /// Entry `id` whole, if a history is open and holds it and it can be read.
+    pub fn entry(&self, id: i64) -> Option<Entry> {
+        let store = self.read();
+        store.as_ref()?.get(EntryId::from_number(id)).ok()?
+    }
+
     /// Records `copied`, copied at `copied_at`.
     pub fn record(&self, copied: Copied, copied_at: SystemTime) -> Result<Recorded, NotRecorded> {
         let store = self.read();
@@ -147,9 +154,21 @@ fn notice(name: &str, hint: &str) -> ClipboardRow {
     }
 }
 
+/// What an entry is listed as: its preview, or for an image, which has none,
+/// "Image" and its size in pixels if known, and for text of nothing but
+/// spaces, "Blank text".
+fn name(summary: &EntrySummary) -> String {
+    match (summary.kind, summary.dimensions) {
+        (ContentKind::Image, Some(size)) => format!("Image {} × {}", size.width, size.height),
+        (ContentKind::Image, None) => "Image".to_string(),
+        _ if summary.preview.is_empty() => "Blank text".to_string(),
+        _ => summary.preview.clone(),
+    }
+}
+
 fn row(summary: EntrySummary) -> ClipboardRow {
     ClipboardRow {
-        name: summary.preview,
+        name: name(&summary),
         note: String::new(),
         entry_id: summary.id.number(),
         copied_at_ms: millis(summary.copied_at),

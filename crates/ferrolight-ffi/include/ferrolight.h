@@ -556,8 +556,40 @@ bool ferrolight_core_erase_clipboard(FerrolightCore *core, const uint8_t *data_d
  * also forgets unpinned entries copied before the retention period, and the
  * least recently copied unpinned entry when 5,000 are kept. Writes the
  * database; call it off the thread that draws the interface.
+ *
+ * An entry is listed by its preview: the start of its text, or of rich text's
+ * plain form, on one line of at most 200 characters ("Blank text" for nothing
+ * but spaces); the names of its files and folders, separated by commas; or,
+ * for an image, "Image" and its size in pixels when known ("Image 640 × 480").
  */
 uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);
+
+/* One clipboard entry, whole, owning its bytes. Opaque. */
+typedef struct FerrolightClipboardEntry FerrolightClipboardEntry;
+
+/*
+ * Entry `id` (a Result's entry_id) of the open history, whole, as when the
+ * person chooses it to paste: its text, every form of rich text, an image's
+ * bytes or its files' paths, with its source app and time. Returns null if
+ * `core` is null, no history is open, it holds no such entry (it was deleted,
+ * cleared or forgotten since it was listed), or the entry could not be read;
+ * otherwise free it with ferrolight_clipboard_entry_free. Reads and decrypts
+ * the entry, which for a large image takes a few milliseconds.
+ */
+FerrolightClipboardEntry *ferrolight_core_clipboard_entry(const FerrolightCore *core, int64_t id);
+
+/*
+ * Writes what `entry` holds to `out` and returns true: its content kind and
+ * the fields that kind uses, the source app's identifier and name (empty if
+ * not known) and when it was last copied; fields the kind does not use, and
+ * concealed and transient, are null, zero or false. Returns false, writing
+ * nothing, if `entry` or `out` is null. Every pointer written stays valid
+ * until the entry is freed.
+ */
+bool ferrolight_clipboard_entry_read(const FerrolightClipboardEntry *entry, FerrolightCopied *out);
+
+/* Frees an entry and its bytes. Null is ignored. */
+void ferrolight_clipboard_entry_free(FerrolightClipboardEntry *entry);
 
 #ifdef __cplusplus
 }
