@@ -39,6 +39,20 @@ func selfCheck() -> Int32 {
     print("apps found: \(count)")
     guard count > 0 else { return fail("no apps found") }
 
+    let pages = controller.settingsCatalogue.pages()
+    print("settings pages found: \(pages.count)")
+    for page in pages {
+        print("  \(page.name)  \(page.locator)")
+    }
+    guard controller.loadSettingsPages() > 0 else { return fail("no settings pages found") }
+    controller.model.query = "/settings "
+    guard controller.model.scope?.label == "Settings pages", !controller.model.results.isEmpty,
+        controller.model.results.allSatisfy({ $0.kind == .settingsPage })
+    else {
+        return fail("/settings did not list the settings pages behind its chip")
+    }
+    controller.model.query = ""
+
     for (query, expected) in [("saf", "Safari"), ("term", "Terminal")] {
         controller.model.query = query
         guard let first = controller.model.results.first else {

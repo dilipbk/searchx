@@ -106,6 +106,12 @@ let states: [SnapshotState] = [
     ("suggestions-scopes", "/f", 0, .learned),
     ("suggestions-past-query", "sa", 0, .learned),
     ("settings-pages", "/settings", 0, .learned),
+    // A Scope as a chip once a space follows its name: alone, then with words;
+    // and Completion in grey: of a name chosen before, and of a Scope's name.
+    ("scope-chip", "/doc ", 0, .learned),
+    ("scope-chip-words", "/app saf", 0, .learned),
+    ("completion-name", "saf", 0, .learned),
+    ("completion-scope-name", "/fi", 0, .learned),
 ]
 
 /// The settings pages the learned sample is given, as System Settings lists them.

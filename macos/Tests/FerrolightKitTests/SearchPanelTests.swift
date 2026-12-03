@@ -197,6 +197,45 @@ extension SearchPanelTests {
         XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
     }
 
+    /// The search field's keys, as its field editor hands them to the model.
+    private func command(
+        _ selector: Selector, model: SearchModel, caretAt location: Int = 0
+    ) -> Bool {
+        let editor = NSTextView()
+        editor.string = model.fieldText
+        editor.setSelectedRange(NSRange(location: location, length: 0))
+        return QueryField.Coordinator(model: model).control(
+            NSTextField(), textView: editor, doCommandBy: selector)
+    }
+
+    func testBackspaceAtTheStartOfTheFieldRemovesTheScopeChip() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        model.query = "/app saf"
+
+        // Not at the start: the field deletes a character as usual.
+        XCTAssertFalse(
+            command(#selector(NSResponder.deleteBackward(_:)), model: model, caretAt: 3))
+        XCTAssertEqual(model.query, "/app saf")
+
+        XCTAssertTrue(command(#selector(NSResponder.deleteBackward(_:)), model: model))
+        XCTAssertEqual(model.query, "saf")
+        // With no chip, Backspace is the field's own.
+        XCTAssertFalse(command(#selector(NSResponder.deleteBackward(_:)), model: model))
+    }
+
+    func testTabAcceptsTheCompletionAndOtherwiseDoesNothing() throws {
+        let core = try XCTUnwrap(Core())
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        model.query = "/fi"
+
+        XCTAssertTrue(command(#selector(NSResponder.insertTab(_:)), model: model, caretAt: 3))
+        XCTAssertEqual(model.query, "/file ")
+        XCTAssertTrue(command(#selector(NSResponder.insertTab(_:)), model: model))
+        XCTAssertEqual(model.query, "/file ")
+    }
+
     func testCommandPPinsAndCommandDeleteDeletesTheSelectedClipboardEntry() throws {
         let folder = try TempFolder("panel-clip")
         let core = try coreWithClipboardHistory(in: folder)

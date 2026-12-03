@@ -124,27 +124,32 @@ public struct AppCatalogue: Sendable {
         return preferred ?? fileName
     }
 
-    /// The localised Info.plist keys for the preferred language, from either an
-    /// `InfoPlist.loctable` or a `<language>.lproj/InfoPlist.strings`.
     private func localisedInfo(in resources: URL) -> [String: Any] {
-        let table = resources.appendingPathComponent("InfoPlist.loctable")
-        if let byLanguage = NSDictionary(contentsOf: table) as? [String: [String: Any]],
-            let language = preferredLanguage(among: Array(byLanguage.keys)),
-            let strings = byLanguage[language]
-        {
-            return strings
-        }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: resources.path)) ?? []
-        let available = names.filter { $0.hasSuffix(".lproj") }.map {
-            String($0.dropLast(".lproj".count))
-        }
-        guard let language = preferredLanguage(among: available) else { return [:] }
-        let strings = resources.appendingPathComponent("\(language).lproj/InfoPlist.strings")
-        return NSDictionary(contentsOf: strings) as? [String: Any] ?? [:]
+        localisedBundleInfo(in: resources, languages: languages)
     }
+}
 
-    private func preferredLanguage(among available: [String]) -> String? {
+/// The localised Info.plist keys of a bundle whose resources are in
+/// `resources`, for the first of `languages` it has, from either an
+/// `InfoPlist.loctable` or a `<language>.lproj/InfoPlist.strings`; empty when it
+/// has none.
+func localisedBundleInfo(in resources: URL, languages: [String]) -> [String: Any] {
+    func preferredLanguage(among available: [String]) -> String? {
         guard !available.isEmpty else { return nil }
         return Bundle.preferredLocalizations(from: available, forPreferences: languages).first
     }
+    let table = resources.appendingPathComponent("InfoPlist.loctable")
+    if let byLanguage = NSDictionary(contentsOf: table) as? [String: [String: Any]],
+        let language = preferredLanguage(among: Array(byLanguage.keys)),
+        let strings = byLanguage[language]
+    {
+        return strings
+    }
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: resources.path)) ?? []
+    let available = names.filter { $0.hasSuffix(".lproj") }.map {
+        String($0.dropLast(".lproj".count))
+    }
+    guard let language = preferredLanguage(among: available) else { return [:] }
+    let strings = resources.appendingPathComponent("\(language).lproj/InfoPlist.strings")
+    return NSDictionary(contentsOf: strings) as? [String: Any] ?? [:]
 }

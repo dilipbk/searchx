@@ -186,3 +186,13 @@ final class SearchViewTests: XCTestCase {
         }
     }
 }
+
+// The search field.
+extension SearchViewTests {
+    func testTheEmptyFieldSaysWhatItSearchesWithinAScopeChip() {
+        XCTAssertEqual(SearchView.placeholder(for: nil), "Search apps and files")
+        XCTAssertEqual(
+            SearchView.placeholder(for: ScopeChip(label: "Documents", prefix: "/doc ")),
+            "Search documents")
+    }
+}

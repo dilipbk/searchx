@@ -29,12 +29,35 @@ public final class SearchModel: ObservableObject {
     /// The most Results asked of the core for one Query.
     public static let resultLimit = 50
 
-    /// The Query typed so far. Setting it asks the core and selects the first Result.
+    /// The Query typed so far, any Scope chip's text included. Setting it asks
+    /// the core and selects the first Result.
     @Published public var query: String = "" {
         didSet { search() }
     }
 
     @Published public private(set) var results: [SearchResult] = []
+
+    /// The text that would finish the Query, drawn in grey after it while the
+    /// caret is at its end; Tab accepts it. Empty when the core offers none.
+    @Published public private(set) var completion = ""
+
+    /// The Scope the Query is narrowed to, shown as a chip before the field;
+    /// nil until a space follows the Scope's name.
+    @Published public private(set) var scope: ScopeChip?
+
+    /// What the search field shows: the Query after the Scope chip, if there
+    /// is one.
+    public var fieldText: String {
+        guard let scope else { return query }
+        return String(decoding: query.utf8.dropFirst(scope.prefix.utf8.count), as: UTF8.self)
+    }
+
+    /// How long the Query is kept after the panel hides: shown again within a
+    /// minute, it is still there; later, the panel opens empty.
+    public static let keepsQueryFor: TimeInterval = 60
+
+    /// When the panel last hid, and the Query it hid with.
+    private var hidden: (at: Date, query: String)?
 
     /// The position of the selected Result in `results`; nil when there are none.
     @Published public private(set) var selectedIndex: Int?
@@ -69,12 +92,55 @@ public final class SearchModel: ObservableObject {
     /// the core now ranks it; if it is gone, the first Result is selected.
     public func refresh() {
         let selected = selectedResult
-        let found = core.search(query, limit: Self.resultLimit)
+        let lookup = core.lookUp(query, limit: Self.resultLimit)
+        let found = lookup.results
         let kept = selected.flatMap { selected in
             found.firstIndex { $0.isSame(as: selected) }
         }
-        results = found
+        show(lookup)
         selectedIndex = kept ?? (found.isEmpty ? nil : 0)
+    }
+
+    /// Text typed in the search field: the Query becomes the Scope chip's text,
+    /// if there is a chip, followed by `text`.
+    public func typeInField(_ text: String) {
+        query = (scope?.prefix ?? "") + text
+    }
+
+    /// Backspace with the caret at the start of the field: removes the Scope
+    /// chip and keeps what was typed after it. Returns false, doing nothing,
+    /// when there is no chip.
+    @discardableResult
+    public func removeScope() -> Bool {
+        guard scope != nil else { return false }
+        query = fieldText
+        return true
+    }
+
+    /// Tab: adds the Completion to the Query, as if typed. Returns false,
+    /// doing nothing, when there is none.
+    @discardableResult
+    public func acceptCompletion() -> Bool {
+        guard !completion.isEmpty else { return false }
+        query += completion
+        return true
+    }
+
+    /// The panel hid at `time`: the Query is kept for `keepsQueryFor`.
+    public func panelHid(at time: Date = Date()) {
+        hidden = (time, query)
+    }
+
+    /// The panel is shown again at `time`: if it hid more than
+    /// `keepsQueryFor` before, with the Query it still holds, the Query is
+    /// cleared, so the panel opens with nothing typed. A Query set since it hid,
+    /// as "Show calculation history" sets one, is kept.
+    public func panelShown(at time: Date = Date()) {
+        defer { hidden = nil }
+        guard let hidden, time.timeIntervalSince(hidden.at) > Self.keepsQueryFor,
+            query == hidden.query
+        else { return }
+        query = ""
     }
 
     /// The down arrow: selects the next Result, staying on the last.
@@ -141,8 +207,8 @@ public final class SearchModel: ObservableObject {
         guard let index = selectedIndex, let result = selectedResult, result.isForgettable
         else { return false }
         core.forget(query: query, result: result)
-        let found = core.search(query, limit: Self.resultLimit)
-        results = found
+        show(core.lookUp(query, limit: Self.resultLimit))
+        let found = results
         if let kept = found.firstIndex(where: { $0.isSame(as: result) }) {
             selectedIndex = kept
         } else {
@@ -179,7 +245,7 @@ public final class SearchModel: ObservableObject {
     public func deleteSelection() -> Bool {
         guard let index = selectedIndex, let entry = selectedResult?.clipboard else { return false }
         core.deleteClipboardEntry(entry.entryID)
-        results = core.search(query, limit: Self.resultLimit)
+        show(core.lookUp(query, limit: Self.resultLimit))
         selectedIndex = results.isEmpty ? nil : min(index, results.count - 1)
         return true
     }
@@ -220,7 +286,15 @@ public final class SearchModel: ObservableObject {
     }
 
     private func search() {
-        results = core.search(query, limit: Self.resultLimit)
+        show(core.lookUp(query, limit: Self.resultLimit))
         selectedIndex = results.isEmpty ? nil : 0
+    }
+
+    /// Shows what the core found: the chip, the Completion and the Results,
+    /// in that order, so whoever watches the Results sees the field as it is.
+    private func show(_ lookup: Lookup) {
+        scope = lookup.scope
+        completion = lookup.completion
+        results = lookup.results
     }
 }

@@ -36,6 +36,13 @@ public struct SearchView: View {
     static let answerEndPadding: CGFloat = 12
     /// Kept clear between an answer drawn in the field and its note.
     static let noteGap: CGFloat = 20
+
+    /// What the empty search field says: what can be searched, within the
+    /// Scope of its chip if there is one ("Search documents").
+    static func placeholder(for scope: ScopeChip?) -> String {
+        guard let scope else { return "Search apps and files" }
+        return "Search " + scope.label.lowercased()
+    }
     /// The words a note uses to warn that an exchange rate is old. Such an
     /// answer stays a row, where its note is shown in full.
     static let oldRateWarning = "older than the others"
@@ -191,14 +198,17 @@ public struct SearchView: View {
     }
 
     public var body: some View {
-        let answer = Self.inlineAnswer(in: model.results, query: model.query)
-        let rows = Self.listedRows(model.results, query: model.query)
+        let answer = Self.inlineAnswer(in: model.results, query: model.fieldText)
+        let rows = Self.listedRows(model.results, query: model.fieldText)
         VStack(spacing: 0) {
             HStack(spacing: Self.glassSpacing) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: Self.glassWidth)
+                if let scope = model.scope {
+                    ScopeChipView(label: scope.label)
+                }
                 QueryField(model: model, inlineAnswer: fieldAnswer(answer))
             }
             .padding(.horizontal, Self.fieldPadding)
@@ -243,7 +253,7 @@ public struct SearchView: View {
         guard let answer else { return nil }
         let note = answer.note.flatMap { note in
             Self.noteFits(
-                query: model.query, answer: answer.name, note: note, font: Self.fieldFont,
+                query: model.fieldText, answer: answer.name, note: note, font: Self.fieldFont,
                 noteFont: Self.noteFont, width: Self.fieldWidth) ? note : nil
         }
         // An answer in the field is always the first Result.
@@ -299,6 +309,24 @@ public struct SearchView: View {
         guard model.selectedIndex != index else { return }
         pointerSelection = index
         model.select(at: index)
+    }
+}
+
+/// The Scope the Query is narrowed to, as a chip before the search field;
+/// Backspace at the start of the field removes it.
+private struct ScopeChipView: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(Color.accentColor)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+            .fixedSize()
+            .accessibilityLabel("Scope: \(label)")
     }
 }
 
@@ -455,12 +483,7 @@ struct QueryField: NSViewRepresentable {
         field.textColor = .labelColor
         // A plain placeholderString draws almost as dark as typed text offscreen and
         // on some systems; a fainter colour keeps it from reading as a Query.
-        field.placeholderAttributedString = NSAttributedString(
-            string: "Search apps and files",
-            attributes: [
-                .foregroundColor: NSColor.tertiaryLabelColor,
-                .font: SearchView.fieldFont,
-            ])
+        field.placeholderAttributedString = Self.placeholder(for: model.scope)
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.cell?.wraps = false
@@ -470,18 +493,36 @@ struct QueryField: NSViewRepresentable {
         field.cell?.allowsUndo = true
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.stringValue = model.query
+        field.stringValue = model.fieldText
         field.delegate = context.coordinator
         field.inlineAnswer = inlineAnswer
+        field.completion = model.completion
         return field
     }
 
     func updateNSView(_ field: QueryTextField, context: Context) {
         context.coordinator.model = model
-        if field.stringValue != model.query {
-            field.stringValue = model.query
+        if field.stringValue != model.fieldText {
+            field.stringValue = model.fieldText
+        }
+        let placeholder = Self.placeholder(for: model.scope)
+        if field.placeholderAttributedString?.string != placeholder.string {
+            field.placeholderAttributedString = placeholder
         }
         field.inlineAnswer = inlineAnswer
+        field.completion = model.completion
+    }
+
+    /// The faint placeholder of the field, within `scope`.
+    static func placeholder(for scope: ScopeChip?) -> NSAttributedString {
+        // A plain placeholderString draws almost as dark as typed text offscreen and
+        // on some systems; a fainter colour keeps it from reading as a Query.
+        NSAttributedString(
+            string: SearchView.placeholder(for: scope),
+            attributes: [
+                .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: SearchView.fieldFont,
+            ])
     }
 
     @MainActor
@@ -494,7 +535,7 @@ struct QueryField: NSViewRepresentable {
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
-            model.query = field.stringValue
+            model.typeInField(field.stringValue)
         }
 
         func control(
@@ -512,6 +553,15 @@ struct QueryField: NSViewRepresentable {
                 model.openSelection(keepingFormatting: true)
             case #selector(NSResponder.cancelOperation(_:)):
                 model.cancel()
+            // Backspace with the caret at the start removes the Scope chip.
+            case #selector(NSResponder.deleteBackward(_:)):
+                let range = textView.selectedRange()
+                guard range.location == 0, range.length == 0, model.removeScope() else {
+                    return false
+                }
+            // Tab accepts the Completion; with none, it does nothing.
+            case #selector(NSResponder.insertTab(_:)):
+                model.acceptCompletion()
             default:
                 return false
             }
@@ -545,8 +595,31 @@ public final class QueryTextField: NSTextField {
         }
     }
 
+    /// The Completion drawn in grey right after the Query, which Tab accepts;
+    /// empty draws none.
+    var completion = "" {
+        didSet {
+            if completion != oldValue { needsDisplay = true }
+        }
+    }
+
+    /// Whether the Completion is drawn: there is one, no answer is drawn
+    /// instead, and nothing of the Query is selected, since typing would then
+    /// replace it.
+    var drawsCompletion: Bool {
+        guard !completion.isEmpty, inlineAnswer == nil else { return false }
+        let selected = (currentEditor() as? NSTextView)?.selectedRange().length ?? 0
+        return selected == 0
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if drawsCompletion, let font, let end = queryEnd(font: font) {
+            let shown = NSAttributedString(
+                string: completion,
+                attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+            drawLine(shown, from: end.x, baseline: end.baseline, font: font)
+        }
         guard let answer = inlineAnswer, let font, let end = queryEnd(font: font) else { return }
         let colour: NSColor = answer.isSelected ? .controlAccentColor : .secondaryLabelColor
         let shown = NSAttributedString(

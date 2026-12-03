@@ -116,6 +116,29 @@ asking. What is learned is kept only on this Mac, in `learned.txt` in the same
 folder as the index: at most 1,000 things and 1,000 Picks, fading out after
 about 100 days unused.
 
+### Scopes, Suggestions and Completion
+
+Start a Query with `/` and a Scope's name to search only one kind of thing:
+`/app`, `/file` (never folders), `/folder`, `/doc`, `/image`, `/video`,
+`/audio`, `/settings` (the pages of System Settings) or `/clipboard`. Short
+forms and aliases work too (`/fi`, `/docs`, `/photos`, `/movies`, `/music`,
+`/prefs`); when several Scopes fit what you typed, as `/f` fits `/file` and
+`/folder`, they are listed to pick from. A space after the name turns the
+Scope into a chip before the field, and the field then shows only what you type
+after it; Backspace at the start of the field removes the chip. With nothing
+typed after it, a Scope lists its Items, the ones you open most first. Paths
+such as `/Users/me` or `/usr/local` are never taken for a Scope.
+
+As you type, a name you chose before that starts with what you typed is
+finished in grey after it; Tab accepts it. Tab also finishes a Scope's name
+(`/fi` becomes the `/file` chip). Up to two past searches that start with what
+you typed are listed right after the first Result; Return on one puts it in the
+field, and Shift-Command-Delete forgets it. "Pause query history" and "Clear
+query history" in the menu-bar menu stop keeping them and forget them all; they
+are kept in `queries.txt` in the same folder as the index. Reopened within a
+minute, the panel still holds what you typed; later, it opens with nothing
+typed.
+
 ### Clipboard history
 
 After the first launch Ferrolight asks once: "Keep a history of what you
@@ -218,6 +241,18 @@ press a global hotkey or watch a window come and go. A person checks that:
   exchange rates", "Clear calculation history", "Forget what Ferrolight
   learned…", "Clipboard history", "Pause clipboard history", "Keep for",
   "Clear clipboard history" and "Quit Ferrolight", and each works.
+- Scopes: `/app` and a space shows an "Apps" chip, and typing after it finds
+  only apps; Backspace at the start of the field removes the chip. `/fi` and
+  Tab gives the "Files" chip. `/f` lists "/file" and "/folder" to pick from.
+  `/settings ` lists the pages of System Settings, in the system language, and
+  Return on one opens System Settings at that page.
+- Completion: open Safari once, then type `saf`: "ari" is drawn in grey after
+  it, and Tab makes the Query "safari".
+- Past searches: open something with a longer Query, then type its beginning:
+  that Query is the second row. "Pause query history" stops new ones being
+  kept; "Clear query history" forgets them.
+- Hide the panel and show it again within a minute: the Query is still there,
+  selected. After more than a minute, it opens with nothing typed.
 - Learning: type "no", choose something other than the first row with the
   arrows and Return; show the panel again, type "no": it is first, and shows
   "⇧⌘⌫ Forget" while selected (other rows do not). Shift-Command-Delete puts it

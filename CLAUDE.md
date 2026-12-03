@@ -14,7 +14,7 @@ A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the 
 ## Working process
 
 - Code is built test-first on a branch. Nothing is opened for review until GitHub Actions is green on macOS, Windows and Linux.
-- The agent verifies its own work with automated tests before asking for review. The project owner reviews and merges pull requests.
+- The agent verifies its own work with automated tests before asking for review. Once CI has finished, the agent reviews its own pull request and merges it, with a merge commit, when every job is green; a job that fails on a real error is fixed on the same branch first. A macOS job that waits for a runner and is cancelled without starting is re-run once; if it is cancelled again without starting, the pull request is merged when every job that ran passed, and it says so. The project owner smoke-tests what was merged on real machines.
 - The agent cannot run the macOS or Windows interface. Every interface change is checked on GitHub Actions by building it, running its tests and rendering a screenshot of each screen state, which the agent opens and inspects before asking for review.
 - The core decides and each interface only senses and acts (ADR 0004): an interface never ranks, filters or remembers anything itself.
 - Each piece of v1 is a GitHub Issue on `dilipbk/searchx`, closed by its pull request.

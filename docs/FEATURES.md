@@ -26,7 +26,7 @@ Each piece is usable when it lands.
 
 ### Summoning
 - Ferrolight lives in the menu bar with no Dock icon. First run asks whether to start at login.
-- With nothing typed, it shows your top **Items** by **Frecency**. Reopened within a minute, the last **Query** is still there, selected so that typing replaces it.
+- With nothing typed, it shows your top **Items** by **Frecency**. Reopened within a minute, the last **Query** is still there, selected so that typing replaces it; later, it opens with nothing typed. A **Query** set while it was hidden, as "Show calculation history" sets one, is kept.
 - Global hotkey opens Ferrolight on the screen you are working on; Esc or clicking away hides it.
 - Default hotkey is Option+Space on macOS and Alt+Space on Windows. First run detects a clash with another app and asks you to choose, and offers a guided step for taking over Cmd+Space from Spotlight.
 - The window is kept ready in the background so it appears without a visible delay.
@@ -78,7 +78,7 @@ Each piece is usable when it lands.
 - No alias is a folder at the root of a Mac or Linux disk (`/users`, `/applications`, `/library`, `/home`), so typing such a path is never taken for a **Scope**.
 - Within a **Scope**, **Results** are ranked as without one, among the **Scope**'s **Items** alone; nothing learned brings an **Item** into a **Scope** it is not in. With nothing typed after it, a **Scope** lists its **Items**: the ones opened most first, then apps and settings pages alphabetically, files and folders the most recently changed first.
 - Nobody has to remember a **Scope**'s exact name. Each has a name and short aliases, and a **Scope** is chosen by its name, an alias, any beginning of either that only one **Scope** starts with (`/c` is the clipboard while no other **Scope** starts with "c"), or failing that letters that appear in order in only one name (`/clpbrd`). When several **Scopes** fit what was typed (`/f` for `/file` and `/folder`), they are offered as **Suggestions** to pick from instead of guessing.
-- A **Scope** shows as a visible chip that Backspace removes, and typing a real path such as `/usr/local` still works as a path. *(added)*
+- A **Scope** shows as a visible chip once a space follows its name, and Backspace at the start of the field removes it, keeping what was typed after it. Tab finishes a **Scope**'s name being typed and makes it a chip (`/fi` and Tab gives the `/file` chip). Typing a real path such as `/usr/local` still works as a path. *(added)*
 
 ### Instant Answers
 - Arithmetic from basic to complex, shown as you type and only when the **Query** is actually calculable.

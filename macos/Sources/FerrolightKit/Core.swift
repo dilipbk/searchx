@@ -364,6 +364,33 @@ public struct Item: Sendable, Hashable {
     }
 }
 
+/// What the core found for a Query: its Results, its Completion and the Scope
+/// it is narrowed to.
+public struct Lookup: Sendable, Hashable {
+    /// The Results, in the order the core ranked them.
+    public let results: [SearchResult]
+    /// The text that would finish the Query, drawn in grey after it and
+    /// accepted with Tab; empty when there is none.
+    public let completion: String
+    /// The Scope the Query is narrowed to, once a space follows its name;
+    /// nil otherwise.
+    public let scope: ScopeChip?
+}
+
+/// A Scope the Query is narrowed to, shown as a chip before what is typed.
+public struct ScopeChip: Sendable, Hashable {
+    /// What the chip says, such as "Files".
+    public let label: String
+    /// The start of the Query the Scope takes, its spaces included, such as
+    /// "/file "; what follows is typed in the field.
+    public let prefix: String
+
+    public init(label: String, prefix: String) {
+        self.label = label
+        self.prefix = prefix
+    }
+}
+
 /// One Result the core returned for a Query.
 public struct SearchResult: Sendable, Hashable {
     /// An Item's name, or the text an answer shows.
@@ -436,7 +463,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 8
+    public static let expectedABIVersion: UInt32 = 9
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -492,18 +519,27 @@ public final class Core: @unchecked Sendable {
     }
 
     /// The best `limit` Results for `query`, in the order the core ranked them,
-    /// and the Completion of the Query: the text that would finish it as the
-    /// first Result's name, or empty.
-    public func lookUp(_ query: String, limit: Int) -> (results: [SearchResult], completion: String) {
+    /// with the Completion of the Query and the Scope it is narrowed to.
+    public func lookUp(_ query: String, limit: Int) -> Lookup {
         var query = query
         let found = query.withUTF8 { text in
             ferrolight_core_search(handle, text.baseAddress, text.count, max(limit, 0))
         }
-        guard let found else { return ([], "") }
+        guard let found else { return Lookup(results: [], completion: "", scope: nil) }
         defer { ferrolight_results_free(found) }
         var completionLength = 0
         let completion = Self.string(
             ferrolight_results_completion(found, &completionLength), completionLength)
+        var labelLength = 0
+        var prefixLength = 0
+        let label = Self.string(
+            ferrolight_results_scope(found, &labelLength, &prefixLength), labelLength)
+        let scope =
+            label.isEmpty
+            ? nil
+            : ScopeChip(
+                label: label,
+                prefix: String(decoding: query.utf8.prefix(prefixLength), as: UTF8.self))
 
         let count = ferrolight_results_count(found)
         var results: [SearchResult] = []
@@ -530,7 +566,7 @@ public final class Core: @unchecked Sendable {
                     clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
                     isForgettable: result.forgettable))
         }
-        return (results, completion)
+        return Lookup(results: results, completion: completion, scope: scope)
     }
 
     /// What a clipboard Result says about its entry; nil for a notice.

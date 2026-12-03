@@ -10,6 +10,8 @@ import AppKit
 public final class AppController: NSObject, NSMenuDelegate {
     public let core: Core
     public let catalogue: AppCatalogue
+    /// The pages of System Settings, given to the core like the apps.
+    public let settingsCatalogue: SettingsCatalogue
     public let model: SearchModel
     public let panel: SearchPanel
     public let exchangeRates: ExchangeRateRefresher
@@ -119,17 +121,20 @@ public final class AppController: NSObject, NSMenuDelegate {
     private var keepForMenuItems: [NSMenuItem] = []
     private var clipboardProblemMenuItem: NSMenuItem?
     private var accessibilityMenuItem: NSMenuItem?
+    private var pauseQueryHistoryMenuItem: NSMenuItem?
 
     /// Builds every object, hidden; nil only if the core could not be created.
     /// The clipboard history's key is kept in `keys`, read only once the app
     /// starts.
     public init?(
-        catalogue: AppCatalogue = AppCatalogue(), icons: IconProvider? = nil,
+        catalogue: AppCatalogue = AppCatalogue(),
+        settingsCatalogue: SettingsCatalogue = SettingsCatalogue(), icons: IconProvider? = nil,
         keys: ClipboardKeyStore = KeychainKeyStore()
     ) {
         guard let core = Core() else { return nil }
         self.core = core
         self.catalogue = catalogue
+        self.settingsCatalogue = settingsCatalogue
         let paster = ClipboardPaster(core: core)
         self.paster = paster
         model = SearchModel(
@@ -146,9 +151,22 @@ public final class AppController: NSObject, NSMenuDelegate {
         let panel = self.panel
         model.onDismiss = { [weak panel] in panel?.hide() }
         panel.onShow = { [weak self] in self?.panelShown() }
-        panel.onHide = { [weak self] in self?.followIndexWhileOnScreen() }
+        panel.onHide = { [weak self] in
+            self?.model.panelHid()
+            self?.followIndexWhileOnScreen()
+        }
         paster.onCopiedWithoutPasting = { [weak self] in self?.copiedWithoutPasting() }
         paster.onPasted = { [weak self] in self?.pasted() }
+    }
+
+    /// Lists the pages of System Settings and gives them to the core; returns
+    /// how many.
+    @discardableResult
+    public func loadSettingsPages() -> Int {
+        let pages = settingsCatalogue.pages()
+        core.replaceItems(kind: .settingsPage, items: pages)
+        model.refresh()
+        return pages.count
     }
 
     /// Lists the installed apps and gives them to the core; returns how many.
@@ -182,6 +200,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// is asked for, and finds apps at once.
     public func start() {
         loadApps()
+        loadSettingsPages()
         if !core.setDataDirectory(Self.dataDirectory.path) {
             NSLog("Ferrolight could not use %@ for its data", Self.dataDirectory.path)
         }
@@ -255,6 +274,20 @@ public final class AppController: NSObject, NSMenuDelegate {
     @objc private func clearCalculationHistory() {
         if !core.clearCalculations() {
             NSLog("Ferrolight could not clear the calculation history")
+        }
+        model.refresh()
+    }
+
+    /// Pauses keeping the Query History, or takes it up again.
+    @objc private func toggleQueryHistoryPause() {
+        core.queryHistoryIsPaused.toggle()
+        pauseQueryHistoryMenuItem?.state = core.queryHistoryIsPaused ? .on : .off
+    }
+
+    /// Forgets every past Query offered as a Suggestion.
+    @objc private func clearQueryHistory() {
+        if !core.clearQueryHistory() {
+            NSLog("Ferrolight could not save that it cleared the query history")
         }
         model.refresh()
     }
@@ -554,6 +587,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private func panelShown() {
+        // Back within a minute, the Query is still there; later, it is cleared.
+        model.panelShown()
         // The index may have changed while the panel was hidden.
         shownStatus = core.indexStatus()
         model.refresh()
@@ -590,6 +625,7 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     public func menuWillOpen(_ menu: NSMenu) {
         menuIsOpen = true
+        pauseQueryHistoryMenuItem?.state = core.queryHistoryIsPaused ? .on : .off
         followIndex()
         followIndexWhileOnScreen()
         updateClipboardMenu()
@@ -664,6 +700,22 @@ public final class AppController: NSObject, NSMenuDelegate {
         forget.toolTip =
             "Ferrolight puts first what you chose before for the same search, and leads with what you open often. This forgets all of it. Shift-Command-Delete on a row forgets just that one."
         menu.addItem(forget)
+        let pauseQueries = NSMenuItem(
+            title: "Pause query history",
+            action: #selector(AppController.toggleQueryHistoryPause), keyEquivalent: "")
+        pauseQueries.target = self
+        pauseQueries.state = core.queryHistoryIsPaused ? .on : .off
+        pauseQueries.toolTip =
+            "Ferrolight keeps what you typed when you opened something or copied an answer, and offers it again as you type. While paused, nothing new is kept."
+        menu.addItem(pauseQueries)
+        pauseQueryHistoryMenuItem = pauseQueries
+        let clearQueries = NSMenuItem(
+            title: "Clear query history",
+            action: #selector(AppController.clearQueryHistory), keyEquivalent: "")
+        clearQueries.target = self
+        clearQueries.toolTip =
+            "Forget every past search offered as you type. Shift-Command-Delete on one forgets just that one."
+        menu.addItem(clearQueries)
         menu.addItem(.separator())
         addClipboardItems(to: menu)
         menu.addItem(.separator())

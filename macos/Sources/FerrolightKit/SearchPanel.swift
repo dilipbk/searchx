@@ -53,12 +53,13 @@ public final class SearchPanel: NSPanel {
 
         resultChanges = model.$results.sink { [weak self] results in
             guard let self else { return }
-            // Published before the change lands; the Query is already set.
+            // Published before the change lands; the Query and its chip are
+            // already set.
             let query = self.model.query
             let showsNoMatches =
                 results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
             // An answer drawn in the field takes no row.
-            let rows = SearchView.listedRows(results, query: query).count
+            let rows = SearchView.listedRows(results, query: self.model.fieldText).count
             self.fitHeight(SearchView.height(resultCount: rows, showsNoMatches: showsNoMatches))
         }
     }
@@ -187,8 +188,8 @@ public final class SearchPanel: NSPanel {
         }
         // Undoing changes the field's text without telling the field's
         // delegate, so the model is given the Query the field now holds.
-        if performed, model.query != editor.string {
-            model.query = editor.string
+        if performed, model.fieldText != editor.string {
+            model.typeInField(editor.string)
         }
         return performed
     }
@@ -269,8 +270,8 @@ public final class SearchPanel: NSPanel {
         guard let field = queryField else { return }
         // The Query may have been set while the panel was hidden, as "Show
         // calculation history" does, before SwiftUI put it in the field.
-        if field.stringValue != model.query {
-            field.stringValue = model.query
+        if field.stringValue != model.fieldText {
+            field.stringValue = model.fieldText
         }
         makeFirstResponder(field)
         if selectingQuery {

@@ -562,6 +562,95 @@ extension SearchModelTests {
 // Option-Return, a click, Command-P and Command-Delete do. Pasting is a
 // stand-in that records what it was asked to paste, and when.
 @MainActor
+// The Scope chip, Completion, and reopening within a minute.
+extension SearchModelTests {
+    func testASpaceAfterAScopesNameMakesItAChipAndTheFieldShowsWhatFollows() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+
+        model.query = "/app "
+
+        XCTAssertEqual(model.scope, ScopeChip(label: "Apps", prefix: "/app "))
+        XCTAssertEqual(model.fieldText, "")
+        model.typeInField("saf")
+        XCTAssertEqual(model.query, "/app saf")
+        XCTAssertEqual(model.fieldText, "saf")
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+
+    func testThereIsNoChipWhileAScopesNameIsTypedOrForAPath() throws {
+        let model = try makeModel(apps: ["Safari"])
+
+        for query in ["/app", "/f ", "/usr/local", "saf"] {
+            model.query = query
+            XCTAssertNil(model.scope, query)
+            XCTAssertEqual(model.fieldText, query)
+        }
+    }
+
+    func testBackspaceAtTheStartRemovesTheChipAndKeepsWhatWasTyped() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "/app saf"
+
+        XCTAssertTrue(model.removeScope())
+
+        XCTAssertEqual(model.query, "saf")
+        XCTAssertNil(model.scope)
+        XCTAssertFalse(model.removeScope())
+    }
+
+    func testTabFinishesAScopesNameAndMakesItAChip() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "/fi"
+        XCTAssertEqual(model.completion, "le ")
+
+        XCTAssertTrue(model.acceptCompletion())
+
+        XCTAssertEqual(model.query, "/file ")
+        XCTAssertEqual(model.scope?.label, "Files")
+        XCTAssertEqual(model.completion, "")
+        XCTAssertFalse(model.acceptCompletion())
+    }
+
+    func testTabFinishesTheNameOfAnItemChosenBefore() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        XCTAssertEqual(model.completion, "")
+        model.openSelection()
+
+        model.query = "saf"
+        XCTAssertEqual(model.completion, "ari")
+        model.acceptCompletion()
+
+        XCTAssertEqual(model.query, "safari")
+    }
+
+    func testReopenedWithinAMinuteTheQueryIsStillThereAndLaterItIsCleared() throws {
+        let model = try makeModel(apps: ["Safari"])
+        let hid = Date()
+        model.query = "saf"
+
+        model.panelHid(at: hid)
+        model.panelShown(at: hid.addingTimeInterval(30))
+        XCTAssertEqual(model.query, "saf")
+
+        model.panelHid(at: hid.addingTimeInterval(40))
+        model.panelShown(at: hid.addingTimeInterval(40 + SearchModel.keepsQueryFor + 1))
+        XCTAssertEqual(model.query, "")
+    }
+
+    func testAQuerySetWhileThePanelWasHiddenIsKeptWhenItShows() throws {
+        let model = try makeModel(apps: ["Safari"])
+        let hid = Date()
+        model.query = "saf"
+        model.panelHid(at: hid)
+
+        model.showCalculationHistory()
+        model.panelShown(at: hid.addingTimeInterval(600))
+
+        XCTAssertEqual(model.query, SearchModel.calculationHistoryQuery)
+    }
+}
+
 final class SearchModelClipboardTests: XCTestCase {
     /// What the model asked for, in order: "dismiss", or "paste" with the
     /// entry's id and whether formatting is kept.
