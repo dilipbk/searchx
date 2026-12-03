@@ -11,7 +11,9 @@
 //! - the contents of a folder named in [`DEPENDENCY_AND_BUILD_FOLDERS`];
 //! - the contents of a folder that holds a file named [`CACHE_DIRECTORY_TAG`]
 //!   (which covers Rust's `target`), decided by the name alone;
-//! - the contents of a folder named `Caches` directly inside one named `Library`;
+//! - the contents of a folder named in [`LIBRARY_FOLDERS`] directly inside one
+//!   named `Library`: caches, and other apps' containers, which macOS guards with
+//!   a prompt asking whether Ferrolight may access data from other apps;
 //! - the contents of a folder whose name starts with a dot (`.git`, `.config`);
 //! - the inside of a package: a folder whose name ends in one of
 //!   [`PACKAGE_EXTENSIONS`], which is indexed as one file Item;
@@ -37,6 +39,17 @@ pub(crate) const DEPENDENCY_AND_BUILD_FOLDERS: &[&str] = &[
     "Pods",
     "DerivedData",
     "bower_components",
+];
+
+/// Folders whose contents are skipped when they are directly inside a folder
+/// named `Library`, as in the home folder's `~/Library`.
+pub(crate) const LIBRARY_FOLDERS: &[&str] = &[
+    "Caches",
+    // Other apps' data. Reading inside these makes macOS ask whether Ferrolight
+    // may access data from other apps; listing `Library` itself does not.
+    "Containers",
+    "Group Containers",
+    "Daemon Containers",
 ];
 
 /// A file that marks the folder holding it as a cache (see bford.info/cachedir).
@@ -218,7 +231,7 @@ pub(crate) enum Rules {
 pub(crate) fn folder_rules(name: &str, parent: Option<&str>) -> Rules {
     let skipped = name.starts_with('.')
         || DEPENDENCY_AND_BUILD_FOLDERS.contains(&name)
-        || (name == "Caches" && parent == Some("Library"));
+        || (parent == Some("Library") && LIBRARY_FOLDERS.contains(&name));
     if skipped {
         Rules::SkipContents
     } else {
