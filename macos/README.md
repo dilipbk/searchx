@@ -94,6 +94,68 @@ exchange rates" in the menu to stop it; currencies are then converted only with
 rates already saved. The rates and the calculations are kept in the same folder
 as the index.
 
+### Clipboard history
+
+After the first launch Ferrolight asks once: "Keep a history of what you
+copy?". Nothing is kept unless you choose "Keep history"; "Not now" is
+remembered, and the menu-bar item "Clipboard history" turns it on or off later.
+Turning it off stops recording and keeps what is there for when it is turned
+on again.
+
+While it is on, Ferrolight looks at the clipboard's change count twice a second
+(macOS sends no notice when something is copied; the count reads no content).
+On each change it keeps one entry: copied files, else an image (PNG, TIFF,
+JPEG or HEIC), else rich text with its plain form, else plain text, with the
+app that was in front and the time. Copying the same thing again moves its
+entry to the top. Copies that password managers and other apps mark as
+concealed or transient (the nspasteboard.org marks, 1Password's and Peter
+Maurer's) are never read, let alone kept. What Ferrolight writes itself to
+paste an entry is not recorded again.
+
+The history is one database file, `clipboard-history.sqlite`, in the same
+folder as the index. Everything copied and the name of the app it came from
+are encrypted (XChaCha20-Poly1305) before they are written, with a key of 32
+random bytes kept in the login keychain as a generic password (service
+`io.github.dilipbk.ferrolight`, account `clipboard-history-key`, shown in
+Keychain Access as "Ferrolight clipboard history"). This protects the history
+in backups and from other accounts on the Mac, not from software running as
+you. If the history cannot be read with the key in the keychain (the item was
+deleted, or the file is damaged), it is erased and started over with a new
+key, and the log says so; if the keychain cannot be read at all, nothing is
+erased and the menu says the history is unavailable. The app is signed ad hoc,
+so a rebuilt app may make macOS ask once whether Ferrolight may use the item.
+
+Type `/clipboard` to list the history: pinned entries first, then the others,
+newest first, at most 50. Words after a space filter it (`/clipboard invoice`);
+the source app's name is searched too. You need not remember the exact name of
+a Scope: `/clip` and `/cb` are aliases, any beginning of a name or alias that
+only one Scope starts with works (`/c`, `/cl` while the clipboard is the only
+Scope), and so do letters that appear in order in only one Scope's name
+(`/clpbrd`). Anything else after a slash, such as `/usr/local`, is searched as
+typed. "Show clipboard history" in the menu-bar menu opens the panel with
+`/clipboard ` typed. Each row shows what was copied on one line (an image as
+"Image 1200 × 800" with a small thumbnail; files by their names with the first
+file's icon), the app and how long ago ("Mail · 5 min ago", "Pinned · " first
+when pinned) and the label "Clipboard". While the history is off or empty,
+`/clipboard` shows one row saying so, which cannot be chosen.
+
+Return on an entry hides the panel, puts the entry on the clipboard as plain
+text (an image as its image, files as files) and pastes it into the app you
+were in by pressing Command-V for you; Option-Return keeps rich text's
+formatting. Clicking a row acts as Return. Pressing keys for you needs the
+Accessibility permission: the first time, macOS shows where to allow
+Ferrolight; until it is allowed, Return only puts the entry on the clipboard
+and the menu-bar menu says "Copied. Allow Ferrolight in Accessibility to paste
+directly" (choosing that line opens the setting). Command-P pins or unpins the
+selected entry and Command-Delete deletes it, without asking.
+
+The menu-bar menu also has "Pause clipboard history" (nothing is recorded
+while it is checked, also after a relaunch), "Keep for" (1, 7, 30 or 90 days;
+30 by default; unpinned entries older than that are forgotten) and "Clear
+clipboard history", which keeps pinned entries. On macOS 15.4 and later, if
+reading the clipboard is turned off for Ferrolight in Privacy & Security, it
+stops looking and the menu says so instead of asking again and again.
+
 `swift run Ferrolight --self-check` builds everything without showing it, lists
 this Mac's apps, checks that "saf" finds Safari first and "term" finds Terminal
 first, checks that "120 + 15%" has the answer 138 first, hands a saved response
@@ -102,7 +164,14 @@ network) and checks "100 usd to eur", "100 usd to npr" and "100 usd to nrs"
 (and that gold is not converted), reads "100 rs to usd" in Nepalese rupees
 with the region set to Nepal, records a calculation, recalls it with "=", clears
 it and checks that "=" then says "No calculations yet" (all in a temporary
-folder, never the app's own), indexes a small temporary folder tree
+folder, never the app's own), opens a clipboard history in a temporary folder
+with a key held in memory and has the clipboard watcher read a clipboard held
+in memory (never this Mac's clipboard or keychain): plain text, rich text, an
+image and a file are kept and a concealed and a transient copy refused,
+`/clipboard` lists the four newest first, `/c invoice` filters them, pinning
+lists an entry first, deleting removes one, none of the copied words can be
+read in the files on disk, and opening with another key erases the history and
+starts over; then it indexes a small temporary folder tree
 (never the home folder) and checks what is found in it, saves that index, and
 reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to
 print the milliseconds from each hotkey press to the panel being ordered front.
@@ -122,9 +191,11 @@ press a global hotkey or watch a window come and go. A person checks that:
 - Apps show their own icons and the names Finder shows, in the system language.
 - Installing or removing an app changes the list within a few seconds.
 - There is no Dock icon and no app switcher entry.
-- The menu-bar item shows "Show Ferrolight", "Show calculation history", the
-  hotkey line, the file index line, "Download exchange rates", "Clear
-  calculation history" and "Quit Ferrolight", and each works.
+- The menu-bar item shows "Show Ferrolight", "Show calculation history",
+  "Show clipboard history", the hotkey line, the file index line, "Download
+  exchange rates", "Clear calculation history", "Clipboard history", "Pause
+  clipboard history", "Keep for", "Clear clipboard history" and "Quit
+  Ferrolight", and each works.
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
   line reads "⌥Space is used by another app"; the app keeps running.
@@ -241,3 +312,58 @@ io.github.dilipbk.ferrolight` clears earlier answers.
   caught up.
 - Note the memory Activity Monitor shows for Ferrolight once indexing is done,
   with the number of files indexed.
+
+Clipboard history (start as a first launch: quit Ferrolight, run `defaults
+delete io.github.dilipbk.ferrolight`, delete
+`~/Library/Application Support/io.github.dilipbk.ferrolight/clipboard-history.sqlite`
+and the "Ferrolight clipboard history" item in Keychain Access, and `tccutil
+reset Accessibility io.github.dilipbk.ferrolight`):
+
+- The first launch asks "Keep a history of what you copy?" once, after the
+  launch, with "Keep history" and "Not now". "Not now" keeps nothing (copy
+  something, then `/clipboard` says "Clipboard history is off"), and the
+  question is not asked again at the next launch. "Clipboard history" in the
+  menu turns it on; it then shows a checkmark.
+- With it on, Keychain Access shows "Ferrolight clipboard history" (where:
+  `io.github.dilipbk.ferrolight`, account `clipboard-history-key`), and the
+  data folder holds `clipboard-history.sqlite`. Opening that file in a text
+  editor or `strings` shows none of what you copied.
+- Copy a sentence in TextEdit, a paragraph with bold text from Safari or Pages,
+  an image (Preview: Edit, Copy; or a screenshot to the clipboard with
+  Control-Shift-Command-4) and two files in Finder. `/clipboard` lists them
+  newest first, each with its app and "just now" or "1 min ago": the files by
+  their names with the first file's icon, the image as "Image" and its size
+  with a thumbnail. `/c`, `/cl`, `/clip`, `/cb` and `/clpbrd` list the same;
+  `/clipboard` followed by a word of one entry, or `/c finder`, lists only the
+  entries that match; `/usr/local` is still an ordinary search.
+- In TextEdit, with the caret in a document, open Ferrolight, type `/c` and
+  press Return on the sentence: the panel hides and the sentence is pasted
+  where the caret was. The first time, macOS asks to allow Ferrolight in
+  Accessibility instead; if it is not allowed, nothing is pasted, the sentence
+  is on the clipboard (Command-V pastes it), and the menu shows "Copied. Allow
+  Ferrolight in Accessibility to paste directly", which opens the setting.
+  After allowing it, Return pastes directly, and the menu line goes away.
+- Return on the rich paragraph pastes plain text into a rich TextEdit
+  document; Option-Return pastes it bold, as it was. Return on the image pastes
+  the image; on the files in a Finder window, copies of the files. A click on a
+  row pastes as Return does. Pasting does not add the entry again: it stays
+  where it was in the list.
+- Copy a password from a password manager that marks it (1Password, Bitwarden,
+  KeePassXC, the Passwords app) and a one-time code: neither is listed.
+- "Pause clipboard history": a checkmark, and nothing copied meanwhile is
+  listed, also after quitting and reopening; unchecking it records again (what
+  was copied while paused is not added).
+- Command-P on an entry pins it ("Pinned · " in its line, listed first);
+  Command-P again unpins it. Command-Delete deletes the selected entry at once,
+  and the next one is selected. With an app selected, Command-Delete deletes
+  the Query back to its start instead.
+- "Keep for" shows 1 day, 7 days, 30 days (checked at first) and 90 days;
+  choosing 1 day forgets unpinned entries copied more than a day ago at once.
+- "Clear clipboard history" leaves only the pinned entries.
+- Turning "Clipboard history" off: `/clipboard` says it is off and nothing is
+  recorded; turning it on again shows what was there.
+- Quitting and reopening keeps the history, its pins and the pause.
+- On macOS 15.4 or later, turn off clipboard access for Ferrolight in System
+  Settings, Privacy & Security, Paste from Other Apps (if your version has the
+  setting), and copy something: nothing is recorded and the menu says reading
+  the clipboard is not allowed, with no repeated prompts.
