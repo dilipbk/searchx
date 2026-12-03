@@ -7,7 +7,7 @@ mod support;
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::{fs, ptr};
+use std::{fs, ptr, thread};
 
 use ferrolight_ffi::{
     ferrolight_clipboard_entry_free, ferrolight_clipboard_entry_read,
@@ -1315,4 +1315,130 @@ fn the_retention_period_set_before_opening_applies_once_the_history_opens() {
 
     assert_eq!(pinned_and_names(core), named(&[("just now", false)]));
     free(core);
+}
+
+#[test]
+fn the_limit_caps_the_entries_listed() {
+    let folder = TempFolder::new("clip-limit");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    for n in 0..60 {
+        added(
+            core,
+            &Copy::text(&format!("note {n}"), "Notes", now - 60 + n),
+        );
+    }
+
+    let shown = search_limited(core, "/clipboard", 50);
+
+    assert_eq!(shown.len(), 50);
+    assert_eq!(shown[0].name, "note 59");
+    assert_eq!(search_limited(core, "/c note 5", 3).len(), 3);
+    free(core);
+}
+
+#[test]
+fn nothing_recorded_through_the_boundary_can_be_read_in_the_files_on_disk() {
+    let folder = TempFolder::new("clip-encrypted");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    added(core, &Copy::text("QUOKKATEXT", "QUOKKAAPP", now - 4));
+    added(
+        core,
+        &Copy::rich_text(
+            "QUOKKAPLAIN",
+            "<b>QUOKKAHTML</b>",
+            "{QUOKKARTF}",
+            "Pages",
+            now - 3,
+        ),
+    );
+    added(core, &Copy::image(b"QUOKKAIMAGE", 1, 1, "Preview", now - 2));
+    added(
+        core,
+        &Copy::files(&["/Users/ana/QUOKKAPATH.pdf"], "Finder", now - 1),
+    );
+    free(core);
+
+    for marker in [
+        "QUOKKATEXT",
+        "QUOKKAAPP",
+        "QUOKKAPLAIN",
+        "QUOKKAHTML",
+        "QUOKKARTF",
+        "QUOKKAIMAGE",
+        "QUOKKAPATH",
+    ] {
+        for file in fs::read_dir(&folder.path).unwrap() {
+            let path = file.unwrap().path();
+            let bytes = fs::read(&path).unwrap();
+            assert!(
+                !bytes
+                    .windows(marker.len())
+                    .any(|window| window == marker.as_bytes()),
+                "{marker} is readable in {}",
+                path.display()
+            );
+        }
+    }
+    let core = core_with_history(&folder);
+    assert_eq!(listed(core).len(), 4);
+    free(core);
+}
+
+/// A core shared between threads, as the header allows for every call but freeing.
+struct SharedCore(*mut FerrolightCore);
+
+// SAFETY: the boundary lets every call but ferrolight_core_free run on one core
+// from any threads at the same time, and the test frees it only after they end.
+unsafe impl Sync for SharedCore {}
+
+impl SharedCore {
+    fn get(&self) -> *mut FerrolightCore {
+        self.0
+    }
+}
+
+#[test]
+fn every_clipboard_call_may_run_on_one_core_at_the_same_time_as_searches() {
+    let folder = TempFolder::new("clip-together");
+    let core = SharedCore(core_with_history(&folder));
+    let now = now_ms();
+
+    thread::scope(|threads| {
+        for thread in 0..2 {
+            let core = &core;
+            threads.spawn(move || {
+                for n in 0..50 {
+                    let copy = Copy::text(&format!("thread {thread} note {n}"), "Notes", now + n);
+                    let (code, id) = record(core.get(), &copy);
+                    assert_eq!(code, RECORD_CLIPBOARD_ADDED);
+                    pin(core.get(), id, n % 5 == 0);
+                    if n % 7 == 0 {
+                        delete(core.get(), id);
+                    }
+                    let _ = entry_content(core.get(), id);
+                }
+            });
+        }
+        for _ in 0..3 {
+            threads.spawn(|| {
+                for _ in 0..100 {
+                    assert!(search(core.get(), "/c note").len() <= 50);
+                    assert!(search(core.get(), "note").is_empty());
+                    is_paused(core.get());
+                }
+            });
+        }
+        threads.spawn(|| {
+            for days in [30, 7, 90, 30] {
+                assert!(set_retention(core.get(), days));
+            }
+        });
+    });
+
+    // Of each thread's 50 notes, the 8 whose number is a multiple of 7 are deleted.
+    assert_eq!(search_limited(core.get(), "/clipboard", 1000).len(), 2 * 42);
+    assert!(close_clipboard(core.get()));
+    free(core.get());
 }

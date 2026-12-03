@@ -19,7 +19,9 @@
  * the thread that draws the interface. Results belong to whoever searched; each
  * Results handle is read by one thread at a time and stays valid, with all its
  * text, until it is freed, even after the core's Items are replaced or the core
- * itself is freed.
+ * itself is freed. A clipboard entry fetched whole is the same: it belongs to
+ * whoever fetched it and stays valid until freed, even after the entry is
+ * deleted or the history closed.
  */
 
 #ifndef FERROLIGHT_H
