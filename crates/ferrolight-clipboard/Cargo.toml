@@ -14,10 +14,14 @@ publish = false
 blake3 = "1.8.9"
 # XChaCha20-Poly1305, which encrypts everything copied before it is written.
 # Apache-2.0 OR MIT. Its default `getrandom` feature draws each nonce from the
-# operating system.
-chacha20poly1305 = "0.11.0"
+# operating system; `zeroize` overwrites its key when it is dropped.
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
 # The database. MIT; `bundled` compiles SQLite (public domain) in, so no system
 # library is needed on any operating system.
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 # Folding text so a Query ignores case and accents. MIT OR Apache-2.0.
 unicode-normalization = "0.1.26"
+# Overwriting the app's key and the keys derived from it with zeros once they
+# are no longer needed, in a way the compiler does not optimise away.
+# Apache-2.0 OR MIT; no dependencies of its own.
+zeroize = "1.9.2"

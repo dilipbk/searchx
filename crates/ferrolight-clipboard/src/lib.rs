@@ -21,6 +21,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
+use zeroize::Zeroize;
 
 use crate::encoding::{About, Described};
 use crate::seal::{Keys, Part};
@@ -299,10 +300,16 @@ impl Listed {
 
 impl ClipboardStore {
     /// Opens the store in `directory`, creating it if there is none.
+    ///
+    /// The store keeps only keys derived from `key`, and overwrites this copy of
+    /// `key` and those keys with zeros: `key` as soon as they are derived, the
+    /// derived keys when the store is dropped. The caller wipes its own copy.
     pub fn open(directory: &Path, key: [u8; 32], settings: Settings) -> Result<Self, OpenError> {
+        let mut key = key;
+        let keys = Keys::derive(&key);
+        key.zeroize();
         std::fs::create_dir_all(directory)
             .map_err(|error| OpenError::Failed(StoreError(Reason::Io(error))))?;
-        let keys = Keys::derive(&key);
         let new_key_check = keys
             .seal(Part::KeyCheck, &[], KEY_CHECK)
             .map_err(|error| OpenError::Failed(error.into()))?;
