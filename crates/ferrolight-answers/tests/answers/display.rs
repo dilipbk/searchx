@@ -1,6 +1,8 @@
-//! One rule for writing numbers: at most 10 significant digits, no trailing zeros,
-//! no "approx." prefix; the shown text groups thousands with commas and the copied
-//! text does not.
+//! One rule for writing numbers: at most two decimal places, rounded half away
+//! from zero, no trailing zeros, no "approx." prefix; a number too small for two
+//! decimal places, or written in scientific notation, keeps at most 10
+//! significant digits. The shown text groups thousands with commas and the
+//! copied text does not.
 
 use crate::support::{ask, shown};
 
@@ -25,11 +27,48 @@ fn drops_trailing_zeros() {
 }
 
 #[test]
-fn rounds_to_ten_significant_digits_carrying_into_the_next_digit() {
-    // 0.99999999999 has eleven nines; to ten significant digits it is 1.
+fn shows_at_most_two_decimal_places() {
+    // 1/3 = 0.333…, which rounds down to two decimal places.
+    assert_eq!(shown("1/3").as_deref(), Some("0.33"));
+    // √2 = 1.41421…
+    assert_eq!(shown("sqrt(2)").as_deref(), Some("1.41"));
+    // Fewer decimal places are kept as they are.
+    assert_eq!(shown("10 / 4").as_deref(), Some("2.5"));
+}
+
+#[test]
+fn copies_the_number_as_it_is_shown() {
+    // 1234567 / 3 = 411,522.333…
+    let answer = ask("1234567 / 3").unwrap();
+    assert_eq!(answer.shown, "411,522.33");
+    assert_eq!(answer.copied, "411522.33");
+}
+
+#[test]
+fn rounds_half_away_from_zero_carrying_into_the_next_digit() {
+    // 0.99999999999 is 1.00 to two decimal places.
     assert_eq!(shown("0.99999999999 * 1").as_deref(), Some("1"));
-    // 123456.78915 rounds half up at the tenth digit.
-    assert_eq!(shown("123456.78915 * 1").as_deref(), Some("123,456.7892"));
+    // 123456.78915: the third decimal, 9, rounds the second up.
+    assert_eq!(shown("123456.78915 * 1").as_deref(), Some("123,456.79"));
+    // 1/8 = 0.125: a half rounds away from zero, on either side of it.
+    assert_eq!(shown("1/8").as_deref(), Some("0.13"));
+    assert_eq!(shown("-1/8").as_deref(), Some("-0.13"));
+    // -2/3 = -0.666…
+    assert_eq!(shown("-2/3").as_deref(), Some("-0.67"));
+}
+
+/// Two decimal places would show nothing of a number below 0.01, or show it
+/// as zero.
+#[test]
+fn keeps_ten_significant_digits_of_a_number_too_small_for_two_decimal_places() {
+    assert_eq!(shown("0.000123 * 1").as_deref(), Some("0.000123"));
+    // 1/250 = 0.004, which would round to 0.00.
+    assert_eq!(shown("1/250").as_deref(), Some("0.004"));
+    // 1/300 = 0.00333…
+    assert_eq!(shown("1/300").as_deref(), Some("0.003333333333"));
+    // 0.005 would round up to 0.01, which is not the number either.
+    assert_eq!(shown("1/200").as_deref(), Some("0.005"));
+    assert_eq!(shown("-1/250").as_deref(), Some("-0.004"));
 }
 
 #[test]

@@ -2,7 +2,11 @@
 
 use crate::engine::Part;
 
-/// The most significant digits an answer shows.
+/// The most decimal places an answer shows.
+const DECIMAL_PLACES: i64 = 2;
+
+/// The most significant digits shown of a number too small for two decimal
+/// places, or written in scientific notation.
 const SIGNIFICANT_DIGITS: usize = 10;
 
 /// A number written two ways.
@@ -14,8 +18,9 @@ pub(crate) struct Written {
 /// How the numbers in an answer are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Style {
-    /// At most ten significant digits, or every digit of an exact integer of up
-    /// to fifteen digits.
+    /// At most two decimal places, or every digit of an exact integer of up to
+    /// fifteen digits; a number too small for two decimal places, or too large
+    /// to write in full, keeps ten significant digits.
     Decimal {
         /// True when the engine did not round the numbers.
         exact: bool,
@@ -115,9 +120,14 @@ fn money(text: &str) -> Option<Written> {
 /// The most digits of an exact integer written in full.
 const INTEGER_DIGITS: usize = 15;
 
-/// Writes a plain decimal such as `-1234.5678`, rounded to at most ten
-/// significant digits, without trailing zeros. An integer the engine did not
-/// round (`exact`) is written in full up to fifteen digits.
+/// Writes a plain decimal such as `-1234.5678` rounded to at most two decimal
+/// places, half away from zero, without trailing zeros (`-1,234.57`). An
+/// integer the engine did not round (`exact`) is written in full up to fifteen
+/// digits. A number other than zero too small to show at two decimal places
+/// (below 0.01) keeps ten significant digits instead (`0.000123`), and so does
+/// one written in scientific notation: below a millionth, from a quadrillion
+/// up, or with more than ten digits before the point that ten significant
+/// digits would round.
 fn decimal(text: &str, exact: bool) -> Option<Written> {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -156,26 +166,16 @@ fn decimal(text: &str, exact: bool) -> Option<Written> {
         });
     }
 
-    // True when rounding dropped only zeros.
-    let mut lossless = true;
-    if digits.len() > SIGNIFICANT_DIGITS {
-        lossless = digits[SIGNIFICANT_DIGITS..].iter().all(|&d| d == b'0');
-        let round_up = digits[SIGNIFICANT_DIGITS] >= b'5';
-        digits.truncate(SIGNIFICANT_DIGITS);
-        if round_up && carry(&mut digits) {
-            point += 1;
-        }
-    }
-    while digits.len() > 1 && digits.last() == Some(&b'0') {
-        digits.pop();
-    }
-
-    let digits = String::from_utf8(digits).ok()?;
     let sign = if negative { "-" } else { "" };
+    let mut significant = digits.clone();
+    let mut significant_point = point;
+    let lossless = round(&mut significant, &mut significant_point, SIGNIFICANT_DIGITS);
     // Written in full, a number this large or small is hard to read, and a
     // rounded one longer than ten digits would show zeros that are not its own.
-    let exponent = point - 1;
-    if !(-6..15).contains(&exponent) || (point > SIGNIFICANT_DIGITS as i64 && !lossless) {
+    let exponent = significant_point - 1;
+    if !(-6..15).contains(&exponent) || (significant_point > SIGNIFICANT_DIGITS as i64 && !lossless)
+    {
+        let digits = String::from_utf8(significant).ok()?;
         let (first, rest) = digits.split_at(1);
         let dot = if rest.is_empty() { "" } else { "." };
         let text = format!("{sign}{first}{dot}{rest}e{exponent}");
@@ -184,6 +184,40 @@ fn decimal(text: &str, exact: bool) -> Option<Written> {
             copied: text,
         });
     }
+    // Below 0.01, two decimal places would show nothing of the number.
+    if point < 1 - DECIMAL_PLACES {
+        return plain(significant, significant_point, sign);
+    }
+    // Rounded once, from the engine's own digits, at the second decimal place;
+    // the number is at least 0.01, so at least one digit is kept.
+    let kept = usize::try_from(point + DECIMAL_PLACES).ok()?;
+    round(&mut digits, &mut point, kept);
+    plain(digits, point, sign)
+}
+
+/// Rounds the digits of 0.<digits> × 10^`point` half up to the first `kept`
+/// of them, then drops trailing zeros; the carry from rounding 0.99… up to
+/// 1 moves `point`. Returns true when rounding dropped only zeros.
+fn round(digits: &mut Vec<u8>, point: &mut i64, kept: usize) -> bool {
+    let mut lossless = true;
+    if digits.len() > kept {
+        lossless = digits[kept..].iter().all(|&d| d == b'0');
+        let round_up = digits[kept] >= b'5';
+        digits.truncate(kept);
+        if round_up && carry(digits) {
+            *point += 1;
+        }
+    }
+    while digits.len() > 1 && digits.last() == Some(&b'0') {
+        digits.pop();
+    }
+    lossless
+}
+
+/// Writes 0.<digits> × 10^`point`, its digits all significant, in full: the
+/// shown text with thousands grouped, the copied text without.
+fn plain(digits: Vec<u8>, point: i64, sign: &str) -> Option<Written> {
+    let digits = String::from_utf8(digits).ok()?;
     let (whole, fraction) = if point <= 0 {
         (
             "0".to_string(),

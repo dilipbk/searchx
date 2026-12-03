@@ -87,7 +87,7 @@ fn reads_pounds_as_mass_unless_converted_to_or_from_a_currency() {
     // 5 × 0.45359237 kg.
     assert_eq!(
         shown_with_rates("5 pounds to kg").as_deref(),
-        Some("2.26796185 kg")
+        Some("2.27 kg")
     );
     // 100 / 0.8 × 1.25 = 156.25.
     assert_eq!(
