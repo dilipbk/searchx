@@ -6,15 +6,20 @@
  *
  * Text crosses as UTF-8 pointer and length pairs, never NUL-terminated. A null
  * pointer reads as empty text, whatever its length. Bytes that are not UTF-8 are
- * read with U+FFFD replacement characters. No call lets a failure inside the
- * core escape: a call that fails returns false, zero or null instead.
+ * read with U+FFFD replacement characters, except in a path, which is refused
+ * instead (replacing a byte would name another path). No call lets a failure
+ * inside the core escape: a call that fails returns false, zero or null instead.
  *
- * Threads: any number of ferrolight_core_search calls may run on one core at
- * the same time. ferrolight_core_replace_items and ferrolight_core_free need the
- * core to themselves: the caller makes sure no other call on that core runs
- * meanwhile. Results belong to whoever searched; each Results handle is read by
- * one thread at a time and stays valid, with all its text, until it is freed,
- * even after the core's Items are replaced or the core itself is freed.
+ * Threads: the core keeps itself consistent, so any calls on one core may run
+ * at the same time, from any threads, except ferrolight_core_free, which needs
+ * the core to itself: the caller makes sure no other call on that core runs
+ * meanwhile. A search or a status read waits at most for a short change to the
+ * index, never for a reading of the folder; ferrolight_core_index_folder and
+ * ferrolight_core_save_index can wait much longer (see each), so call them off
+ * the thread that draws the interface. Results belong to whoever searched; each
+ * Results handle is read by one thread at a time and stays valid, with all its
+ * text, until it is freed, even after the core's Items are replaced or the core
+ * itself is freed.
  */
 
 #ifndef FERROLIGHT_H
@@ -124,14 +129,19 @@ uint32_t ferrolight_abi_version(void);
 /* Creates a core holding no Items. Null only if it could not be created. */
 FerrolightCore *ferrolight_core_new(void);
 
-/* Frees a core. Null is ignored. Needs the core to itself. */
+/*
+ * Frees a core. Null is ignored. Needs the core to itself. If it indexes a
+ * folder, indexing stops first: a reading of the folder in progress is cut
+ * short, and the index is saved if it changed and has a data directory.
+ */
 void ferrolight_core_free(FerrolightCore *core);
 
 /*
  * Replaces every Item of the Kind with code `kind` by the `count` Items at
  * `items`; Items of other Kinds are kept. Returns false, changing nothing, if
- * `core` is null, the Kind code is unknown or `items` is null while `count` is
- * not zero. Needs the core to itself.
+ * `core` is null, the Kind code is not FERROLIGHT_KIND_APP or `items` is null
+ * while `count` is not zero: only apps are given to the core this way, and files
+ * and folders come from ferrolight_core_index_folder.
  */
 bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const FerrolightItem *items, size_t count);
 
@@ -139,7 +149,7 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * Searches for the Query of `query_len` bytes at `query`, returning at most
  * `limit` Results, best first. An empty or blank Query has no Results. Returns
  * null if `core` is null or the search failed; otherwise free the Results with
- * ferrolight_results_free. May run alongside other searches on the same core.
+ * ferrolight_results_free.
  */
 FerrolightResults *ferrolight_core_search(const FerrolightCore *core, const uint8_t *query, size_t query_len, size_t limit);
 
@@ -159,7 +169,9 @@ void ferrolight_results_free(FerrolightResults *results);
  * Starts indexing the folder at `root` (UTF-8, `root_len` bytes): every file and
  * folder in it is found by name, and the index follows changes on disk until the
  * core is freed or another folder is indexed. Files and folders indexed before
- * are forgotten.
+ * are forgotten. What is skipped (the contents of dependency, build and cache
+ * folders, of dot folders and of packages; dotfiles found only by a Query that
+ * starts with a dot) is decided by the core.
  *
  * `data_dir` (UTF-8, `data_dir_len` bytes) is where the index is saved: now and
  * then while it changes, when indexing stops, and on ferrolight_core_save_index.
@@ -167,14 +179,24 @@ void ferrolight_results_free(FerrolightResults *results);
  * so it can be searched at once. Null or empty means the index is never saved.
  *
  * Everything else happens in the background; ferrolight_core_index_status says
- * what. Returns a FERROLIGHT_INDEX_FOLDER_ code.
+ * what. Returns a FERROLIGHT_INDEX_FOLDER_ code. May wait: for the saved index
+ * to load, and for indexing of a folder indexed before to stop (see
+ * ferrolight_core_free).
  */
 uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);
 
 /*
+ * Saves the file index to the data directory now, and returns true once it is
+ * written. Returns false if `core` is null, no folder is indexed, it was indexed
+ * without a data directory, or the file could not be written. Waits while the
+ * whole folder is being read, which for a first reading of a large folder can
+ * take minutes.
+ */
+bool ferrolight_core_save_index(FerrolightCore *core);
+
+/*
  * Writes the file index's status to `out` and returns true. Returns false,
- * writing nothing, if `core` or `out` is null. It does not wait for a reading of
- * the folder to finish, so it may be called often.
+ * writing nothing, if `core` or `out` is null. Quick enough to call often.
  */
 bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);
 

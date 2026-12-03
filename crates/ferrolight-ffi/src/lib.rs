@@ -7,8 +7,12 @@
 //!
 //! Text crosses as UTF-8 pointer and length pairs, never NUL-terminated. A null
 //! pointer reads as empty text, and bytes that are not UTF-8 are read with
-//! replacement characters. No panic leaves this crate: every exported function
-//! runs its body inside [`guard`] and returns an empty or null answer instead.
+//! replacement characters, except in a path, which is refused instead. No panic
+//! leaves this crate: every exported function runs its body inside [`guard`] and
+//! returns an empty or null answer instead.
+//!
+//! The Core synchronises itself, so every call but [`ferrolight_core_free`] may
+//! run on one Core from many threads at once.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
@@ -196,12 +200,12 @@ pub unsafe extern "C" fn ferrolight_core_free(core: *mut FerrolightCore) {
 }
 
 /// Replaces every Item of the Kind with code `kind` by the `count` Items at `items`.
-/// Returns false, changing nothing, if `core` is null, the Kind code is unknown,
-/// `items` is null while `count` is not zero, or the replacement failed.
+/// Returns false, changing nothing, if `core` is null, the Kind code is not the
+/// app's, `items` is null while `count` is not zero, or the replacement failed.
 ///
 /// # Safety
 ///
-/// `core` is null or a live Core that no other call is using. `items` is null or
+/// `core` is null or a live Core that is not being freed. `items` is null or
 /// valid for reads of `count` Items, and each Item's non-null pointers are valid
 /// for reads of their lengths.
 #[unsafe(no_mangle)]
@@ -243,7 +247,7 @@ pub unsafe extern "C" fn ferrolight_core_replace_items(
             })
             .collect();
         // SAFETY: `core` is not null and, by this function's contract, a live Core
-        // that no other call is using.
+        // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &(*core).core };
         core.replace(kind, replacements);
         true
@@ -294,6 +298,26 @@ pub unsafe extern "C" fn ferrolight_core_index_folder(
     })
 }
 
+/// Saves the file index to the data directory now. Returns false if `core` is
+/// null, no folder is indexed, it is indexed without a data directory, or the
+/// file could not be written.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_save_index(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &(*core).core };
+        core.save_index().is_ok()
+    })
+}
+
 /// Writes the file index's status to `out` and returns true; returns false,
 /// writing nothing, if `core` or `out` is null.
 ///
@@ -334,8 +358,8 @@ pub unsafe extern "C" fn ferrolight_core_index_status(
 ///
 /// # Safety
 ///
-/// `core` is null or a live Core that is not being replaced or freed. `query` is
-/// null or valid for reads of `query_len` bytes.
+/// `core` is null or a live Core that is not being freed. `query` is null or
+/// valid for reads of `query_len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ferrolight_core_search(
     core: *const FerrolightCore,
@@ -351,7 +375,7 @@ pub unsafe extern "C" fn ferrolight_core_search(
         // reads of `query_len` bytes.
         let query = unsafe { text(query, query_len) };
         // SAFETY: `core` is not null and, by this function's contract, a live Core
-        // that nothing is changing; searches only read it.
+        // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &(*core).core };
         let rows = core
             .search(&query, limit)

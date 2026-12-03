@@ -10,9 +10,9 @@ use std::{ptr, thread};
 use ferrolight_ffi::{
     ferrolight_abi_version, ferrolight_core_free, ferrolight_core_index_folder,
     ferrolight_core_index_status, ferrolight_core_new, ferrolight_core_replace_items,
-    ferrolight_core_search, ferrolight_results_count, ferrolight_results_free,
-    ferrolight_results_get, FerrolightCore, FerrolightIndexStatus, FerrolightItem,
-    FerrolightResult, FerrolightResults,
+    ferrolight_core_save_index, ferrolight_core_search, ferrolight_results_count,
+    ferrolight_results_free, ferrolight_results_get, FerrolightCore, FerrolightIndexStatus,
+    FerrolightItem, FerrolightResult, FerrolightResults,
 };
 
 const KIND_APP: u32 = 0;
@@ -402,6 +402,94 @@ fn an_unknown_kind_code_is_refused_and_changes_nothing() {
 }
 
 #[test]
+fn files_and_folders_are_not_given_to_the_core_as_items() {
+    let core = ferrolight_core_new();
+    let replacement = items(&[(b"Notes", b"/b")]);
+
+    for kind in [KIND_FILE, KIND_FOLDER] {
+        // SAFETY: `replacement` outlives the call.
+        let replaced = unsafe {
+            ferrolight_core_replace_items(core, kind, replacement.as_ptr(), replacement.len())
+        };
+        assert!(!replaced, "Kind code {kind}");
+    }
+    assert_eq!(ranked(core, b"notes"), []);
+    free(core);
+}
+
+/// A core shared between threads, as the header allows for every call but freeing.
+struct SharedCore(*mut FerrolightCore);
+
+// SAFETY: the boundary lets every call but ferrolight_core_free run on one core
+// from any threads at the same time, and the test frees it only after they end.
+unsafe impl Sync for SharedCore {}
+
+impl SharedCore {
+    fn get(&self) -> *mut FerrolightCore {
+        self.0
+    }
+}
+
+#[test]
+fn every_call_but_freeing_may_run_on_one_core_at_the_same_time() {
+    let tree = TempFolder::new("together");
+    for n in 0..300 {
+        tree.file(&format!("part {}/note {n:03}.txt", n % 10));
+    }
+    let data = TempFolder::new("together-data");
+    let core = SharedCore(ferrolight_core_new());
+
+    thread::scope(|threads| {
+        threads.spawn(|| {
+            assert_eq!(
+                index_folder(
+                    core.get(),
+                    tree.text().as_bytes(),
+                    Some(data.text().as_bytes())
+                ),
+                INDEX_FOLDER_STARTED
+            );
+        });
+        threads.spawn(|| {
+            for n in 0..100 {
+                let name = format!("Note Taker {n}");
+                assert!(replace_apps(core.get(), &[(name.as_bytes(), b"/a")]));
+            }
+        });
+        for _ in 0..4 {
+            threads.spawn(|| {
+                for _ in 0..100 {
+                    assert!(ranked(core.get(), b"note").len() <= 50);
+                    assert!(status(core.get()).is_some());
+                }
+            });
+        }
+        threads.spawn(|| {
+            for _ in 0..10 {
+                // Fails until indexing has started; only its safety matters here.
+                // SAFETY: the core is alive until every thread has ended.
+                let _ = unsafe { ferrolight_core_save_index(core.get()) };
+            }
+        });
+    });
+
+    eventually("the last note is found", || {
+        ranked(core.get(), b"note 299")
+            == [row(
+                "note 299.txt",
+                &tree.at("part 9/note 299.txt"),
+                KIND_FILE,
+                TIER_NAME_PREFIX,
+            )]
+    });
+    assert_eq!(
+        ranked(core.get(), b"note taker"),
+        [row("Note Taker 99", "/a", KIND_APP, TIER_NAME_PREFIX)]
+    );
+    free(core.get());
+}
+
+#[test]
 fn a_core_that_indexes_no_folder_reports_an_idle_empty_index() {
     let core = ferrolight_core_new();
 
@@ -514,6 +602,74 @@ fn the_status_counts_the_indexed_files_and_folders_and_says_when_the_index_is_wa
 }
 
 #[test]
+fn a_saved_index_is_written_to_the_data_directory_and_searched_at_once_by_the_next_core() {
+    let tree = TempFolder::new("saved");
+    let receipt = tree.file("receipt.pdf");
+    let data = TempFolder::new("saved-data");
+    let core = ferrolight_core_new();
+    assert_eq!(
+        index_folder(core, tree.text().as_bytes(), Some(data.text().as_bytes())),
+        INDEX_FOLDER_STARTED
+    );
+    eventually("the index is watching", || {
+        status(core).unwrap().state == INDEX_STATE_WATCHING
+    });
+
+    // SAFETY: `core` is alive.
+    assert!(unsafe { ferrolight_core_save_index(core) });
+
+    assert!(
+        fs::read_dir(&data.path).unwrap().next().is_some(),
+        "the data directory holds the saved index"
+    );
+    free(core);
+    let core = ferrolight_core_new();
+    assert_eq!(
+        index_folder(core, tree.text().as_bytes(), Some(data.text().as_bytes())),
+        INDEX_FOLDER_STARTED
+    );
+    assert!(status(core).unwrap().loaded_saved_index);
+    assert_eq!(
+        ranked(core, b"receipt"),
+        [row("receipt.pdf", &receipt, KIND_FILE, TIER_NAME_PREFIX)]
+    );
+    free(core);
+}
+
+#[test]
+fn saving_fails_when_no_folder_is_indexed_or_it_has_no_data_directory() {
+    let tree = TempFolder::new("nosave");
+    let core = ferrolight_core_new();
+
+    // SAFETY: `core` is alive.
+    assert!(!unsafe { ferrolight_core_save_index(core) });
+    assert_eq!(
+        index_folder(core, tree.text().as_bytes(), None),
+        INDEX_FOLDER_STARTED
+    );
+    // SAFETY: `core` is alive.
+    assert!(!unsafe { ferrolight_core_save_index(core) });
+
+    free(core);
+}
+
+#[test]
+fn a_data_directory_that_is_not_utf8_is_refused() {
+    let tree = TempFolder::new("baddata");
+    let mut data = tree.text().as_bytes().to_vec();
+    data.extend_from_slice(b"/data\xFF");
+    let core = ferrolight_core_new();
+
+    assert_eq!(
+        index_folder(core, tree.text().as_bytes(), Some(&data)),
+        INDEX_FOLDER_COULD_NOT_START
+    );
+    assert_eq!(status(core).unwrap().state, INDEX_STATE_IDLE);
+
+    free(core);
+}
+
+#[test]
 fn reading_the_status_into_a_null_place_is_refused() {
     let core = ferrolight_core_new();
 
@@ -537,6 +693,7 @@ fn a_null_core_is_handled_by_every_call() {
 
     // SAFETY: null is a documented argument for each of these calls.
     unsafe {
+        assert!(!ferrolight_core_save_index(ptr::null_mut()));
         assert!(!ferrolight_core_replace_items(
             ptr::null_mut(),
             KIND_APP,
@@ -658,6 +815,7 @@ fn header_declares_every_exported_function_and_code() {
         "void ferrolight_results_free(FerrolightResults *results);",
         "uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);",
         "bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);",
+        "bool ferrolight_core_save_index(FerrolightCore *core);",
         // The fields in the order and of the sizes Rust lays them out in.
         "    uint64_t files;\n    uint64_t folders;\n    uint64_t unreadable_folders;\n    uint64_t non_unicode_names;\n    uint32_t state;\n    bool loaded_saved_index;\n} FerrolightIndexStatus;",
         "#define FERROLIGHT_INDEX_STATE_IDLE 0u",
@@ -702,7 +860,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 10, "every exported function was checked");
+    assert_eq!(exported, 11, "every exported function was checked");
 }
 
 #[test]
