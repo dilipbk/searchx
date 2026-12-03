@@ -151,6 +151,13 @@ fn parse_date(words: &[&str], today: Date, direction: Direction) -> Option<Date>
         ["today"] => Some(today),
         ["tomorrow"] => today.tomorrow().ok(),
         ["yesterday"] => today.yesterday().ok(),
+        ["christmas" | "xmas"] => recurring(12, 25, today, direction),
+        // Ahead, 1 January of the next year, even on New Year's Day itself;
+        // looking back, the last one.
+        ["new", "year" | "years" | "year's"] => match direction {
+            Direction::Behind => recurring(1, 1, today, direction),
+            _ => Date::new(today.year() + 1, 1, 1).ok(),
+        },
         [iso] => iso.parse().ok(),
         [a, b] => {
             let (day, month) = day_and_month(a, b)?;

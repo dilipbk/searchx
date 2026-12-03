@@ -105,6 +105,19 @@ fn adds_to_and_subtracts_from_a_date() {
 }
 
 #[test]
+fn counts_the_days_until_christmas_and_new_year() {
+    let answer = ask("days until christmas").unwrap();
+    assert_eq!(answer.shown, "23 days");
+    assert_eq!(answer.note.as_deref(), Some("Fri 25 Dec 2026"));
+    // New Year is 1 January of the next year: 30 days from 2 December.
+    let answer = ask("days until new year").unwrap();
+    assert_eq!(answer.shown, "30 days");
+    assert_eq!(answer.note.as_deref(), Some("Fri 1 Jan 2027"));
+    // Looking back, the last New Year: 1 January 2026, 335 days before.
+    assert_eq!(shown("days since new year").as_deref(), Some("335 days"));
+}
+
+#[test]
 fn gives_the_date_a_span_from_now() {
     // 2 December + 30 days is 1 January 2027, as for "today + 30 days".
     for query in ["30 days from today", "30 days from now", "in 30 days"] {
