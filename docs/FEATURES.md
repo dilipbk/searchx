@@ -54,6 +54,7 @@ Each piece is usable when it lands.
 - Matching works on names in any script (Devanagari, accented Latin, Chinese and so on) and ignores case and accents. The interface itself is English-only in v1.
 - Every match falls into a **Tier**: exact name, then name prefix, then word prefix, then initials, then looser matches. A better **Tier** always comes first.
 - Loose matches, where the letters of the **Query** merely appear in order, are shown only when nothing better matched. They catch typos and abbreviations without adding noise under good **Results**.
+- Apps come before files and folders: an app that matches by its name, a prefix, the start of a word or its initials ranks above every file and folder, whatever **Tier** they match with ("vsc" finds Visual Studio Code first even when many files start with "vsc"). An app that matches only loosely or inside a word ranks with the files by **Tier**.
 - Until anything is learned, the order within a **Tier** is: apps first, then files and folders by how recently they changed, then shorter names, then alphabetical.
 - The fixed rule: what Ferrolight learns may reorder **Results** only within a **Tier**; it never lifts a worse match above a better one. The single exception is a **Pick** for the exact **Query** typed.
 - One **Pick** is enough: the thing you chose for a **Query** comes first the next time you type it. A longer **Query** that starts with the picked one inherits the **Pick** at lower strength.
@@ -75,9 +76,12 @@ Each piece is usable when it lands.
 ### Instant Answers
 - Arithmetic from basic to complex, shown as you type and only when the **Query** is actually calculable.
 - Percentages ("15% of 80", "120 + 15%"), unit conversion, currency conversion, number bases. *(added)*
+- Currencies are understood however people write them: ISO codes, symbols, common abbreviations, names in the singular or plural, and country names or demonyms ("npr", "nrs", "rs", "रु", "nepal", "nepalese rupees"). A name several currencies share ("rupees", "dollars", "pesos") means the currency of the Mac's region when that region uses one of them, and otherwise the most widely used one; the answer always shows the ISO code, so the reading is visible.
+- Answers show at most two decimal places ("1/3" gives 0.33, "100 f to c" gives 37.78 °C), dropping trailing zeros; a number too small for two decimals keeps its significant digits ("0.000123"). Number bases, exact integers and money are unaffected. What is copied is what is shown.
 - Time zones and date maths ("3pm PST in Kathmandu", "days until 25 dec"). *(added)*
 - An **Instant Answer** that fits is shown in the search field itself, in grey after the **Query** ("120 + 15%  = 138"), instead of as a row; its note, if any, sits small at the right of the field when there is room. Enter copies it; the Down arrow moves into the **Results** below, and Up from the first **Result** returns to it. A longer answer, or one whose note warns that an exchange rate is old, is shown as the first row instead.
 - Enter copies the answer; past calculations can be recalled. *(added)*
+- The **Calculation History** is reached by typing `=`, or from "Show calculation history" in the menu-bar menu; with nothing in it, `=` says how it fills up.
 
 ### Clipboard history
 - First run asks whether to keep clipboard history; it is never silently on. History is kept for 30 days by default.
