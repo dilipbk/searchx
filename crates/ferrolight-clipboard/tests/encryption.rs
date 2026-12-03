@@ -3,10 +3,13 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ferrolight_clipboard::{Content, Copied, ImageFormat, SourceApp};
+use ferrolight_clipboard::{
+    ClipboardStore, Content, Copied, ImageFormat, OpenError, Settings, SourceApp,
+};
 use support::{at, open, previews, TempFolder};
 
 /// Distinctive strings copied in every place an entry can hold them.
@@ -89,6 +92,18 @@ fn files_holding(folder: &Path, marker: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The name and bytes of every file in `folder`.
+fn every_file(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let bytes = fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect()
+}
+
 fn assert_no_file_holds_a_marker(folder: &Path) {
     for marker in MARKERS {
         assert_eq!(
@@ -125,4 +140,35 @@ fn nothing_copied_can_be_read_in_the_files_on_disk() {
         ["QUOKKAFILE.pdf"]
     );
     assert_eq!(store.search("quokkaappname", 10).len(), 2);
+}
+
+#[test]
+fn a_store_refuses_to_open_with_another_key_even_when_it_is_empty() {
+    let folder = TempFolder::new("empty-other-key");
+    drop(open(&folder));
+
+    let opened = ClipboardStore::open(folder.path(), [9; 32], Settings::default());
+
+    assert!(matches!(opened, Err(OpenError::WrongKey)));
+}
+
+#[test]
+fn opening_with_another_key_changes_nothing_on_disk() {
+    let folder = TempFolder::new("other-key");
+    {
+        let store = open(&folder);
+        store
+            .record(Copied::text("kept with the first key"), at(10))
+            .unwrap();
+    }
+    let before = every_file(folder.path());
+
+    let opened = ClipboardStore::open(folder.path(), [9; 32], Settings::default());
+
+    assert!(matches!(opened, Err(OpenError::WrongKey)));
+    assert_eq!(every_file(folder.path()), before);
+    assert_eq!(
+        previews(&open(&folder).search("", 10)),
+        ["kept with the first key"]
+    );
 }

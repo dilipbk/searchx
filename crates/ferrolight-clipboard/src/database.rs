@@ -34,6 +34,10 @@ const LAYOUT: &str = "
 /// The name in the `state` table of whether recording is paused.
 const PAUSED: &str = "paused";
 
+/// The name in the `state` table of the value sealed with the store's key when
+/// it was made, which tells whether a key is the same.
+const KEY_CHECK: &str = "key check";
+
 /// Why the database could not be opened.
 pub(crate) enum OpenFailure {
     /// The file is not a database, or not one with this store's layout.
@@ -52,8 +56,9 @@ impl From<rusqlite::Error> for OpenFailure {
     }
 }
 
-/// Opens the database in `directory`, creating it with its layout if there is none.
-pub(crate) fn open(directory: &Path) -> Result<Connection, OpenFailure> {
+/// Opens the database in `directory`, creating it with its layout and
+/// `new_key_check` if there is none.
+pub(crate) fn open(directory: &Path, new_key_check: &[u8]) -> Result<Connection, OpenFailure> {
     let mut connection = Connection::open(directory.join(FILE_NAME))?;
     let _mode: String = connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
@@ -62,10 +67,25 @@ pub(crate) fn open(directory: &Path) -> Result<Connection, OpenFailure> {
     if version == 0 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(LAYOUT)?;
+        transaction.execute(
+            "INSERT INTO state (name, value) VALUES (?1, ?2)",
+            params![KEY_CHECK, new_key_check],
+        )?;
         transaction.pragma_update(None, "user_version", LAYOUT_VERSION)?;
         transaction.commit()?;
     }
     Ok(connection)
+}
+
+/// The value sealed with the store's key when it was made.
+pub(crate) fn key_check(connection: &Connection) -> rusqlite::Result<Option<Vec<u8>>> {
+    connection
+        .query_row(
+            "SELECT value FROM state WHERE name = ?1",
+            [KEY_CHECK],
+            |row| row.get(0),
+        )
+        .optional()
 }
 
 /// One row as opening the store reads it.

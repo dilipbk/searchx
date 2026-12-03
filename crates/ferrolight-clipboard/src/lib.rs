@@ -125,6 +125,8 @@ impl fmt::Debug for EntrySummary {
 /// Why a store could not be opened.
 #[derive(Debug)]
 pub enum OpenError {
+    /// The store in the directory was made with another key. Nothing was changed.
+    WrongKey,
     /// The files in the directory are not a clipboard history this version can
     /// read. Nothing was changed; [`ClipboardStore::erase`] starts over.
     Damaged(StoreError),
@@ -135,6 +137,7 @@ pub enum OpenError {
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            OpenError::WrongKey => write!(f, "the clipboard history was made with another key"),
             OpenError::Damaged(error) => write!(f, "the clipboard history is damaged: {error}"),
             OpenError::Failed(error) => {
                 write!(f, "the clipboard history could not be opened: {error}")
@@ -146,6 +149,7 @@ impl fmt::Display for OpenError {
 impl Error for OpenError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            OpenError::WrongKey => None,
             OpenError::Damaged(error) | OpenError::Failed(error) => Some(error),
         }
     }
@@ -284,17 +288,26 @@ impl ClipboardStore {
         std::fs::create_dir_all(directory)
             .map_err(|error| OpenError::Failed(StoreError(Reason::Io(error))))?;
         let keys = Keys::derive(&key);
-        let connection = database::open(directory)?;
+        let new_key_check = keys
+            .seal(Part::KeyCheck, &[], KEY_CHECK)
+            .map_err(|error| OpenError::Failed(error.into()))?;
+        let connection = database::open(directory, &new_key_check)?;
+        let key_check = database::key_check(&connection)
+            .map_err(database::OpenFailure::from)?
+            .ok_or_else(damaged)?;
+        if keys.open(Part::KeyCheck, &[], &key_check).as_deref() != Some(KEY_CHECK) {
+            return Err(OpenError::WrongKey);
+        }
         let paused = database::paused(&connection).map_err(database::OpenFailure::from)?;
         let rows = database::rows(&connection).map_err(database::OpenFailure::from)?;
         let mut listed = Vec::with_capacity(rows.len());
         let mut next_recency = 1;
         for row in rows {
-            let kind = encoding::kind_from_code(row.kind).ok_or(damaged())?;
+            let kind = encoding::kind_from_code(row.kind).ok_or_else(damaged)?;
             let about = keys
                 .open(Part::About, &row.fingerprint, &row.about)
-                .ok_or(damaged())?;
-            let about = encoding::decode_about(kind, &about).ok_or(damaged())?;
+                .ok_or_else(damaged)?;
+            let about = encoding::decode_about(kind, &about).ok_or_else(damaged)?;
             listed.push(Listed::new(
                 EntryId(row.id),
                 kind,
@@ -618,6 +631,10 @@ fn preview(text: &str) -> String {
 fn damaged() -> OpenError {
     OpenError::Damaged(StoreError(Reason::Unreadable))
 }
+
+/// What is sealed with the store's key when it is made, to tell later whether
+/// a key is the same.
+const KEY_CHECK: &[u8] = b"Ferrolight clipboard history";
 
 /// A time as kept: whole milliseconds since the Unix epoch.
 fn millis(time: SystemTime) -> i64 {
