@@ -31,6 +31,8 @@ Each piece is usable when it lands.
 - Default hotkey is Option+Space on macOS and Alt+Space on Windows. First run detects a clash with another app and asks you to choose, and offers a guided step for taking over Cmd+Space from Spotlight.
 - The window is kept ready in the background so it appears without a visible delay.
 - Fully keyboard-driven: arrows to move, Enter to open, Tab to accept a **Completion**, a modifier plus a number to open the nth **Result**. *(added)*
+- The usual text shortcuts work in the search field: select all, copy, cut, paste, undo and redo.
+- The mouse works too: moving the pointer over a **Result** selects it, clicking opens it, and the list scrolls.
 
 ### Finding apps
 - Every installed app is findable by name, by initials ("vsc" for Visual Studio Code) and by well-known alternate names.
@@ -74,6 +76,7 @@ Each piece is usable when it lands.
 - Arithmetic from basic to complex, shown as you type and only when the **Query** is actually calculable.
 - Percentages ("15% of 80", "120 + 15%"), unit conversion, currency conversion, number bases. *(added)*
 - Time zones and date maths ("3pm PST in Kathmandu", "days until 25 dec"). *(added)*
+- An **Instant Answer** that fits is shown in the search field itself, in grey after the **Query** ("120 + 15%  = 138"), instead of as a row; its note, if any, sits small at the right of the field when there is room. Enter copies it; the Down arrow moves into the **Results** below, and Up from the first **Result** returns to it. A longer answer, or one whose note warns that an exchange rate is old, is shown as the first row instead.
 - Enter copies the answer; past calculations can be recalled. *(added)*
 
 ### Clipboard history
