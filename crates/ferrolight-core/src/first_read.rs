@@ -305,6 +305,10 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"").unwrap();
         }
+
+        fn remove(&self, relative: &str) {
+            fs::remove_file(self.at(relative)).unwrap();
+        }
     }
 
     impl Drop for TempFolder {
@@ -400,5 +404,29 @@ mod tests {
                 (Kind::File, tree.at("Early/Late/late.txt")),
             ]
         );
+    }
+
+    #[test]
+    fn changes_made_during_a_first_reading_are_followed_once_it_ends() {
+        let tree = nested_tree("streamedchanges");
+        let core = Core::new();
+        core.shared.hold.set("Late");
+        let _release = Release(&core.shared.hold);
+        core.index_folder(tree.path(), None).unwrap();
+        core.shared.hold.wait_until_reached();
+
+        // In a folder already added, at the top, and in the folder held back.
+        tree.file("Early/new.txt");
+        tree.remove("top.txt");
+        tree.file("Early/Late/later.txt");
+        core.shared.hold.release();
+
+        eventually("the changes are followed", || {
+            found(&core, "new") == [(Kind::File, tree.at("Early/new.txt"))]
+                && found(&core, "top").is_empty()
+                && found(&core, "later") == [(Kind::File, tree.at("Early/Late/later.txt"))]
+        });
+        let status = core.index_status();
+        assert_eq!((status.files, status.folders), (4, 2));
     }
 }
