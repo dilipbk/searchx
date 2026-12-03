@@ -15,17 +15,33 @@ if [[ ! -d Frameworks/FerrolightCore.xcframework ]]; then
     exit 1
 fi
 
+app="build/Ferrolight.app"
+rm -rf "$app"
+
+# Build each architecture in its own scratch folder and copy its binary out at once:
+# newer SwiftPM build systems put every triple's release build in the same folder,
+# so a later build would otherwise overwrite the earlier one.
+slices="build/slices"
+rm -rf "$slices"
 binaries=()
 for arch in arm64 x86_64; do
     triple="$arch-apple-macosx14.0"
-    swift build -c release --product Ferrolight --triple "$triple"
-    binaries+=("$(swift build -c release --triple "$triple" --show-bin-path)/Ferrolight")
+    scratch=".build/release-$arch"
+    swift build -c release --product Ferrolight --triple "$triple" --scratch-path "$scratch"
+    built="$(swift build -c release --triple "$triple" --scratch-path "$scratch" --show-bin-path)/Ferrolight"
+    mkdir -p "$slices/$arch"
+    cp "$built" "$slices/$arch/Ferrolight"
+    archs="$(lipo -archs "$slices/$arch/Ferrolight")"
+    if [[ "$archs" != "$arch" ]]; then
+        echo "error: the $arch build produced a binary for '$archs'" >&2
+        exit 1
+    fi
+    binaries+=("$slices/$arch/Ferrolight")
 done
 
-app="build/Ferrolight.app"
-rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/Ferrolight"
+rm -rf "$slices"
 
 # The ...UsageDescription sentences are what macOS shows when it asks whether
 # Ferrolight may list a protected folder while indexing the home folder.
