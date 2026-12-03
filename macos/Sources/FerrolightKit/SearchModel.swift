@@ -34,12 +34,20 @@ public final class SearchModel: ObservableObject {
     }
 
     public var selectedResult: SearchResult? {
-        selectedIndex.map { results[$0] }
+        selectedIndex.flatMap { results.indices.contains($0) ? results[$0] : nil }
     }
 
-    /// Asks the core again for the current Query, as after the apps change.
+    /// Asks the core again for the current Query, as after the apps change or
+    /// while the file index fills. The selected Result stays selected wherever
+    /// the core now ranks it; if it is gone, the first Result is selected.
     public func refresh() {
-        search()
+        let selected = selectedResult
+        let found = core.search(query, limit: Self.resultLimit)
+        let kept = selected.flatMap { selected in
+            found.firstIndex { $0.kind == selected.kind && $0.locator == selected.locator }
+        }
+        results = found
+        selectedIndex = kept ?? (found.isEmpty ? nil : 0)
     }
 
     /// The down arrow: selects the next Result, staying on the last.

@@ -157,4 +157,126 @@ final class SearchModelTests: XCTestCase {
         XCTAssertEqual(model.results.map(\.name), ["Sandbox"])
         XCTAssertEqual(model.selectedIndex, 0)
     }
+
+    /// A model over a core holding `apps` and indexing `tree`, once the index is
+    /// in line with it.
+    private func makeModel(apps: [String], indexing tree: TempFolder) throws -> (
+        SearchModel, Core
+    ) {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+        let model = SearchModel(core: core, open: { [unowned self] in self.opened.append($0) })
+        model.onDismiss = { [unowned self] in self.dismissals += 1 }
+        return (model, core)
+    }
+
+    func testFilesAndFoldersAreShownBesideAppsInTheOrderTheCoreRanksThem() throws {
+        let tree = try TempFolder("model-mixed")
+        try tree.folder("Notes")
+        try tree.file("Documents/Notes.txt")
+        let (model, core) = try makeModel(apps: ["Notes", "Safari"], indexing: tree)
+
+        model.query = "notes"
+
+        XCTAssertEqual(model.results, core.search("notes", limit: SearchModel.resultLimit))
+        XCTAssertEqual(
+            model.results.map { "\($0.kind.label) \($0.name)" },
+            ["App Notes", "Folder Notes", "File Notes.txt"])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testEnterOnAFileOpensItWithItsKindAndFullPath() throws {
+        let tree = try TempFolder("model-file")
+        let receipt = try tree.file("Documents/Taxes/receipt 2024.pdf")
+        let (model, _) = try makeModel(apps: ["Safari"], indexing: tree)
+        model.query = "receipt"
+
+        model.openSelection()
+
+        XCTAssertEqual(opened.map(\.kind), [.file])
+        XCTAssertEqual(opened.map(\.locator), [receipt])
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testEnterOnAFolderOpensItWithItsKindAndFullPath() throws {
+        let tree = try TempFolder("model-folder")
+        try tree.file("Documents/Taxes/receipt 2024.pdf")
+        let (model, _) = try makeModel(apps: ["Safari"], indexing: tree)
+        model.query = "taxes"
+
+        model.openSelection()
+
+        XCTAssertEqual(opened.map(\.kind), [.folder])
+        XCTAssertEqual(opened.map(\.locator), [tree.at("Documents/Taxes")])
+    }
+
+    func testEnterOpensTheFileTheArrowsMovedTo() throws {
+        let tree = try TempFolder("model-arrows")
+        let report = try tree.file("Reports/report.pdf")
+        let (model, _) = try makeModel(apps: ["Reporter"], indexing: tree)
+        model.query = "report"
+        let fileRow = try XCTUnwrap(model.results.firstIndex { $0.kind == .file })
+        XCTAssertGreaterThan(fileRow, 0)
+
+        for _ in 0..<fileRow { model.selectNext() }
+        model.openSelection()
+
+        XCTAssertEqual(opened.map(\.kind), [.file])
+        XCTAssertEqual(opened.map(\.locator), [report])
+    }
+
+    func testRefreshingWhileTheIndexFillsShowsTheFilesFoundSinceTheQueryWasTyped() throws {
+        let tree = try TempFolder("model-fills")
+        let receipt = try tree.file("receipt.pdf")
+        let core = try XCTUnwrap(Core())
+        let model = SearchModel(core: core, open: { _ in })
+        model.query = "receipt"
+        XCTAssertEqual(model.results, [])
+
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+        model.refresh()
+
+        XCTAssertEqual(model.results.map(\.locator), [receipt])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testRefreshingKeepsTheSelectedResultSelectedWhereverTheCoreNowRanksIt() throws {
+        let core = try XCTUnwrap(Core())
+        let apps = { (names: [String]) in
+            _ = core.replaceItems(
+                kind: .app, items: names.map { Item(name: $0, locator: "/Applications/\($0).app") })
+        }
+        apps(["Notes", "Notes Helper"])
+        let model = SearchModel(core: core, open: { _ in })
+        model.query = "notes"
+        model.selectNext()
+
+        apps(["Notes", "Notes App", "Notes Helper"])
+        model.refresh()
+
+        XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes App", "Notes Helper"])
+        XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
+    }
+
+    func testRefreshingSelectsTheFirstResultWhenTheSelectedOneIsGone() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app,
+            items: ["Notes", "Notes Helper"].map { Item(name: $0, locator: "/Applications/\($0).app") })
+        let model = SearchModel(core: core, open: { _ in })
+        model.query = "notes"
+        model.selectNext()
+
+        core.replaceItems(
+            kind: .app,
+            items: ["Notes", "Notes Two"].map { Item(name: $0, locator: "/Applications/\($0).app") })
+        model.refresh()
+
+        XCTAssertEqual(model.selectedIndex, 0)
+        XCTAssertEqual(model.selectedResult?.name, "Notes")
+    }
 }
