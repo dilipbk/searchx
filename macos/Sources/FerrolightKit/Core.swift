@@ -42,7 +42,8 @@ public enum IndexState: Sendable, Hashable {
     /// No folder is being indexed.
     case idle
     /// The folder is being read, to build the index or to catch up with the disk.
-    /// A first reading adds its files and folders only once it is done.
+    /// A first reading adds each folder's files and folders as soon as that
+    /// folder is listed, so they are found and counted while it goes on.
     case scanning
     /// The index is in line with the disk and follows changes as they happen.
     case watching

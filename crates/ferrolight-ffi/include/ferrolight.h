@@ -67,7 +67,8 @@ extern "C" {
 /*
  * Index state codes: what the file index is doing. Idle: no folder is indexed.
  * Scanning: the folder is being read, to build the index or to catch up with the
- * disk; a first reading adds its files and folders only once it is done.
+ * disk; a first reading adds each folder's files and folders as soon as that
+ * folder is listed, so they are found and counted while it goes on.
  * Watching: the index is in line with the disk and follows changes as they
  * happen. Not watching: changes cannot be followed as they happen, so the whole
  * folder is read again every few minutes.

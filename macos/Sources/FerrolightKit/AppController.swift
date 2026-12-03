@@ -149,7 +149,8 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     /// Starts indexing the home folder off the main thread, saving the index in
     /// the data directory, created if missing. Loading a saved index can take a
-    /// moment; apps are found meanwhile, and files once it is loaded or read.
+    /// moment; apps are found meanwhile, and files as soon as it is loaded or,
+    /// the first time, as each folder is read.
     private func indexHomeFolder() {
         let core = self.core
         let home = Self.homeFolder
@@ -188,7 +189,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         case .idle:
             return "Indexing files…"
         case .scanning:
-            // A first reading adds its files only once it is done.
+            // A first reading counts up from its first folder.
             return status.files == 0 ? "Indexing files…" : "Indexing… \(files)"
         case .watching, .notWatching:
             return "\(files) indexed"

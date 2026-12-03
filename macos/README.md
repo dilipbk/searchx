@@ -36,12 +36,12 @@ background and waits for Option+Space. Press Option+Space, type part of the name
 of an app, file or folder, move with the arrow keys and press Return to open it.
 Esc, or clicking anywhere else, hides the panel. Quit from the menu-bar item.
 
-Apps are found at once. Files and folders are found once the home folder has
-been read; the first time, on a large home folder, that can take a few minutes,
-and the menu-bar item says how far it has got. The index is saved in
-`~/Library/Application Support/io.github.dilipbk.ferrolight/`, so later launches
-find files at once and only catch up with what changed. Delete that folder to
-start the index from scratch.
+Apps are found at once. The first time, files and folders are found as the
+home folder is read, folder by folder; on a large home folder the whole reading
+can take a few minutes, and the menu-bar item counts the files found so far.
+The index is saved in `~/Library/Application Support/io.github.dilipbk.ferrolight/`,
+so later launches find files at once and only catch up with what changed. Delete
+that folder to start the index from scratch.
 
 `swift run Ferrolight --self-check` builds everything without showing it, lists
 this Mac's apps, checks that "saf" finds Safari first and "term" finds Terminal
@@ -81,9 +81,11 @@ io.github.dilipbk.ferrolight` clears earlier answers.
   each with Ferrolight's own sentence, and no prompt about accessing data from
   other apps. Note any other prompt (for example about iCloud Drive or other
   cloud storage).
-- The menu-bar item reads "Indexing files…" while the home folder is first read,
-  then the total, such as "312,904 files indexed". After a later launch it counts
-  files at once ("Indexing… 312,904 files") while it catches up.
+- While the home folder is first read, the menu-bar item counts up as it goes
+  ("Indexing… 120,431 files", updated each second while the menu is open), and
+  files already read are found by name before the count stops; then it shows
+  the total, such as "312,904 files indexed". After a later launch it shows the
+  saved count at once ("Indexing… 312,904 files") while it catches up.
 - The Kind label on each row says App, File or Folder; a file or folder shows the
   folder it is in under its name, with the home folder written as `~`.
 - Files from Desktop, Documents, Downloads and iCloud Drive are found by name.
