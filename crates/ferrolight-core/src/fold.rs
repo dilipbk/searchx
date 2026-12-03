@@ -117,6 +117,16 @@ pub(crate) fn prefix_key_mask(len: usize) -> u64 {
     }
 }
 
+/// The byte at each of the first four `starts` in `folded`, zero-padded, as one
+/// number: for a name, the first byte of each of its first four words.
+pub(crate) fn initials_key(folded: &[u8], starts: impl IntoIterator<Item = usize>) -> u32 {
+    let mut key = [0; 4];
+    for (byte, start) in key.iter_mut().zip(starts) {
+        *byte = folded.get(start).copied().unwrap_or(0);
+    }
+    u32::from_le_bytes(key)
+}
+
 /// A 64-bit "which pairs of adjacent bytes occur" mask, hashed into buckets.
 /// A text that contains another holds all of its pairs.
 pub(crate) fn pair_mask(folded: &[u8]) -> u64 {

@@ -14,6 +14,11 @@ pub(crate) struct FoldedQuery {
     pub prefix_mask: u64,
     /// Which pairs of adjacent bytes occur within the Query's words; see [`fold::pair_mask`].
     pub pairs: u64,
+    /// The first byte of each of the Query's first four characters, as a name's
+    /// initials hold them if it starts them, and which of its bits matter; see
+    /// [`fold::initials_key`].
+    initials: u32,
+    initials_mask: u32,
     words: Vec<String>,
     finders: Vec<Finder<'static>>,
     /// Whether the Query is all ASCII, so it can be matched byte by byte.
@@ -38,7 +43,11 @@ impl FoldedQuery {
             .chars()
             .fold(0, |mask, c| mask | fold::character_bit(c));
         let prefix_mask = fold::prefix_key_mask(text.len());
+        let first_characters = text.char_indices().map(|(at, _)| at).take(4);
+        let initials_mask = (1u64 << (8 * first_characters.clone().count())) - 1;
         Some(Self {
+            initials: fold::initials_key(text.as_bytes(), first_characters),
+            initials_mask: initials_mask as u32,
             prefix: fold::prefix_key(text.as_bytes()) & prefix_mask,
             prefix_mask,
             pairs: words
@@ -63,6 +72,13 @@ impl FoldedQuery {
                 name[start] == word[0] && name[start..].starts_with(word)
             })
         })
+    }
+
+    /// Whether a name whose [`fold::initials_key`] is `initials` can start with the
+    /// Query's initials: a quick test that rules out most names, which
+    /// [`FoldedQuery::starts_initials_of`] then confirms.
+    pub fn may_start_initials(&self, initials: u32) -> bool {
+        initials & self.initials_mask == self.initials
     }
 
     /// The Query starts the string made of the first letter of each word of the name.
