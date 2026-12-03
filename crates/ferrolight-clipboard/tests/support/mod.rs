@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ferrolight_clipboard::{ClipboardStore, Settings};
+use ferrolight_clipboard::{ClipboardStore, EntryId, EntrySummary, Recorded, Settings, SourceApp};
 
 /// The key the app would keep in the keychain.
 pub const KEY: [u8; 32] = [7; 32];
@@ -56,4 +56,28 @@ impl Drop for TempFolder {
 /// Opens the store in `folder` with [`KEY`] and the default settings.
 pub fn open(folder: &TempFolder) -> ClipboardStore {
     ClipboardStore::open(folder.path(), KEY, Settings::default()).unwrap()
+}
+
+/// The id of an entry that recording added.
+pub fn added(recorded: Recorded) -> EntryId {
+    match recorded {
+        Recorded::Added(id) => id,
+        other => panic!("expected the entry to be added, but it was {other:?}"),
+    }
+}
+
+/// The previews of listed entries, in order.
+pub fn previews(listed: &[EntrySummary]) -> Vec<&str> {
+    listed
+        .iter()
+        .map(|summary| summary.preview.as_str())
+        .collect()
+}
+
+/// An app things are copied from, with its identifier and display name.
+pub fn app(identifier: &str, name: &str) -> SourceApp {
+    SourceApp {
+        identifier: Some(identifier.to_string()),
+        name: Some(name.to_string()),
+    }
 }

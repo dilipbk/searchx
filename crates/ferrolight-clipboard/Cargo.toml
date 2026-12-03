@@ -9,3 +9,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# The keyed hash that recognises content copied again. CC0-1.0 OR Apache-2.0.
+blake3 = "1.8.9"
+# The database. MIT; `bundled` compiles SQLite (public domain) in, so no system
+# library is needed on any operating system.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
