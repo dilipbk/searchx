@@ -79,7 +79,7 @@ pub(crate) fn exchange_rates(response: &[u8]) -> Option<ExchangeRates> {
 /// between. Left out are ISO's codes for precious metals (XAU, XAG, XPT, XPD),
 /// funds, units of account and testing, and every crypto asset, whatever its
 /// code (BTC, ETH, SOL, USDT, ...).
-const CURRENCIES: &[&str] = &[
+pub(crate) const CURRENCIES: &[&str] = &[
     "AED", "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN", "BAM", "BBD", "BDT",
     "BGN", "BHD", "BIF", "BMD", "BND", "BOB", "BRL", "BSD", "BTN", "BWP", "BYN", "BZD", "CAD",
     "CDF", "CHF", "CLP", "CNY", "COP", "CRC", "CUP", "CVE", "CZK", "DJF", "DKK", "DOP", "DZD",

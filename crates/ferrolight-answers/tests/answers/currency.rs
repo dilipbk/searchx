@@ -6,12 +6,19 @@ use jiff::civil::date;
 
 use crate::support::context;
 
-/// Rates published on 1 December 2026, as units of each currency per euro.
+/// Rates published on 1 December 2026, as units of each currency per euro:
+/// 1.6 Nepalese rupees to the Indian rupee.
 fn rates() -> ExchangeRates {
     ExchangeRates::new(
         date(2026, 12, 1),
         "EUR",
-        [("USD", 1.25), ("GBP", 0.8), ("JPY", 160.0), ("NPR", 147.36)],
+        [
+            ("USD", 1.25),
+            ("GBP", 0.8),
+            ("JPY", 160.0),
+            ("NPR", 147.36),
+            ("INR", 92.1),
+        ],
     )
 }
 
@@ -270,4 +277,167 @@ fn names_the_source_of_the_rates_after_their_date() {
             .as_deref(),
         Some("Rate for JPY from 20 Nov 2026, older than the others · Frankfurter")
     );
+}
+
+/// People write a currency many ways: its code, a symbol, an abbreviation, its
+/// name in the singular or plural, or the country that uses it.
+#[test]
+fn reads_a_common_abbreviation_as_the_currency() {
+    // 100 / 1.25 × 147.36 = 11,788.8.
+    assert_eq!(
+        shown_with_rates("100 usd to nrs").as_deref(),
+        Some("11,788.80 NPR")
+    );
+}
+
+#[test]
+fn reads_a_currency_named_with_or_without_its_country_or_by_the_country_alone() {
+    // 100 / 1.25 × 147.36 = 11,788.8.
+    for query in [
+        "100 usd in nepalese rupees",
+        "100 usd in Nepali rupees",
+        "100 us dollars to nepalese rupee",
+        "100 U.S. dollars in NPR",
+        "100 usd to nepal",
+        "100 usd in nepalese",
+    ] {
+        assert_eq!(
+            shown_with_rates(query).as_deref(),
+            Some("11,788.80 NPR"),
+            "for {query:?}"
+        );
+    }
+    // 100 / 1.25 × 160 = 12,800.
+    assert_eq!(
+        shown_with_rates("100 usd in japan").as_deref(),
+        Some("12,800.00 JPY")
+    );
+}
+
+#[test]
+fn converts_between_two_rupees_by_their_codes() {
+    // 147.36 / 92.1 = 1.6.
+    assert_eq!(
+        shown_with_rates("1 inr to npr").as_deref(),
+        Some("1.60 NPR")
+    );
+}
+
+/// The answer for a Query on a computer set to `region`, with the rates.
+fn shown_in(region: &str, query: &str) -> Option<String> {
+    let context = Context {
+        exchange_rates: Some(rates()),
+        region: Some(region.to_string()),
+        ..context()
+    };
+    answer(query, &context).map(|answer| answer.shown)
+}
+
+/// A name several currencies share means the one of the computer's region,
+/// when it uses one of them, and otherwise a fixed default; the answer names
+/// the currency by its code, so the reading shows.
+#[test]
+fn reads_a_name_several_currencies_share_as_the_one_of_the_region() {
+    // In Nepal, 100 NPR: 100 / 147.36 × 1.25 = 0.8482…
+    assert_eq!(shown_in("NP", "100 rs to usd").as_deref(), Some("0.85 USD"));
+    // In India, 100 INR: 100 / 92.1 × 1.25 = 1.3572…
+    assert_eq!(shown_in("IN", "100 rs to usd").as_deref(), Some("1.36 USD"));
+    // Without a region, the rupee is the Indian rupee.
+    assert_eq!(
+        shown_with_rates("100 rs to usd").as_deref(),
+        Some("1.36 USD")
+    );
+}
+
+#[test]
+fn reads_a_currency_before_or_after_the_amount_and_after_the_conversion_word() {
+    // On a computer in Nepal, $100 is still US dollars, as Nepal uses no
+    // dollar: 100 / 1.25 × 147.36 = 11,788.8.
+    assert_eq!(
+        shown_in("NP", "$100 in rupees").as_deref(),
+        Some("11,788.80 NPR")
+    );
+    assert_eq!(
+        shown_with_rates("usd 100 to npr").as_deref(),
+        Some("11,788.80 NPR")
+    );
+    // 50 × 147.36 = 7,368.
+    assert_eq!(
+        shown_with_rates("€50 in nrs").as_deref(),
+        Some("7,368.00 NPR")
+    );
+    // 50 × 160 = 8,000.
+    assert_eq!(
+        shown_with_rates("50 euros to yen").as_deref(),
+        Some("8,000.00 JPY")
+    );
+    // ¥ is the yen unless the computer is in China: 1000 / 160 × 1.25 = 7.8125.
+    assert_eq!(
+        shown_with_rates("¥1000 to usd").as_deref(),
+        Some("7.81 USD")
+    );
+}
+
+/// "Rs." is often written with a full stop, which is not the amount's
+/// decimal point.
+#[test]
+fn reads_an_abbreviation_written_with_a_full_stop() {
+    // 100 NPR: 100 / 147.36 × 1.25 = 0.8482…
+    for query in ["Rs.100 to usd", "rs. 100 in usd", "100 Rs. to usd"] {
+        assert_eq!(
+            shown_in("NP", query).as_deref(),
+            Some("0.85 USD"),
+            "for {query:?}"
+        );
+    }
+}
+
+#[test]
+fn reads_a_currency_written_against_the_amount() {
+    // 100 NPR: 100 / 147.36 × 1.25 = 0.8482…
+    for query in [
+        "Rs100 to usd",
+        "रु100 to usd",
+        "npr100 in usd",
+        "100npr in usd",
+    ] {
+        assert_eq!(
+            shown_in("NP", query).as_deref(),
+            Some("0.85 USD"),
+            "for {query:?}"
+        );
+    }
+}
+
+/// Pounds sterling are money however they are written; "pounds" alone keeps
+/// its rule, a mass unless the other side is money.
+#[test]
+fn reads_pounds_as_sterling_when_the_name_says_so_or_the_other_side_is_money() {
+    // 100 / 1.25 × 0.8 = 64.
+    assert_eq!(
+        shown_with_rates("100 dollars to pounds").as_deref(),
+        Some("64.00 GBP")
+    );
+    // 100 / 0.8 × 1.25 = 156.25.
+    assert_eq!(
+        shown_with_rates("100 pounds sterling to usd").as_deref(),
+        Some("156.25 USD")
+    );
+    // £ is sterling wherever the computer is: 10 / 0.8 × 147.36 = 1,842.
+    assert_eq!(
+        shown_in("NP", "£10 in rupees").as_deref(),
+        Some("1,842.00 NPR")
+    );
+}
+
+#[test]
+fn gives_no_answer_for_a_word_that_is_not_a_currency() {
+    for query in [
+        "100 apples to oranges",
+        "100 usd to apples",
+        "100 apples to usd",
+        "3 in nepal",
+    ] {
+        assert_eq!(ask_with_rates(query), None, "for {query:?}");
+    }
 }

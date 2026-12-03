@@ -1,5 +1,5 @@
-//! Calculations and conversions: the gate, then the rewrite step, then the
-//! engine, then the display rule.
+//! Calculations and conversions: currencies read as their codes, then the
+//! gate, then the rewrite step, then the engine, then the display rule.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use jiff::ToSpan;
 use crate::display::Style;
 use crate::engine::Part;
 use crate::tokens::{self, Kind, Token};
-use crate::{display, engine, gate, rewrite, ExchangeRates, InstantAnswer};
+use crate::{currencies, display, engine, gate, rewrite, ExchangeRates, InstantAnswer};
 
 /// How long the engine may work on one Query before it is given up. `answer`
 /// runs on every keystroke; anything slower is not an Instant Answer. Measured
@@ -19,27 +19,34 @@ use crate::{display, engine, gate, rewrite, ExchangeRates, InstantAnswer};
 const BUDGET: Duration = Duration::from_millis(50);
 
 /// The answer to a calculation, or, while it is still being typed, to its
-/// longest complete beginning.
-pub(crate) fn answer(query: &str, rates: Option<&ExchangeRates>) -> Option<InstantAnswer> {
+/// longest complete beginning. A currency name several currencies share means
+/// the one `region` uses, if any.
+pub(crate) fn answer(
+    query: &str,
+    rates: Option<&ExchangeRates>,
+    region: Option<&str>,
+) -> Option<InstantAnswer> {
     let deadline = Instant::now() + BUDGET;
     let tokens = tokens::tokens(query);
-    if let Some(answer) = evaluate(query, &tokens, rates, deadline) {
+    if let Some(answer) = evaluate(&tokens, rates, region, deadline) {
         return Some(answer);
     }
     let complete = complete_beginning(&tokens);
     if complete.len() == tokens.len() {
         return None;
     }
-    let beginning: String = complete.iter().map(|token| token.text).collect();
-    evaluate(&beginning, complete, rates, deadline)
+    evaluate(complete, rates, region, deadline)
 }
 
 fn evaluate(
-    query: &str,
     tokens: &[Token],
     rates: Option<&ExchangeRates>,
+    region: Option<&str>,
     deadline: Instant,
 ) -> Option<InstantAnswer> {
+    let tokens = currencies::read(tokens, region);
+    let query: String = tokens.iter().map(|token| token.text).collect();
+    let (query, tokens) = (query.as_str(), tokens.as_slice());
     if !gate::is_calculation(query, tokens) {
         return None;
     }

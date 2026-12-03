@@ -50,7 +50,7 @@ fn reads_an_abbreviation_as_its_region_whatever_the_season() {
     // Pacific time: 22:00 UTC on 14 July, 03:45 on 15 July in Kathmandu.
     let july = Context {
         now: at("2026-07-15T10:00:00+05:45[Asia/Kathmandu]"),
-        exchange_rates: None,
+        ..crate::support::context()
     };
     let answer = answer("3pm PST in Kathmandu", &july).unwrap();
     assert_eq!(answer.shown, "3:45 AM, Wed 15 Jul");

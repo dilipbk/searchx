@@ -58,6 +58,7 @@ fn ask(cache: &ExchangeRateCache, query: &str) -> Option<InstantAnswer> {
     let context = Context {
         now: "2026-12-03T10:00:00+05:45[Asia/Kathmandu]".parse().unwrap(),
         exchange_rates: cache.rates().cloned(),
+        region: None,
     };
     answer(query, &context)
 }

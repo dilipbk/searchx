@@ -24,6 +24,7 @@ fn context() -> Context {
             "EUR",
             [("USD", 1.0625), ("GBP", 0.84), ("NPR", 147.36)],
         )),
+        region: Some("NP".to_string()),
     }
 }
 
@@ -61,7 +62,8 @@ const PIECES: &[&str] = &[
     "of", "to", "in", "as", "km", "miles", "f", "c", "kg", "lb", "pounds", "GB", "MB", "hex",
     "binary", "decimal", "base", "usd", "eur", "€", "$", "£", "yen", "sqrt", "sin", "log", "ln",
     "abs", "pm", "am", ":", "3pm", "PST", "Tokyo", "time", "now", "days", "until", "since", "dec",
-    "today", "weeks", "é", "क", "文", "\u{0}", "\u{200b}", "🙂",
+    "today", "weeks", "é", "क", "文", "\u{0}", "\u{200b}", "🙂", "nrs", "Rs.", "rs", "rupees",
+    "nepal", "nepalese", "us", "dollars", "₹", "रु", "us$", "&", "'", "-",
 ];
 
 #[test]

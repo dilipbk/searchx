@@ -6,6 +6,7 @@
 //!
 //! After the engine, an answer that merely repeats the Query is dropped too.
 
+use crate::currencies;
 use crate::tokens::{self, Kind, Token};
 
 /// Symbols that combine the operands on either side of them.
@@ -205,7 +206,7 @@ fn ends_operand(token: &Token) -> bool {
         || token.is_symbol(')')
         || token.is_symbol('%')
         || token.is_symbol('!')
-        || tokens::currency_symbol(token.text).is_some()
+        || currencies::is_symbol(token.text)
 }
 
 fn starts_operand(token: &Token) -> bool {
@@ -213,5 +214,5 @@ fn starts_operand(token: &Token) -> bool {
         || token.is_symbol('(')
         || token.is_symbol('-')
         || token.is_symbol('+')
-        || tokens::currency_symbol(token.text).is_some()
+        || currencies::is_symbol(token.text)
 }

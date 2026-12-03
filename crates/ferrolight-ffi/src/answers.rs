@@ -188,6 +188,7 @@ impl Answers {
         let context = Context {
             now,
             exchange_rates: self.rates(),
+            region: None,
         };
         answer(query, &context)
             .map(|answer| AnswerRow {
