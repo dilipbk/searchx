@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::names::{push, Names, FOLDER, ROOT};
@@ -56,6 +57,20 @@ impl EntryKind {
     }
 }
 
+/// Which file index this is: a number no other file index in this process had,
+/// so an entry number remembered with it is known to still mean the same entry.
+/// Rebuilding the index without its dead entries ([`Files::compacted`]) or
+/// loading a saved one gives a new epoch, since entry numbers change then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Epoch(u64);
+
+impl Default for Epoch {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Epoch(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Files {
     pub names: Names,
@@ -68,6 +83,10 @@ pub(crate) struct Files {
     files: usize,
     folders: usize,
     dead: usize,
+    epoch: Epoch,
+    /// How many times an entry was added, moved or removed, so a path that was
+    /// not found is looked for again only once something changed.
+    changes: u64,
 }
 
 impl Files {
@@ -81,6 +100,15 @@ impl Files {
 
     pub fn folders(&self) -> usize {
         self.folders
+    }
+
+    pub fn epoch(&self) -> Epoch {
+        self.epoch
+    }
+
+    /// Changes whenever an entry is added, moved or removed.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     pub fn kind(&self, entry: u32) -> EntryKind {
@@ -124,6 +152,7 @@ impl Files {
             return root;
         }
         let root = self.names.push(path, FILE_KEY, ROOT);
+        self.changes += 1;
         self.parents.push(NO_PARENT);
         self.roots.push(root);
         root
@@ -144,6 +173,7 @@ impl Files {
             EntryKind::Folder => FOLDER,
         };
         let entry = self.names.push(name, recency_key(modified), flags);
+        self.changes += 1;
         push(&mut self.parents, parent);
         self.children.entry(parent).or_default().push(entry);
         match kind {
@@ -159,6 +189,7 @@ impl Files {
 
     /// Moves `entry` into `parent` under `name`. What it holds goes with it.
     pub fn move_to(&mut self, entry: u32, parent: u32, name: &str) {
+        self.changes += 1;
         self.detach(entry);
         self.parents[entry as usize] = parent;
         self.children.entry(parent).or_default().push(entry);
@@ -169,6 +200,7 @@ impl Files {
 
     /// Removes `entry` and everything inside it.
     pub fn remove(&mut self, entry: u32) {
+        self.changes += 1;
         self.detach(entry);
         let mut pending = vec![entry];
         while let Some(entry) = pending.pop() {
@@ -307,6 +339,8 @@ impl Files {
             files: self.files,
             folders: self.folders,
             dead: 0,
+            epoch: Epoch::default(),
+            changes: 0,
         }
     }
 

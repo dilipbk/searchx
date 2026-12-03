@@ -2,8 +2,10 @@
 //!
 //! The files are laid out in a folder tree built in memory, so the gate measures
 //! searching, not reading the disk; `crawl.rs` measures that. It also prints the
-//! memory the index takes per file and checks it stays within budget, and times
-//! the Queries again after a third of the files were removed and replaced.
+//! memory the index takes per file and checks it stays within budget, times
+//! the Queries again with as much learned as is ever kept (1,000 Items, each
+//! picked for a Query), and once more after a third of the files, among them
+//! most of the Items learned about, were removed and replaced.
 //!
 //! Ignored by plain `cargo test`; CI runs it in release mode with
 //! `cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture`.
@@ -23,6 +25,9 @@ const MEMORY_PER_FILE: usize = 200;
 const RUNS: usize = 15;
 const LIMIT: usize = 50;
 const BUDGET: Duration = Duration::from_millis(10);
+/// As many Items as are ever learned about, and how many of them are apps.
+const LEARNED: usize = 1000;
+const LEARNED_APPS: usize = 50;
 
 /// Counts live heap bytes so the gate can report memory per Item.
 struct CountingAllocator;
@@ -394,6 +399,47 @@ const QUERIES: [(&str, &str); 10] = [
     ("no match", "zqxjvw"),
 ];
 
+/// Learns about [`LEARNED`] Items: apps found by the app words, and files
+/// among `files`, each picked for the first letters of its name. Returns how
+/// many apps and files.
+fn learn(core: &Core, files: &[PathBuf]) -> (usize, usize) {
+    let now = SystemTime::now();
+    let at = |n: usize| now - Duration::from_secs(60 * (LEARNED - n) as u64);
+    let mut apps = Vec::new();
+    for word in APP_WORDS {
+        for result in core.search(word, LIMIT) {
+            if result.kind == Kind::App
+                && apps.len() < LEARNED_APPS
+                && !apps.contains(&result.locator)
+            {
+                apps.push(result.locator);
+            }
+        }
+    }
+    for (n, locator) in apps.iter().enumerate() {
+        core.record_pick(
+            &APP_WORDS[n % APP_WORDS.len()][..2],
+            Kind::App,
+            locator,
+            at(n),
+        )
+        .unwrap();
+    }
+    let files: Vec<&PathBuf> = files.iter().take(LEARNED - apps.len()).collect();
+    for (n, path) in files.iter().enumerate() {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let query: String = name.chars().take(3).collect();
+        core.record_pick(
+            &query,
+            Kind::File,
+            path.to_str().unwrap(),
+            at(apps.len() + n),
+        )
+        .unwrap();
+    }
+    (apps.len(), files.len())
+}
+
 /// Times every Query, prints a table, and returns the ones over budget.
 fn time_queries(core: &Core) -> Vec<String> {
     println!(
@@ -468,8 +514,27 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
 
     let mut slow = time_queries(&core);
 
-    // Churn: remove a third of the files, add as many new ones, and time again.
+    // Learning: as much as is ever kept, about files that churn removes next.
     let removed = every_third_file(&folders, 0xF11E5, FILES);
+    let started = Instant::now();
+    let (apps, files) = learn(&core, &removed);
+    println!(
+        "learned about {apps} apps and {files} files in {:.2?}",
+        started.elapsed()
+    );
+    slow.extend(
+        time_queries(&core)
+            .into_iter()
+            .map(|q| format!("with learning: {q}")),
+    );
+    let started = Instant::now();
+    let frequent = core.search("", LIMIT).len();
+    println!(
+        "nothing typed: {frequent} Items opened most, in {:.2?}",
+        started.elapsed()
+    );
+
+    // Churn: remove a third of the files, add as many new ones, and time again.
     let started = Instant::now();
     for path in &removed {
         core.remove_path(path);
@@ -492,6 +557,12 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         time_queries(&core)
             .into_iter()
             .map(|q| format!("after churn: {q}")),
+    );
+    let started = Instant::now();
+    let frequent = core.search("", LIMIT).len();
+    println!(
+        "nothing typed after churn: {frequent} Items opened most, in {:.2?}",
+        started.elapsed()
     );
 
     assert!(

@@ -802,7 +802,7 @@ fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> Vec<Row> {
     };
     rows.extend(items.into_iter().map(|result| Row {
         kind: kind_code(result.kind),
-        tier: tier_code(result.tier),
+        tier: result.tier.map_or(TIER_NONE, tier_code),
         name: result.name,
         locator: result.locator,
         ..Row::default()

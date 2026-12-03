@@ -8,8 +8,10 @@ mod files;
 mod first_read;
 mod fold;
 mod indexer;
+mod learned;
 mod names;
 mod query;
+mod rank;
 mod reconcile;
 mod saved;
 mod top;
@@ -18,14 +20,15 @@ use std::cmp::Ordering;
 use std::io;
 use std::path::Path;
 use std::sync::atomic::Ordering as AtomicOrdering;
-use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::SystemTime;
 
 use rayon::prelude::*;
 
 use crate::files::{EntryKind, Files, FILE_KEY};
 use crate::indexer::{Indexer, Shared};
-use crate::names::{Names, HIDDEN};
+use crate::learned::Memory;
+use crate::names::{Names, DEAD, HIDDEN, ROOT};
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
 
@@ -82,7 +85,8 @@ impl Tier {
     }
 }
 
-/// One Result for a Query: the Item it points at and the Tier it matched with.
+/// One Result for a Query: the Item it points at, the Tier it matched with,
+/// and why it is ranked where it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchResult {
     pub kind: Kind,
@@ -90,7 +94,117 @@ pub struct SearchResult {
     pub name: String,
     /// Where the interface finds the Item to open it.
     pub locator: String,
-    pub tier: Tier,
+    /// How well its name matches the Query; none for an Item listed with
+    /// nothing typed.
+    pub tier: Option<Tier>,
+    pub why: Why,
+}
+
+/// Why a Result is ranked where it is, beyond how well it matches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Why {
+    /// The Pick that put it where it is, if one did.
+    pub picked: Option<Picked>,
+    /// Whether it was opened before: Results opened before lead the ones that
+    /// match as well and were not, the more often and recently the higher.
+    pub opened_before: bool,
+    /// How its Kind placed it among Results that match differently.
+    pub order: KindOrder,
+}
+
+/// A Pick that put a Result where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Picked {
+    /// It was chosen for this very Query, so it comes first, above better matches.
+    ThisQuery,
+    /// It was chosen for this shorter Query (folded), which the Query typed
+    /// starts with, so it leads the Results that match as well.
+    ShorterQuery(String),
+}
+
+/// How a Result's Kind placed it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum KindOrder {
+    /// Its Kind did not move it past a Result that matches better or as well.
+    #[default]
+    Usual,
+    /// An app above files and folders that match better, because apps that
+    /// match by their name, a prefix, the start of a word or their initials
+    /// come first.
+    AppsFirst,
+    /// Most Picks are of files and folders, so they come before apps that
+    /// match as well and apps are not lifted above them: this is a file or
+    /// folder ahead of such an app, or an app behind such a file or folder.
+    FilesFirst,
+}
+
+impl SearchResult {
+    /// One line saying why this Result is where it is, for `query`, the Query
+    /// it was found for, such as "Its name starts with “tex” · you chose it for
+    /// “te”". English only, like the rest of the interface in v1.
+    pub fn explain(&self, query: &str) -> String {
+        let words: Vec<&str> = query.split_whitespace().collect();
+        let typed = quoted(&words.join(" "));
+        let matched = self.tier.map(|tier| match tier {
+            Tier::ExactName => format!("its name is {typed}"),
+            Tier::NamePrefix => format!("its name starts with {typed}"),
+            Tier::WordPrefix if words.len() > 1 => {
+                format!("words in its name start with {}", listed(&words))
+            }
+            Tier::WordPrefix => format!("a word in its name starts with {typed}"),
+            Tier::Initials => format!("its initials start with {typed}"),
+            Tier::Substring => format!("its name contains {}", listed(&words)),
+            Tier::Loose => format!(
+                "the letters of {typed} are in its name in order, and nothing matched better"
+            ),
+        });
+        let mut parts = Vec::new();
+        if self.why.picked == Some(Picked::ThisQuery) {
+            parts.push(format!("you chose it for {typed}"));
+        }
+        parts.extend(matched);
+        match &self.why.picked {
+            Some(Picked::ShorterQuery(shorter)) => {
+                parts.push(format!("you chose it for {}", quoted(shorter)));
+            }
+            Some(Picked::ThisQuery) => {}
+            None if self.why.opened_before => parts.push("opened before".to_string()),
+            None => {}
+        }
+        match self.why.order {
+            KindOrder::Usual => {}
+            KindOrder::AppsFirst => parts.push("apps come before files".to_string()),
+            KindOrder::FilesFirst => {
+                parts.push("files come before apps, as most of your picks are files".to_string())
+            }
+        }
+        let line = parts.join(" · ");
+        let mut chars = line.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().chain(chars).collect(),
+            None => line,
+        }
+    }
+}
+
+fn quoted(text: &str) -> String {
+    format!("“{text}”")
+}
+
+/// "“a”", "“a” and “b”", "“a”, “b” and “c”".
+fn listed(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [only] => quoted(only),
+        [rest @ .., last] => format!(
+            "{} and {}",
+            rest.iter()
+                .map(|word| quoted(word))
+                .collect::<Vec<_>>()
+                .join(", "),
+            quoted(last)
+        ),
+    }
 }
 
 /// What the file index holds and what it is doing.
@@ -135,6 +249,9 @@ pub struct Core {
     shared: Arc<Shared>,
     /// The background work of the indexed folder, if one is.
     indexer: Mutex<Option<Indexer>>,
+    /// What is learned from what is chosen. Taken after the index, never
+    /// before it.
+    memory: Mutex<Memory>,
 }
 
 /// Everything a Query is answered from.
@@ -143,6 +260,10 @@ pub(crate) struct Index {
     /// The apps, in the order they were added.
     apps: Names,
     app_locators: Vec<String>,
+    /// Changes whenever the apps are listed again, which numbers them anew.
+    apps_epoch: u64,
+    /// Changes whenever an app is added or the apps are listed again.
+    apps_changes: u64,
     /// The files and folders.
     files: Files,
 }
@@ -190,6 +311,14 @@ impl Core {
         write_index(&self.shared.index)
     }
 
+    /// What is learned. A panic while it was written in leaves it whole enough
+    /// to use, so a poisoned lock is used.
+    fn memory(&self) -> MutexGuard<'_, Memory> {
+        self.memory
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Adds an app Item, folding its name once so every later Query can match it quickly.
     ///
     /// # Panics
@@ -222,6 +351,8 @@ impl Core {
         let mut index = self.write();
         index.apps = apps.apps;
         index.app_locators = apps.app_locators;
+        index.apps_epoch += 1;
+        index.apps_changes += 1;
     }
 
     /// Adds a file or folder Item at `path`, last modified at `modified`, as if it
@@ -321,7 +452,9 @@ impl Core {
         }
     }
 
-    /// The best `limit` Results for `query`, best first.
+    /// The best `limit` Results for `query`, best first, ranked by how well
+    /// they match and by what was learned from what was chosen (see
+    /// [`Core::record_pick`]).
     ///
     /// Apps come before files and folders: an app that matches with Initials or
     /// a better Tier ranks above every file and folder, whatever Tier they match
@@ -332,12 +465,24 @@ impl Core {
     /// shorter names, then names in alphabetical order, then Items in the order
     /// they were added.
     ///
-    /// Loose Results are returned only when no Item matches in a better Tier, so a
-    /// limit is never filled up with them. An Item whose name starts with a dot is
-    /// returned only when the Query starts with a dot too.
+    /// What is learned reorders this only within a Tier, except a Pick for
+    /// this very Query: Items picked for it come first, the one chosen last
+    /// first. Within a Tier, an Item picked for a shorter Query this one starts
+    /// with comes first (the longest such Query first), then Items opened
+    /// before, by Frecency. When Affinity puts files and folders first, they
+    /// come before apps within each Tier and apps are not lifted above them.
+    ///
+    /// Loose Results are returned only when no Item matches in a better Tier,
+    /// so a limit is never filled up with them, unless picked for this very
+    /// Query. An Item whose name starts with a dot is returned only when the
+    /// Query starts with a dot too.
+    ///
+    /// With nothing typed (an empty or blank Query), the Items opened most are
+    /// returned, by Frecency, best first, with no Tier; none until something
+    /// was chosen. Items whose name starts with a dot are left out then.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult> {
         let Some(query) = FoldedQuery::new(query) else {
-            return Vec::new();
+            return self.frequent(limit);
         };
         let index = self.read();
         // There can never be more Results than Items, and a limit beyond that must
@@ -346,17 +491,98 @@ impl Core {
         if limit == 0 {
             return Vec::new();
         }
-        // Apps and files are selected apart, then merged in ranked order. Within
+        let (learned, files_first) = {
+            let mut memory = self.memory();
+            let learned = memory.matching(&index, &query);
+            (
+                learned,
+                memory.files_first(files::seconds(SystemTime::now())),
+            )
+        };
+        // Apps and files are selected apart, then ranked together. Within
         // either a better Tier always ranks first, which lets a scan skip work,
         // and an app that ranks above every file is kept however many files match
         // better than it.
         let apps = index.scan(&index.apps, &query, limit);
         let files = index.scan(&index.files.names, &query, limit);
-        apps.merge(files, &index)
-            .into_sorted()
+        rank::rank(&index, apps, files, learned, files_first, limit)
             .into_iter()
-            .map(|candidate| index.result(&candidate))
+            .map(|(candidate, why)| index.result(&candidate, Some(candidate.tier), why))
             .collect()
+    }
+
+    /// The `limit` Items opened most, by Frecency, best first.
+    fn frequent(&self, limit: usize) -> Vec<SearchResult> {
+        let index = self.read();
+        let mut frequent = self.memory().frequent(&index);
+        frequent.sort_by(|(a, a_frecency), (b, b_frecency)| {
+            b_frecency
+                .total_cmp(a_frecency)
+                .then_with(|| index.usual_order(a, b))
+        });
+        frequent.truncate(limit);
+        let why = Why {
+            opened_before: true,
+            ..Why::default()
+        };
+        frequent
+            .into_iter()
+            .map(|(candidate, _)| index.result(&candidate, None, why.clone()))
+            .collect()
+    }
+
+    /// Keeps what is learned in the folder at `data_dir`, created when first
+    /// written, and loads what was kept there, in place of anything learned
+    /// so far. A file there that is missing or damaged counts as nothing
+    /// learned. Without a data directory, what is learned is used but not kept.
+    pub fn set_data_directory(&self, data_dir: &Path) {
+        *self.memory() = Memory::open(data_dir);
+    }
+
+    /// Records that the Item of `kind` at `locator` (as a Result gave it) was
+    /// chosen at `at` for `query`, and saves what is learned.
+    ///
+    /// It counts toward the Item's Frecency, and is a Pick for the Query unless
+    /// the Query is empty or blank. The Query is folded as for a search, so the
+    /// Pick counts for it however it is written. At most 1,000 Items and 1,000
+    /// Picks are kept: past that the least used Items and the Picks chosen
+    /// longest ago are forgotten, and an Item whose Frecency has faded for about
+    /// 100 days is forgotten with its Picks.
+    ///
+    /// # Errors
+    ///
+    /// If what is learned could not be saved in the data directory; it is
+    /// still used until the Core is dropped.
+    pub fn record_pick(
+        &self,
+        query: &str,
+        kind: Kind,
+        locator: &str,
+        at: SystemTime,
+    ) -> io::Result<()> {
+        self.memory()
+            .record(fold::fold_query(query), kind, locator, files::seconds(at))
+    }
+
+    /// Forgets the Pick of the Item of `kind` at `locator` for `query`, and
+    /// saves; returns whether there was one. The Frecency the Pick added stays.
+    ///
+    /// # Errors
+    ///
+    /// If what is learned could not be saved in the data directory.
+    pub fn forget_pick(&self, query: &str, kind: Kind, locator: &str) -> io::Result<bool> {
+        self.memory()
+            .forget_pick(&fold::fold_query(query), kind, locator)
+    }
+
+    /// Forgets everything learned (every Pick, Frecency and so Affinity), and
+    /// saves.
+    ///
+    /// # Errors
+    ///
+    /// If the data directory could not be written.
+    pub fn forget_learned(&self) -> io::Result<()> {
+        self.memory().forget_all()
     }
 }
 
@@ -364,6 +590,7 @@ impl Index {
     fn add_app(&mut self, item: Item) {
         self.apps.push(&item.name, APP_KEY, 0);
         self.app_locators.push(item.locator);
+        self.apps_changes += 1;
     }
 
     /// The best `limit` candidates among `names`.
@@ -449,18 +676,27 @@ impl Index {
         }
     }
 
-    /// Ranked order: band (apps matching at Initials or better before everything
-    /// else; see [`Candidate::band`]), then Tier, then key, then length, then
-    /// alphabetical, then the order Items were added.
+    /// Ranked order before anything is learned: band (apps matching at
+    /// Initials or better before everything else; see [`Candidate::band`]),
+    /// then Tier, then [`Index::usual_order`].
     pub(crate) fn order(&self, a: &Candidate, b: &Candidate) -> Ordering {
+        (a.band(), a.tier)
+            .cmp(&(b.band(), b.tier))
+            .then_with(|| self.usual_order(a, b))
+    }
+
+    /// The order within a band and Tier before anything is learned: key (apps
+    /// first, then files and folders, the most recently modified first), then
+    /// length, then alphabetical, then the order Items were added.
+    pub(crate) fn usual_order(&self, a: &Candidate, b: &Candidate) -> Ordering {
         let (names_a, names_b) = (self.names_of(a), self.names_of(b));
         // The first eight bytes, read big-endian, order names as their text does
         // (a name that ends sooner is padded with zeros), so most ties are settled
         // without reading the folded text.
         let first_bytes_a = names_a.prefixes[a.index as usize].swap_bytes();
         let first_bytes_b = names_b.prefixes[b.index as usize].swap_bytes();
-        (a.band(), a.tier, a.key, a.length, first_bytes_a)
-            .cmp(&(b.band(), b.tier, b.key, b.length, first_bytes_b))
+        (a.key, a.length, first_bytes_a)
+            .cmp(&(b.key, b.length, first_bytes_b))
             .then_with(|| {
                 names_a
                     .folded(a.index as usize)
@@ -469,14 +705,15 @@ impl Index {
             .then(a.index.cmp(&b.index))
     }
 
-    fn result(&self, candidate: &Candidate) -> SearchResult {
+    fn result(&self, candidate: &Candidate, tier: Option<Tier>, why: Why) -> SearchResult {
         let index = candidate.index as usize;
         if candidate.key & FILE_KEY == 0 {
             SearchResult {
                 kind: Kind::App,
                 name: self.apps.name(index).to_string(),
                 locator: self.app_locators[index].clone(),
-                tier: candidate.tier,
+                tier,
+                why,
             }
         } else {
             let entry = candidate.index;
@@ -484,10 +721,24 @@ impl Index {
                 kind: self.files.kind(entry).kind(),
                 name: self.files.name(entry).to_string(),
                 locator: self.files.locator(entry),
-                tier: candidate.tier,
+                tier,
+                why,
             }
         }
     }
+}
+
+/// The Tier entry `index` of `names` matches `query` with, if any: what a scan
+/// finds for it, whatever else matches.
+pub(crate) fn tier_of(names: &Names, index: usize, query: &FoldedQuery) -> Option<Tier> {
+    let flags = names.flags[index];
+    if flags & (DEAD | ROOT) != 0
+        || (flags & HIDDEN != 0 && !query.starts_with_dot)
+        || names.masks[index] & query.mask != query.mask
+    {
+        return None;
+    }
+    name_tier(names, index, query).or_else(|| word_tier(names, index, query, Tier::Loose))
 }
 
 /// ExactName or NamePrefix, if the whole Query starts entry `index`'s name.

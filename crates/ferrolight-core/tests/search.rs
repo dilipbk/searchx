@@ -18,7 +18,7 @@ fn core_with_apps(names: &[&str]) -> Core {
 fn ranked(core: &Core, query: &str) -> Vec<(String, Tier)> {
     core.search(query, 50)
         .into_iter()
-        .map(|result| (result.name, result.tier))
+        .map(|result| (result.name, result.tier.expect("a Query has Tiers")))
         .collect()
 }
 
@@ -184,7 +184,7 @@ fn a_limit_larger_than_the_better_matches_is_not_filled_up_with_loose_ones() {
     let names = |limit: usize| -> Vec<(String, Tier)> {
         core.search("saf", limit)
             .into_iter()
-            .map(|result| (result.name, result.tier))
+            .map(|result| (result.name, result.tier.expect("a Query has Tiers")))
             .collect()
     };
 
@@ -205,7 +205,7 @@ fn the_limit_keeps_the_best_loose_matches_when_nothing_better_matched() {
     let best_one: Vec<(String, Tier)> = core
         .search("qrtrly", 1)
         .into_iter()
-        .map(|result| (result.name, result.tier))
+        .map(|result| (result.name, result.tier.expect("a Query has Tiers")))
         .collect();
 
     assert_eq!(best_one, [hit("Quarterly Taxes", Tier::Loose)]);
@@ -477,7 +477,7 @@ fn the_limit_keeps_the_best_results_in_ranked_order() {
     let best_two: Vec<(String, Tier)> = core
         .search("code", 2)
         .into_iter()
-        .map(|result| (result.name, result.tier))
+        .map(|result| (result.name, result.tier.expect("a Query has Tiers")))
         .collect();
 
     assert_eq!(
@@ -494,7 +494,7 @@ fn the_limit_keeps_the_best_results_within_a_tier_too() {
     let best_two: Vec<(String, Tier)> = core
         .search("no", 2)
         .into_iter()
-        .map(|result| (result.name, result.tier))
+        .map(|result| (result.name, result.tier.expect("a Query has Tiers")))
         .collect();
 
     assert_eq!(
@@ -554,7 +554,7 @@ fn a_limit_larger_than_the_number_of_items_returns_every_match_in_ranked_order()
     let every: Vec<(String, Tier)> = core
         .search("saf", usize::MAX)
         .into_iter()
-        .map(|result| (result.name, result.tier))
+        .map(|result| (result.name, result.tier.expect("a Query has Tiers")))
         .collect();
 
     assert_eq!(
