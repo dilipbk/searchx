@@ -803,7 +803,8 @@ fn invalid_utf8_in_names_and_queries_is_read_with_replacement_characters() {
 
 #[test]
 fn header_declares_every_exported_function_and_code() {
-    let header = include_str!("../include/ferrolight.h");
+    // A checkout on Windows may end its lines with CR LF.
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
     for declaration in [
         "uint32_t ferrolight_abi_version(void);",
         "FerrolightCore *ferrolight_core_new(void);",
