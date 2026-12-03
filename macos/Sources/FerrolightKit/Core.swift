@@ -18,6 +18,12 @@ public enum Kind: Sendable, Hashable {
     /// clipboard history. Its name is the entry's preview; an entry carries its
     /// `clipboard` details, a notice none.
     case clipboard
+    /// A page of System Settings, such as Displays. Its locator is the URL
+    /// that opens it.
+    case settingsPage
+    /// A Suggestion: a past Query, or a Scope to pick, whose locator is the
+    /// text to put in the search field when it is chosen.
+    case suggestion
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -27,6 +33,8 @@ public enum Kind: Sendable, Hashable {
         case .folder: return "Folder"
         case .answer: return "Answer"
         case .clipboard: return "Clipboard"
+        case .settingsPage: return "Settings"
+        case .suggestion: return "Suggestion"
         }
     }
 
@@ -37,6 +45,8 @@ public enum Kind: Sendable, Hashable {
         case .folder: return UInt32(FERROLIGHT_KIND_FOLDER)
         case .answer: return UInt32(FERROLIGHT_KIND_ANSWER)
         case .clipboard: return UInt32(FERROLIGHT_KIND_CLIPBOARD)
+        case .settingsPage: return UInt32(FERROLIGHT_KIND_SETTINGS)
+        case .suggestion: return UInt32(FERROLIGHT_KIND_SUGGESTION)
         }
     }
 
@@ -47,7 +57,18 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_FOLDER): self = .folder
         case UInt32(FERROLIGHT_KIND_ANSWER): self = .answer
         case UInt32(FERROLIGHT_KIND_CLIPBOARD): self = .clipboard
+        case UInt32(FERROLIGHT_KIND_SETTINGS): self = .settingsPage
+        case UInt32(FERROLIGHT_KIND_SUGGESTION): self = .suggestion
         default: return nil
+        }
+    }
+
+    /// Whether this is an Item that can be opened and learned about: an app,
+    /// file, folder or settings page.
+    var isItem: Bool {
+        switch self {
+        case .app, .file, .folder, .settingsPage: return true
+        case .answer, .clipboard, .suggestion: return false
         }
     }
 }
@@ -379,7 +400,7 @@ public struct SearchResult: Sendable, Hashable {
         switch kind {
         case .answer: return !copied.isEmpty
         case .clipboard: return clipboard != nil
-        case .app, .file, .folder: return true
+        case .app, .file, .folder, .settingsPage, .suggestion: return true
         }
     }
 
@@ -415,7 +436,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 7
+    public static let expectedABIVersion: UInt32 = 8
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -467,12 +488,22 @@ public final class Core: @unchecked Sendable {
 
     /// The best `limit` Results for `query`, in the order the core ranked them.
     public func search(_ query: String, limit: Int) -> [SearchResult] {
+        lookUp(query, limit: limit).results
+    }
+
+    /// The best `limit` Results for `query`, in the order the core ranked them,
+    /// and the Completion of the Query: the text that would finish it as the
+    /// first Result's name, or empty.
+    public func lookUp(_ query: String, limit: Int) -> (results: [SearchResult], completion: String) {
         var query = query
         let found = query.withUTF8 { text in
             ferrolight_core_search(handle, text.baseAddress, text.count, max(limit, 0))
         }
-        guard let found else { return [] }
+        guard let found else { return ([], "") }
         defer { ferrolight_results_free(found) }
+        var completionLength = 0
+        let completion = Self.string(
+            ferrolight_results_completion(found, &completionLength), completionLength)
 
         let count = ferrolight_results_count(found)
         var results: [SearchResult] = []
@@ -499,7 +530,7 @@ public final class Core: @unchecked Sendable {
                     clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
                     isForgettable: result.forgettable))
         }
-        return results
+        return (results, completion)
     }
 
     /// What a clipboard Result says about its entry; nil for a notice.
@@ -658,7 +689,7 @@ extension Core {
     /// used. Writes a small file without waiting for the disk.
     @discardableResult
     public func recordPick(query: String, result: SearchResult) -> Bool {
-        guard [.app, .file, .folder].contains(result.kind) else { return false }
+        guard result.kind.isItem else { return false }
         var query = query
         var locator = result.locator
         return query.withUTF8 { queryBytes in
@@ -677,7 +708,7 @@ extension Core {
     /// nothing to forget or it could not be saved.
     @discardableResult
     public func forget(query: String, result: SearchResult) -> Bool {
-        guard [.app, .file, .folder].contains(result.kind) else { return false }
+        guard result.kind.isItem || result.kind == .suggestion else { return false }
         var query = query
         var locator = result.locator
         return query.withUTF8 { queryBytes in
@@ -695,6 +726,19 @@ extension Core {
     @discardableResult
     public func forgetLearned() -> Bool {
         ferrolight_core_forget_learned(handle)
+    }
+
+    /// Forgets every Query in the Query History. False if it could not be saved.
+    @discardableResult
+    public func clearQueryHistory() -> Bool {
+        ferrolight_core_clear_query_history(handle)
+    }
+
+    /// Whether recording Queries is paused. Setting it pauses recording, or
+    /// takes it up again; Queries recorded before are still suggested.
+    public var queryHistoryIsPaused: Bool {
+        get { ferrolight_core_query_history_paused(handle) }
+        set { ferrolight_core_set_query_history_paused(handle, newValue) }
     }
 }
 

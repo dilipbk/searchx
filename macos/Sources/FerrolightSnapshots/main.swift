@@ -101,7 +101,15 @@ let states: [SnapshotState] = [
     ("learned-nothing-typed", "", 0, .learned),
     ("learned-picked", "notes", 0, .learned),
     ("learned-unpicked-selected", "notes", 1, .learned),
+    // Suggestions: the Scopes "/f" could mean; a past Query ("saf") right
+    // after the first Result; and the settings pages a Scope lists.
+    ("suggestions-scopes", "/f", 0, .learned),
+    ("suggestions-past-query", "sa", 0, .learned),
+    ("settings-pages", "/settings", 0, .learned),
 ]
+
+/// The settings pages the learned sample is given, as System Settings lists them.
+let sampleSettingsPages = ["Displays", "Sound", "Wi-Fi", "Desktop & Dock"]
 
 /// What is chosen before the learned screen states are drawn, in order: the
 /// Query typed, and the name of the Result chosen with Return; an empty Query
@@ -306,6 +314,11 @@ func filesCore(home: String, data: String) throws -> Core {
 @MainActor
 func learnedCore(home: String, data: String) throws -> Core {
     let core = try filesCore(home: home, data: data)
+    core.replaceItems(
+        kind: .settingsPage,
+        items: sampleSettingsPages.map {
+            Item(name: $0, locator: "x-apple.systempreferences:\($0)")
+        })
     for (query, name) in learnedChoices {
         if query.isEmpty {
             guard let item = core.search(name, limit: 50).first(where: { $0.name == name }),

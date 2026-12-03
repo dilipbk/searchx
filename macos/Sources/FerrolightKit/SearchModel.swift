@@ -120,10 +120,13 @@ public final class SearchModel: ObservableObject {
             guard let entry = result.clipboard else { return }
             onDismiss()
             paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
-        case .app, .file, .folder:
+        case .app, .file, .folder, .settingsPage:
             core.recordPick(query: query, result: result)
             open(result)
             onDismiss()
+        case .suggestion:
+            // Put in the field as if typed; the panel stays.
+            query = result.locator
         }
     }
 
