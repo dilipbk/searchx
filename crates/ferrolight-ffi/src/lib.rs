@@ -109,8 +109,7 @@ struct Row {
     source_app: String,
     content_kind: u32,
     pinned: bool,
-    why: String,
-    picked: bool,
+    forgettable: bool,
 }
 
 impl From<AnswerRow> for Row {
@@ -311,14 +310,10 @@ pub struct FerrolightResult {
     pub content_kind: u32,
     /// Whether a clipboard entry is pinned; false for every other Result.
     pub pinned: bool,
-    /// One line saying why an app, file or folder is ranked where it is, such
-    /// as "Its name starts with “tex” · you chose it for “te”"; empty for every
-    /// other Result.
-    pub why: *const u8,
-    pub why_len: usize,
-    /// Whether an app, file or folder is first because it was chosen for this
-    /// very Query, so that Pick can be forgotten; false for every other Result.
-    pub picked: bool,
+    /// Whether what was learned put an app, file or folder where it is, so
+    /// [`ferrolight_core_forget`] can undo it: it was chosen for this very
+    /// Query, or it is listed with nothing typed. False for every other Result.
+    pub forgettable: bool,
 }
 
 /// UTF-8 text as a pointer and a length, one of a list.
@@ -823,8 +818,7 @@ fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> Vec<Row> {
     rows.extend(items.into_iter().map(|result| Row {
         kind: kind_code(result.kind),
         tier: result.tier.map_or(TIER_NONE, tier_code),
-        why: result.explain(query),
-        picked: result.why.picked == Some(Picked::ThisQuery),
+        forgettable: result.why.picked == Some(Picked::ThisQuery) || result.tier.is_none(),
         name: result.name,
         locator: result.locator,
         ..Row::default()
@@ -891,9 +885,7 @@ pub unsafe extern "C" fn ferrolight_results_get(
             source_app_len: row.source_app.len(),
             content_kind: row.content_kind,
             pinned: row.pinned,
-            why: row.why.as_ptr(),
-            why_len: row.why.len(),
-            picked: row.picked,
+            forgettable: row.forgettable,
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Result.
@@ -1139,16 +1131,17 @@ pub unsafe extern "C" fn ferrolight_core_record_pick(
     })
 }
 
-/// Forgets the Pick of the app, file or folder of Kind code `kind` at
-/// `locator` for `query`. True once forgotten and saved; false if there was no
-/// such Pick.
+/// Forgets what put the app, file or folder of Kind code `kind` at `locator`
+/// where it is among the Results for `query`: its Pick for that Query, or with
+/// nothing typed, everything learned about it. True once forgotten and saved;
+/// false if there was nothing to forget.
 ///
 /// # Safety
 ///
 /// `core` is null or a live Core that is not being freed. `query` and
 /// `locator` are each null or valid for reads of their lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ferrolight_core_forget_pick(
+pub unsafe extern "C" fn ferrolight_core_forget(
     core: *mut FerrolightCore,
     query: *const u8,
     query_len: usize,
@@ -1171,7 +1164,12 @@ pub unsafe extern "C" fn ferrolight_core_forget_pick(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &*core };
-        matches!(core.core.forget_pick(&query, kind, &locator), Ok(true))
+        let forgotten = if query.trim().is_empty() {
+            core.core.forget_item(kind, &locator)
+        } else {
+            core.core.forget_pick(&query, kind, &locator)
+        };
+        matches!(forgotten, Ok(true))
     })
 }
 

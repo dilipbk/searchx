@@ -82,22 +82,9 @@ public struct SearchView: View {
         return parent
     }
 
-    /// The key that forgets the Pick of the selected Result, as the line under
-    /// a picked Result says while the reasons are shown.
-    static let forgetPickHint = "⇧⌘⌫ forgets this"
-
-    /// The line under a Result: while the reasons are shown (`showsWhy`), why an
-    /// app, file or folder is ranked where it is, and for one picked for this
-    /// very Query, the key that forgets that; otherwise, and for any other
-    /// Result, its usual line (see `subtitle(for:home:now:)`).
-    static func line(
-        for result: SearchResult, home: String, showsWhy: Bool, now: Date = Date()
-    ) -> String? {
-        if showsWhy, let why = result.why {
-            return result.isPicked ? why + " · " + forgetPickHint : why
-        }
-        return subtitle(for: result, home: home, now: now)
-    }
+    /// Shown at the right of the selected row when what was learned put it
+    /// there: the key that forgets it.
+    static let forgetHint = "⇧⌘⌫ Forget"
 
     /// The line under a clipboard entry: "Pinned" if it is, the app it was
     /// copied from if known, and how long before `now` it was copied, joined by
@@ -272,8 +259,7 @@ public struct SearchView: View {
                         // A notice that cannot be chosen is never drawn as chosen.
                         ResultRowView(
                             result: result,
-                            subtitle: Self.line(
-                                for: result, home: home, showsWhy: model.showsWhy),
+                            subtitle: Self.subtitle(for: result, home: home),
                             icons: icons,
                             isSelected: index == model.selectedIndex && result.isChoosable
                         )
@@ -358,6 +344,14 @@ private struct ResultRowView: View {
                 }
             }
             Spacer(minLength: 12)
+            // Only on the selected row: the way to undo what was learned, where
+            // learning visibly put the Result.
+            if isSelected && result.isForgettable {
+                Text(SearchView.forgetHint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.8))
+                    .layoutPriority(1)
+            }
             Text(result.kind.label)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)

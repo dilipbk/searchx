@@ -106,14 +106,15 @@ most of what you pick are files and folders, they come before apps within each
 kind of match, and apps are no longer lifted above files that match better.
 With nothing typed, the panel lists what you open most.
 
-Command-I shows, under each app, file and folder, why it is where it is ("Its
-name starts with “tex” · you chose it for “te”"), and Command-I again goes back
-to the folders. A row first because you chose it for this Query says so and
-adds "⇧⌘⌫ forgets this": Shift-Command-Delete forgets that Pick, and the row
-goes back to where it matches. "Forget what Ferrolight learned…" in the
-menu-bar menu forgets everything, after asking. What is learned is kept only on
-this Mac, in `learned.txt` in the same folder as the index: at most 1,000
-things and 1,000 Picks, fading out after about 100 days unused.
+When the selected row is there because of what Ferrolight learned (first
+because you chose it for this Query, or listed with nothing typed), it shows
+"⇧⌘⌫ Forget" at its right; no other row does. Shift-Command-Delete then forgets
+that Pick, and the row goes back to where it matches; with nothing typed, it
+forgets everything learned about that thing, so it leaves the list. "Forget
+what Ferrolight learned…" in the menu-bar menu forgets everything, after
+asking. What is learned is kept only on this Mac, in `learned.txt` in the same
+folder as the index: at most 1,000 things and 1,000 Picks, fading out after
+about 100 days unused.
 
 ### Clipboard history
 
@@ -218,9 +219,10 @@ press a global hotkey or watch a window come and go. A person checks that:
   learned…", "Clipboard history", "Pause clipboard history", "Keep for",
   "Clear clipboard history" and "Quit Ferrolight", and each works.
 - Learning: type "no", choose something other than the first row with the
-  arrows and Return; show the panel again, type "no": it is first. Command-I
-  shows why under every row, and Shift-Command-Delete on that row puts it back.
-  With nothing typed, the things just opened are listed. After quitting and
+  arrows and Return; show the panel again, type "no": it is first, and shows
+  "⇧⌘⌫ Forget" while selected (other rows do not). Shift-Command-Delete puts it
+  back where it matches. With nothing typed, the things just opened are listed;
+  Shift-Command-Delete on one takes it off the list. After quitting and
   reopening, all of this is still there; "Forget what Ferrolight learned…"
   asks, then the order is as on the first day.
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut

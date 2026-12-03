@@ -1,6 +1,7 @@
 //! What Ferrolight learns from what a person chooses: Picks, Frecency and
-//! Affinity, how they reorder Results, how a Result explains where it is, and how
-//! what is learned is forgotten, kept and bounded. Observed through `Core`.
+//! Affinity, how they reorder Results, the reasons kept for where each Result
+//! is, and how what is learned is forgotten, kept and bounded. Observed through
+//! `Core`.
 
 mod support;
 
@@ -567,6 +568,41 @@ fn forgetting_one_pick_keeps_the_others_for_the_same_query() {
 }
 
 #[test]
+fn forgetting_an_item_takes_it_off_the_list_shown_with_nothing_typed() {
+    let person = Person::new();
+    person.open(Kind::App, "Safari");
+    person.choose("notes", Kind::File, "notes-2024.md");
+    person.choose("tex", Kind::App, "Tex Studio");
+    let locator = person.locator(Kind::File, "notes-2024.md");
+
+    assert!(person.core.forget_item(Kind::File, &locator).unwrap());
+
+    // Nothing learned about it is left: not its Frecency, nor its Picks.
+    assert_eq!(person.ranked(""), [app("Tex Studio"), app("Safari")]);
+    assert_eq!(person.ranked("notes"), ranked(&sample_core(), "notes"));
+    assert!(!person
+        .core
+        .forget_pick("notes", Kind::File, &locator)
+        .unwrap());
+    // What was learned about the others stays.
+    assert_eq!(person.first("tex"), app("Tex Studio"));
+    assert!(!person.core.forget_item(Kind::File, &locator).unwrap());
+}
+
+#[test]
+fn a_forgotten_item_stays_forgotten_after_a_restart() {
+    let data = TempFolder::new("learning-forget-item");
+    let before = learning_in(&data);
+    before.open(Kind::App, "Safari");
+    before.open(Kind::App, "Terminal");
+    let terminal = before.locator(Kind::App, "Terminal");
+    assert!(before.core.forget_item(Kind::App, &terminal).unwrap());
+    drop(before);
+
+    assert_eq!(learning_in(&data).ranked(""), [app("Safari")]);
+}
+
+#[test]
 fn forgetting_everything_learned_brings_back_the_order_of_a_fresh_start() {
     let person = Person::new();
     let fresh = sample_core();
@@ -956,37 +992,17 @@ fn learning_never_lifts_a_worse_match_except_by_a_pick_for_the_exact_query() {
     }
 }
 
-// Why a Result is where it is.
+// Why a Result is where it is: the reasons the core keeps for each, which the
+// tests above use to check the fixed rule.
 
 #[test]
-fn a_result_ranked_by_how_well_it_matches_alone_says_only_that() {
+fn a_result_ranked_by_how_well_it_matches_alone_has_no_other_reason() {
     let person = Person::new();
 
     let safari = person.result("saf", Kind::App, "Safari");
     assert_eq!(safari.why.picked, None);
     assert!(!safari.why.opened_before);
     assert_eq!(safari.why.order, KindOrder::Usual);
-    assert_eq!(safari.explain("saf"), "Its name starts with “saf”");
-
-    let exact = person.result("notes", Kind::Folder, "Notes");
-    assert_eq!(exact.explain("notes"), "Its name is “notes”");
-    let words = person.result("vis cod", Kind::App, "Visual Studio Code");
-    assert_eq!(
-        words.explain("vis cod"),
-        "Words in its name start with “vis” and “cod”"
-    );
-    let word = person.result("code", Kind::App, "Visual Studio Code");
-    assert_eq!(
-        word.explain("code"),
-        "A word in its name starts with “code”"
-    );
-    let inside = person.result("ari", Kind::App, "Safari");
-    assert_eq!(inside.explain("ari"), "Its name contains “ari”");
-    let loose = person.result("sfr", Kind::App, "Safari");
-    assert_eq!(
-        loose.explain("sfr"),
-        "The letters of “sfr” are in its name in order, and nothing matched better"
-    );
 }
 
 #[test]
@@ -996,10 +1012,7 @@ fn a_result_first_because_of_a_pick_says_so() {
 
     let picked = person.result("notes", Kind::File, "notes-2024.md");
     assert_eq!(picked.why.picked, Some(Picked::ThisQuery));
-    assert_eq!(
-        picked.explain("notes"),
-        "You chose it for “notes” · its name starts with “notes”"
-    );
+    assert!(picked.why.opened_before);
 }
 
 #[test]
@@ -1012,10 +1025,6 @@ fn a_result_lifted_by_a_pick_for_a_shorter_query_says_so() {
         inherited.why.picked,
         Some(Picked::ShorterQuery("te".to_string()))
     );
-    assert_eq!(
-        inherited.explain("tex"),
-        "Its name starts with “tex” · you chose it for “te”"
-    );
 }
 
 #[test]
@@ -1025,12 +1034,10 @@ fn a_result_opened_before_says_so() {
 
     let opened = person.result("report", Kind::File, "report-final.pdf");
     assert!(opened.why.opened_before);
-    assert_eq!(
-        opened.explain("report"),
-        "Its name starts with “report” · opened before"
-    );
+    assert_eq!(opened.why.picked, None);
     let listed = person.core.search("", 1).remove(0);
-    assert_eq!(listed.explain(""), "Opened before");
+    assert!(listed.why.opened_before);
+    assert_eq!(listed.tier, None);
 }
 
 #[test]
@@ -1039,10 +1046,6 @@ fn an_app_above_files_that_match_better_says_apps_come_first() {
 
     let lifted = person.result("vsc", Kind::App, "Visual Studio Code");
     assert_eq!(lifted.why.order, KindOrder::AppsFirst);
-    assert_eq!(
-        lifted.explain("vsc"),
-        "Its initials start with “vsc” · apps come before files"
-    );
     // An app with no better file below it was lifted above nothing.
     assert_eq!(
         person.result("saf", Kind::App, "Safari").why.order,
@@ -1060,10 +1063,6 @@ fn results_ordered_by_affinity_for_files_say_so() {
 
     let pages = person.result("pages", Kind::Folder, "Pages");
     assert_eq!(pages.why.order, KindOrder::FilesFirst);
-    assert_eq!(
-        pages.explain("pages"),
-        "Its name is “pages” · files come before apps, as most of your picks are files"
-    );
     let app = person.result("pages", Kind::App, "Pages");
     assert_eq!(app.why.order, KindOrder::FilesFirst);
 }

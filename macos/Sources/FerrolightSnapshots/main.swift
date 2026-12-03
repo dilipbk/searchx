@@ -94,17 +94,14 @@ let states: [SnapshotState] = [
     ("clipboard-filtered", "/c invoice", 0, .clipboard),
     ("clipboard-off", "/clipboard ", 0, .apps),
     ("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
-    // After a few choices: with nothing typed, what was opened most; a file
-    // chosen for "notes" first for it, above the app named Notes; and, with
-    // Command-I, why each Result is where it is.
+    // After a few choices: with nothing typed, what was opened most, the
+    // selected row saying how to forget it; a file chosen for "notes" first
+    // for it, above the app named Notes, saying the same; and a row nothing
+    // learned put there, selected, without it.
     ("learned-nothing-typed", "", 0, .learned),
     ("learned-picked", "notes", 0, .learned),
-    ("learned-picked-why", "notes", 0, .learned),
-    ("learned-why-opened-before", "saf", 0, .learned),
+    ("learned-unpicked-selected", "notes", 1, .learned),
 ]
-
-/// The screen states drawn with the reasons shown, as after Command-I.
-let statesShowingWhy: Set<String> = ["learned-picked-why", "learned-why-opened-before"]
 
 /// What is chosen before the learned screen states are drawn, in order: the
 /// Query typed, and the name of the Result chosen with Return; an empty Query
@@ -367,7 +364,6 @@ func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
     let model = SearchModel(core: cores.core(for: state.sample), open: { _ in }, copy: { _ in })
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
-    model.showsWhy = statesShowingWhy.contains(state.name)
     return model
 }
 

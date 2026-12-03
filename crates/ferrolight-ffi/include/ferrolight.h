@@ -173,19 +173,12 @@ typedef struct FerrolightResult {
     /* Whether a clipboard entry is pinned; false for every other Result. */
     bool pinned;
     /*
-     * One line, in English, saying why an app, file or folder is ranked where
-     * it is: how its name matches the Query and what was learned that moved it,
-     * such as "Its name starts with “tex” · you chose it for “te”" or "Opened
-     * before"; empty for every other Result.
+     * Whether what was learned put an app, file or folder where it is, so the
+     * interface can offer to forget it (see ferrolight_core_forget): it was
+     * chosen for this very Query, so it is first, or it is listed with nothing
+     * typed. False for every other Result.
      */
-    const uint8_t *why;
-    size_t why_len;
-    /*
-     * Whether an app, file or folder is first because it was chosen for this
-     * very Query, so the interface can offer to forget that Pick (see
-     * ferrolight_core_forget_pick); false for every other Result.
-     */
-    bool picked;
+    bool forgettable;
 } FerrolightResult;
 
 /*
@@ -239,11 +232,12 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * first, the one chosen last first; within a Tier, one chosen for a shorter
  * Query this one starts with comes first, then the ones opened before, by
  * Frecency; and once most Picks are of files and folders, they come before
- * apps within each Tier. Each carries a `why` line saying why it is where it is.
+ * apps within each Tier. One first because it was chosen for this very Query
+ * is `forgettable`.
  *
  * With nothing typed (an empty or blank Query), the apps, files and folders
- * opened most are returned, best first, with no Tier (FERROLIGHT_TIER_NONE)
- * and "Opened before" as their `why`; none until something was chosen.
+ * opened most are returned, best first, with no Tier (FERROLIGHT_TIER_NONE);
+ * none until something was chosen. Each is `forgettable`.
  *
  * When the Query is calculable (a calculation, a conversion, a time in another
  * zone, a count of days), its Instant Answer is the first Result, of Kind
@@ -311,14 +305,18 @@ void ferrolight_results_free(FerrolightResults *results);
 bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
 
 /*
- * Forgets the Pick of the app, file or folder of Kind code `kind` at `locator`
- * for `query`, as for ferrolight_core_record_pick: call it for a Result whose
- * `picked` is true, with the Query it was found for. The Frecency the Pick
- * added stays. Returns true once forgotten and saved; false if there was no
- * such Pick, `core` is null, the Kind code is not an app, file or folder, or
- * the change could not be saved (it still holds until the core is freed).
+ * Forgets what put the app, file or folder of Kind code `kind` at `locator`
+ * where it is among the Results for the Query of `query_len` bytes at `query`:
+ * call it for a Result whose `forgettable` is true, with the Query it was found
+ * for. For a Query, it forgets the Item's Pick for that Query, so it goes back
+ * to where it matches; the Frecency the Pick added stays. With nothing typed
+ * (an empty or blank Query), it forgets everything learned about the Item, its
+ * Frecency and every Pick of it, so it is no longer listed then. Returns true
+ * once forgotten and saved; false if there was nothing to forget, `core` is
+ * null, the Kind code is not an app, file or folder, or the change could not be
+ * saved (it still holds until the core is freed).
  */
-bool ferrolight_core_forget_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
+bool ferrolight_core_forget(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
 
 /*
  * Forgets everything learned from what was chosen: every Pick, every Item's

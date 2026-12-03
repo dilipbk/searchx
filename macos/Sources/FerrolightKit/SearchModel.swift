@@ -39,10 +39,6 @@ public final class SearchModel: ObservableObject {
     /// The position of the selected Result in `results`; nil when there are none.
     @Published public private(set) var selectedIndex: Int?
 
-    /// Whether each app, file and folder shows why it is ranked where it is
-    /// (Command-I), in place of the line under its name.
-    @Published public var showsWhy = false
-
     /// Called when the window should go away: after choosing a Result, or on Esc.
     public var onDismiss: () -> Void = {}
 
@@ -131,21 +127,24 @@ public final class SearchModel: ObservableObject {
         }
     }
 
-    /// Command-I: shows why each app, file and folder is ranked where it is, or
-    /// hides it again.
-    public func toggleWhy() {
-        showsWhy.toggle()
-    }
-
-    /// Shift-Command-Delete: forgets the Pick that puts the selected Result
-    /// first for this Query, and asks the core again, the same Result still
-    /// selected wherever it now ranks. Returns false, doing nothing, when the
-    /// selected Result was not picked for this Query.
+    /// Shift-Command-Delete: forgets what was learned that put the selected
+    /// Result where it is, and asks the core again. For a Query, that is its
+    /// Pick for the Query, and the Result stays selected wherever it now ranks;
+    /// with nothing typed, it is everything learned about it, so it leaves the
+    /// list and the one that took its place is selected. Returns false, doing
+    /// nothing, when the selected Result is not forgettable.
     @discardableResult
-    public func forgetPickOfSelection() -> Bool {
-        guard let result = selectedResult, result.isPicked else { return false }
-        core.forgetPick(query: query, result: result)
-        refresh()
+    public func forgetSelection() -> Bool {
+        guard let index = selectedIndex, let result = selectedResult, result.isForgettable
+        else { return false }
+        core.forget(query: query, result: result)
+        let found = core.search(query, limit: Self.resultLimit)
+        results = found
+        if let kept = found.firstIndex(where: { $0.isSame(as: result) }) {
+            selectedIndex = kept
+        } else {
+            selectedIndex = found.isEmpty ? nil : min(index, found.count - 1)
+        }
         return true
     }
 

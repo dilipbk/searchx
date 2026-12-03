@@ -138,75 +138,6 @@ pub enum KindOrder {
     FilesFirst,
 }
 
-impl SearchResult {
-    /// One line saying why this Result is where it is, for `query`, the Query
-    /// it was found for, such as "Its name starts with “tex” · you chose it for
-    /// “te”". English only, like the rest of the interface in v1.
-    pub fn explain(&self, query: &str) -> String {
-        let words: Vec<&str> = query.split_whitespace().collect();
-        let typed = quoted(&words.join(" "));
-        let matched = self.tier.map(|tier| match tier {
-            Tier::ExactName => format!("its name is {typed}"),
-            Tier::NamePrefix => format!("its name starts with {typed}"),
-            Tier::WordPrefix if words.len() > 1 => {
-                format!("words in its name start with {}", listed(&words))
-            }
-            Tier::WordPrefix => format!("a word in its name starts with {typed}"),
-            Tier::Initials => format!("its initials start with {typed}"),
-            Tier::Substring => format!("its name contains {}", listed(&words)),
-            Tier::Loose => format!(
-                "the letters of {typed} are in its name in order, and nothing matched better"
-            ),
-        });
-        let mut parts = Vec::new();
-        if self.why.picked == Some(Picked::ThisQuery) {
-            parts.push(format!("you chose it for {typed}"));
-        }
-        parts.extend(matched);
-        match &self.why.picked {
-            Some(Picked::ShorterQuery(shorter)) => {
-                parts.push(format!("you chose it for {}", quoted(shorter)));
-            }
-            Some(Picked::ThisQuery) => {}
-            None if self.why.opened_before => parts.push("opened before".to_string()),
-            None => {}
-        }
-        match self.why.order {
-            KindOrder::Usual => {}
-            KindOrder::AppsFirst => parts.push("apps come before files".to_string()),
-            KindOrder::FilesFirst => {
-                parts.push("files come before apps, as most of your picks are files".to_string())
-            }
-        }
-        let line = parts.join(" · ");
-        let mut chars = line.chars();
-        match chars.next() {
-            Some(first) => first.to_uppercase().chain(chars).collect(),
-            None => line,
-        }
-    }
-}
-
-fn quoted(text: &str) -> String {
-    format!("“{text}”")
-}
-
-/// "“a”", "“a” and “b”", "“a”, “b” and “c”".
-fn listed(words: &[&str]) -> String {
-    match words {
-        [] => String::new(),
-        [only] => quoted(only),
-        [rest @ .., last] => format!(
-            "{} and {}",
-            rest.iter()
-                .map(|word| quoted(word))
-                .collect::<Vec<_>>()
-                .join(", "),
-            quoted(last)
-        ),
-    }
-}
-
 /// What the file index holds and what it is doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexStatus {
@@ -573,6 +504,18 @@ impl Core {
     pub fn forget_pick(&self, query: &str, kind: Kind, locator: &str) -> io::Result<bool> {
         self.memory()
             .forget_pick(&fold::fold_query(query), kind, locator)
+    }
+
+    /// Forgets everything learned about the Item of `kind` at `locator`: its
+    /// Frecency and every Pick of it, so it is no longer listed with nothing
+    /// typed and ranks as if never opened. Saves, and returns whether anything
+    /// was learned about it.
+    ///
+    /// # Errors
+    ///
+    /// If what is learned could not be saved in the data directory.
+    pub fn forget_item(&self, kind: Kind, locator: &str) -> io::Result<bool> {
+        self.memory().forget_item(kind, locator)
     }
 
     /// Forgets everything learned (every Pick, Frecency and so Affinity), and

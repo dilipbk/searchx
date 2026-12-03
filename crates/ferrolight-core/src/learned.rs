@@ -259,6 +259,30 @@ impl Memory {
         Ok(true)
     }
 
+    /// Forgets the Item of `kind` at `locator`, its Frecency and every Pick of
+    /// it, and saves; returns whether it was remembered.
+    ///
+    /// # Errors
+    ///
+    /// If what is learned could not be saved; the Item stays forgotten until
+    /// the core is dropped.
+    pub fn forget_item(&mut self, kind: Kind, locator: &str) -> io::Result<bool> {
+        let Some(item) = self.find(kind, locator) else {
+            return Ok(false);
+        };
+        self.items.remove(item);
+        self.picks.retain_mut(|pick| match pick.item.cmp(&item) {
+            std::cmp::Ordering::Less => true,
+            std::cmp::Ordering::Equal => false,
+            std::cmp::Ordering::Greater => {
+                pick.item -= 1;
+                true
+            }
+        });
+        self.save()?;
+        Ok(true)
+    }
+
     /// Forgets everything learned, and saves.
     ///
     /// # Errors

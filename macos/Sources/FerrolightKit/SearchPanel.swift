@@ -143,25 +143,14 @@ public final class SearchPanel: NSPanel {
         }
     }
 
-    /// What a key equivalent does about why the Results are ranked as they are.
-    enum RankingKey: Equatable {
-        /// Command-I: shows or hides why each app, file and folder is where it is.
-        case toggleWhy
-        /// Shift-Command-Delete: forgets the Pick that puts the selected Result
-        /// first for this Query.
-        case forgetPick
-    }
-
-    /// The ranking action a key equivalent stands for: Command-I shows or
-    /// hides why, and Shift-Command-Delete forgets a Pick. Nil for any other key.
-    static func rankingKey(for event: NSEvent) -> RankingKey? {
-        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased()
-        else { return nil }
+    /// Whether a key equivalent is Shift-Command-Delete, which forgets what
+    /// was learned that put the selected Result where it is.
+    static func isForgetKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers
+        else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if modifiers == .command, key == "i" { return .toggleWhy }
         // The Delete key, which deletes backwards, types DEL.
-        if modifiers == [.command, .shift], key == "\u{7F}" { return .forgetPick }
-        return nil
+        return modifiers == [.command, .shift] && key == "\u{7F}"
     }
 
     // Ferrolight has no Edit menu, whose key equivalents would otherwise send
@@ -169,15 +158,11 @@ public final class SearchPanel: NSPanel {
     // Command-C copies the field's selected text, never the selected Result.
     // Command-P and Command-Delete pin and delete a selected clipboard entry;
     // with anything else selected, Command-Delete deletes the Query back to its
-    // start, as in any text field. Command-I shows or hides why each Result is
-    // where it is, and Shift-Command-Delete forgets the selected Result's Pick.
+    // start, as in any text field. Shift-Command-Delete forgets what was
+    // learned that put the selected Result where it is.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if let key = Self.rankingKey(for: event) {
-            if key == .toggleWhy {
-                model.toggleWhy()
-                return true
-            }
-            if model.forgetPickOfSelection() { return true }
+        if Self.isForgetKey(event), model.forgetSelection() {
+            return true
         }
         if let key = Self.clipboardKey(for: event) {
             let done =

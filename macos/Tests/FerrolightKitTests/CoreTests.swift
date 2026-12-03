@@ -25,7 +25,7 @@ final class CoreTests: XCTestCase {
             [
                 SearchResult(
                     name: "Safari", locator: "/Applications/Safari.app", kind: .app,
-                    tier: .namePrefix, why: "Its name starts with “saf”")
+                    tier: .namePrefix)
             ])
     }
 
@@ -43,10 +43,10 @@ final class CoreTests: XCTestCase {
             [
                 SearchResult(
                     name: "Notes", locator: "/Applications/Notes.app", kind: .app,
-                    tier: .exactName, why: "Its name is “notes”"),
+                    tier: .exactName),
                 SearchResult(
                     name: "Notes Helper", locator: "/Applications/Notes Helper.app", kind: .app,
-                    tier: .namePrefix, why: "Its name starts with “notes”"),
+                    tier: .namePrefix),
             ])
     }
 
@@ -61,7 +61,7 @@ final class CoreTests: XCTestCase {
             [
                 SearchResult(
                     name: "Café Ünïcode 東京", locator: "/Applications/Café 東京.app", kind: .app,
-                    tier: .namePrefix, why: "Its name starts with “café”")
+                    tier: .namePrefix)
             ])
         XCTAssertEqual(core.search("東京", limit: 50).map(\.name), ["Café Ünïcode 東京"])
     }
@@ -104,15 +104,14 @@ final class CoreTests: XCTestCase {
             core.search("receipt", limit: 50),
             [
                 SearchResult(
-                    name: "receipt 2024.pdf", locator: receipt, kind: .file, tier: .namePrefix,
-                    why: "Its name starts with “receipt”")
+                    name: "receipt 2024.pdf", locator: receipt, kind: .file, tier: .namePrefix)
             ])
         XCTAssertEqual(
             core.search("taxes", limit: 50),
             [
                 SearchResult(
                     name: "Taxes", locator: tree.at("Documents/Taxes"), kind: .folder,
-                    tier: .exactName, why: "Its name is “taxes”")
+                    tier: .exactName)
             ])
     }
 
@@ -217,7 +216,7 @@ extension CoreTests {
                     note: nil),
                 SearchResult(
                     name: "Budget 120 + 15%", locator: "/Applications/Budget.app", kind: .app,
-                    tier: .substring, why: "Its name contains “120”, “+” and “15%”"),
+                    tier: .substring),
             ])
         XCTAssertEqual(Kind.answer.label, "Answer")
     }
@@ -484,21 +483,19 @@ extension CoreTests {
         return core
     }
 
-    func testAResultChosenForAQueryIsFirstForItNextTimeAndSaysWhy() throws {
+    func testAResultChosenForAQueryIsFirstForItNextTimeAndForgettable() throws {
         let core = try coreWithTexApps()
         XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "TextEdit", "Tex Studio"])
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.isForgettable), [false, false, false])
         let studio = try XCTUnwrap(core.search("tex", limit: 50).last)
 
         XCTAssertTrue(core.recordPick(query: "tex", result: studio))
 
-        let first = try XCTUnwrap(core.search("tex", limit: 50).first)
-        XCTAssertEqual(first.name, "Tex Studio")
-        XCTAssertTrue(first.isPicked)
-        XCTAssertEqual(first.why, "You chose it for “tex” · its name starts with “tex”")
-        XCTAssertEqual(core.search("tex", limit: 50).dropFirst().map(\.isPicked), [false, false])
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex Studio", "Tex", "TextEdit"])
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.isForgettable), [true, false, false])
     }
 
-    func testWithNothingTypedTheItemsOpenedMostAreListedWithoutATier() throws {
+    func testWithNothingTypedTheItemsOpenedMostAreListedForgettableWithoutATier() throws {
         let core = try coreWithTexApps()
         let edit = try XCTUnwrap(core.search("textedit", limit: 50).first)
 
@@ -509,17 +506,17 @@ extension CoreTests {
             [
                 SearchResult(
                     name: "TextEdit", locator: "/Applications/TextEdit.app", kind: .app, tier: nil,
-                    why: "Opened before")
+                    isForgettable: true)
             ])
     }
 
-    func testAForgottenPickAndEverythingForgottenRankAsOnTheFirstDay() throws {
+    func testForgettingAPickPutsItBackAndForgettingEverythingRanksAsOnTheFirstDay() throws {
         let core = try coreWithTexApps()
         let studio = try XCTUnwrap(core.search("tex", limit: 50).last)
         core.recordPick(query: "tex", result: studio)
 
-        XCTAssertTrue(core.forgetPick(query: "tex", result: studio))
-        XCTAssertFalse(core.forgetPick(query: "tex", result: studio))
+        XCTAssertTrue(core.forget(query: "tex", result: studio))
+        XCTAssertFalse(core.forget(query: "tex", result: studio))
         XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "Tex Studio", "TextEdit"])
 
         XCTAssertTrue(core.forgetLearned())
@@ -527,13 +524,29 @@ extension CoreTests {
         XCTAssertEqual(core.search("", limit: 50), [])
     }
 
+    func testForgettingWithNothingTypedTakesAnItemOffTheList() throws {
+        let core = try coreWithTexApps()
+        let edit = try XCTUnwrap(core.search("textedit", limit: 50).first)
+        let chosen = try XCTUnwrap(core.search("tex", limit: 50).last)
+        XCTAssertTrue(core.recordPick(query: "", result: edit))
+        XCTAssertTrue(core.recordPick(query: "tex", result: chosen))
+        let studio = try XCTUnwrap(core.search("", limit: 50).first)
+        XCTAssertEqual(studio.name, "Tex Studio")
+
+        XCTAssertTrue(core.forget(query: "", result: studio))
+
+        XCTAssertEqual(core.search("", limit: 50).map(\.name), ["TextEdit"])
+        XCTAssertEqual(core.search("tex", limit: 50).map(\.name), ["Tex", "TextEdit", "Tex Studio"])
+    }
+
     func testOnlyAppsFilesAndFoldersAreRecordedAsChosen() throws {
         let core = try coreWithTexApps()
         let answer = try XCTUnwrap(core.search("1 + 1", limit: 50).first)
         XCTAssertEqual(answer.kind, .answer)
-        XCTAssertNil(answer.why)
+        XCTAssertFalse(answer.isForgettable)
 
         XCTAssertFalse(core.recordPick(query: "1 + 1", result: answer))
+        XCTAssertFalse(core.forget(query: "1 + 1", result: answer))
         XCTAssertEqual(core.search("", limit: 50), [])
     }
 

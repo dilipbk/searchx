@@ -554,7 +554,6 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private func panelShown() {
-        model.showsWhy = false
         // The index may have changed while the panel was hidden.
         shownStatus = core.indexStatus()
         model.refresh()
@@ -663,7 +662,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             action: #selector(AppController.forgetLearned), keyEquivalent: "")
         forget.target = self
         forget.toolTip =
-            "Ferrolight puts first what you chose before for the same search, and leads with what you open often. This forgets all of it. Command-I in Ferrolight shows why each Result is where it is."
+            "Ferrolight puts first what you chose before for the same search, and leads with what you open often. This forgets all of it. Shift-Command-Delete on a row forgets just that one."
         menu.addItem(forget)
         menu.addItem(.separator())
         addClipboardItems(to: menu)

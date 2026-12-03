@@ -22,11 +22,9 @@ final class SearchModelTests: XCTestCase {
         return model
     }
 
-    /// Safari as "saf" finds it.
     private func safari() -> SearchResult {
         SearchResult(
-            name: "Safari", locator: "/Applications/Safari.app", kind: .app, tier: .namePrefix,
-            why: "Its name starts with “saf”")
+            name: "Safari", locator: "/Applications/Safari.app", kind: .app, tier: .namePrefix)
     }
 
     func testTypingAQueryShowsTheCoresResultsInRankedOrderWithTheFirstSelected() throws {
@@ -747,7 +745,7 @@ final class SearchModelClipboardTests: XCTestCase {
     }
 }
 
-// What the core learns from what is chosen, and why a Result is where it is.
+// What the core learns from what is chosen, and forgetting it.
 extension SearchModelTests {
     func testEnterTellsTheCoreWhatWasChosenSoTheSameQueryPutsItFirstNextTime() throws {
         let model = try makeModel(apps: ["Notes", "Notes Helper"])
@@ -760,7 +758,7 @@ extension SearchModelTests {
 
         XCTAssertEqual(opened.map(\.name), ["Notes Helper"])
         XCTAssertEqual(model.results.map(\.name), ["Notes Helper", "Notes"])
-        XCTAssertEqual(model.results.map(\.isPicked), [true, false])
+        XCTAssertEqual(model.results.map(\.isForgettable), [true, false])
         XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
     }
 
@@ -777,20 +775,7 @@ extension SearchModelTests {
         XCTAssertEqual(opened.map(\.name), ["Safari", "Safari"])
     }
 
-    func testCommandIShowsWhyEachResultIsWhereItIsAndHidesItAgain() throws {
-        let model = try makeModel(apps: ["Safari", "Notes"])
-        model.query = "saf"
-        XCTAssertFalse(model.showsWhy)
-
-        model.toggleWhy()
-        XCTAssertTrue(model.showsWhy)
-        XCTAssertEqual(model.selectedResult?.why, "Its name starts with “saf”")
-
-        model.toggleWhy()
-        XCTAssertFalse(model.showsWhy)
-    }
-
-    func testForgettingThePickOfTheSelectionPutsItBackWhereItMatchesStillSelected() throws {
+    func testForgettingAPickedSelectionPutsItBackWhereItMatchesStillSelected() throws {
         let model = try makeModel(apps: ["Notes", "Notes Helper"])
         model.query = "notes"
         model.selectNext()
@@ -798,18 +783,34 @@ extension SearchModelTests {
         model.query = "notes"
         XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
 
-        XCTAssertTrue(model.forgetPickOfSelection())
+        XCTAssertTrue(model.forgetSelection())
 
         XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
         XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
-        XCTAssertFalse(model.selectedResult?.isPicked ?? true)
+        XCTAssertEqual(model.selectedResult?.isForgettable, false)
     }
 
-    func testForgettingDoesNothingWhenTheSelectionWasNotPickedForTheQuery() throws {
+    func testForgettingWithNothingTypedTakesTheSelectionOffTheListAndSelectsTheNext() throws {
+        let model = try makeModel(apps: ["Safari", "Notes", "Mail"])
+        for app in ["mail", "notes", "notes", "safari", "safari", "safari"] {
+            model.query = app
+            model.openSelection()
+        }
+        model.query = ""
+        XCTAssertEqual(model.results.map(\.name), ["Safari", "Notes", "Mail"])
+        model.selectNext()
+
+        XCTAssertTrue(model.forgetSelection())
+
+        XCTAssertEqual(model.results.map(\.name), ["Safari", "Mail"])
+        XCTAssertEqual(model.selectedResult?.name, "Mail")
+    }
+
+    func testForgettingDoesNothingWhenNothingLearnedPutTheSelectionThere() throws {
         let model = try makeModel(apps: ["Notes", "Notes Helper"])
         model.query = "notes"
 
-        XCTAssertFalse(model.forgetPickOfSelection())
+        XCTAssertFalse(model.forgetSelection())
         XCTAssertEqual(model.results.map(\.name), ["Notes", "Notes Helper"])
     }
 

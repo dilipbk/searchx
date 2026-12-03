@@ -15,7 +15,7 @@ Each piece is usable when it lands.
 
 1. Hotkey, window, and finding and opening apps, ranked by **Tier**.
 2. File and folder index for the home folder.
-3. **Picks**, **Frecency**, **Affinity**, and "why is this ranked here" with reset.
+3. **Picks**, **Frecency**, **Affinity**, and forgetting what was learned.
 4. **Instant Answers**.
 5. **Scopes**, **Completion** and **Suggestion**.
 6. Clipboard history.
@@ -63,7 +63,7 @@ Each piece is usable when it lands.
 - **Affinity** adapts to your style: if most of your **Picks** are files and folders, files and folders move ahead of apps within a **Tier**. It starts neutral, with apps slightly ahead: apps keep their lead until recent file and folder **Picks** outweigh recent app **Picks** by more than two.
 - Once **Affinity** favours files and folders, the apps-first rule above no longer applies for you: everything ranks by **Tier**, with files and folders first within each. An app you want first for a **Query** can still be picked for it.
 - With no history for a **Query**, ranking falls back to match quality and how recently a file changed, so past habits never distort an unfamiliar search.
-- Any **Result** can show why it is ranked where it is; one **Pick** can be forgotten, or everything learned can be reset. Forgetting a **Pick** leaves the **Frecency** it added.
+- Where learning visibly put a **Result** (first because of a **Pick** for this **Query**, or listed with nothing typed), the selected **Result** shows how to forget it, and nothing else does. Forgetting a **Pick** puts the **Result** back where it matches and leaves the **Frecency** it added; forgetting an **Item** listed with nothing typed forgets everything learned about it, so it leaves that list. Everything learned can be reset. The interface does not explain the ranking: what is learned should feel like the right thing coming first, and the only thing a person needs about it is a way to undo it.
 - What is learned is kept only on the device, in a plain-text file in Ferrolight's data folder, and survives a restart. It is bounded: at most 1,000 things and 1,000 **Picks**; past that the least used are forgotten first, and something unused for about 100 days fades out by itself.
 
 ### Help while typing

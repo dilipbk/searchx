@@ -365,13 +365,10 @@ public struct SearchResult: Sendable, Hashable {
     /// A clipboard entry's id, time, source app, content and whether it is
     /// pinned; nil for every other Result, and for a clipboard notice.
     public let clipboard: ClipboardDetails?
-    /// One line saying why an app, file or folder is ranked where it is, such
-    /// as "Its name starts with “tex” · you chose it for “te”"; nil for an
-    /// answer and a clipboard entry.
-    public let why: String?
-    /// Whether an app, file or folder is first because it was chosen for this
-    /// very Query, so that Pick can be forgotten.
-    public let isPicked: Bool
+    /// Whether what was learned put this app, file or folder where it is, so
+    /// it can be forgotten (see `Core.forget(query:result:)`): it was chosen for
+    /// this very Query, so it is first, or it is listed with nothing typed.
+    public let isForgettable: Bool
 
     /// Whether Return or a click does anything with this Result. A notice
     /// cannot be chosen: an answer with nothing to copy, such as "No
@@ -396,7 +393,7 @@ public struct SearchResult: Sendable, Hashable {
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
         note: String? = nil, lead: String? = nil, clipboard: ClipboardDetails? = nil,
-        why: String? = nil, isPicked: Bool = false
+        isForgettable: Bool = false
     ) {
         self.name = name
         self.locator = locator
@@ -406,8 +403,7 @@ public struct SearchResult: Sendable, Hashable {
         self.note = note
         self.lead = lead
         self.clipboard = clipboard
-        self.why = why
-        self.isPicked = isPicked
+        self.isForgettable = isForgettable
     }
 }
 
@@ -491,7 +487,6 @@ public final class Core: @unchecked Sendable {
             let tier = Tier(code: result.tier)
             let note = Self.string(result.note, result.note_len)
             let lead = Self.string(result.lead, result.lead_len)
-            let why = Self.string(result.why, result.why_len)
             results.append(
                 SearchResult(
                     name: Self.string(result.name, result.name_len),
@@ -502,8 +497,7 @@ public final class Core: @unchecked Sendable {
                     note: note.isEmpty ? nil : note,
                     lead: lead.isEmpty ? nil : lead,
                     clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
-                    why: why.isEmpty ? nil : why,
-                    isPicked: result.picked))
+                    isForgettable: result.forgettable))
         }
         return results
     }
@@ -676,17 +670,19 @@ extension Core {
         }
     }
 
-    /// Forgets the Pick that puts `result` first for `query`. False if there
-    /// was none or it could not be saved. What it added to the Item's
-    /// Frecency stays.
+    /// Forgets what put `result`, a forgettable app, file or folder, where it
+    /// is among the Results for `query`: for a Query, its Pick for that Query,
+    /// so it goes back to where it matches; with nothing typed, everything
+    /// learned about it, so it is no longer listed then. False if there was
+    /// nothing to forget or it could not be saved.
     @discardableResult
-    public func forgetPick(query: String, result: SearchResult) -> Bool {
+    public func forget(query: String, result: SearchResult) -> Bool {
         guard [.app, .file, .folder].contains(result.kind) else { return false }
         var query = query
         var locator = result.locator
         return query.withUTF8 { queryBytes in
             locator.withUTF8 { locatorBytes in
-                ferrolight_core_forget_pick(
+                ferrolight_core_forget(
                     handle, queryBytes.baseAddress, queryBytes.count, result.kind.code,
                     locatorBytes.baseAddress, locatorBytes.count)
             }

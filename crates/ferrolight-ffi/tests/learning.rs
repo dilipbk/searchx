@@ -1,13 +1,13 @@
-//! Learning from what is chosen, through the boundary: recording a Pick,
-//! the `why` line and `picked` flag of each Result, what is listed with nothing
-//! typed, forgetting, and keeping what is learned in the data directory.
+//! Learning from what is chosen, through the boundary: recording a Pick, the
+//! `forgettable` flag of each Result, what is listed with nothing typed,
+//! forgetting, and keeping what is learned in the data directory.
 
 mod support;
 
 use std::ptr;
 
 use ferrolight_ffi::{
-    ferrolight_core_forget_learned, ferrolight_core_forget_pick, ferrolight_core_free,
+    ferrolight_core_forget, ferrolight_core_forget_learned, ferrolight_core_free,
     ferrolight_core_new, ferrolight_core_record_pick, ferrolight_core_replace_items,
     ferrolight_core_search, ferrolight_core_set_data_directory, ferrolight_results_count,
     ferrolight_results_free, ferrolight_results_get, FerrolightCore, FerrolightItem,
@@ -24,15 +24,14 @@ const TIER_EXACT_NAME: u32 = 0;
 const TIER_NAME_PREFIX: u32 = 1;
 const TIER_NONE: u32 = u32::MAX;
 
-/// A Result read back: name, locator, Kind code, Tier code, why, picked.
+/// A Result read back: name, locator, Kind code, Tier code, forgettable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Shown {
     name: String,
     locator: String,
     kind: u32,
     tier: u32,
-    why: String,
-    picked: bool,
+    forgettable: bool,
 }
 
 const APPS: [&str; 3] = ["Tex", "TextEdit", "Tex Studio"];
@@ -98,9 +97,7 @@ fn search(core: *const FerrolightCore, query: &str) -> Vec<Shown> {
                 source_app_len: 0,
                 content_kind: 0,
                 pinned: false,
-                why: ptr::null(),
-                why_len: usize::MAX,
-                picked: true,
+                forgettable: true,
             };
             // SAFETY: `results` is alive and `result` is a valid place to write.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });
@@ -109,8 +106,7 @@ fn search(core: *const FerrolightCore, query: &str) -> Vec<Shown> {
                 locator: text(result.locator, result.locator_len),
                 kind: result.kind,
                 tier: result.tier,
-                why: text(result.why, result.why_len),
-                picked: result.picked,
+                forgettable: result.forgettable,
             }
         })
         .collect();
@@ -143,7 +139,7 @@ fn record(core: *mut FerrolightCore, query: &str, kind: u32, locator: &str) -> b
 fn forget(core: *mut FerrolightCore, query: &str, kind: u32, locator: &str) -> bool {
     // SAFETY: `query` and `locator` outlive the call.
     unsafe {
-        ferrolight_core_forget_pick(
+        ferrolight_core_forget(
             core,
             query.as_ptr(),
             query.len(),
@@ -166,7 +162,7 @@ fn free(core: *mut FerrolightCore) {
 }
 
 #[test]
-fn every_result_says_why_it_is_where_it_is_and_none_is_picked_at_first() {
+fn nothing_is_forgettable_until_something_is_chosen() {
     let core = core_with_apps();
 
     assert_eq!(
@@ -177,24 +173,21 @@ fn every_result_says_why_it_is_where_it_is_and_none_is_picked_at_first() {
                 locator: locator("Tex"),
                 kind: KIND_APP,
                 tier: TIER_EXACT_NAME,
-                why: "Its name is “tex”".to_string(),
-                picked: false,
+                forgettable: false,
             },
             Shown {
                 name: "TextEdit".to_string(),
                 locator: locator("TextEdit"),
                 kind: KIND_APP,
                 tier: TIER_NAME_PREFIX,
-                why: "Its name starts with “tex”".to_string(),
-                picked: false,
+                forgettable: false,
             },
             Shown {
                 name: "Tex Studio".to_string(),
                 locator: locator("Tex Studio"),
                 kind: KIND_APP,
                 tier: TIER_NAME_PREFIX,
-                why: "Its name starts with “tex”".to_string(),
-                picked: false,
+                forgettable: false,
             },
         ]
     );
@@ -202,19 +195,16 @@ fn every_result_says_why_it_is_where_it_is_and_none_is_picked_at_first() {
 }
 
 #[test]
-fn a_result_chosen_for_a_query_is_first_for_it_next_time_and_says_so() {
+fn a_result_chosen_for_a_query_is_first_for_it_next_time_and_forgettable() {
     let core = core_with_apps();
 
     assert!(record(core, "tex", KIND_APP, &locator("Tex Studio")));
 
     let shown = search(core, "tex");
     assert_eq!(shown[0].name, "Tex Studio");
-    assert!(shown[0].picked);
-    assert_eq!(
-        shown[0].why,
-        "You chose it for “tex” · its name starts with “tex”"
-    );
-    assert!(!shown[1].picked);
+    assert!(shown[0].forgettable);
+    assert!(!shown[1].forgettable);
+    assert!(!shown[2].forgettable);
     free(core);
 }
 
@@ -228,16 +218,10 @@ fn with_nothing_typed_the_items_opened_most_are_listed_without_a_tier() {
     assert!(record(core, "tex", KIND_APP, &locator("Tex Studio")));
 
     let shown = search(core, "");
-    assert_eq!(
-        shown
-            .iter()
-            .map(|shown| shown.name.as_str())
-            .collect::<Vec<_>>(),
-        ["Tex Studio", "TextEdit"]
-    );
+    assert_eq!(names(core, ""), ["Tex Studio", "TextEdit"]);
     assert!(shown
         .iter()
-        .all(|shown| shown.tier == TIER_NONE && shown.why == "Opened before" && !shown.picked));
+        .all(|shown| shown.tier == TIER_NONE && shown.forgettable));
     assert_eq!(search(core, "  ").len(), 2);
     free(core);
 }
@@ -250,8 +234,22 @@ fn a_forgotten_pick_no_longer_lifts_its_result() {
     assert!(forget(core, "tex", KIND_APP, &locator("Tex Studio")));
 
     assert_eq!(names(core, "tex"), ["Tex", "Tex Studio", "TextEdit"]);
-    assert!(search(core, "tex").iter().all(|shown| !shown.picked));
+    assert!(search(core, "tex").iter().all(|shown| !shown.forgettable));
     assert!(!forget(core, "tex", KIND_APP, &locator("Tex Studio")));
+    free(core);
+}
+
+#[test]
+fn forgetting_with_nothing_typed_takes_an_item_off_the_list_with_its_picks() {
+    let core = core_with_apps();
+    assert!(record(core, "", KIND_APP, &locator("TextEdit")));
+    assert!(record(core, "tex", KIND_APP, &locator("Tex Studio")));
+
+    assert!(forget(core, "", KIND_APP, &locator("Tex Studio")));
+
+    assert_eq!(names(core, ""), ["TextEdit"]);
+    assert_eq!(names(core, "tex"), ["Tex", "TextEdit", "Tex Studio"]);
+    assert!(!forget(core, "  ", KIND_APP, &locator("Tex Studio")));
     free(core);
 }
 
@@ -302,13 +300,12 @@ fn only_apps_files_and_folders_with_a_locator_can_be_chosen() {
 }
 
 #[test]
-fn answers_have_no_why_and_are_never_picked() {
+fn answers_are_never_forgettable() {
     let core = core_with_apps();
 
     let shown = search(core, "1 + 1");
     assert_eq!(shown[0].kind, KIND_ANSWER);
-    assert_eq!(shown[0].why, "");
-    assert!(!shown[0].picked);
+    assert!(!shown[0].forgettable);
     free(core);
 }
 
@@ -326,7 +323,7 @@ fn a_null_core_is_refused_by_the_learning_calls() {
             locator.as_ptr(),
             locator.len()
         ));
-        assert!(!ferrolight_core_forget_pick(
+        assert!(!ferrolight_core_forget(
             ptr::null_mut(),
             query.as_ptr(),
             query.len(),
