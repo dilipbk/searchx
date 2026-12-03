@@ -45,6 +45,15 @@ pub enum Recorded {
     /// The same content was already in the history: that entry is now the
     /// newest, with the new time. Nothing is ever kept twice.
     MovedToTop(EntryId),
+    /// It was not recorded, for this reason.
+    Refused(Refusal),
+}
+
+/// Why something copied was not recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Recording is paused.
+    Paused,
 }
 
 /// One clipboard entry with everything it holds.
@@ -184,6 +193,7 @@ struct Inner {
     /// The `recency` the next entry copied gets.
     next_recency: i64,
     fingerprint_key: [u8; 32],
+    paused: bool,
 }
 
 impl Inner {
@@ -215,6 +225,7 @@ impl ClipboardStore {
         std::fs::create_dir_all(directory)
             .map_err(|error| OpenError::Failed(StoreError(Reason::Io(error))))?;
         let connection = database::open(directory)?;
+        let paused = database::paused(&connection).map_err(database::OpenFailure::from)?;
         let rows = database::rows(&connection).map_err(database::OpenFailure::from)?;
         let mut listed = Vec::with_capacity(rows.len());
         let mut next_recency = 1;
@@ -236,6 +247,7 @@ impl ClipboardStore {
                 listed,
                 next_recency,
                 fingerprint_key: blake3::derive_key(FINGERPRINT_CONTEXT, &key),
+                paused,
             }),
         })
     }
@@ -244,6 +256,9 @@ impl ClipboardStore {
     pub fn record(&self, copied: Copied, now: SystemTime) -> Result<Recorded, StoreError> {
         let mut inner = self.lock();
         let inner = &mut *inner;
+        if inner.paused {
+            return Ok(Recorded::Refused(Refusal::Paused));
+        }
         let kind = copied.content.kind();
         let encoded = encoding::encode(&copied.content, &copied.source_app);
         let fingerprint = blake3::keyed_hash(&inner.fingerprint_key, &encoded.content);
@@ -292,6 +307,7 @@ impl ClipboardStore {
                 };
                 inner.listed.push(Listed::new(id, kind, now, false, &about));
             }
+            Recorded::Refused(_) => {}
         }
         Ok(recorded)
     }
@@ -331,6 +347,36 @@ impl ClipboardStore {
         }
         inner.listed.retain(|listed| listed.summary.id != id);
         Ok(true)
+    }
+
+    /// Deletes every entry that is not pinned. Pinned entries stay; see
+    /// [`ClipboardStore::clear_everything`] to delete them too.
+    pub fn clear(&self) -> Result<(), StoreError> {
+        let mut inner = self.lock();
+        database::delete_unpinned(&inner.connection)?;
+        inner.listed.retain(|listed| listed.summary.pinned);
+        Ok(())
+    }
+
+    /// Pauses or resumes recording. While it is paused, nothing copied is recorded.
+    pub fn set_paused(&self, paused: bool) -> Result<(), StoreError> {
+        let mut inner = self.lock();
+        database::set_paused(&inner.connection, paused)?;
+        inner.paused = paused;
+        Ok(())
+    }
+
+    /// Whether recording is paused.
+    pub fn is_paused(&self) -> bool {
+        self.lock().paused
+    }
+
+    /// Deletes every entry, pinned or not.
+    pub fn clear_everything(&self) -> Result<(), StoreError> {
+        let mut inner = self.lock();
+        database::delete_all(&inner.connection)?;
+        inner.listed.clear();
+        Ok(())
     }
 
     /// The whole entry `id`, if it is still in the history.

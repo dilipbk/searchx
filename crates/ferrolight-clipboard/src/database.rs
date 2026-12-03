@@ -25,7 +25,14 @@ const LAYOUT: &str = "
         about BLOB NOT NULL,
         payload BLOB NOT NULL
     );
+    CREATE TABLE state (
+        name TEXT PRIMARY KEY,
+        value NOT NULL
+    ) WITHOUT ROWID;
 ";
+
+/// The name in the `state` table of whether recording is paused.
+const PAUSED: &str = "paused";
 
 /// Why the database could not be opened.
 pub(crate) enum OpenFailure {
@@ -154,6 +161,37 @@ pub(crate) fn pin(connection: &Connection, id: i64, pinned: bool) -> rusqlite::R
 pub(crate) fn delete(connection: &Connection, id: i64) -> rusqlite::Result<bool> {
     let changed = connection.execute("DELETE FROM entry WHERE id = ?1", [id])?;
     Ok(changed > 0)
+}
+
+/// Deletes every entry that is not pinned.
+pub(crate) fn delete_unpinned(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM entry WHERE pinned = 0", [])?;
+    Ok(())
+}
+
+/// Deletes every entry.
+pub(crate) fn delete_all(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM entry", [])?;
+    Ok(())
+}
+
+/// Whether recording is paused.
+pub(crate) fn paused(connection: &Connection) -> rusqlite::Result<bool> {
+    let paused = connection
+        .query_row("SELECT value FROM state WHERE name = ?1", [PAUSED], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(paused.unwrap_or(false))
+}
+
+pub(crate) fn set_paused(connection: &Connection, paused: bool) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO state (name, value) VALUES (?1, ?2)
+         ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+        params![PAUSED, paused],
+    )?;
+    Ok(())
 }
 
 /// One whole row, as fetching an entry reads it.

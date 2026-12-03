@@ -2,7 +2,7 @@
 
 mod support;
 
-use ferrolight_clipboard::Copied;
+use ferrolight_clipboard::{Copied, Recorded, Refusal};
 use support::{added, at, open, previews, TempFolder};
 
 #[test]
@@ -98,4 +98,92 @@ fn the_id_of_a_deleted_entry_is_never_given_to_another() {
 
     assert_ne!(next, deleted);
     assert_eq!(store.get(deleted).unwrap(), None);
+}
+
+#[test]
+fn clearing_removes_every_entry_except_the_pinned_ones() {
+    let folder = TempFolder::new("cleared");
+    {
+        let store = open(&folder);
+        let address = added(
+            store
+                .record(Copied::text("14 Rue des Lilas, Lyon"), at(10))
+                .unwrap(),
+        );
+        store.record(Copied::text("draft reply"), at(20)).unwrap();
+        store.record(Copied::text("meeting link"), at(30)).unwrap();
+        store.pin(address, true).unwrap();
+
+        store.clear().unwrap();
+
+        assert_eq!(previews(&store.search("", 10)), ["14 Rue des Lilas, Lyon"]);
+        assert!(store.search("draft", 10).is_empty());
+    }
+
+    let store = open(&folder);
+    assert_eq!(previews(&store.search("", 10)), ["14 Rue des Lilas, Lyon"]);
+}
+
+#[test]
+fn clearing_everything_removes_the_pinned_entries_too() {
+    let folder = TempFolder::new("cleared-everything");
+    {
+        let store = open(&folder);
+        let pinned = added(store.record(Copied::text("pinned"), at(10)).unwrap());
+        store.record(Copied::text("not pinned"), at(20)).unwrap();
+        store.pin(pinned, true).unwrap();
+
+        store.clear_everything().unwrap();
+
+        assert!(store.search("", 10).is_empty());
+    }
+
+    let store = open(&folder);
+    assert!(store.search("", 10).is_empty());
+}
+
+#[test]
+fn nothing_is_recorded_while_recording_is_paused() {
+    let folder = TempFolder::new("paused");
+    let store = open(&folder);
+    assert!(!store.is_paused());
+
+    store.set_paused(true).unwrap();
+
+    assert!(store.is_paused());
+    assert_eq!(
+        store
+            .record(Copied::text("copied while paused"), at(10))
+            .unwrap(),
+        Recorded::Refused(Refusal::Paused)
+    );
+    assert!(store.search("", 10).is_empty());
+
+    store.set_paused(false).unwrap();
+
+    assert!(!store.is_paused());
+    added(
+        store
+            .record(Copied::text("copied after resuming"), at(20))
+            .unwrap(),
+    );
+    assert_eq!(previews(&store.search("", 10)), ["copied after resuming"]);
+}
+
+#[test]
+fn a_paused_store_is_still_paused_when_it_is_opened_again() {
+    let folder = TempFolder::new("paused-kept");
+    open(&folder).set_paused(true).unwrap();
+
+    let store = open(&folder);
+    assert!(store.is_paused());
+    assert_eq!(
+        store
+            .record(Copied::text("copied while paused"), at(10))
+            .unwrap(),
+        Recorded::Refused(Refusal::Paused)
+    );
+
+    store.set_paused(false).unwrap();
+    assert!(!open(&folder).is_paused());
 }
