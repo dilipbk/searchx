@@ -90,6 +90,63 @@ public final class SearchPanel: NSPanel {
         model.cancel()
     }
 
+    /// The action of the undo and redo shortcuts, as an Edit menu sends them.
+    static let undoAction = Selector(("undo:"))
+    static let redoAction = Selector(("redo:"))
+
+    /// The standard text action a key equivalent stands for in the search
+    /// field: Command-A selects all, Command-C copies, Command-X cuts,
+    /// Command-V pastes, Command-Z undoes and Shift-Command-Z redoes. Nil for
+    /// any other key.
+    static func textAction(for event: NSEvent) -> Selector? {
+        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased()
+        else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if modifiers == [.command, .shift] {
+            return key == "z" ? redoAction : nil
+        }
+        guard modifiers == .command else { return nil }
+        switch key {
+        case "a": return #selector(NSText.selectAll(_:))
+        case "c": return #selector(NSText.copy(_:))
+        case "x": return #selector(NSText.cut(_:))
+        case "v": return #selector(NSText.paste(_:))
+        case "z": return undoAction
+        default: return nil
+        }
+    }
+
+    // Ferrolight has no Edit menu, whose key equivalents would otherwise send
+    // the text actions, so the panel sends them to the search field itself.
+    // Command-C copies the field's selected text, never the selected Result.
+    override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let action = Self.textAction(for: event), performTextAction(action) {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// Sends `action` to the field editor of the search field being edited,
+    /// and on along the responder chain; false if no field is being edited.
+    private func performTextAction(_ action: Selector) -> Bool {
+        guard let editor = firstResponder as? NSTextView, editor.isFieldEditor else {
+            return false
+        }
+        if editor.tryToPerform(action, with: self) { return true }
+        // Nothing along the chain took undo: or redo:; the field's undo
+        // manager is asked directly.
+        guard let undoManager = editor.undoManager else { return false }
+        switch action {
+        case Self.undoAction:
+            if undoManager.canUndo { undoManager.undo() }
+        case Self.redoAction:
+            if undoManager.canRedo { undoManager.redo() }
+        default:
+            return false
+        }
+        return true
+    }
+
     // Clicking another window or app hides the panel.
     override public func resignKey() {
         super.resignKey()

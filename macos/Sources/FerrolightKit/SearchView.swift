@@ -351,6 +351,9 @@ struct QueryField: NSViewRepresentable {
         field.lineBreakMode = .byTruncatingTail
         field.cell?.wraps = false
         field.cell?.isScrollable = true
+        // Typing is undone and redone with Command-Z and Shift-Command-Z, which
+        // the panel sends to the field.
+        field.cell?.allowsUndo = true
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.stringValue = model.query

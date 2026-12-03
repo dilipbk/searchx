@@ -50,3 +50,95 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertEqual(panel.frame.height, SearchView.fieldHeight)
     }
 }
+
+// The usual text shortcuts in the search field. The app has no Edit menu, so the
+// panel turns them into the standard text actions itself.
+extension SearchPanelTests {
+    private func keyDown(_ characters: String, _ modifiers: NSEvent.ModifierFlags) throws
+        -> NSEvent
+    {
+        try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: 0, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0))
+    }
+
+    /// Types `query` into the model and makes the panel's search field the
+    /// first responder, as showing the panel does, with the caret after the
+    /// Query; returns the field editor. The panel is never shown.
+    private func editQuery(_ query: String, in panel: SearchPanel, model: SearchModel) throws
+        -> NSTextView
+    {
+        model.query = query
+        panel.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let field = try XCTUnwrap(panel.queryField, "the panel has no search field")
+        XCTAssertTrue(panel.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertEqual(editor.string, query)
+        editor.setSelectedRange(NSRange(location: (query as NSString).length, length: 0))
+        return editor
+    }
+
+    func testTheTextShortcutsStandForTheStandardTextActions() throws {
+        let shortcuts: [(String, NSEvent.ModifierFlags, Selector?)] = [
+            ("a", [.command], #selector(NSText.selectAll(_:))),
+            ("c", [.command], #selector(NSText.copy(_:))),
+            ("x", [.command], #selector(NSText.cut(_:))),
+            ("v", [.command], #selector(NSText.paste(_:))),
+            ("z", [.command], Selector(("undo:"))),
+            ("Z", [.command, .shift], Selector(("redo:"))),
+            ("k", [.command], nil),
+            ("a", [], nil),
+            ("a", [.control], nil),
+            ("c", [.command, .option], nil),
+        ]
+        for (key, modifiers, action) in shortcuts {
+            let event = try keyDown(key, modifiers)
+            XCTAssertEqual(
+                SearchPanel.textAction(for: event), action, "\(key) with \(modifiers.rawValue)")
+        }
+    }
+
+    func testCommandASelectsTheWholeQuery() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        let editor = try editQuery("saf", in: panel, model: model)
+        let commandA = try keyDown("a", [.command])
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: commandA))
+
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 3))
+    }
+
+    func testCommandZUndoesTypingAndShiftCommandZRedoesIt() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        let editor = try editQuery("saf", in: panel, model: model)
+        editor.insertText("e", replacementRange: editor.selectedRange())
+        // The typing's undo group closes at the end of the run loop's pass, as
+        // after each key pressed.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(model.query, "safe")
+        let commandZ = try keyDown("z", [.command])
+        let shiftCommandZ = try keyDown("Z", [.command, .shift])
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: commandZ))
+        XCTAssertEqual(editor.string, "saf")
+        XCTAssertEqual(model.query, "saf")
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: shiftCommandZ))
+        XCTAssertEqual(editor.string, "safe")
+        XCTAssertEqual(model.query, "safe")
+    }
+
+    func testOtherCommandKeysAreLeftToTheRestOfTheApp() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        let editor = try editQuery("saf", in: panel, model: model)
+        let commandK = try keyDown("k", [.command])
+
+        XCTAssertFalse(panel.performKeyEquivalent(with: commandK))
+
+        XCTAssertEqual(editor.string, "saf")
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 3, length: 0))
+    }
+}
