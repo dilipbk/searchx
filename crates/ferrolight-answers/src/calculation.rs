@@ -1,12 +1,16 @@
-//! Calculations and conversions: the gate, then the rewrite step, then the
-//! engine, then the display rule.
+//! Calculations and conversions: currencies read as their codes, then the
+//! gate, then the rewrite step, then the engine, then the display rule.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
+
+use jiff::civil::Date;
+use jiff::ToSpan;
 
 use crate::display::Style;
 use crate::engine::Part;
 use crate::tokens::{self, Kind, Token};
-use crate::{display, engine, gate, rewrite, ExchangeRates, InstantAnswer};
+use crate::{currencies, display, engine, gate, rewrite, ExchangeRates, InstantAnswer};
 
 /// How long the engine may work on one Query before it is given up. `answer`
 /// runs on every keystroke; anything slower is not an Instant Answer. Measured
@@ -15,33 +19,41 @@ use crate::{display, engine, gate, rewrite, ExchangeRates, InstantAnswer};
 const BUDGET: Duration = Duration::from_millis(50);
 
 /// The answer to a calculation, or, while it is still being typed, to its
-/// longest complete beginning.
-pub(crate) fn answer(query: &str, rates: Option<&ExchangeRates>) -> Option<InstantAnswer> {
+/// longest complete beginning. A currency name several currencies share means
+/// the one `region` uses, if any.
+pub(crate) fn answer(
+    query: &str,
+    rates: Option<&ExchangeRates>,
+    region: Option<&str>,
+) -> Option<InstantAnswer> {
     let deadline = Instant::now() + BUDGET;
     let tokens = tokens::tokens(query);
-    if let Some(answer) = evaluate(query, &tokens, rates, deadline) {
+    if let Some(answer) = evaluate(&tokens, rates, region, deadline) {
         return Some(answer);
     }
     let complete = complete_beginning(&tokens);
     if complete.len() == tokens.len() {
         return None;
     }
-    let beginning: String = complete.iter().map(|token| token.text).collect();
-    evaluate(&beginning, complete, rates, deadline)
+    evaluate(complete, rates, region, deadline)
 }
 
 fn evaluate(
-    query: &str,
     tokens: &[Token],
     rates: Option<&ExchangeRates>,
+    region: Option<&str>,
     deadline: Instant,
 ) -> Option<InstantAnswer> {
+    let tokens = currencies::read(tokens, region);
+    let query: String = tokens.iter().map(|token| token.text).collect();
+    let (query, tokens) = (query.as_str(), tokens.as_slice());
     if !gate::is_calculation(query, tokens) {
         return None;
     }
     let expression = rewrite::rewrite(tokens, rates);
-    let evaluation = engine::evaluate(&expression.text, rates, deadline)?;
-    let (style, note) = match (evaluation.used_exchange_rates, rates) {
+    let evaluation =
+        engine::evaluate(&expression.text, rates, expression.base.is_some(), deadline)?;
+    let (style, note) = match (!evaluation.currencies.is_empty(), rates) {
         (false, _) => (
             expression.base.map_or(
                 Style::Decimal {
@@ -59,8 +71,10 @@ fn evaluate(
             if !converted {
                 return None;
             }
-            let date = rates.date().strftime("%-d %b %Y");
-            (Style::Money, Some(format!("Exchange rates from {date}")))
+            (
+                Style::Money,
+                Some(money_note(&evaluation.currencies, rates)),
+            )
         }
         (true, None) => return None,
     };
@@ -73,6 +87,43 @@ fn evaluate(
         copied: written.copied,
         note,
     })
+}
+
+/// How much older than the newest rate in the table a rate may be before the
+/// note under an answer that used it names it.
+const OLD_RATE_DAYS: i32 = 7;
+
+/// The note under converted money: the date of the oldest rate used, naming
+/// the currencies whose rates are more than [`OLD_RATE_DAYS`] older than the
+/// newest in the table, then the source of the rates if the table names one.
+fn money_note(currencies: &BTreeSet<String>, rates: &ExchangeRates) -> String {
+    let newest = rates.date();
+    let dated: Vec<(&String, Date)> = currencies
+        .iter()
+        .filter_map(|code| Some((code, rates.date_of(code)?)))
+        .collect();
+    let oldest = dated.iter().map(|&(_, date)| date).min().unwrap_or(newest);
+    let old: Vec<&str> = dated
+        .iter()
+        .filter(|&&(_, date)| {
+            date.checked_add(OLD_RATE_DAYS.days())
+                .is_ok_and(|week_later| week_later < newest)
+        })
+        .map(|&(code, _)| code.as_str())
+        .collect();
+    let day = oldest.strftime("%-d %b %Y");
+    let dated = match old.as_slice() {
+        [] => format!("Exchange rates from {day}"),
+        [code] => format!("Rate for {code} from {day}, older than the others"),
+        [first @ .., last] => format!(
+            "Rates for {} and {last} from {day}, older than the others",
+            first.join(", ")
+        ),
+    };
+    match rates.source() {
+        Some(source) => format!("{dated} · {source}"),
+        None => dated,
+    }
 }
 
 /// The currency code an amount of money was written in, such as `EUR` in

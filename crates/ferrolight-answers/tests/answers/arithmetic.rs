@@ -19,7 +19,7 @@ fn applies_a_function() {
 #[test]
 fn uses_a_constant_inside_an_expression() {
     // 2π = 6.28318530717958…
-    assert_eq!(shown("2 * pi").as_deref(), Some("6.283185307"));
+    assert_eq!(shown("2 * pi").as_deref(), Some("6.28"));
 }
 
 #[test]
@@ -90,10 +90,12 @@ fn applies_a_function_to_an_angle_written_without_brackets() {
 }
 
 #[test]
-fn writes_repeating_decimals_to_ten_significant_digits() {
+fn writes_repeating_decimals_to_two_decimal_places() {
     assert_shown(&[
-        ("1/7", "0.1428571429"),
-        ("2/3", "0.6666666667"),
+        // 1/7 = 0.142857…
+        ("1/7", "0.14"),
+        // 2/3 = 0.666…, rounded up.
+        ("2/3", "0.67"),
         ("0.1 + 0.2", "0.3"),
     ]);
 }

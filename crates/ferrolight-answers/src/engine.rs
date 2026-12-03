@@ -2,8 +2,8 @@
 //!
 //! Nothing outside this module knows fend exists.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::ExchangeRates;
@@ -31,10 +31,10 @@ impl fend_core::Interrupt for Deadline {
     }
 }
 
-/// Hands the engine the supplied exchange rates, and notes that it asked.
+/// Hands the engine the supplied exchange rates, and notes which it asked for.
 struct Rates {
     table: ExchangeRates,
-    asked: Arc<AtomicBool>,
+    asked: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl fend_core::ExchangeRateFnV2 for Rates {
@@ -43,7 +43,10 @@ impl fend_core::ExchangeRateFnV2 for Rates {
         currency: &str,
         _options: &fend_core::ExchangeRateFnV2Options,
     ) -> Result<f64, Box<dyn std::error::Error + Send + Sync + 'static>> {
-        self.asked.store(true, Ordering::Relaxed);
+        self.asked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(currency.to_ascii_uppercase());
         self.table
             .rate(currency)
             .ok_or_else(|| format!("no exchange rate for {currency}").into())
@@ -53,31 +56,40 @@ impl fend_core::ExchangeRateFnV2 for Rates {
 /// What an expression came to.
 pub(crate) struct Evaluation {
     pub(crate) parts: Vec<Part>,
-    /// True when the engine needed an exchange rate.
-    pub(crate) used_exchange_rates: bool,
+    /// The currencies whose exchange rates the engine asked for, by upper-case
+    /// code; none when it converted no money.
+    pub(crate) currencies: BTreeSet<String>,
     /// True when the numbers are exact, not rounded by the engine.
     pub(crate) exact: bool,
 }
 
 /// Evaluates an expression already prepared by the rewrite step, giving up with
 /// nothing once `deadline` has passed. Currencies are converted only with the
-/// rates given.
+/// rates given. A decimal answer is rounded to [`PRECISION`]; an answer written in
+/// another base (`in_another_base`) is not, because fend counts significant
+/// figures in the base it writes and would round away a long binary, octal or
+/// hexadecimal number's last digits.
 pub(crate) fn evaluate(
     expression: &str,
     rates: Option<&ExchangeRates>,
+    in_another_base: bool,
     deadline: Instant,
 ) -> Option<Evaluation> {
     let mut context = fend_core::Context::new();
-    let asked = Arc::new(AtomicBool::new(false));
+    let asked = Arc::new(Mutex::new(BTreeSet::new()));
     if let Some(table) = rates {
         context.set_exchange_rate_handler_v2(Rates {
             table: table.clone(),
             asked: Arc::clone(&asked),
         });
     }
-    let precise = format!("({expression}) to {PRECISION}");
+    let input = if in_another_base {
+        expression.to_string()
+    } else {
+        format!("({expression}) to {PRECISION}")
+    };
     let result =
-        fend_core::evaluate_with_interrupt(&precise, &mut context, &Deadline(deadline)).ok()?;
+        fend_core::evaluate_with_interrupt(&input, &mut context, &Deadline(deadline)).ok()?;
     let mut parts = Vec::new();
     let mut exact = true;
     for span in result.get_main_result_spans() {
@@ -97,9 +109,14 @@ pub(crate) fn evaluate(
     if !parts.iter().any(|part| matches!(part, Part::Number(_))) {
         return None;
     }
+    let currencies = std::mem::take(
+        &mut *asked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    );
     Some(Evaluation {
         parts,
-        used_exchange_rates: asked.load(Ordering::Relaxed),
+        currencies,
         exact,
     })
 }

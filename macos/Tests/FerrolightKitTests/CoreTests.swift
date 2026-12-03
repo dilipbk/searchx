@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 3)
+        XCTAssertEqual(Core.abiVersion, 5)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -198,5 +198,122 @@ final class CoreTests: XCTestCase {
         }
 
         XCTAssertEqual(core.search("note taker", limit: 50).map(\.name), ["Note Taker 99"])
+    }
+}
+
+// Instant Answers, the exchange rates and the calculation history.
+extension CoreTests {
+    func testACalculableQueryHasItsInstantAnswerFirstAheadOfTheApps() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app, items: [Item(name: "Budget 120 + 15%", locator: "/Applications/Budget.app")])
+
+        XCTAssertEqual(
+            core.search("120 + 15%", limit: 50),
+            [
+                SearchResult(
+                    name: "138", locator: "120 + 15%", kind: .answer, tier: nil, copied: "138",
+                    note: nil),
+                SearchResult(
+                    name: "Budget 120 + 15%", locator: "/Applications/Budget.app", kind: .app,
+                    tier: .substring),
+            ])
+        XCTAssertEqual(Kind.answer.label, "Answer")
+    }
+
+    func testAQueryThatIsNotACalculationHasNoAnswer() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
+
+        XCTAssertEqual(core.search("saf", limit: 50).map(\.kind), [.app])
+    }
+
+    func testAnswersAreNotGivenToTheCoreAsItems() throws {
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertFalse(core.replaceItems(kind: .answer, items: [Item(name: "2", locator: "1 + 1")]))
+    }
+
+    func testExchangeRatesHandedToTheCoreConvertCurrenciesAndNameTheirDate() throws {
+        let data = try TempFolder("core-rates")
+        let core = try XCTUnwrap(Core())
+        XCTAssertFalse(core.exchangeRatesAreDue(), "nowhere to keep them yet")
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        XCTAssertTrue(core.exchangeRatesAreDue())
+        XCTAssertEqual(
+            Core.exchangeRatesURL?.absoluteString,
+            "https://api.frankfurter.dev/v2/rates?base=EUR")
+
+        XCTAssertTrue(core.acceptExchangeRates(try sampleExchangeRates()))
+
+        XCTAssertFalse(core.exchangeRatesAreDue())
+        XCTAssertEqual(
+            core.search("100 usd to eur", limit: 50),
+            [
+                SearchResult(
+                    name: "91.87 EUR", locator: "100 usd to eur", kind: .answer, tier: nil,
+                    copied: "91.87 EUR", note: "Exchange rates from 3 Dec 2026 · Frankfurter")
+            ])
+        XCTAssertEqual(core.search("100 usd to npr", limit: 50).first?.name, "14,849.79 NPR")
+    }
+
+    func testTheRegionGivenToTheCoreChoosesWhichRupeeRsMeans() throws {
+        let data = try TempFolder("core-region")
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        XCTAssertTrue(core.acceptExchangeRates(try sampleExchangeRates()))
+        // Without a region, the Indian rupee: 100 / 100.8 × 1.0885 = 1.0798…
+        XCTAssertEqual(core.search("100 rs to usd", limit: 50).first?.name, "1.08 USD")
+
+        XCTAssertTrue(core.setRegion("NP"))
+
+        // In Nepal, the Nepalese rupee: 100 / 161.64 × 1.0885 = 0.6734…
+        XCTAssertEqual(core.search("100 rs to usd", limit: 50).first?.name, "0.67 USD")
+        XCTAssertFalse(core.setRegion("419"), "a region made of several countries")
+        XCTAssertEqual(core.search("100 rs to usd", limit: 50).first?.name, "0.67 USD")
+    }
+
+    func testAResponseThatIsNotExchangeRatesIsRefused() throws {
+        let data = try TempFolder("core-rates-refused")
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+
+        XCTAssertFalse(core.acceptExchangeRates(Data("<html>502 Bad Gateway</html>".utf8)))
+        XCTAssertFalse(core.acceptExchangeRates(Data()))
+
+        XCTAssertTrue(core.exchangeRatesAreDue())
+        XCTAssertEqual(core.search("100 usd to eur", limit: 50), [])
+    }
+
+    func testARecordedCalculationIsRecalledByEqualsAndForgottenWhenCleared() throws {
+        let data = try TempFolder("core-history")
+        let core = try XCTUnwrap(Core())
+        XCTAssertFalse(core.recordCalculation(query: "1 + 1", answer: "2"), "nowhere to keep it")
+        XCTAssertTrue(core.setDataDirectory(data.path))
+
+        XCTAssertTrue(core.recordCalculation(query: "120 + 15%", answer: "138"))
+        XCTAssertTrue(core.recordCalculation(query: "2^10", answer: "1024"))
+
+        XCTAssertEqual(
+            core.search("=", limit: 50),
+            [
+                SearchResult(
+                    name: "1024", locator: "2^10", kind: .answer, tier: nil, copied: "1024",
+                    lead: "2^10 ="),
+                SearchResult(
+                    name: "138", locator: "120 + 15%", kind: .answer, tier: nil, copied: "138",
+                    lead: "120 + 15% ="),
+            ])
+        XCTAssertTrue(core.clearCalculations())
+        // With nothing kept, one notice that cannot be chosen says how to keep one.
+        let notice = try XCTUnwrap(core.search("=", limit: 50).first)
+        XCTAssertEqual(
+            core.search("=", limit: 50),
+            [
+                SearchResult(
+                    name: "No calculations yet", locator: "=", kind: .answer, tier: nil,
+                    copied: "", note: "Press Return on an answer to keep it here")
+            ])
+        XCTAssertFalse(notice.isChoosable)
     }
 }

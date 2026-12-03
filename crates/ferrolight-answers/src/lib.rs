@@ -10,29 +10,39 @@
 //! rates, is passed in a [`Context`]. It reads no clock for the date, no file and
 //! no network.
 //!
+//! The exchange rates come from an [`ExchangeRateCache`], which keeps the last
+//! rates the app downloaded in the data directory and says when a new download
+//! is due. The app does the download; this crate never touches the network.
+//!
 //! Inside, a Query is tried in turn as:
 //!
 //! - a time-zone question (`time_zones`), parsed here with `jiff` and its bundled
 //!   copy of the time-zone database;
 //! - a date question (`dates`), parsed here and counted with `jiff`;
-//! - a calculation (`calculation`): a gate that lets through only a Query with an
-//!   operator, a function or a conversion, then a rewrite step that fixes what the
-//!   engine reads differently from a person, then the engine, `fend-core`, behind
-//!   its own module (`engine`) with a time budget, then one rule for writing
-//!   numbers (`display`).
+//! - a calculation (`calculation`): currencies written in any of the ways people
+//!   write them read as their codes (`currencies`), then a gate that lets through
+//!   only a Query with an operator, a function or a conversion, then a rewrite
+//!   step that fixes what the engine reads differently from a person, then the
+//!   engine, `fend-core`, behind its own module (`engine`) with a time budget,
+//!   then one rule for writing numbers (`display`).
 
+mod cache;
 mod calculation;
+mod currencies;
+mod currency_names;
 mod dates;
 mod display;
 mod engine;
 mod gate;
 mod rates;
 mod rewrite;
+mod source;
 mod time_zones;
 mod tokens;
 
 use jiff::ZonedDateTime;
 
+pub use crate::cache::{ExchangeRateCache, RatesRefused, EXCHANGE_RATES_URL, REFRESH_AFTER};
 pub use crate::rates::ExchangeRates;
 
 /// What an Instant Answer may depend on besides the Query itself.
@@ -43,6 +53,11 @@ pub struct Context {
     /// The latest exchange rates, if any have been downloaded. Without them no
     /// currency is converted.
     pub exchange_rates: Option<ExchangeRates>,
+    /// The region the person's computer is set to, as an ISO 3166 code such as
+    /// `NP`, in any case, if known. A currency name several currencies share,
+    /// such as "rupees" or "$", means the one used there; without a region, or
+    /// in a region that uses none of them, it means a fixed default.
+    pub region: Option<String>,
 }
 
 /// A Result computed from the Query.
@@ -65,5 +80,11 @@ pub struct InstantAnswer {
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     time_zones::answer(query, &context.now)
         .or_else(|| dates::answer(query, context.now.date()))
-        .or_else(|| calculation::answer(query, context.exchange_rates.as_ref()))
+        .or_else(|| {
+            calculation::answer(
+                query,
+                context.exchange_rates.as_ref(),
+                context.region.as_deref(),
+            )
+        })
 }

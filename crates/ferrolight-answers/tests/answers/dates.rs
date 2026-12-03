@@ -17,7 +17,7 @@ fn counts_the_days_until_a_date() {
 fn counts_until_the_next_time_round_once_the_date_has_passed_this_year() {
     let boxing_day = Context {
         now: at("2026-12-26T09:00:00+05:45[Asia/Kathmandu]"),
-        exchange_rates: None,
+        ..crate::support::context()
     };
     let answer = answer("days until 25 dec", &boxing_day).unwrap();
     // 26 December 2026 to 25 December 2027: 2027 is not a leap year.

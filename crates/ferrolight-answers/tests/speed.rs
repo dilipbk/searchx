@@ -29,6 +29,9 @@ const QUERIES: &[&str] = &[
     "0b1010 + 1",
     "100 usd to eur",
     "€50 in npr",
+    "100 usd to nrs",
+    "$100 in rupees",
+    "100 usd in nepalese rupees",
     "2^100",
     "12 * 3 +",
     "time in Tokyo",
@@ -57,6 +60,8 @@ fn context() -> Context {
             "EUR",
             [("USD", 1.0625), ("NPR", 147.36), ("JPY", 165.98)],
         )),
+        // A Mac in Nepal, as the app passes its region.
+        region: Some("NP".to_string()),
     }
 }
 

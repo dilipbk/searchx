@@ -12,6 +12,8 @@ import SwiftUI
 public final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var resultChanges: AnyCancellable?
+    /// Whether a click began on the answer drawn in the search field.
+    private var isPressingInlineAnswer = false
 
     /// Called each time the panel is shown, after it is ordered front.
     public var onShow: () -> Void = {}
@@ -52,11 +54,12 @@ public final class SearchPanel: NSPanel {
         resultChanges = model.$results.sink { [weak self] results in
             guard let self else { return }
             // Published before the change lands; the Query is already set.
+            let query = self.model.query
             let showsNoMatches =
-                results.isEmpty
-                && !self.model.query.trimmingCharacters(in: .whitespaces).isEmpty
-            self.fitHeight(
-                SearchView.height(resultCount: results.count, showsNoMatches: showsNoMatches))
+                results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
+            // An answer drawn in the field takes no row.
+            let rows = SearchView.listedRows(results, query: query).count
+            self.fitHeight(SearchView.height(resultCount: rows, showsNoMatches: showsNoMatches))
         }
     }
 
@@ -89,10 +92,105 @@ public final class SearchPanel: NSPanel {
         model.cancel()
     }
 
+    /// The action of the undo and redo shortcuts, as an Edit menu sends them.
+    static let undoAction = Selector(("undo:"))
+    static let redoAction = Selector(("redo:"))
+
+    /// The standard text action a key equivalent stands for in the search
+    /// field: Command-A selects all, Command-C copies, Command-X cuts,
+    /// Command-V pastes, Command-Z undoes and Shift-Command-Z redoes. Nil for
+    /// any other key.
+    static func textAction(for event: NSEvent) -> Selector? {
+        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased()
+        else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if modifiers == [.command, .shift] {
+            return key == "z" ? redoAction : nil
+        }
+        guard modifiers == .command else { return nil }
+        switch key {
+        case "a": return #selector(NSText.selectAll(_:))
+        case "c": return #selector(NSText.copy(_:))
+        case "x": return #selector(NSText.cut(_:))
+        case "v": return #selector(NSText.paste(_:))
+        case "z": return undoAction
+        default: return nil
+        }
+    }
+
+    // Ferrolight has no Edit menu, whose key equivalents would otherwise send
+    // the text actions, so the panel sends them to the search field itself.
+    // Command-C copies the field's selected text, never the selected Result.
+    override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let action = Self.textAction(for: event), performTextAction(action) {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// Sends `action` to the field editor of the search field being edited,
+    /// and on along the responder chain; false if no field is being edited.
+    private func performTextAction(_ action: Selector) -> Bool {
+        guard let editor = firstResponder as? NSTextView, editor.isFieldEditor else {
+            return false
+        }
+        var performed = editor.tryToPerform(action, with: self)
+        if !performed {
+            performed = undoOrRedo(action, in: editor)
+        }
+        // Undoing changes the field's text without telling the field's
+        // delegate, so the model is given the Query the field now holds.
+        if performed, model.query != editor.string {
+            model.query = editor.string
+        }
+        return performed
+    }
+
+    /// Undoes or redoes in `editor` through its undo manager, for when nothing
+    /// along the responder chain took undo: or redo:; false for any other action.
+    private func undoOrRedo(_ action: Selector, in editor: NSTextView) -> Bool {
+        guard let undoManager = editor.undoManager else { return false }
+        switch action {
+        case Self.undoAction:
+            if undoManager.canUndo { undoManager.undo() }
+        case Self.redoAction:
+            if undoManager.canRedo { undoManager.redo() }
+        default:
+            return false
+        }
+        return true
+    }
+
     // Clicking another window or app hides the panel.
     override public func resignKey() {
         super.resignKey()
         hide()
+    }
+
+    // A click on the answer drawn in the search field copies it, as Return
+    // does. It is taken here, before the field editor drawn over it would
+    // place the caret. Any other click is handled as usual, then the search
+    // field keeps the keyboard.
+    override public func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            if queryField?.inlineAnswerContains(windowPoint: event.locationInWindow) == true {
+                isPressingInlineAnswer = true
+                return
+            }
+            super.sendEvent(event)
+            keepQueryFieldEditing()
+        case .leftMouseDragged where isPressingInlineAnswer:
+            return
+        case .leftMouseUp where isPressingInlineAnswer:
+            isPressingInlineAnswer = false
+            if queryField?.inlineAnswerContains(windowPoint: event.locationInWindow) == true {
+                // The answer in the field is always the first Result.
+                model.activate(at: 0)
+            }
+        default:
+            super.sendEvent(event)
+        }
     }
 
     private func fitHeight(_ height: CGFloat) {
@@ -115,10 +213,29 @@ public final class SearchPanel: NSPanel {
         setFrameTopLeftPoint(NSPoint(x: (visible.midX - frame.width / 2).rounded(), y: top))
     }
 
+    /// The Query field, once the panel's contents are laid out.
+    var queryField: QueryTextField? {
+        contentView.flatMap(Self.queryField(in:))
+    }
+
     private func focusQueryField() {
-        guard let field = contentView.flatMap(Self.queryField(in:)) else { return }
+        guard let field = queryField else { return }
+        // The Query may have been set while the panel was hidden, as "Show
+        // calculation history" does, before SwiftUI put it in the field.
+        if field.stringValue != model.query {
+            field.stringValue = model.query
+        }
         makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
+    }
+
+    /// Makes the search field the first responder again, with the caret after
+    /// the Query, if a click left it without the keyboard.
+    private func keepQueryFieldEditing() {
+        guard isVisible, !(firstResponder is NSTextView), let field = queryField else { return }
+        makeFirstResponder(field)
+        let end = (field.stringValue as NSString).length
+        field.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
     }
 
     private static func queryField(in view: NSView) -> QueryTextField? {

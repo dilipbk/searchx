@@ -29,6 +29,8 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
     ("Documents/Notes.txt", 1),
     ("Documents/Work/Meeting notes.md", 4),
     ("Documents/Work/Offsite 2025/Notes from the offsite.pdf", 9),
+    ("Documents/Quotes/Quote 120 + 15% margin.pdf", 5),
+    ("Downloads/120 + 15% tip.txt", 6),
     (
         "Documents/Clients/Northwind Traders/2025/Quarterly Business Reviews/"
             + "Q3 Final Deliverables/Drafts/Northwind Traders quarterly business review"
@@ -37,21 +39,74 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
     ),
 ]
 
+/// What a screen state searches: the sample apps alone, with no calculation
+/// recorded; the sample apps and files, with the saved exchange rates and a few
+/// recorded calculations; or the sample apps with exchange rates of which one
+/// is old.
+enum Sample {
+    case apps
+    case files
+    case oldRates
+}
+
 /// Each screen state, named for its file: a Query typed, the arrow presses after
-/// it, and whether the sample files are indexed beside the sample apps.
-typealias SnapshotState = (name: String, query: String, downPresses: Int, files: Bool)
+/// it, and what is searched.
+typealias SnapshotState = (name: String, query: String, downPresses: Int, sample: Sample)
 
 let states: [SnapshotState] = [
-    ("empty-query", "", 0, false),
-    ("query-saf", "saf", 0, false),
-    ("query-saf-second-selected", "saf", 1, false),
-    ("no-matches", "zqxw", 0, false),
-    ("long-name", "micro", 0, false),
-    ("many-results", "a", 0, false),
-    ("files-query-notes", "notes", 0, true),
-    ("files-query-notes-file-selected", "notes", 2, true),
-    ("files-long-name", "quarterly", 0, true),
+    ("empty-query", "", 0, .apps),
+    ("query-saf", "saf", 0, .apps),
+    ("query-saf-second-selected", "saf", 1, .apps),
+    ("no-matches", "zqxw", 0, .apps),
+    ("long-name", "micro", 0, .apps),
+    ("many-results", "a", 0, .apps),
+    ("files-query-notes", "notes", 0, .files),
+    ("files-query-notes-file-selected", "notes", 2, .files),
+    ("files-long-name", "quarterly", 0, .files),
+    // An answer that fits is drawn in the field, with any files below it.
+    ("answer-percentage", "120 + 15%", 0, .files),
+    ("answer-percentage-file-selected", "120 + 15%", 1, .files),
+    ("answer-time-zone", "3pm PST in Kathmandu", 0, .files),
+    ("answer-currency", "100 usd to eur", 0, .files),
+    ("answer-currency-npr", "100 usd to npr", 0, .files),
+    ("answer-currency-name", "100 usd to nrs", 0, .files),
+    // At most two decimal places.
+    ("answer-third", "1/3", 0, .files),
+    ("answer-temperature", "100 f to c", 0, .files),
+    // An answer that does not fit, or warns of an old rate, stays a row.
+    ("answer-long", "5 kilometres per hour to metres per second", 0, .files),
+    ("answer-currency-old-rate", "100 usd to npr", 0, .oldRates),
+    // The calculation history, and what "=" says while it is empty.
+    ("answer-recall", "=", 0, .files),
+    ("answer-recall-empty", "=", 0, .apps),
 ]
+
+/// A response from the exchange-rate source with the Nepalese rupee's rate
+/// dated more than a week before the US dollar's, so converting between them
+/// warns that a rate is old.
+let oldExchangeRates = Data(
+    #"""
+    [{"date":"2026-12-03","base":"EUR","quote":"USD","rate":1.0885},
+    {"date":"2026-11-25","base":"EUR","quote":"NPR","rate":160.0}]
+    """#.utf8)
+
+/// The calculations recorded before the screenshots, oldest first, as if their
+/// answers had been copied with Return, so "=" recalls them newest first.
+let recordedCalculations = ["120 + 15%", "15% of 80", "100 usd to eur"]
+
+/// A response saved from the exchange-rate source on 3 December 2026, every
+/// currency's rate against the euro: the fixture the core's own tests use, read
+/// from this checkout.
+func sampleExchangeRates() throws -> Data {
+    let fixture = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()  // FerrolightSnapshots
+        .deletingLastPathComponent()  // Sources
+        .deletingLastPathComponent()  // macos
+        .deletingLastPathComponent()  // the repository
+        .appendingPathComponent("crates/ferrolight-answers/tests/fixtures")
+        .appendingPathComponent("frankfurter-eur-2026-12-03.json")
+    return try Data(contentsOf: fixture)
+}
 
 /// A core holding the sample apps.
 @MainActor
@@ -65,9 +120,10 @@ func appsCore() throws -> Core {
 
 /// Writes the sample files into `home`, the made-up home folder, and returns a
 /// core holding the sample apps and indexing that folder, once its index is
-/// watching.
+/// watching, with the saved exchange rates and a few recorded calculations kept
+/// in `data`.
 @MainActor
-func filesCore(home: String) throws -> Core {
+func filesCore(home: String, data: String) throws -> Core {
     let files = FileManager.default
     for (path, _) in sampleFiles {
         let full = home + "/" + path
@@ -100,12 +156,56 @@ func filesCore(home: String) throws -> Core {
         }
         Thread.sleep(forTimeInterval: 0.05)
     }
+    guard core.setDataDirectory(data) else {
+        throw SnapshotError.render("the core refused the data directory \(data)")
+    }
+    let rates = try sampleExchangeRates()
+    guard core.acceptExchangeRates(rates) else {
+        throw SnapshotError.render("the core refused the saved exchange rates")
+    }
+    let recorder = SearchModel(core: core, open: { _ in }, copy: { _ in })
+    for query in recordedCalculations {
+        recorder.query = query
+        guard recorder.selectedResult?.kind == .answer else {
+            throw SnapshotError.render("\(query) has no answer to record")
+        }
+        recorder.openSelection()
+    }
     return core
 }
 
+/// A core holding the sample apps, with exchange rates of which one is old,
+/// kept in `data`.
 @MainActor
-func model(for state: SnapshotState, apps: Core, files: Core) -> SearchModel {
-    let model = SearchModel(core: state.files ? files : apps, open: { _ in })
+func oldRatesCore(data: String) throws -> Core {
+    let core = try appsCore()
+    guard core.setDataDirectory(data) else {
+        throw SnapshotError.render("the core refused the data directory \(data)")
+    }
+    guard core.acceptExchangeRates(oldExchangeRates) else {
+        throw SnapshotError.render("the core refused the old exchange rates")
+    }
+    return core
+}
+
+/// The cores the screen states search, one for each sample.
+struct SampleCores {
+    let apps: Core
+    let files: Core
+    let oldRates: Core
+
+    func core(for sample: Sample) -> Core {
+        switch sample {
+        case .apps: return apps
+        case .files: return files
+        case .oldRates: return oldRates
+        }
+    }
+}
+
+@MainActor
+func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
+    let model = SearchModel(core: cores.core(for: state.sample), open: { _ in }, copy: { _ in })
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
     return model
@@ -156,6 +256,8 @@ func render(_ view: SearchView, appearance: NSAppearance.Name) throws -> NSBitma
     hosting.layoutSubtreeIfNeeded()
     // Let SwiftUI finish its first update before drawing.
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    editQuery(in: hosting, window: window)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     hosting.layoutSubtreeIfNeeded()
 
     guard
@@ -179,6 +281,31 @@ func render(_ view: SearchView, appearance: NSAppearance.Name) throws -> NSBitma
     }
     try checkNotBlank(bitmap)
     return bitmap
+}
+
+/// Makes the Query field the window's first responder with the caret after the
+/// Query, as in the app, where the field is being edited whenever the panel is
+/// open: the field editor then draws the Query, and the field draws an answer
+/// after it from where the field editor put the Query. The window is never key,
+/// so no caret is drawn.
+@MainActor
+func editQuery(in view: NSView, window: NSWindow) {
+    guard let field = queryField(in: view), window.makeFirstResponder(field),
+        let editor = field.currentEditor()
+    else {
+        print("note: the Query field could not be edited; it is drawn by its cell")
+        return
+    }
+    editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+}
+
+@MainActor
+func queryField(in view: NSView) -> QueryTextField? {
+    if let field = view as? QueryTextField { return field }
+    for subview in view.subviews {
+        if let field = queryField(in: subview) { return field }
+    }
+    return nil
 }
 
 /// Fails if the inside of the image holds only a few colours, which means no text
@@ -211,12 +338,15 @@ func run() throws {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
 
-    let home = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "ferrolight-snapshots-\(UUID().uuidString)", isDirectory: true
-    ).path
-    defer { try? FileManager.default.removeItem(atPath: home) }
-    let apps = try appsCore()
-    let files = try filesCore(home: home)
+    let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "ferrolight-snapshots-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    let home = scratch.appendingPathComponent("home", isDirectory: true).path
+    let data = scratch.appendingPathComponent("data", isDirectory: true).path
+    let oldRatesData = scratch.appendingPathComponent("data-old-rates", isDirectory: true).path
+    let cores = try SampleCores(
+        apps: appsCore(), files: filesCore(home: home, data: data),
+        oldRates: oldRatesCore(data: oldRatesData))
 
     var failures = 0
     for state in states {
@@ -225,8 +355,7 @@ func run() throws {
                 "search-\(state.name)-\(appearance.name).png")
             do {
                 let view = SearchView(
-                    model: model(for: state, apps: apps, files: files), icons: .placeholder,
-                    home: home)
+                    model: model(for: state, cores: cores), icons: .placeholder, home: home)
                 let bitmap = try render(view, appearance: appearance.appearance)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")

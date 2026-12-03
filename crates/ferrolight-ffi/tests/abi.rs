@@ -1,10 +1,9 @@
 //! The boundary as a native interface sees it: the C header and the functions
 //! behind it, called with raw pointers and lengths exactly as C would call them.
 
+mod support;
+
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant, SystemTime};
 use std::{ptr, thread};
 
 use ferrolight_ffi::{
@@ -14,6 +13,8 @@ use ferrolight_ffi::{
     ferrolight_results_free, ferrolight_results_get, FerrolightCore, FerrolightIndexStatus,
     FerrolightItem, FerrolightResult, FerrolightResults,
 };
+
+use crate::support::{eventually, TempFolder};
 
 const KIND_APP: u32 = 0;
 const KIND_FILE: u32 = 1;
@@ -93,6 +94,12 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         locator_len: 0,
         kind: u32::MAX,
         tier: u32::MAX,
+        copied: ptr::null(),
+        copied_len: 0,
+        note: ptr::null(),
+        note_len: 0,
+        lead: ptr::null(),
+        lead_len: 0,
     };
     // SAFETY: `result` is a valid place to write one Result.
     unsafe { ferrolight_results_get(results, index, &mut result) }.then_some(result)
@@ -110,61 +117,6 @@ fn ranked(core: *const FerrolightCore, query: &[u8]) -> Vec<Row> {
 fn free(core: *mut FerrolightCore) {
     // SAFETY: freed once, and not used again.
     unsafe { ferrolight_core_free(core) };
-}
-
-/// A folder of its own under the system's temporary folder, removed when dropped.
-struct TempFolder {
-    path: PathBuf,
-}
-
-impl TempFolder {
-    fn new(label: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let nanos = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap()
-            .subsec_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "ferrolight-ffi-{label}-{}-{}-{nanos}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&path).unwrap();
-        Self { path }
-    }
-
-    /// The folder's own path as text.
-    fn text(&self) -> &str {
-        self.path.to_str().unwrap()
-    }
-
-    /// The path of `relative`, written with `/` between its parts, as text.
-    fn at(&self, relative: &str) -> String {
-        let path = relative
-            .split('/')
-            .fold(self.path.clone(), |path, part| path.join(part));
-        path.to_str().unwrap().to_string()
-    }
-
-    /// Creates an empty file at `relative`, and the folders it is in; returns its path.
-    fn file(&self, relative: &str) -> String {
-        let path = self.at(relative);
-        fs::create_dir_all(PathBuf::from(&path).parent().unwrap()).unwrap();
-        fs::write(&path, b"").unwrap();
-        path
-    }
-}
-
-impl Drop for TempFolder {
-    fn drop(&mut self) {
-        // Windows may hold a just-closed folder for a moment; try a few times.
-        for _ in 0..10 {
-            if fs::remove_dir_all(&self.path).is_ok() || !self.path.exists() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-    }
 }
 
 /// Indexes the folder at `root`, saving in `data_dir` if given, as C would call it.
@@ -189,21 +141,9 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
     unsafe { ferrolight_core_index_status(core, &mut status) }.then_some(status)
 }
 
-/// Waits up to fifteen seconds for `condition` to hold, as the index fills by itself.
-fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
-    let started = Instant::now();
-    while !condition() {
-        assert!(
-            started.elapsed() < Duration::from_secs(15),
-            "after 15 s, still not {what}"
-        );
-        thread::sleep(Duration::from_millis(50));
-    }
-}
-
 #[test]
-fn reports_abi_version_three() {
-    assert_eq!(ferrolight_abi_version(), 3);
+fn reports_abi_version_five() {
+    assert_eq!(ferrolight_abi_version(), 5);
 }
 
 #[test]
@@ -817,6 +757,13 @@ fn header_declares_every_exported_function_and_code() {
         "uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);",
         "bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);",
         "bool ferrolight_core_save_index(FerrolightCore *core);",
+        "bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);",
+        "bool ferrolight_core_set_region(FerrolightCore *core, const uint8_t *region, size_t region_len);",
+        "const uint8_t *ferrolight_exchange_rates_url(size_t *len);",
+        "bool ferrolight_core_exchange_rates_due(const FerrolightCore *core);",
+        "bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *response, size_t response_len);",
+        "bool ferrolight_core_record_calculation(FerrolightCore *core, const uint8_t *query, size_t query_len, const uint8_t *answer, size_t answer_len);",
+        "bool ferrolight_core_clear_calculations(FerrolightCore *core);",
         // The fields in the order and of the sizes Rust lays them out in.
         "    uint64_t files;\n    uint64_t folders;\n    uint64_t unreadable_folders;\n    uint64_t non_unicode_names;\n    uint32_t state;\n    bool loaded_saved_index;\n} FerrolightIndexStatus;",
         "#define FERROLIGHT_INDEX_STATE_IDLE 0u",
@@ -829,6 +776,8 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_KIND_APP 0u",
         "#define FERROLIGHT_KIND_FILE 1u",
         "#define FERROLIGHT_KIND_FOLDER 2u",
+        "#define FERROLIGHT_KIND_ANSWER 3u",
+        "#define FERROLIGHT_TIER_NONE 0xFFFFFFFFu",
         "#define FERROLIGHT_TIER_EXACT_NAME 0u",
         "#define FERROLIGHT_TIER_NAME_PREFIX 1u",
         "#define FERROLIGHT_TIER_WORD_PREFIX 2u",
@@ -861,7 +810,45 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 11, "every exported function was checked");
+    assert_eq!(exported, 18, "every exported function was checked");
+}
+
+/// The fields of a struct the header declares, in order, without its comments.
+fn header_fields(header: &str, name: &str) -> Vec<String> {
+    let start = header
+        .find(&format!("typedef struct {name} {{"))
+        .unwrap_or_else(|| panic!("the header declares {name}"));
+    let end = start + header[start..].find(&format!("}} {name};")).unwrap();
+    header[start..end]
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("/*") && !line.starts_with('*'))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightResult"),
+        [
+            "const uint8_t *name;",
+            "size_t name_len;",
+            "const uint8_t *locator;",
+            "size_t locator_len;",
+            "uint32_t kind;",
+            "uint32_t tier;",
+            "const uint8_t *copied;",
+            "size_t copied_len;",
+            "const uint8_t *note;",
+            "size_t note_len;",
+            "const uint8_t *lead;",
+            "size_t lead_len;",
+        ]
+    );
 }
 
 #[test]

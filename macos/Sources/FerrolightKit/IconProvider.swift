@@ -32,16 +32,20 @@ public struct IconProvider {
     }
 
     /// One fixed, plain icon for each Kind, so screenshots look the same on every
-    /// machine.
+    /// machine. An answer's row draws its own symbol and asks for no icon.
     public static var placeholder: IconProvider {
         let app = placeholderAppIcon()
         let file = placeholderFileIcon()
         let folder = placeholderFolderIcon()
+        let answer =
+            NSImage(systemSymbolName: "equal.circle.fill", accessibilityDescription: "Answer")
+            ?? app
         return IconProvider { kind, _ in
             switch kind {
             case .app: return app
             case .file: return file
             case .folder: return folder
+            case .answer: return answer
             }
         }
     }

@@ -63,3 +63,17 @@ func waitUntilWatching(_ core: Core, file: StaticString = #filePath, line: UInt 
         Thread.sleep(forTimeInterval: 0.05)
     }
 }
+
+/// A response saved from the exchange-rate source on 3 December 2026, every
+/// currency's rate against the euro (1.0885 US dollars, 161.64 Nepalese rupees):
+/// the fixture the core's own tests use, read from this checkout.
+func sampleExchangeRates() throws -> Data {
+    let fixture = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()  // FerrolightKitTests
+        .deletingLastPathComponent()  // Tests
+        .deletingLastPathComponent()  // macos
+        .deletingLastPathComponent()  // the repository
+        .appendingPathComponent("crates/ferrolight-answers/tests/fixtures")
+        .appendingPathComponent("frankfurter-eur-2026-12-03.json")
+    return try Data(contentsOf: fixture)
+}
