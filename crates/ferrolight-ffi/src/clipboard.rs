@@ -87,6 +87,21 @@ impl Clipboard {
         }
     }
 
+    /// Closes the history, if one is open: nothing is recorded or listed until
+    /// it is opened again, and what it holds stays on disk.
+    pub fn close(&self) {
+        *self.write() = None;
+    }
+
+    /// Closes the history, if one is open, and erases the one in `directory`,
+    /// leaving other files there alone. True once erased, also when there was
+    /// none.
+    pub fn erase(&self, directory: &Path) -> bool {
+        let mut store = self.write();
+        *store = None;
+        ClipboardStore::erase(directory).is_ok()
+    }
+
     /// Records `copied`, copied at `copied_at`.
     pub fn record(&self, copied: Copied, copied_at: SystemTime) -> Result<Recorded, NotRecorded> {
         let store = self.read();
@@ -97,13 +112,38 @@ impl Clipboard {
     }
 
     /// What the clipboard Scope lists for `words`: the entries that match them,
-    /// pinned first, then the others, each newest first.
+    /// pinned first, then the others, each newest first. While no history is
+    /// open, or it holds nothing, one notice saying so instead.
     pub fn rows(&self, words: &str, limit: usize) -> Vec<ClipboardRow> {
         let store = self.read();
         let Some(store) = store.as_ref() else {
-            return Vec::new();
+            return vec![notice(HISTORY_IS_OFF, HOW_TO_TURN_IT_ON)];
         };
+        if store.search("", 1).is_empty() {
+            return vec![notice(NOTHING_COPIED, HOW_IT_FILLS_UP)];
+        }
         store.search(words, limit).into_iter().map(row).collect()
+    }
+}
+
+/// What the clipboard Scope shows while no history is open.
+const HISTORY_IS_OFF: &str = "Clipboard history is off";
+const HOW_TO_TURN_IT_ON: &str = "Turn it on from the Ferrolight menu in the menu bar";
+
+/// What the clipboard Scope shows while the history holds nothing.
+const NOTHING_COPIED: &str = "Nothing copied yet";
+const HOW_IT_FILLS_UP: &str = "What you copy in any app is listed here";
+
+/// A notice listed instead of entries: a row with no entry, its hint as its note.
+fn notice(name: &str, hint: &str) -> ClipboardRow {
+    ClipboardRow {
+        name: name.to_string(),
+        note: hint.to_string(),
+        entry_id: 0,
+        copied_at_ms: 0,
+        source_app: String::new(),
+        content_kind: None,
+        pinned: false,
     }
 }
 

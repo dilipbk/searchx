@@ -530,6 +530,25 @@ typedef struct FerrolightCopied {
 uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);
 
 /*
+ * Closes the clipboard history, if one is open, as when the person turns it
+ * off: nothing is recorded or listed until it is opened again, and what it
+ * holds stays on disk, encrypted, for then. Closing when none is open does
+ * nothing. Returns false only if `core` is null.
+ */
+bool ferrolight_core_close_clipboard(FerrolightCore *core);
+
+/*
+ * Closes the clipboard history, if one is open, and deletes the one kept in
+ * the folder at `data_dir` (UTF-8, `data_dir_len` bytes) with every entry and
+ * setting in it, so the next ferrolight_core_open_clipboard there starts an
+ * empty one, with any key. Other files in the folder are left alone. For a
+ * history whose key is lost or that is damaged. Returns true once deleted,
+ * also when there was none; false if `core` is null, `data_dir` is empty or
+ * not UTF-8, or a file could not be deleted.
+ */
+bool ferrolight_core_erase_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);
+
+/*
  * Records something copied in the open history, and returns a
  * FERROLIGHT_RECORD_CLIPBOARD_ code; on _ADDED or _MOVED_TO_TOP, writes the
  * entry's id to `id` unless it is null. Copying the same content again, from

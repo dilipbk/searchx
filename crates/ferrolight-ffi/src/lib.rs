@@ -1019,6 +1019,58 @@ pub unsafe extern "C" fn ferrolight_core_open_clipboard(
     })
 }
 
+/// Closes the clipboard history, if one is open, keeping what it holds on disk.
+/// False only if `core` is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_close_clipboard(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        core.clipboard.close();
+        true
+    })
+}
+
+/// Closes the clipboard history, if one is open, and erases the one in the
+/// folder at `data_dir`. True once erased, also when there was none there.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `data_dir` is null or
+/// valid for reads of `data_dir_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_erase_clipboard(
+    core: *mut FerrolightCore,
+    data_dir: *const u8,
+    data_dir_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `data_dir` is null or valid for
+        // reads of `data_dir_len` bytes.
+        let Some(data_dir) = (unsafe { path_text(data_dir, data_dir_len) }) else {
+            return false;
+        };
+        if data_dir.is_empty() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        core.clipboard.erase(Path::new(&data_dir))
+    })
+}
+
 /// Records something copied in the open clipboard history and returns a
 /// `FERROLIGHT_RECORD_CLIPBOARD_` code; on added or moved to the top, writes
 /// the entry's id to `id` unless it is null.

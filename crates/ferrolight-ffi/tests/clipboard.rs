@@ -10,19 +10,25 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, ptr};
 
 use ferrolight_ffi::{
-    ferrolight_core_free, ferrolight_core_new, ferrolight_core_open_clipboard,
-    ferrolight_core_record_clipboard, ferrolight_core_replace_items, ferrolight_core_search,
-    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCopied,
-    FerrolightCore, FerrolightItem, FerrolightResult, FerrolightText,
+    ferrolight_core_close_clipboard, ferrolight_core_erase_clipboard, ferrolight_core_free,
+    ferrolight_core_new, ferrolight_core_open_clipboard, ferrolight_core_record_clipboard,
+    ferrolight_core_replace_items, ferrolight_core_search, ferrolight_results_count,
+    ferrolight_results_free, ferrolight_results_get, FerrolightCopied, FerrolightCore,
+    FerrolightItem, FerrolightResult, FerrolightText,
 };
 
 use crate::support::TempFolder;
 
 const KIND_CLIPBOARD: u32 = 4;
 const TIER_NONE: u32 = u32::MAX;
+const CONTENT_NONE: u32 = 0;
 const CONTENT_TEXT: u32 = 1;
 const OPEN_CLIPBOARD_OPENED: u32 = 0;
+const OPEN_CLIPBOARD_WRONG_KEY: u32 = 1;
+const OPEN_CLIPBOARD_DAMAGED: u32 = 2;
+const OPEN_CLIPBOARD_FAILED: u32 = 3;
 const RECORD_CLIPBOARD_ADDED: u32 = 0;
+const RECORD_CLIPBOARD_OFF: u32 = 8;
 
 /// The key the app would keep in the keychain.
 const KEY: [u8; 32] = [7; 32];
@@ -430,4 +436,257 @@ fn a_slash_that_fits_no_scope_starts_an_ordinary_query() {
     );
     free(core);
     free(without_history);
+}
+
+/// A notice the clipboard Scope shows instead of entries, as it should cross
+/// the boundary: a clipboard Result with no entry, its hint as its note.
+fn notice(name: &str, hint: &str) -> Shown {
+    Shown {
+        name: name.to_string(),
+        locator: String::new(),
+        kind: KIND_CLIPBOARD,
+        tier: TIER_NONE,
+        copied: String::new(),
+        note: hint.to_string(),
+        lead: String::new(),
+        entry_id: 0,
+        copied_at_ms: 0,
+        source_app: String::new(),
+        content_kind: CONTENT_NONE,
+        pinned: false,
+    }
+}
+
+fn history_is_off() -> Shown {
+    notice(
+        "Clipboard history is off",
+        "Turn it on from the Ferrolight menu in the menu bar",
+    )
+}
+
+fn nothing_copied_yet() -> Shown {
+    notice(
+        "Nothing copied yet",
+        "What you copy in any app is listed here",
+    )
+}
+
+#[test]
+fn the_clipboard_scope_says_the_history_is_off_while_none_is_open() {
+    let core = ferrolight_core_new();
+
+    for query in ["/clipboard", "/c", "/clip invoice"] {
+        assert_eq!(search(core, query), [history_is_off()], "{query:?}");
+    }
+    free(core);
+}
+
+#[test]
+fn the_clipboard_scope_says_nothing_is_copied_yet_while_the_history_is_empty() {
+    let folder = TempFolder::new("clip-empty");
+    let core = core_with_history(&folder);
+
+    for query in ["/clipboard", "/cb invoice"] {
+        assert_eq!(search(core, query), [nothing_copied_yet()], "{query:?}");
+    }
+    added(core, &Copy::text("now there is one", "Notes", now_ms()));
+    assert_eq!(search(core, "/cb invoice"), []);
+    free(core);
+}
+
+fn erase_clipboard(core: *mut FerrolightCore, folder: &Path) -> bool {
+    let folder = folder.to_str().unwrap();
+    // SAFETY: `folder` outlives the call.
+    unsafe { ferrolight_core_erase_clipboard(core, folder.as_ptr(), folder.len()) }
+}
+
+fn close_clipboard(core: *mut FerrolightCore) -> bool {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_close_clipboard(core) }
+}
+
+/// The names of the clipboard entries `/clipboard` lists, without notices.
+fn listed(core: *const FerrolightCore) -> Vec<String> {
+    search(core, "/clipboard")
+        .into_iter()
+        .filter(|shown| shown.entry_id != 0)
+        .map(|shown| shown.name)
+        .collect()
+}
+
+#[test]
+fn a_history_made_with_another_key_is_refused_and_left_alone_until_it_is_erased() {
+    let folder = TempFolder::new("clip-other-key");
+    let first = core_with_history(&folder);
+    added(
+        first,
+        &Copy::text("kept with the first key", "Notes", now_ms()),
+    );
+    free(first);
+    let core = ferrolight_core_new();
+
+    assert_eq!(
+        open_clipboard(core, &folder.path, &[9; 32]),
+        OPEN_CLIPBOARD_WRONG_KEY
+    );
+
+    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(
+        record(core, &Copy::text("not kept", "Notes", now_ms())).0,
+        RECORD_CLIPBOARD_OFF
+    );
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_OPENED
+    );
+    assert_eq!(listed(core), ["kept with the first key"]);
+
+    assert!(erase_clipboard(core, &folder.path));
+    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(
+        open_clipboard(core, &folder.path, &[9; 32]),
+        OPEN_CLIPBOARD_OPENED
+    );
+    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    free(core);
+}
+
+#[test]
+fn a_damaged_history_is_reported_and_erasing_it_starts_over() {
+    let folder = TempFolder::new("clip-damaged");
+    let first = core_with_history(&folder);
+    added(first, &Copy::text("soon damaged", "Notes", now_ms()));
+    free(first);
+    for file in fs::read_dir(&folder.path).unwrap() {
+        fs::write(file.unwrap().path(), b"this is not a clipboard history").unwrap();
+    }
+    let core = ferrolight_core_new();
+
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_DAMAGED
+    );
+
+    assert!(erase_clipboard(core, &folder.path));
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_OPENED
+    );
+    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    free(core);
+}
+
+#[test]
+fn opening_fails_without_a_32_byte_key_or_a_usable_data_directory() {
+    let folder = TempFolder::new("clip-open-fails");
+    let plain_file = folder.file("plain.txt");
+    let mut not_utf8 = folder.text().as_bytes().to_vec();
+    not_utf8.extend_from_slice(b"/\xFF");
+    let core = ferrolight_core_new();
+
+    for key in [&[7; 31][..], &[7; 33][..], &[][..]] {
+        assert_eq!(
+            open_clipboard(core, &folder.path, key),
+            OPEN_CLIPBOARD_FAILED,
+            "a key of {} bytes",
+            key.len()
+        );
+    }
+    let open_at = |directory: &[u8]| {
+        // SAFETY: `directory` and the key outlive the call.
+        unsafe {
+            ferrolight_core_open_clipboard(
+                core,
+                directory.as_ptr(),
+                directory.len(),
+                KEY.as_ptr(),
+                KEY.len(),
+            )
+        }
+    };
+    let inside_a_file = format!("{plain_file}/history");
+    for directory in [
+        &b""[..],
+        &not_utf8,
+        plain_file.as_bytes(),
+        inside_a_file.as_bytes(),
+    ] {
+        assert_eq!(
+            open_at(directory),
+            OPEN_CLIPBOARD_FAILED,
+            "{}",
+            String::from_utf8_lossy(directory)
+        );
+    }
+    // SAFETY: a null key and a null core are documented arguments.
+    unsafe {
+        let folder = folder.text();
+        assert_eq!(
+            ferrolight_core_open_clipboard(core, folder.as_ptr(), folder.len(), ptr::null(), 32),
+            OPEN_CLIPBOARD_FAILED
+        );
+        assert_eq!(
+            ferrolight_core_open_clipboard(
+                ptr::null_mut(),
+                folder.as_ptr(),
+                folder.len(),
+                KEY.as_ptr(),
+                KEY.len()
+            ),
+            OPEN_CLIPBOARD_FAILED
+        );
+    }
+    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    free(core);
+}
+
+#[test]
+fn closing_the_history_turns_it_off_and_keeps_what_it_holds() {
+    let folder = TempFolder::new("clip-closed");
+    let core = core_with_history(&folder);
+    added(core, &Copy::text("kept while off", "Notes", now_ms()));
+
+    assert!(close_clipboard(core));
+
+    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(
+        record(core, &Copy::text("not kept", "Notes", now_ms())).0,
+        RECORD_CLIPBOARD_OFF
+    );
+    assert!(close_clipboard(core), "closing twice is harmless");
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_OPENED
+    );
+    assert_eq!(listed(core), ["kept while off"]);
+    assert!(!close_clipboard(ptr::null_mut()));
+    free(core);
+}
+
+#[test]
+fn erasing_closes_the_history_and_leaves_other_files_in_the_folder_alone() {
+    let folder = TempFolder::new("clip-erased");
+    let settings = folder.file("settings.toml");
+    fs::write(&settings, b"retention_days = 30\n").unwrap();
+    let core = core_with_history(&folder);
+    added(core, &Copy::text("before erasing", "Notes", now_ms()));
+
+    assert!(erase_clipboard(core, &folder.path));
+
+    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    let left: Vec<_> = fs::read_dir(&folder.path)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect();
+    assert_eq!(left, [Path::new(&settings)]);
+    assert!(erase_clipboard(core, &folder.path), "nothing left to erase");
+    assert!(!erase_clipboard(ptr::null_mut(), &folder.path));
+    // SAFETY: an empty data directory is a documented argument.
+    assert!(!unsafe { ferrolight_core_erase_clipboard(core, ptr::null(), 0) });
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_OPENED
+    );
+    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    free(core);
 }
