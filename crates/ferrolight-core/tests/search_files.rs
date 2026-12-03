@@ -111,18 +111,120 @@ fn a_query_matches_a_files_own_name_never_the_folders_it_is_in() {
 }
 
 #[test]
+fn an_app_matching_by_its_initials_ranks_above_files_and_folders_that_match_better() {
+    let core = Core::new();
+    add_file(&core, &["vscode-settings.json"], 1);
+    add_file(&core, &["vsc-notes.txt"], 3);
+    add_folder(&core, &["vscode"], 2);
+    add_app(&core, "Visual Studio Code");
+
+    assert_eq!(
+        ranked(&core, "vsc"),
+        [
+            app("Visual Studio Code", Tier::Initials),
+            file("vscode-settings.json", Tier::NamePrefix),
+            folder("vscode", Tier::NamePrefix),
+            file("vsc-notes.txt", Tier::NamePrefix),
+        ]
+    );
+}
+
+#[test]
+fn an_app_matching_by_its_initials_is_kept_when_more_files_than_the_limit_match_better() {
+    let core = Core::new();
+    for n in 0..200 {
+        add_file(&core, &[&format!("vsc-{n}.txt")], n);
+    }
+    add_app(&core, "Visual Studio Code");
+
+    let mut expected = vec![app("Visual Studio Code", Tier::Initials)];
+    expected.extend((0..49).map(|n| file(&format!("vsc-{n}.txt"), Tier::NamePrefix)));
+    assert_eq!(ranked(&core, "vsc"), expected);
+}
+
+#[test]
+fn an_app_matching_only_inside_a_word_or_loosely_ranks_with_the_files_by_tier() {
+    let core = Core::new();
+    add_file(&core, &["udiometer.txt"], 400);
+    add_file(&core, &["vsdc-export.csv"], 400);
+    add_app(&core, "Visual Studio Code");
+
+    assert_eq!(
+        ranked(&core, "udio"),
+        [
+            file("udiometer.txt", Tier::NamePrefix),
+            app("Visual Studio Code", Tier::Substring),
+        ]
+    );
+    // A Loose app is left out beside a better file, as any Loose match is.
+    assert_eq!(
+        ranked(&core, "vsdc"),
+        [file("vsdc-export.csv", Tier::NamePrefix)]
+    );
+}
+
+#[test]
+fn an_exact_name_file_or_folder_ranks_right_after_the_apps_that_rank_above_everything() {
+    let core = Core::new();
+    add_file(&core, &["barcode.txt"], 0);
+    add_file(&core, &["codes.txt"], 0);
+    add_folder(&core, &["code"], 5);
+    add_app(&core, "Xcode");
+    add_app(&core, "Visual Studio Code");
+    add_app(&core, "Codex");
+
+    assert_eq!(
+        ranked(&core, "code"),
+        [
+            // The apps above everything, by Tier among themselves.
+            app("Codex", Tier::NamePrefix),
+            app("Visual Studio Code", Tier::WordPrefix),
+            // Then everything else by Tier: the exact name first, however old.
+            folder("code", Tier::ExactName),
+            file("codes.txt", Tier::NamePrefix),
+            app("Xcode", Tier::Substring),
+            file("barcode.txt", Tier::Substring),
+        ]
+    );
+}
+
+#[test]
+fn loose_files_are_left_out_beside_an_app_that_ranks_above_everything() {
+    let core = Core::new();
+    add_file(&core, &["vascular.txt"], 0);
+    add_file(&core, &["vascular-data.csv"], 1);
+    add_app(&core, "Visual Studio Code");
+
+    assert_eq!(
+        ranked(&core, "vsc"),
+        [app("Visual Studio Code", Tier::Initials)]
+    );
+    // When nothing matches better, Loose matches are shown, apps first.
+    assert_eq!(
+        ranked(&core, "vsdc"),
+        [
+            app("Visual Studio Code", Tier::Loose),
+            file("vascular-data.csv", Tier::Loose),
+        ]
+    );
+}
+
+#[test]
 fn within_a_tier_apps_rank_before_files_and_folders() {
+    // The Query is inside a word of every name, so the app ranks with the files
+    // and folders by Tier rather than above them, and comes first within it
+    // although its name is the longest.
     let core = Core::new();
     add_folder(&core, &["Notes"], 0);
     add_file(&core, &["Notes", "Notes.txt"], 0);
     add_app(&core, "Notes Organiser Pro");
 
     assert_eq!(
-        ranked(&core, "notes"),
+        ranked(&core, "otes"),
         [
-            folder("Notes", Tier::ExactName),
-            app("Notes Organiser Pro", Tier::NamePrefix),
-            file("Notes.txt", Tier::NamePrefix),
+            app("Notes Organiser Pro", Tier::Substring),
+            folder("Notes", Tier::Substring),
+            file("Notes.txt", Tier::Substring),
         ]
     );
 }
