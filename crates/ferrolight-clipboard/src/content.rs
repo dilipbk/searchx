@@ -100,6 +100,13 @@ pub struct SourceApp {
 pub struct Copied {
     pub content: Content,
     pub source_app: SourceApp,
+    /// The app that copied it marked it as concealed, as password managers do
+    /// for passwords. The store never keeps it.
+    pub concealed: bool,
+    /// The app that copied it marked it as transient: meant to be pasted once and
+    /// not remembered, as password managers do for one-time codes. The store
+    /// never keeps it.
+    pub transient: bool,
 }
 
 impl Copied {
@@ -108,6 +115,8 @@ impl Copied {
         Copied {
             content,
             source_app: SourceApp::default(),
+            concealed: false,
+            transient: false,
         }
     }
 
@@ -119,5 +128,21 @@ impl Copied {
     /// The same, copied from `source_app`.
     pub fn with_source_app(self, source_app: SourceApp) -> Self {
         Copied { source_app, ..self }
+    }
+
+    /// The same, marked as concealed.
+    pub fn concealed(self) -> Self {
+        Copied {
+            concealed: true,
+            ..self
+        }
+    }
+
+    /// The same, marked as transient.
+    pub fn transient(self) -> Self {
+        Copied {
+            transient: true,
+            ..self
+        }
     }
 }

@@ -52,8 +52,16 @@ pub enum Recorded {
 /// Why something copied was not recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
+    /// It was marked as concealed, as password managers mark passwords.
+    Concealed,
+    /// It was marked as transient: meant to be pasted once and not remembered.
+    Transient,
     /// Recording is paused.
     Paused,
+    /// It holds nothing: no text, no image bytes, no files.
+    Empty,
+    /// It is larger than the [`limits`] allow.
+    TooLarge,
 }
 
 /// One clipboard entry with everything it holds.
@@ -256,8 +264,8 @@ impl ClipboardStore {
     pub fn record(&self, copied: Copied, now: SystemTime) -> Result<Recorded, StoreError> {
         let mut inner = self.lock();
         let inner = &mut *inner;
-        if inner.paused {
-            return Ok(Recorded::Refused(Refusal::Paused));
+        if let Some(refusal) = refusal(&copied, inner.paused) {
+            return Ok(Recorded::Refused(refusal));
         }
         let kind = copied.content.kind();
         let encoded = encoding::encode(&copied.content, &copied.source_app);
@@ -460,6 +468,28 @@ impl Listed {
                 searched
             },
         }
+    }
+}
+
+/// Why `copied` is not to be recorded, if it is not.
+fn refusal(copied: &Copied, paused: bool) -> Option<Refusal> {
+    let size = copied.content.size();
+    let limit = match copied.content.kind() {
+        ContentKind::Image => limits::MAX_IMAGE_BYTES,
+        ContentKind::Text | ContentKind::RichText | ContentKind::Files => limits::MAX_TEXT_BYTES,
+    };
+    if copied.concealed {
+        Some(Refusal::Concealed)
+    } else if copied.transient {
+        Some(Refusal::Transient)
+    } else if paused {
+        Some(Refusal::Paused)
+    } else if size == 0 {
+        Some(Refusal::Empty)
+    } else if size > limit {
+        Some(Refusal::TooLarge)
+    } else {
+        None
     }
 }
 
