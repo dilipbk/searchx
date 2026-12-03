@@ -13,10 +13,17 @@ public final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var resultChanges: AnyCancellable?
 
-    /// Creates a hidden panel showing `model`, with icons from `icons`.
-    public init(model: SearchModel, icons: IconProvider) {
+    /// Called each time the panel is shown, after it is ordered front.
+    public var onShow: () -> Void = {}
+    /// Called each time the panel is hidden.
+    public var onHide: () -> Void = {}
+
+    /// Creates a hidden panel showing `model`, with icons from `icons` and paths
+    /// inside `home` written from `~`.
+    public init(model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory()) {
         self.model = model
-        let hosting = NSHostingView(rootView: SearchView(model: model, icons: icons))
+        let hosting = NSHostingView(
+            rootView: SearchView(model: model, icons: icons, home: home))
         // The panel sets its own size from the number of rows, keeping its top edge
         // where it is; the hosting view must not resize the window from below.
         hosting.sizingOptions = []
@@ -63,10 +70,13 @@ public final class SearchPanel: NSPanel {
         placeOnPointerScreen()
         makeKeyAndOrderFront(nil)
         focusQueryField()
+        onShow()
     }
 
     public func hide() {
+        let wasVisible = isVisible
         orderOut(nil)
+        if wasVisible { onHide() }
     }
 
     /// Shows the panel if it is hidden, and hides it if it is showing.
