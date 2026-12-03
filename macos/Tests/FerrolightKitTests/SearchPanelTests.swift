@@ -40,4 +40,13 @@ final class SearchPanelTests: XCTestCase {
 
         XCTAssertGreaterThan(panel.frame.height, empty)
     }
+
+    func testTakesNoRowForAnInstantAnswerDrawnInTheField() throws {
+        let (panel, model) = try makePanel(apps: ["App 1"])
+
+        model.query = "120 + 15%"
+
+        XCTAssertEqual(model.results.map(\.kind), [.answer])
+        XCTAssertEqual(panel.frame.height, SearchView.fieldHeight)
+    }
 }

@@ -52,11 +52,12 @@ public final class SearchPanel: NSPanel {
         resultChanges = model.$results.sink { [weak self] results in
             guard let self else { return }
             // Published before the change lands; the Query is already set.
+            let query = self.model.query
             let showsNoMatches =
-                results.isEmpty
-                && !self.model.query.trimmingCharacters(in: .whitespaces).isEmpty
-            self.fitHeight(
-                SearchView.height(resultCount: results.count, showsNoMatches: showsNoMatches))
+                results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
+            // An answer drawn in the field takes no row.
+            let rows = SearchView.listedRows(results, query: query).count
+            self.fitHeight(SearchView.height(resultCount: rows, showsNoMatches: showsNoMatches))
         }
     }
 
@@ -115,8 +116,13 @@ public final class SearchPanel: NSPanel {
         setFrameTopLeftPoint(NSPoint(x: (visible.midX - frame.width / 2).rounded(), y: top))
     }
 
+    /// The Query field, once the panel's contents are laid out.
+    var queryField: QueryTextField? {
+        contentView.flatMap(Self.queryField(in:))
+    }
+
     private func focusQueryField() {
-        guard let field = contentView.flatMap(Self.queryField(in:)) else { return }
+        guard let field = queryField else { return }
         makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
     }
