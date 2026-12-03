@@ -134,9 +134,21 @@ public final class SearchPanel: NSPanel {
         guard let editor = firstResponder as? NSTextView, editor.isFieldEditor else {
             return false
         }
-        if editor.tryToPerform(action, with: self) { return true }
-        // Nothing along the chain took undo: or redo:; the field's undo
-        // manager is asked directly.
+        var performed = editor.tryToPerform(action, with: self)
+        if !performed {
+            performed = undoOrRedo(action, in: editor)
+        }
+        // Undoing changes the field's text without telling the field's
+        // delegate, so the model is given the Query the field now holds.
+        if performed, model.query != editor.string {
+            model.query = editor.string
+        }
+        return performed
+    }
+
+    /// Undoes or redoes in `editor` through its undo manager, for when nothing
+    /// along the responder chain took undo: or redo:; false for any other action.
+    private func undoOrRedo(_ action: Selector, in editor: NSTextView) -> Bool {
         guard let undoManager = editor.undoManager else { return false }
         switch action {
         case Self.undoAction:
