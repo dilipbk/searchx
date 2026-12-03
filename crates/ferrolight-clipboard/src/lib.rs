@@ -25,11 +25,15 @@ use crate::encoding::{About, Described};
 
 /// How the store behaves, as set in the app's settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Settings {}
+pub struct Settings {
+    /// How many days an unpinned entry is kept after it was last copied.
+    pub retention_days: u32,
+}
 
 impl Default for Settings {
+    /// History kept for 30 days.
     fn default() -> Self {
-        Settings {}
+        Settings { retention_days: 30 }
     }
 }
 
@@ -202,6 +206,7 @@ struct Inner {
     next_recency: i64,
     fingerprint_key: [u8; 32],
     paused: bool,
+    retention_days: u32,
 }
 
 impl Inner {
@@ -209,6 +214,38 @@ impl Inner {
         self.listed
             .iter_mut()
             .find(|listed| listed.summary.id == id)
+    }
+
+    /// Deletes the unpinned entries last copied more than the retention period
+    /// before `now`, and returns how many there were.
+    fn prune(&mut self, now: SystemTime) -> Result<usize, StoreError> {
+        let retention = Duration::from_secs(u64::from(self.retention_days) * 24 * 60 * 60);
+        let Some(oldest_kept) = now.checked_sub(retention) else {
+            return Ok(0);
+        };
+        let expired: Vec<EntryId> = self
+            .listed
+            .iter()
+            .filter(|listed| !listed.summary.pinned && listed.summary.copied_at < oldest_kept)
+            .map(|listed| listed.summary.id)
+            .collect();
+        self.delete(&expired)?;
+        Ok(expired.len())
+    }
+
+    /// Deletes the entries `ids`.
+    fn delete(&mut self, ids: &[EntryId]) -> Result<(), StoreError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let transaction = self.connection.transaction()?;
+        for id in ids {
+            database::delete(&transaction, id.0)?;
+        }
+        transaction.commit()?;
+        self.listed
+            .retain(|listed| !ids.contains(&listed.summary.id));
+        Ok(())
     }
 }
 
@@ -229,7 +266,7 @@ impl Listed {
 
 impl ClipboardStore {
     /// Opens the store in `directory`, creating it if there is none.
-    pub fn open(directory: &Path, key: [u8; 32], _settings: Settings) -> Result<Self, OpenError> {
+    pub fn open(directory: &Path, key: [u8; 32], settings: Settings) -> Result<Self, OpenError> {
         std::fs::create_dir_all(directory)
             .map_err(|error| OpenError::Failed(StoreError(Reason::Io(error))))?;
         let connection = database::open(directory)?;
@@ -256,6 +293,7 @@ impl ClipboardStore {
                 next_recency,
                 fingerprint_key: blake3::derive_key(FINGERPRINT_CONTEXT, &key),
                 paused,
+                retention_days: settings.retention_days,
             }),
         })
     }
@@ -267,6 +305,7 @@ impl ClipboardStore {
         if let Some(refusal) = refusal(&copied, inner.paused) {
             return Ok(Recorded::Refused(refusal));
         }
+        let now = time_from_millis(millis(now));
         let kind = copied.content.kind();
         let encoded = encoding::encode(&copied.content, &copied.source_app);
         let fingerprint = blake3::keyed_hash(&inner.fingerprint_key, &encoded.content);
@@ -317,6 +356,7 @@ impl ClipboardStore {
             }
             Recorded::Refused(_) => {}
         }
+        inner.prune(now)?;
         Ok(recorded)
     }
 
@@ -364,6 +404,19 @@ impl ClipboardStore {
         database::delete_unpinned(&inner.connection)?;
         inner.listed.retain(|listed| listed.summary.pinned);
         Ok(())
+    }
+
+    /// Deletes the unpinned entries last copied more than the retention period
+    /// before `now`, and returns how many there were. Recording prunes too.
+    pub fn prune(&self, now: SystemTime) -> Result<usize, StoreError> {
+        self.lock().prune(now)
+    }
+
+    /// Keeps unpinned entries for `days` after they were last copied, from the
+    /// next prune on. The store does not remember it: the app passes it in its
+    /// [`Settings`] each time it opens the store.
+    pub fn set_retention(&self, days: u32) {
+        self.lock().retention_days = days;
     }
 
     /// Pauses or resumes recording. While it is paused, nothing copied is recorded.

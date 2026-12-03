@@ -4,6 +4,7 @@
 mod support;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use ferrolight_clipboard::{
     Content, ContentKind, Copied, Dimensions, ImageFormat, Recorded, SourceApp,
@@ -70,6 +71,30 @@ fn a_preview_is_the_start_of_the_text_on_one_line_of_at_most_200_characters() {
             "rary, bring the signed forms and the keys to the s",
             "hed; anyone who cannot come should send a note to ",
         )
+    );
+}
+
+#[test]
+fn times_are_kept_to_the_millisecond() {
+    let folder = TempFolder::new("milliseconds");
+    let store = open(&folder);
+
+    let id = added(
+        store
+            .record(
+                Copied::text("lunch at noon"),
+                at(10) + Duration::from_nanos(1_234_567),
+            )
+            .unwrap(),
+    );
+
+    assert_eq!(
+        store.search("", 10)[0].copied_at,
+        at(10) + Duration::from_millis(1)
+    );
+    assert_eq!(
+        store.get(id).unwrap().unwrap().copied_at,
+        at(10) + Duration::from_millis(1)
     );
 }
 
