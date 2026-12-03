@@ -50,6 +50,10 @@ _Avoid_: AI summary, AI overview, chat
 The record of **Queries** a person has typed before.
 _Avoid_: Search history, recent searches
 
+**Calculation History**:
+The record of **Instant Answers** a person copied, each with the **Query** it answered.
+_Avoid_: Calculator history, tape, recent calculations
+
 **Pick**:
 The fact that a person chose a particular **Item** for a particular **Query**.
 _Avoid_: Selection, click, learned result, latch
