@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 3)
+        XCTAssertEqual(Core.abiVersion, 4)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -198,5 +198,96 @@ final class CoreTests: XCTestCase {
         }
 
         XCTAssertEqual(core.search("note taker", limit: 50).map(\.name), ["Note Taker 99"])
+    }
+}
+
+// Instant Answers, the exchange rates and the calculation history.
+extension CoreTests {
+    func testACalculableQueryHasItsInstantAnswerFirstAheadOfTheApps() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app, items: [Item(name: "Budget 120 + 15%", locator: "/Applications/Budget.app")])
+
+        XCTAssertEqual(
+            core.search("120 + 15%", limit: 50),
+            [
+                SearchResult(
+                    name: "138", locator: "120 + 15%", kind: .answer, tier: nil, copied: "138",
+                    note: nil),
+                SearchResult(
+                    name: "Budget 120 + 15%", locator: "/Applications/Budget.app", kind: .app,
+                    tier: .substring),
+            ])
+        XCTAssertEqual(Kind.answer.label, "Answer")
+    }
+
+    func testAQueryThatIsNotACalculationHasNoAnswer() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
+
+        XCTAssertEqual(core.search("saf", limit: 50).map(\.kind), [.app])
+    }
+
+    func testAnswersAreNotGivenToTheCoreAsItems() throws {
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertFalse(core.replaceItems(kind: .answer, items: [Item(name: "2", locator: "1 + 1")]))
+    }
+
+    func testExchangeRatesHandedToTheCoreConvertCurrenciesAndNameTheirDate() throws {
+        let data = try TempFolder("core-rates")
+        let core = try XCTUnwrap(Core())
+        XCTAssertFalse(core.exchangeRatesAreDue(), "nowhere to keep them yet")
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        XCTAssertTrue(core.exchangeRatesAreDue())
+        XCTAssertEqual(
+            Core.exchangeRatesURL?.absoluteString,
+            "https://api.frankfurter.dev/v2/providers/ecb/rates")
+
+        XCTAssertTrue(core.acceptExchangeRates(try sampleExchangeRates()))
+
+        XCTAssertFalse(core.exchangeRatesAreDue())
+        XCTAssertEqual(
+            core.search("100 usd to eur", limit: 50),
+            [
+                SearchResult(
+                    name: "92.11 EUR", locator: "100 usd to eur", kind: .answer, tier: nil,
+                    copied: "92.11 EUR", note: "Exchange rates from 2 Dec 2026")
+            ])
+    }
+
+    func testAResponseThatIsNotExchangeRatesIsRefused() throws {
+        let data = try TempFolder("core-rates-refused")
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+
+        XCTAssertFalse(core.acceptExchangeRates(Data("<html>502 Bad Gateway</html>".utf8)))
+        XCTAssertFalse(core.acceptExchangeRates(Data()))
+
+        XCTAssertTrue(core.exchangeRatesAreDue())
+        XCTAssertEqual(core.search("100 usd to eur", limit: 50), [])
+    }
+
+    func testARecordedCalculationIsRecalledByEqualsAndForgottenWhenCleared() throws {
+        let data = try TempFolder("core-history")
+        let core = try XCTUnwrap(Core())
+        XCTAssertFalse(core.recordCalculation(query: "1 + 1", answer: "2"), "nowhere to keep it")
+        XCTAssertTrue(core.setDataDirectory(data.path))
+
+        XCTAssertTrue(core.recordCalculation(query: "120 + 15%", answer: "138"))
+        XCTAssertTrue(core.recordCalculation(query: "2^10", answer: "1024"))
+
+        XCTAssertEqual(
+            core.search("=", limit: 50),
+            [
+                SearchResult(
+                    name: "2^10 = 1024", locator: "2^10", kind: .answer, tier: nil,
+                    copied: "1024"),
+                SearchResult(
+                    name: "120 + 15% = 138", locator: "120 + 15%", kind: .answer, tier: nil,
+                    copied: "138"),
+            ])
+        XCTAssertTrue(core.clearCalculations())
+        XCTAssertEqual(core.search("=", limit: 50), [])
     }
 }

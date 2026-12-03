@@ -5,7 +5,8 @@ import Foundation
 /// core returned for it, and which Result is selected.
 ///
 /// It decides nothing about the Results (ADR 0004): it passes the Query to the
-/// core and keeps what comes back, in the order it comes back.
+/// core and keeps what comes back, in the order it comes back, with any Instant
+/// Answer first because the core put it there.
 @MainActor
 public final class SearchModel: ObservableObject {
     /// The most Results asked of the core for one Query.
@@ -21,16 +22,21 @@ public final class SearchModel: ObservableObject {
     /// The position of the selected Result in `results`; nil when there are none.
     @Published public private(set) var selectedIndex: Int?
 
-    /// Called when the window should go away: after opening a Result, or on Esc.
+    /// Called when the window should go away: after choosing a Result, or on Esc.
     public var onDismiss: () -> Void = {}
 
     private let core: Core
     private let open: (SearchResult) -> Void
+    private let copy: (String) -> Void
 
-    /// A model asking `core` for Results and calling `open` with the one chosen.
-    public init(core: Core, open: @escaping (SearchResult) -> Void) {
+    /// A model asking `core` for Results, calling `open` with an app, file or
+    /// folder chosen and `copy` with the text of an answer chosen.
+    public init(
+        core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void
+    ) {
         self.core = core
         self.open = open
+        self.copy = copy
     }
 
     public var selectedResult: SearchResult? {
@@ -62,11 +68,17 @@ public final class SearchModel: ObservableObject {
         selectedIndex = max(index - 1, 0)
     }
 
-    /// Enter: opens the selected Result, then asks to be dismissed. Does nothing
-    /// when nothing is selected.
+    /// Enter: opens the selected app, file or folder, or copies the selected
+    /// answer's text and has the core record the calculation, so `=` recalls it;
+    /// then asks to be dismissed. Does nothing when nothing is selected.
     public func openSelection() {
         guard let result = selectedResult else { return }
-        open(result)
+        if result.kind == .answer {
+            copy(result.copied)
+            core.recordCalculation(query: result.locator, answer: result.copied)
+        } else {
+            open(result)
+        }
         onDismiss()
     }
 

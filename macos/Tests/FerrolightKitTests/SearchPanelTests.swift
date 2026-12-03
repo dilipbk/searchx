@@ -10,7 +10,7 @@ final class SearchPanelTests: XCTestCase {
     private func makePanel(apps: [String] = []) throws -> (SearchPanel, SearchModel) {
         let core = try XCTUnwrap(Core())
         core.replaceItems(kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
-        let model = SearchModel(core: core, open: { _ in })
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
         return (SearchPanel(model: model, icons: .placeholder), model)
     }
 

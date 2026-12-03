@@ -3,17 +3,21 @@ import XCTest
 @testable import FerrolightKit
 
 /// The search model: what typing, the arrow keys, Enter and Esc do, without a
-/// window. "Open" is a stand-in that records what it was asked to open.
+/// window. "Open" and "copy" are stand-ins that record what they were asked to
+/// open and copy.
 @MainActor
 final class SearchModelTests: XCTestCase {
     private var opened: [SearchResult] = []
+    private var copied: [String] = []
     private var dismissals = 0
 
     private func makeModel(apps: [String]) throws -> SearchModel {
         let core = try XCTUnwrap(Core())
         core.replaceItems(
             kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
-        let model = SearchModel(core: core, open: { [unowned self] in self.opened.append($0) })
+        let model = SearchModel(
+            core: core, open: { [unowned self] in self.opened.append($0) },
+            copy: { [unowned self] in self.copied.append($0) })
         model.onDismiss = { [unowned self] in self.dismissals += 1 }
         return model
     }
@@ -112,6 +116,7 @@ final class SearchModelTests: XCTestCase {
         model.openSelection()
 
         XCTAssertEqual(opened, [safari()])
+        XCTAssertEqual(copied, [])
         XCTAssertEqual(dismissals, 1)
     }
 
@@ -148,7 +153,7 @@ final class SearchModelTests: XCTestCase {
     func testRefreshingAfterTheAppsChangeShowsTheNewResultsForTheSameQuery() throws {
         let core = try XCTUnwrap(Core())
         core.replaceItems(kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
-        let model = SearchModel(core: core, open: { _ in })
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
         model.query = "sa"
 
         core.replaceItems(kind: .app, items: [Item(name: "Sandbox", locator: "/Applications/Sandbox.app")])
@@ -168,7 +173,9 @@ final class SearchModelTests: XCTestCase {
             kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
         XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
         waitUntilWatching(core)
-        let model = SearchModel(core: core, open: { [unowned self] in self.opened.append($0) })
+        let model = SearchModel(
+            core: core, open: { [unowned self] in self.opened.append($0) },
+            copy: { [unowned self] in self.copied.append($0) })
         model.onDismiss = { [unowned self] in self.dismissals += 1 }
         return (model, core)
     }
@@ -232,7 +239,7 @@ final class SearchModelTests: XCTestCase {
         let tree = try TempFolder("model-fills")
         let receipt = try tree.file("receipt.pdf")
         let core = try XCTUnwrap(Core())
-        let model = SearchModel(core: core, open: { _ in })
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
         model.query = "receipt"
         XCTAssertEqual(model.results, [])
 
@@ -251,7 +258,7 @@ final class SearchModelTests: XCTestCase {
                 kind: .app, items: names.map { Item(name: $0, locator: "/Applications/\($0).app") })
         }
         apps(["Notes", "Notes Helper"])
-        let model = SearchModel(core: core, open: { _ in })
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
         model.query = "notes"
         model.selectNext()
 
@@ -267,7 +274,7 @@ final class SearchModelTests: XCTestCase {
         core.replaceItems(
             kind: .app,
             items: ["Notes", "Notes Helper"].map { Item(name: $0, locator: "/Applications/\($0).app") })
-        let model = SearchModel(core: core, open: { _ in })
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
         model.query = "notes"
         model.selectNext()
 
@@ -278,5 +285,111 @@ final class SearchModelTests: XCTestCase {
 
         XCTAssertEqual(model.selectedIndex, 0)
         XCTAssertEqual(model.selectedResult?.name, "Notes")
+    }
+}
+
+// Instant Answers and past calculations.
+extension SearchModelTests {
+    /// A core holding `apps`, with a model over it whose "open" and "copy"
+    /// record what they are given.
+    private func makeCoreAndModel(apps: [String]) throws -> (Core, SearchModel) {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
+        let model = SearchModel(
+            core: core, open: { [unowned self] in self.opened.append($0) },
+            copy: { [unowned self] in self.copied.append($0) })
+        model.onDismiss = { [unowned self] in self.dismissals += 1 }
+        return (core, model)
+    }
+
+    func testACalculationShowsTheCoresResultsInOrderWithTheInstantAnswerFirstAndSelected() throws {
+        let (core, model) = try makeCoreAndModel(apps: ["Budget 120 + 15%", "Safari"])
+
+        model.query = "120 + 15%"
+
+        XCTAssertEqual(model.results, core.search("120 + 15%", limit: SearchModel.resultLimit))
+        XCTAssertEqual(
+            model.results.map { "\($0.kind.label) \($0.name)" },
+            ["Answer 138", "App Budget 120 + 15%"])
+        XCTAssertEqual(model.selectedIndex, 0)
+        XCTAssertEqual(model.selectedResult?.copied, "138")
+    }
+
+    func testEnterOnAnInstantAnswerCopiesItsTextAndAsksToBeDismissedWithoutOpening() throws {
+        let (_, model) = try makeCoreAndModel(apps: ["Budget 120 + 15%"])
+        model.query = "120 + 15%"
+
+        model.openSelection()
+
+        XCTAssertEqual(copied, ["138"])
+        XCTAssertEqual(opened, [])
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testEnterOnAnAppBelowAnInstantAnswerOpensItAndCopiesNothing() throws {
+        let (_, model) = try makeCoreAndModel(apps: ["Budget 120 + 15%"])
+        model.query = "120 + 15%"
+        model.selectNext()
+
+        model.openSelection()
+
+        XCTAssertEqual(opened.map(\.name), ["Budget 120 + 15%"])
+        XCTAssertEqual(copied, [])
+    }
+
+    func testACopiedCalculationIsRecalledNewestFirstByEquals() throws {
+        let data = try TempFolder("model-recall")
+        let (core, model) = try makeCoreAndModel(apps: [])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        for query in ["120 + 15%", "15% of 80"] {
+            model.query = query
+            model.openSelection()
+        }
+
+        model.query = "="
+
+        XCTAssertEqual(
+            model.results,
+            [
+                SearchResult(
+                    name: "15% of 80 = 12", locator: "15% of 80", kind: .answer, tier: nil,
+                    copied: "12"),
+                SearchResult(
+                    name: "120 + 15% = 138", locator: "120 + 15%", kind: .answer, tier: nil,
+                    copied: "138"),
+            ])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testEnterOnARecalledCalculationCopiesItsAnswerAgainAndMovesItToTheTop() throws {
+        let data = try TempFolder("model-recall-again")
+        let (core, model) = try makeCoreAndModel(apps: [])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        for query in ["120 + 15%", "15% of 80"] {
+            model.query = query
+            model.openSelection()
+        }
+        copied = []
+        model.query = "="
+        model.selectNext()
+
+        model.openSelection()
+
+        XCTAssertEqual(copied, ["138"])
+        model.query = "="
+        XCTAssertEqual(model.results.map(\.name), ["120 + 15% = 138", "15% of 80 = 12"])
+    }
+
+    func testACurrencyConversionIsAnsweredWithTheRatesHandedToTheCore() throws {
+        let data = try TempFolder("model-rates")
+        let (core, model) = try makeCoreAndModel(apps: [])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        XCTAssertTrue(core.acceptExchangeRates(try sampleExchangeRates()))
+
+        model.query = "100 usd to eur"
+
+        XCTAssertEqual(model.selectedResult?.name, "92.11 EUR")
+        XCTAssertEqual(model.selectedResult?.note, "Exchange rates from 2 Dec 2026")
     }
 }

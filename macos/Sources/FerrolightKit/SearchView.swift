@@ -25,10 +25,15 @@ public struct SearchView: View {
         self.home = home
     }
 
-    /// The folder a file or folder is in, as shown under its name, with the home
-    /// folder written as `~` (as in `~/Documents/Taxes`); nil for an app.
+    /// The line under a Result's name: for a file or folder, the folder it is in,
+    /// with the home folder written as `~` (as in `~/Documents/Taxes`); for an
+    /// answer, its note, such as the date of the exchange rates; nil for an app.
     static func subtitle(for result: SearchResult, home: String) -> String? {
-        guard result.kind != .app else { return nil }
+        switch result.kind {
+        case .app: return nil
+        case .answer: return result.note
+        case .file, .folder: break
+        }
         let parent = (result.locator as NSString).deletingLastPathComponent
         let home = home.hasSuffix("/") && home.count > 1 ? String(home.dropLast()) : home
         if parent == home { return "~" }
@@ -133,23 +138,31 @@ public struct SearchView: View {
 }
 
 private struct ResultRowView: View {
+    /// The symbol beside an answer, as on a calculator's key.
+    static let answerSymbol = "equal.circle.fill"
+
     let result: SearchResult
     let subtitle: String?
     let icons: IconProvider
     let isSelected: Bool
 
+    private var isAnswer: Bool { result.kind == .answer }
+
     var body: some View {
         HStack(spacing: 12) {
-            // Asked for here, as the row is drawn, so only rows on screen fetch icons.
-            Image(nsImage: icons.icon(for: result))
-                .resizable()
-                .interpolation(.high)
+            icon
                 .frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(result.name)
-                    .font(.system(size: 15))
+                    // An answer is what the person came for: large and bold.
+                    .font(
+                        isAnswer
+                            ? Font.system(size: 20, weight: .bold).monospacedDigit()
+                            : Font.system(size: 15)
+                    )
                     .lineLimit(1)
-                    // A file's name keeps its end, where its extension is, as in Finder.
+                    // A file's name keeps its end, where its extension is, as in
+                    // Finder; a long answer keeps both its ends.
                     .truncationMode(result.kind == .app ? .tail : .middle)
                     .foregroundStyle(isSelected ? Color.white : Color.primary)
                 if let subtitle {
@@ -178,6 +191,21 @@ private struct ResultRowView: View {
                 .fill(isSelected ? Color.accentColor : Color.clear)
         )
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var icon: some View {
+        if isAnswer {
+            Image(systemName: Self.answerSymbol)
+                .resizable()
+                .scaledToFit()
+                .padding(1)
+                .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+        } else {
+            // Asked for here, as the row is drawn, so only rows on screen fetch icons.
+            Image(nsImage: icons.icon(for: result))
+                .resizable()
+                .interpolation(.high)
+        }
     }
 }
 

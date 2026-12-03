@@ -1,22 +1,24 @@
 import AppKit
 
 /// Everything the running app is made of, wired together: the core, the app
-/// catalogue feeding it, the home folder's file index, the search model and
-/// panel, the hotkey and the menu-bar item. `--self-check` builds the same
-/// objects without entering the run loop or indexing the home folder.
+/// catalogue feeding it, the home folder's file index, the exchange rates, the
+/// search model and panel, the hotkey and the menu-bar item. `--self-check`
+/// builds the same objects without entering the run loop, indexing the home
+/// folder, touching the data directory or downloading anything.
 @MainActor
 public final class AppController: NSObject, NSMenuDelegate {
     public let core: Core
     public let catalogue: AppCatalogue
     public let model: SearchModel
     public let panel: SearchPanel
+    public let exchangeRates: ExchangeRateRefresher
     public private(set) var hotKeyStatus: HotKeyStatus?
 
     /// The folder whose files and folders are indexed: the home folder.
     public static var homeFolder: String { NSHomeDirectory() }
 
-    /// Where the file index is saved:
-    /// `~/Library/Application Support/io.github.dilipbk.ferrolight`.
+    /// Where the file index, the exchange rates and the calculation history are
+    /// saved: `~/Library/Application Support/io.github.dilipbk.ferrolight`.
     public static var dataDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support", isDirectory: true)
@@ -26,10 +28,22 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// How often the open panel and menu look at the file index for changes.
     static let followEvery: TimeInterval = 1
 
+    /// The UserDefaults key of whether the exchange rates may be downloaded.
+    nonisolated static let downloadsExchangeRatesKey = "DownloadExchangeRates"
+
+    /// Whether the exchange rates may be downloaded: on unless the person turned
+    /// it off in the menu. Kept in UserDefaults for now; it moves to the settings
+    /// file when settings arrive (piece 8).
+    nonisolated public static var downloadsExchangeRates: Bool {
+        get { UserDefaults.standard.object(forKey: downloadsExchangeRatesKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: downloadsExchangeRatesKey) }
+    }
+
     private var hotKey: HotKey?
     private var statusItem: NSStatusItem?
     private var hotKeyMenuItem: NSMenuItem?
     private var indexMenuItem: NSMenuItem?
+    private var exchangeRatesMenuItem: NSMenuItem?
     private var watcher: FolderWatcher?
     private let scanQueue = DispatchQueue(label: "io.github.dilipbk.ferrolight.app-scan")
     private let indexQueue = DispatchQueue(
@@ -50,7 +64,10 @@ public final class AppController: NSObject, NSMenuDelegate {
         guard let core = Core() else { return nil }
         self.core = core
         self.catalogue = catalogue
-        model = SearchModel(core: core, open: AppController.open)
+        model = SearchModel(
+            core: core, open: AppController.open, copy: AppController.copyToPasteboard)
+        exchangeRates = ExchangeRateRefresher(
+            core: core, isAllowed: { AppController.downloadsExchangeRates })
         panel = SearchPanel(model: model, icons: icons, home: Self.homeFolder)
         super.init()
         let panel = self.panel
@@ -81,11 +98,16 @@ public final class AppController: NSObject, NSMenuDelegate {
         return status
     }
 
-    /// Starts the app: apps listed, menu-bar item shown, hotkey registered, the
-    /// app folders watched and the home folder indexed in the background. The
-    /// panel stays hidden until it is asked for, and finds apps at once.
+    /// Starts the app: apps listed, the saved exchange rates and calculations
+    /// loaded, menu-bar item shown, hotkey registered, the app folders watched,
+    /// the home folder indexed in the background and the exchange rates
+    /// downloaded when due. The panel stays hidden until it is asked for, and
+    /// finds apps at once.
     public func start() {
         loadApps()
+        if !core.setDataDirectory(Self.dataDirectory.path) {
+            NSLog("Ferrolight could not use %@ for its data", Self.dataDirectory.path)
+        }
         installStatusItem()
         let status = registerHotKey()
         if status != .registered {
@@ -95,6 +117,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             MainActor.assumeIsolated { self?.rescanApps() }
         }
         indexHomeFolder()
+        exchangeRates.start()
     }
 
     /// Saves the file index before the app quits, waiting at most `timeout`
@@ -121,6 +144,23 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     @objc private func quit() {
         NSApp.terminate(nil)
+    }
+
+    /// Turns the daily download of exchange rates off or on, and downloads them
+    /// at once if they are due when it is turned on.
+    @objc private func toggleExchangeRates() {
+        Self.downloadsExchangeRates.toggle()
+        exchangeRatesMenuItem?.state = Self.downloadsExchangeRates ? .on : .off
+        if Self.downloadsExchangeRates {
+            exchangeRates.check()
+        }
+    }
+
+    @objc private func clearCalculationHistory() {
+        if !core.clearCalculations() {
+            NSLog("Ferrolight could not clear the calculation history")
+        }
+        model.refresh()
     }
 
     private func hotKeyPressed() {
@@ -270,6 +310,22 @@ public final class AppController: NSObject, NSMenuDelegate {
         menu.addItem(indexLine)
         indexMenuItem = indexLine
         menu.addItem(.separator())
+        let rates = NSMenuItem(
+            title: "Download exchange rates", action: #selector(AppController.toggleExchangeRates),
+            keyEquivalent: "")
+        rates.target = self
+        rates.state = Self.downloadsExchangeRates ? .on : .off
+        rates.toolTip =
+            "Once a day, download the European Central Bank's exchange rates from Frankfurter to convert currencies. Nothing about you is sent."
+        menu.addItem(rates)
+        exchangeRatesMenuItem = rates
+        let clear = NSMenuItem(
+            title: "Clear calculation history",
+            action: #selector(AppController.clearCalculationHistory), keyEquivalent: "")
+        clear.target = self
+        clear.toolTip = "Type = to see the calculations whose answers you copied."
+        menu.addItem(clear)
+        menu.addItem(.separator())
         let quitItem = NSMenuItem(
             title: "Quit Ferrolight", action: #selector(AppController.quit), keyEquivalent: "q")
         quitItem.target = self
@@ -279,8 +335,10 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     /// Opens a Result: an app is launched, a file opens in its default app and a
-    /// folder opens in Finder. A path that is no longer there is only logged.
+    /// folder opens in Finder. A path that is no longer there is only logged. An
+    /// answer is never opened: the search model copies it instead.
     nonisolated private static func open(_ result: SearchResult) {
+        guard result.kind != .answer else { return }
         let path = result.locator
         guard FileManager.default.fileExists(atPath: path) else {
             NSLog("Ferrolight could not open %@: it is no longer there", path)
@@ -297,6 +355,18 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
+        case .answer:
+            break
+        }
+    }
+
+    /// Puts an answer's text on the general pasteboard as plain text. It is not
+    /// pasted into the app the person was in: that comes with clipboard history.
+    nonisolated private static func copyToPasteboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if !pasteboard.setString(text, forType: .string) {
+            NSLog("Ferrolight could not copy the answer")
         }
     }
 

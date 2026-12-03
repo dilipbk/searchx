@@ -1,7 +1,8 @@
 import FerrolightCore
 import Foundation
 
-/// The category an Item belongs to.
+/// The category an Item belongs to, or `answer` for a Result that carries an
+/// answer instead of pointing at an Item.
 public enum Kind: Sendable, Hashable {
     case app
     /// A file, or a package that macOS shows as one, such as an app found in the
@@ -9,6 +10,10 @@ public enum Kind: Sendable, Hashable {
     case file
     /// A folder. Its locator is its full path.
     case folder
+    /// An Instant Answer, or a recalled calculation. Its name is the text shown,
+    /// its `copied` text is what Return copies, and its locator is the Query it
+    /// answers.
+    case answer
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -16,6 +21,7 @@ public enum Kind: Sendable, Hashable {
         case .app: return "App"
         case .file: return "File"
         case .folder: return "Folder"
+        case .answer: return "Answer"
         }
     }
 
@@ -24,6 +30,7 @@ public enum Kind: Sendable, Hashable {
         case .app: return UInt32(FERROLIGHT_KIND_APP)
         case .file: return UInt32(FERROLIGHT_KIND_FILE)
         case .folder: return UInt32(FERROLIGHT_KIND_FOLDER)
+        case .answer: return UInt32(FERROLIGHT_KIND_ANSWER)
         }
     }
 
@@ -32,6 +39,7 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_APP): self = .app
         case UInt32(FERROLIGHT_KIND_FILE): self = .file
         case UInt32(FERROLIGHT_KIND_FOLDER): self = .folder
+        case UInt32(FERROLIGHT_KIND_ANSWER): self = .answer
         default: return nil
         }
     }
@@ -127,16 +135,29 @@ public struct Item: Sendable, Hashable {
 
 /// One Result the core returned for a Query.
 public struct SearchResult: Sendable, Hashable {
+    /// An Item's name, or the text an answer shows.
     public let name: String
+    /// Where an Item is found; for an answer, the Query it answers.
     public let locator: String
     public let kind: Kind
-    public let tier: Tier
+    /// How well an Item's name matched; nil for an answer, which matches no name.
+    public let tier: Tier?
+    /// An answer's text to copy when it is chosen; empty for an Item.
+    public let copied: String
+    /// A short note shown under an answer, such as the date of the exchange
+    /// rates or a time zone; nil for an Item and for an answer without one.
+    public let note: String?
 
-    public init(name: String, locator: String, kind: Kind, tier: Tier) {
+    public init(
+        name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
+        note: String? = nil
+    ) {
         self.name = name
         self.locator = locator
         self.kind = kind
         self.tier = tier
+        self.copied = copied
+        self.note = note
     }
 }
 
@@ -148,7 +169,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 3
+    public static let expectedABIVersion: UInt32 = 4
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -213,14 +234,20 @@ public final class Core: @unchecked Sendable {
         var result = FerrolightResult()
         for index in 0..<count {
             guard ferrolight_results_get(found, index, &result),
-                let kind = Kind(code: result.kind), let tier = Tier(code: result.tier)
+                let kind = Kind(code: result.kind)
             else { continue }
+            // An answer has no Tier; an Item always has one.
+            let tier = Tier(code: result.tier)
+            guard kind == .answer || tier != nil else { continue }
+            let note = Self.string(result.note, result.note_len)
             results.append(
                 SearchResult(
                     name: Self.string(result.name, result.name_len),
                     locator: Self.string(result.locator, result.locator_len),
                     kind: kind,
-                    tier: tier))
+                    tier: tier,
+                    copied: Self.string(result.copied, result.copied_len),
+                    note: note.isEmpty ? nil : note))
         }
         return results
     }
@@ -269,6 +296,64 @@ public final class Core: @unchecked Sendable {
     @discardableResult
     public func saveIndex() -> Bool {
         ferrolight_core_save_index(handle)
+    }
+
+    /// Keeps the exchange rates and the calculation history in the folder at
+    /// `path`, created when first written, and loads what is saved there. False
+    /// if the core refused the path. Reads two small files.
+    @discardableResult
+    public func setDataDirectory(_ path: String) -> Bool {
+        var path = path
+        return path.withUTF8 { bytes in
+            ferrolight_core_set_data_directory(handle, bytes.baseAddress, bytes.count)
+        }
+    }
+
+    /// The one URL Ferrolight downloads from: the exchange rates. Nil only if
+    /// the core's text is not a URL.
+    public static var exchangeRatesURL: URL? {
+        var length = 0
+        let text = string(ferrolight_exchange_rates_url(&length), length)
+        return URL(string: text)
+    }
+
+    /// Whether the exchange rates should be downloaded now: none are saved, or
+    /// they were downloaded more than a day ago. Never without a data directory.
+    public func exchangeRatesAreDue() -> Bool {
+        ferrolight_core_exchange_rates_due(handle)
+    }
+
+    /// Hands the core the body of a response from `exchangeRatesURL`. True once
+    /// the rates are saved and used; false, keeping the rates before, if they are
+    /// not exchange rates or could not be saved. Writes a file; call it off the
+    /// main thread.
+    @discardableResult
+    public func acceptExchangeRates(_ response: Data) -> Bool {
+        response.withUnsafeBytes { buffer in
+            ferrolight_core_accept_exchange_rates(
+                handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+        }
+    }
+
+    /// Records that `answer` was copied for the calculation `query`, so the
+    /// Query `=` recalls it. False if it was not recorded.
+    @discardableResult
+    public func recordCalculation(query: String, answer: String) -> Bool {
+        var query = query
+        var answer = answer
+        return query.withUTF8 { queryBytes in
+            answer.withUTF8 { answerBytes in
+                ferrolight_core_record_calculation(
+                    handle, queryBytes.baseAddress, queryBytes.count, answerBytes.baseAddress,
+                    answerBytes.count)
+            }
+        }
+    }
+
+    /// Forgets every recorded calculation. False if the history could not be written.
+    @discardableResult
+    public func clearCalculations() -> Bool {
+        ferrolight_core_clear_calculations(handle)
     }
 
     private static func string(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> String {
