@@ -557,3 +557,190 @@ extension SearchModelTests {
         XCTAssertEqual(dismissals, 0)
     }
 }
+
+// The clipboard history: what the clipboard Scope shows, and what Return,
+// Option-Return, a click, Command-P and Command-Delete do. Pasting is a
+// stand-in that records what it was asked to paste, and when.
+@MainActor
+final class SearchModelClipboardTests: XCTestCase {
+    /// What the model asked for, in order: "dismiss", or "paste" with the
+    /// entry's id and whether formatting is kept.
+    private var asked: [String] = []
+    private var opened: [SearchResult] = []
+    private var folder: TempFolder?
+
+    /// A model over a core with the apps `apps` and a clipboard history holding
+    /// "wifi password" (the oldest), "invoice 2291" and "call the plumber" (the
+    /// newest), from Notes, Mail and Messages; returns it with the core and the
+    /// entries' ids, oldest first.
+    private func makeModel(apps: [String] = []) throws -> (SearchModel, Core, [Int64]) {
+        let folder = try TempFolder("model-clip")
+        self.folder = folder
+        let core = try coreWithClipboardHistory(in: folder)
+        core.replaceItems(
+            kind: .app, items: apps.map { Item(name: $0, locator: "/Applications/\($0).app") })
+        let ids = [
+            recordText("wifi password", in: "Notes", secondsAgo: 300, core: core),
+            recordText("invoice 2291", in: "Mail", secondsAgo: 200, core: core),
+            recordText("call the plumber", in: "Messages", secondsAgo: 100, core: core),
+        ]
+        let model = SearchModel(
+            core: core, open: { [unowned self] in self.opened.append($0) }, copy: { _ in },
+            paste: { [unowned self] in
+                self.asked.append(
+                    "paste \($0.entryID) \($0.keepsFormatting ? "formatted" : "plain")")
+            })
+        model.onDismiss = { [unowned self] in self.asked.append("dismiss") }
+        return (model, core, ids)
+    }
+
+    func testTheClipboardScopeListsTheCoresEntriesNewestFirstWithTheFirstSelected() throws {
+        let (model, core, _) = try makeModel()
+
+        model.query = "/clipboard"
+
+        XCTAssertEqual(model.results, core.search("/clipboard", limit: SearchModel.resultLimit))
+        XCTAssertEqual(
+            model.results.map(\.name), ["call the plumber", "invoice 2291", "wifi password"])
+        XCTAssertEqual(model.results.map(\.kind.label), ["Clipboard", "Clipboard", "Clipboard"])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testSlashCAloneListsTheClipboardEntries() throws {
+        let (model, _, _) = try makeModel(apps: ["Calendar", "Contacts"])
+
+        model.query = "/c"
+
+        XCTAssertEqual(
+            model.results.map(\.name), ["call the plumber", "invoice 2291", "wifi password"])
+        XCTAssertTrue(model.results.allSatisfy { $0.kind == .clipboard })
+    }
+
+    func testWordsAfterTheScopeFilterTheEntries() throws {
+        let (model, _, _) = try makeModel()
+
+        model.query = "/c invoice"
+
+        XCTAssertEqual(model.results.map(\.name), ["invoice 2291"])
+    }
+
+    func testReturnOnAnEntryAsksToBeDismissedThenPastesItAsPlainText() throws {
+        let (model, _, ids) = try makeModel()
+        model.query = "/clipboard"
+        model.selectNext()
+
+        model.openSelection()
+
+        XCTAssertEqual(asked, ["dismiss", "paste \(ids[1]) plain"])
+        XCTAssertEqual(opened, [])
+    }
+
+    func testOptionReturnOnAnEntryPastesItWithItsFormatting() throws {
+        let (model, _, ids) = try makeModel()
+        model.query = "/clipboard"
+
+        model.openSelection(keepingFormatting: true)
+
+        XCTAssertEqual(asked, ["dismiss", "paste \(ids[2]) formatted"])
+    }
+
+    func testClickingAnEntryPastesItAsReturnDoes() throws {
+        let (model, _, ids) = try makeModel()
+        model.query = "/clipboard"
+
+        model.activate(at: 2)
+
+        XCTAssertEqual(model.selectedIndex, 2)
+        XCTAssertEqual(asked, ["dismiss", "paste \(ids[0]) plain"])
+    }
+
+    func testOptionReturnOnAnAppOpensItAsReturnDoes() throws {
+        let (model, _, _) = try makeModel(apps: ["Safari"])
+        model.query = "saf"
+
+        model.openSelection(keepingFormatting: true)
+
+        XCTAssertEqual(opened.map(\.name), ["Safari"])
+        XCTAssertEqual(asked, ["dismiss"])
+    }
+
+    func testNothingIsPastedFromANoticeAndTheMenuItemTypesTheClipboardScope() throws {
+        let core = try XCTUnwrap(Core())
+        let model = SearchModel(
+            core: core, open: { _ in }, copy: { _ in },
+            paste: { [unowned self] _ in self.asked.append("paste") })
+        model.onDismiss = { [unowned self] in self.asked.append("dismiss") }
+        model.query = "saf"
+
+        model.showClipboardHistory()
+
+        XCTAssertEqual(model.query, "/clipboard ")
+        XCTAssertEqual(model.results.map(\.name), ["Clipboard history is off"])
+        model.openSelection()
+        model.activate(at: 0)
+        XCTAssertFalse(model.togglePinOfSelection())
+        XCTAssertFalse(model.deleteSelection())
+        XCTAssertEqual(asked, [])
+    }
+
+    func testCommandPPinsTheSelectedEntryWhichStaysSelectedAtTheTop() throws {
+        let (model, _, _) = try makeModel()
+        model.query = "/clipboard"
+        model.select(at: 2)
+
+        XCTAssertTrue(model.togglePinOfSelection())
+
+        XCTAssertEqual(
+            model.results.map(\.name), ["wifi password", "call the plumber", "invoice 2291"])
+        XCTAssertEqual(model.selectedIndex, 0)
+        XCTAssertEqual(model.selectedResult?.clipboard?.isPinned, true)
+    }
+
+    func testCommandPOnAPinnedEntryUnpinsItWhichStaysSelectedWhereItNowIs() throws {
+        let (model, _, _) = try makeModel()
+        model.query = "/clipboard"
+        model.select(at: 2)
+        model.togglePinOfSelection()
+
+        XCTAssertTrue(model.togglePinOfSelection())
+
+        XCTAssertEqual(
+            model.results.map(\.name), ["call the plumber", "invoice 2291", "wifi password"])
+        XCTAssertEqual(model.selectedIndex, 2)
+        XCTAssertEqual(model.selectedResult?.clipboard?.isPinned, false)
+    }
+
+    func testCommandDeleteDeletesTheSelectedEntryAndSelectsTheOneThatTookItsPlace() throws {
+        let (model, core, ids) = try makeModel()
+        model.query = "/clipboard"
+        model.select(at: 1)
+
+        XCTAssertTrue(model.deleteSelection())
+
+        XCTAssertEqual(model.results.map(\.name), ["call the plumber", "wifi password"])
+        XCTAssertEqual(model.selectedResult?.name, "wifi password")
+        XCTAssertNil(core.clipboardEntry(ids[1]))
+    }
+
+    func testCommandDeleteOnTheLastEntrySelectsTheNewLast() throws {
+        let (model, _, _) = try makeModel()
+        model.query = "/clipboard"
+        model.select(at: 2)
+
+        model.deleteSelection()
+
+        XCTAssertEqual(model.results.map(\.name), ["call the plumber", "invoice 2291"])
+        XCTAssertEqual(model.selectedIndex, 1)
+    }
+
+    func testPinningAndDeletingDoNothingWhenAnAppIsSelected() throws {
+        let (model, core, _) = try makeModel(apps: ["Safari"])
+        model.query = "saf"
+
+        XCTAssertFalse(model.togglePinOfSelection())
+        XCTAssertFalse(model.deleteSelection())
+
+        XCTAssertEqual(core.search("/clipboard", limit: 50).count, 3)
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+}

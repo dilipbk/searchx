@@ -130,4 +130,59 @@ final class SearchViewTests: XCTestCase {
         XCTAssertNil(SearchView.row(atY: 3 * SearchView.rowHeight, rowCount: 3))
         XCTAssertNil(SearchView.row(atY: 0, rowCount: 0))
     }
+
+    // The line under a clipboard entry.
+
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func clipboardEntry(app: String?, secondsBefore seconds: TimeInterval, pinned: Bool)
+        -> SearchResult
+    {
+        SearchResult(
+            name: "invoice 2291", locator: "", kind: .clipboard, tier: nil,
+            clipboard: ClipboardDetails(
+                entryID: 7, copiedAt: now.addingTimeInterval(-seconds), sourceApp: app,
+                content: .text, isPinned: pinned))
+    }
+
+    func testAClipboardEntrySaysWhichAppItWasCopiedFromAndHowLongAgo() {
+        let entry = clipboardEntry(app: "Mail", secondsBefore: 5 * 60, pinned: false)
+
+        XCTAssertEqual(SearchView.subtitle(for: entry, home: "/Users/ana", now: now), "Mail · 5 min ago")
+    }
+
+    func testAPinnedClipboardEntrySaysSoFirstAndAnUnknownAppIsLeftOut() {
+        let pinned = clipboardEntry(app: "Mail", secondsBefore: 2 * 3600, pinned: true)
+        let unknown = clipboardEntry(app: nil, secondsBefore: 30, pinned: false)
+
+        XCTAssertEqual(
+            SearchView.subtitle(for: pinned, home: "/Users/ana", now: now),
+            "Pinned · Mail · 2 hours ago")
+        XCTAssertEqual(SearchView.subtitle(for: unknown, home: "/Users/ana", now: now), "just now")
+    }
+
+    func testAClipboardNoticeShowsItsHint() {
+        let notice = SearchResult(
+            name: "Clipboard history is off", locator: "", kind: .clipboard, tier: nil,
+            note: "Turn it on from the Ferrolight menu in the menu bar")
+
+        XCTAssertEqual(
+            SearchView.subtitle(for: notice, home: "/Users/ana"),
+            "Turn it on from the Ferrolight menu in the menu bar")
+        XCTAssertNil(SearchView.inlineAnswer(in: [notice], query: "/clipboard"))
+    }
+
+    func testTimeAgoIsWordedByMinutesHoursAndDays() {
+        let cases: [(TimeInterval, String)] = [
+            (-30, "just now"), (0, "just now"), (59, "just now"), (60, "1 min ago"),
+            (59 * 60 + 59, "59 min ago"), (3600, "1 hour ago"), (23 * 3600, "23 hours ago"),
+            (24 * 3600, "yesterday"), (47 * 3600, "yesterday"), (48 * 3600, "2 days ago"),
+            (30 * 86_400, "30 days ago"),
+        ]
+        for (seconds, worded) in cases {
+            XCTAssertEqual(
+                SearchView.timeAgo(now.addingTimeInterval(-seconds), now: now), worded,
+                "\(seconds) seconds")
+        }
+    }
 }

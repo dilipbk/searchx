@@ -14,6 +14,10 @@ public enum Kind: Sendable, Hashable {
     /// its `copied` text is what Return copies, and its locator is the Query it
     /// answers.
     case answer
+    /// A clipboard entry, listed by the clipboard Scope, or a notice about the
+    /// clipboard history. Its name is the entry's preview; an entry carries its
+    /// `clipboard` details, a notice none.
+    case clipboard
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -22,6 +26,7 @@ public enum Kind: Sendable, Hashable {
         case .file: return "File"
         case .folder: return "Folder"
         case .answer: return "Answer"
+        case .clipboard: return "Clipboard"
         }
     }
 
@@ -31,6 +36,7 @@ public enum Kind: Sendable, Hashable {
         case .file: return UInt32(FERROLIGHT_KIND_FILE)
         case .folder: return UInt32(FERROLIGHT_KIND_FOLDER)
         case .answer: return UInt32(FERROLIGHT_KIND_ANSWER)
+        case .clipboard: return UInt32(FERROLIGHT_KIND_CLIPBOARD)
         }
     }
 
@@ -40,8 +46,212 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_FILE): self = .file
         case UInt32(FERROLIGHT_KIND_FOLDER): self = .folder
         case UInt32(FERROLIGHT_KIND_ANSWER): self = .answer
+        case UInt32(FERROLIGHT_KIND_CLIPBOARD): self = .clipboard
         default: return nil
         }
+    }
+}
+
+/// What a clipboard entry holds.
+public enum ClipboardContentKind: Sendable, Hashable {
+    case text
+    /// Formatted text, kept with its plain form and its RTF or HTML.
+    case richText
+    case image
+    /// Files and folders, by their paths.
+    case files
+
+    var code: UInt32 {
+        switch self {
+        case .text: return UInt32(FERROLIGHT_CONTENT_TEXT)
+        case .richText: return UInt32(FERROLIGHT_CONTENT_RICH_TEXT)
+        case .image: return UInt32(FERROLIGHT_CONTENT_IMAGE)
+        case .files: return UInt32(FERROLIGHT_CONTENT_FILES)
+        }
+    }
+
+    init?(code: UInt32) {
+        switch code {
+        case UInt32(FERROLIGHT_CONTENT_TEXT): self = .text
+        case UInt32(FERROLIGHT_CONTENT_RICH_TEXT): self = .richText
+        case UInt32(FERROLIGHT_CONTENT_IMAGE): self = .image
+        case UInt32(FERROLIGHT_CONTENT_FILES): self = .files
+        default: return nil
+        }
+    }
+}
+
+/// How an image's bytes are encoded, with the pasteboard type they are read
+/// and written as.
+public enum ClipboardImageFormat: Sendable, Hashable, CaseIterable {
+    case png
+    case tiff
+    case jpeg
+    case gif
+    case heic
+    case bmp
+
+    /// The uniform type identifier of the format.
+    public var typeIdentifier: String {
+        switch self {
+        case .png: return "public.png"
+        case .tiff: return "public.tiff"
+        case .jpeg: return "public.jpeg"
+        case .gif: return "com.compuserve.gif"
+        case .heic: return "public.heic"
+        case .bmp: return "com.microsoft.bmp"
+        }
+    }
+
+    var code: UInt32 {
+        switch self {
+        case .png: return UInt32(FERROLIGHT_IMAGE_PNG)
+        case .tiff: return UInt32(FERROLIGHT_IMAGE_TIFF)
+        case .jpeg: return UInt32(FERROLIGHT_IMAGE_JPEG)
+        case .gif: return UInt32(FERROLIGHT_IMAGE_GIF)
+        case .heic: return UInt32(FERROLIGHT_IMAGE_HEIC)
+        case .bmp: return UInt32(FERROLIGHT_IMAGE_BMP)
+        }
+    }
+
+    init?(code: UInt32) {
+        guard let format = Self.allCases.first(where: { $0.code == code }) else { return nil }
+        self = format
+    }
+}
+
+/// What was copied.
+public enum ClipboardContent: Sendable, Hashable {
+    case text(String)
+    /// Formatted text: its plain form, which is listed and searched, and the
+    /// formatted forms it was copied with, nil when it had none.
+    case richText(plain: String, html: Data?, rtf: Data?)
+    /// An image: its encoded bytes, how they are encoded, and its size in
+    /// pixels, 0 by 0 when not known.
+    case image(Data, format: ClipboardImageFormat, width: Int, height: Int)
+    /// Files and folders, by their full paths.
+    case files([String])
+
+    public var kind: ClipboardContentKind {
+        switch self {
+        case .text: return .text
+        case .richText: return .richText
+        case .image: return .image
+        case .files: return .files
+        }
+    }
+}
+
+/// The app something was copied from, as far as it is known.
+public struct ClipboardSourceApp: Sendable, Hashable {
+    /// Its bundle identifier.
+    public var identifier: String?
+    /// Its name as the person sees it.
+    public var name: String?
+
+    public init(identifier: String? = nil, name: String? = nil) {
+        self.identifier = identifier
+        self.name = name
+    }
+}
+
+/// Something the app saw copied, to be recorded in the clipboard history.
+public struct Copied: Sendable, Hashable {
+    /// What was copied; nil when it is concealed or transient, whose content
+    /// is never read.
+    public var content: ClipboardContent?
+    public var sourceApp: ClipboardSourceApp
+    public var copiedAt: Date
+    /// Marked as concealed, as password managers mark passwords.
+    public var isConcealed: Bool
+    /// Marked as transient: to be pasted once and not remembered.
+    public var isTransient: Bool
+
+    public init(
+        content: ClipboardContent?, sourceApp: ClipboardSourceApp = ClipboardSourceApp(),
+        copiedAt: Date, isConcealed: Bool = false, isTransient: Bool = false
+    ) {
+        self.content = content
+        self.sourceApp = sourceApp
+        self.copiedAt = copiedAt
+        self.isConcealed = isConcealed
+        self.isTransient = isTransient
+    }
+}
+
+/// What recording something copied did.
+public enum ClipboardRecording: Sendable, Hashable {
+    /// It is the newest entry now, with this id.
+    case added(Int64)
+    /// The same content was kept already: that entry is the newest now.
+    case movedToTop(Int64)
+    case refusedConcealed
+    case refusedTransient
+    case refusedPaused
+    case refusedEmpty
+    case refusedTooLarge
+    /// Every one of the 5,000 entries kept is pinned.
+    case refusedFull
+    /// No clipboard history is open.
+    case off
+    case failed
+
+    init(code: UInt32, id: Int64) {
+        switch code {
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_ADDED): self = .added(id)
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_MOVED_TO_TOP): self = .movedToTop(id)
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_CONCEALED): self = .refusedConcealed
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_TRANSIENT): self = .refusedTransient
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_PAUSED): self = .refusedPaused
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_EMPTY): self = .refusedEmpty
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_TOO_LARGE): self = .refusedTooLarge
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_FULL): self = .refusedFull
+        case UInt32(FERROLIGHT_RECORD_CLIPBOARD_OFF): self = .off
+        default: self = .failed
+        }
+    }
+}
+
+/// What opening the clipboard history did.
+public enum ClipboardOpening: Sendable, Hashable {
+    case opened
+    /// The history in the folder was made with another key; nothing changed.
+    case wrongKey
+    /// The folder holds files that are not a history this version can read.
+    case damaged
+    /// The key or the folder could not be used.
+    case failed
+}
+
+/// One clipboard entry, whole, as it is pasted.
+public struct ClipboardEntry: Sendable, Hashable {
+    public let id: Int64
+    public let content: ClipboardContent
+    public let sourceApp: ClipboardSourceApp
+    /// When it was last copied.
+    public let copiedAt: Date
+}
+
+/// What a Result of Kind `clipboard` says about its entry, besides its preview.
+public struct ClipboardDetails: Sendable, Hashable {
+    /// The entry's id, which the clipboard calls take.
+    public let entryID: Int64
+    /// When it was last copied.
+    public let copiedAt: Date
+    /// The name of the app it was copied from, if known.
+    public let sourceApp: String?
+    public let content: ClipboardContentKind
+    public let isPinned: Bool
+
+    public init(
+        entryID: Int64, copiedAt: Date, sourceApp: String?, content: ClipboardContentKind,
+        isPinned: Bool
+    ) {
+        self.entryID = entryID
+        self.copiedAt = copiedAt
+        self.sourceApp = sourceApp
+        self.content = content
+        self.isPinned = isPinned
     }
 }
 
@@ -151,17 +361,33 @@ public struct SearchResult: Sendable, Hashable {
     /// its Query and an equals sign ("120 + 15% ="), the name being its answer;
     /// nil for everything else.
     public let lead: String?
+    /// A clipboard entry's id, time, source app, content and whether it is
+    /// pinned; nil for every other Result, and for a clipboard notice.
+    public let clipboard: ClipboardDetails?
 
-    /// Whether Return or a click does anything with this Result. An answer with
-    /// nothing to copy is a notice, such as "No calculations yet", which `=`
-    /// shows while the Calculation History is empty: it cannot be chosen.
+    /// Whether Return or a click does anything with this Result. A notice
+    /// cannot be chosen: an answer with nothing to copy, such as "No
+    /// calculations yet", which `=` shows while the Calculation History is
+    /// empty, or a clipboard Result without an entry, such as "Clipboard
+    /// history is off".
     public var isChoosable: Bool {
-        kind != .answer || !copied.isEmpty
+        switch kind {
+        case .answer: return !copied.isEmpty
+        case .clipboard: return clipboard != nil
+        case .app, .file, .folder: return true
+        }
+    }
+
+    /// Whether this is the same Item or entry as `other`, wherever and however
+    /// it is listed now.
+    func isSame(as other: SearchResult) -> Bool {
+        kind == other.kind && locator == other.locator
+            && clipboard?.entryID == other.clipboard?.entryID
     }
 
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
-        note: String? = nil, lead: String? = nil
+        note: String? = nil, lead: String? = nil, clipboard: ClipboardDetails? = nil
     ) {
         self.name = name
         self.locator = locator
@@ -170,6 +396,7 @@ public struct SearchResult: Sendable, Hashable {
         self.copied = copied
         self.note = note
         self.lead = lead
+        self.clipboard = clipboard
     }
 }
 
@@ -181,7 +408,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 5
+    public static let expectedABIVersion: UInt32 = 6
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -248,9 +475,9 @@ public final class Core: @unchecked Sendable {
             guard ferrolight_results_get(found, index, &result),
                 let kind = Kind(code: result.kind)
             else { continue }
-            // An answer has no Tier; an Item always has one.
+            // An answer and a clipboard entry have no Tier; an Item always has one.
             let tier = Tier(code: result.tier)
-            guard kind == .answer || tier != nil else { continue }
+            guard kind == .answer || kind == .clipboard || tier != nil else { continue }
             let note = Self.string(result.note, result.note_len)
             let lead = Self.string(result.lead, result.lead_len)
             results.append(
@@ -261,9 +488,29 @@ public final class Core: @unchecked Sendable {
                     tier: tier,
                     copied: Self.string(result.copied, result.copied_len),
                     note: note.isEmpty ? nil : note,
-                    lead: lead.isEmpty ? nil : lead))
+                    lead: lead.isEmpty ? nil : lead,
+                    clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil))
         }
         return results
+    }
+
+    /// What a clipboard Result says about its entry; nil for a notice.
+    private static func clipboardDetails(_ result: FerrolightResult) -> ClipboardDetails? {
+        guard result.entry_id != 0, let content = ClipboardContentKind(code: result.content_kind)
+        else { return nil }
+        let sourceApp = string(result.source_app, result.source_app_len)
+        return ClipboardDetails(
+            entryID: result.entry_id, copiedAt: date(milliseconds: result.copied_at_ms),
+            sourceApp: sourceApp.isEmpty ? nil : sourceApp, content: content,
+            isPinned: result.pinned)
+    }
+
+    private static func date(milliseconds: Int64) -> Date {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
+
+    private static func milliseconds(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
     /// Starts indexing the folder at `root`: from then on its files and folders
@@ -385,5 +632,210 @@ public final class Core: @unchecked Sendable {
 
     private static func string(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> String {
         String(decoding: UnsafeBufferPointer(start: pointer, count: length), as: UTF8.self)
+    }
+
+    private static func data(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> Data {
+        guard let pointer, length > 0 else { return Data() }
+        return Data(bytes: pointer, count: length)
+    }
+}
+
+// The clipboard history: kept by the core, encrypted, in a data directory.
+extension Core {
+    /// Opens the clipboard history kept in the folder at `directory` with the
+    /// 32-byte `key`, creating it there if there is none. Reads the history's
+    /// list, which for a full one takes well under a second.
+    public func openClipboard(directory: String, key: Data) -> ClipboardOpening {
+        var directory = directory
+        let code = directory.withUTF8 { folder in
+            key.withUnsafeBytes { keyBytes in
+                ferrolight_core_open_clipboard(
+                    handle, folder.baseAddress, folder.count,
+                    keyBytes.bindMemory(to: UInt8.self).baseAddress, keyBytes.count)
+            }
+        }
+        switch code {
+        case UInt32(FERROLIGHT_OPEN_CLIPBOARD_OPENED): return .opened
+        case UInt32(FERROLIGHT_OPEN_CLIPBOARD_WRONG_KEY): return .wrongKey
+        case UInt32(FERROLIGHT_OPEN_CLIPBOARD_DAMAGED): return .damaged
+        default: return .failed
+        }
+    }
+
+    /// Closes the clipboard history, as turning it off does; what it holds
+    /// stays on disk for when it is opened again.
+    public func closeClipboard() {
+        ferrolight_core_close_clipboard(handle)
+    }
+
+    /// Closes the clipboard history and deletes the one kept in `directory`,
+    /// so the next opening there starts an empty one. False if a file could
+    /// not be deleted.
+    @discardableResult
+    public func eraseClipboard(directory: String) -> Bool {
+        var directory = directory
+        return directory.withUTF8 { folder in
+            ferrolight_core_erase_clipboard(handle, folder.baseAddress, folder.count)
+        }
+    }
+
+    /// Records something copied in the open clipboard history. Writes the
+    /// database; call it off the main thread.
+    @discardableResult
+    public func recordClipboard(_ copied: Copied) -> ClipboardRecording {
+        // Every byte the copy holds, one part after another, so all of them
+        // stay alive through the single call.
+        var bytes: [UInt8] = []
+        func append<Bytes: Collection>(_ part: Bytes) -> Range<Int> where Bytes.Element == UInt8 {
+            let start = bytes.count
+            bytes.append(contentsOf: part)
+            return start..<bytes.count
+        }
+        var contentKind = UInt32(FERROLIGHT_CONTENT_NONE)
+        var text = 0..<0
+        var html = 0..<0
+        var rtf = 0..<0
+        var image = 0..<0
+        var imageFormat: UInt32 = 0
+        var imageWidth: UInt32 = 0
+        var imageHeight: UInt32 = 0
+        var paths: [Range<Int>] = []
+        if let content = copied.content {
+            contentKind = content.kind.code
+            switch content {
+            case .text(let plain):
+                text = append(plain.utf8)
+            case .richText(let plain, let htmlData, let rtfData):
+                text = append(plain.utf8)
+                html = append(htmlData ?? Data())
+                rtf = append(rtfData ?? Data())
+            case .image(let data, let format, let width, let height):
+                image = append(data)
+                imageFormat = format.code
+                imageWidth = UInt32(clamping: width)
+                imageHeight = UInt32(clamping: height)
+            case .files(let list):
+                paths = list.map { append($0.utf8) }
+            }
+        }
+        let appIdentifier = append((copied.sourceApp.identifier ?? "").utf8)
+        let appName = append((copied.sourceApp.name ?? "").utf8)
+        let copiedAt = Self.milliseconds(copied.copiedAt)
+
+        return bytes.withUnsafeBufferPointer { buffer in
+            let base = buffer.baseAddress
+            func start(_ range: Range<Int>) -> UnsafePointer<UInt8>? {
+                range.isEmpty ? nil : base.map { $0 + range.lowerBound }
+            }
+            let texts = paths.map { FerrolightText(text: start($0), len: $0.count) }
+            return texts.withUnsafeBufferPointer { list in
+                var record = FerrolightCopied()
+                record.content_kind = contentKind
+                record.text = start(text)
+                record.text_len = text.count
+                record.html = start(html)
+                record.html_len = html.count
+                record.rtf = start(rtf)
+                record.rtf_len = rtf.count
+                record.image = start(image)
+                record.image_len = image.count
+                record.image_format = imageFormat
+                record.image_width = imageWidth
+                record.image_height = imageHeight
+                record.paths = list.isEmpty ? nil : list.baseAddress
+                record.path_count = list.count
+                record.source_app_id = start(appIdentifier)
+                record.source_app_id_len = appIdentifier.count
+                record.source_app_name = start(appName)
+                record.source_app_name_len = appName.count
+                record.copied_at_ms = copiedAt
+                record.concealed = copied.isConcealed
+                record.transient = copied.isTransient
+                var id: Int64 = 0
+                let code = ferrolight_core_record_clipboard(handle, &record, &id)
+                return ClipboardRecording(code: code, id: id)
+            }
+        }
+    }
+
+    /// Clipboard entry `id`, whole, as it is pasted; nil if the open history no
+    /// longer holds it. Decrypts the entry, which for a large image takes a few
+    /// milliseconds.
+    public func clipboardEntry(_ id: Int64) -> ClipboardEntry? {
+        guard let entry = ferrolight_core_clipboard_entry(handle, id) else { return nil }
+        defer { ferrolight_clipboard_entry_free(entry) }
+        var read = FerrolightCopied()
+        guard ferrolight_clipboard_entry_read(entry, &read) else { return nil }
+        let content: ClipboardContent
+        switch ClipboardContentKind(code: read.content_kind) {
+        case .text?:
+            content = .text(Self.string(read.text, read.text_len))
+        case .richText?:
+            let html = Self.data(read.html, read.html_len)
+            let rtf = Self.data(read.rtf, read.rtf_len)
+            content = .richText(
+                plain: Self.string(read.text, read.text_len), html: html.isEmpty ? nil : html,
+                rtf: rtf.isEmpty ? nil : rtf)
+        case .image?:
+            guard let format = ClipboardImageFormat(code: read.image_format) else { return nil }
+            content = .image(
+                Self.data(read.image, read.image_len), format: format,
+                width: Int(read.image_width), height: Int(read.image_height))
+        case .files?:
+            let texts = UnsafeBufferPointer(start: read.paths, count: read.path_count)
+            content = .files(texts.map { Self.string($0.text, $0.len) })
+        case nil:
+            return nil
+        }
+        let identifier = Self.string(read.source_app_id, read.source_app_id_len)
+        let name = Self.string(read.source_app_name, read.source_app_name_len)
+        return ClipboardEntry(
+            id: id, content: content,
+            sourceApp: ClipboardSourceApp(
+                identifier: identifier.isEmpty ? nil : identifier, name: name.isEmpty ? nil : name),
+            copiedAt: Self.date(milliseconds: read.copied_at_ms))
+    }
+
+    /// Pins or unpins clipboard entry `id`. False if the open history does not
+    /// hold it.
+    @discardableResult
+    public func pinClipboardEntry(_ id: Int64, pinned: Bool) -> Bool {
+        ferrolight_core_pin_clipboard_entry(handle, id, pinned)
+    }
+
+    /// Deletes clipboard entry `id`. False if the open history did not hold it.
+    @discardableResult
+    public func deleteClipboardEntry(_ id: Int64) -> Bool {
+        ferrolight_core_delete_clipboard_entry(handle, id)
+    }
+
+    /// Deletes every clipboard entry that is not pinned.
+    @discardableResult
+    public func clearClipboard() -> Bool {
+        ferrolight_core_clear_clipboard(handle)
+    }
+
+    /// Deletes every clipboard entry, pinned or not.
+    @discardableResult
+    public func clearClipboardEverything() -> Bool {
+        ferrolight_core_clear_clipboard_everything(handle)
+    }
+
+    /// Pauses or resumes recording; the history remembers it.
+    @discardableResult
+    public func setClipboardPaused(_ paused: Bool) -> Bool {
+        ferrolight_core_set_clipboard_paused(handle, paused)
+    }
+
+    /// Whether recording is paused; false while no history is open.
+    public var clipboardIsPaused: Bool {
+        ferrolight_core_clipboard_paused(handle)
+    }
+
+    /// Keeps unpinned clipboard entries for `days` after they were last copied,
+    /// forgetting older ones at once. False for zero days.
+    @discardableResult
+    public func setClipboardRetention(days: Int) -> Bool {
+        ferrolight_core_set_clipboard_retention(handle, UInt32(clamping: days))
     }
 }

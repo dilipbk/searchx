@@ -143,6 +143,54 @@ extension SearchPanelTests {
     }
 }
 
+// Command-P and Command-Delete on a selected clipboard entry.
+extension SearchPanelTests {
+    func testCommandPAndCommandDeleteStandForPinningAndDeleting() throws {
+        let keys: [(String, NSEvent.ModifierFlags, SearchPanel.ClipboardKey?)] = [
+            ("p", [.command], .pin),
+            ("\u{7F}", [.command], .delete),
+            ("p", [], nil),
+            ("p", [.command, .shift], nil),
+            ("\u{7F}", [], nil),
+            ("\u{7F}", [.command, .option], nil),
+        ]
+        for (key, modifiers, expected) in keys {
+            let event = try keyDown(key, modifiers)
+            XCTAssertEqual(
+                SearchPanel.clipboardKey(for: event), expected,
+                "\(key.unicodeScalars.first!.value) with \(modifiers.rawValue)")
+        }
+    }
+
+    func testCommandPPinsAndCommandDeleteDeletesTheSelectedClipboardEntry() throws {
+        let folder = try TempFolder("panel-clip")
+        let core = try coreWithClipboardHistory(in: folder)
+        recordText("older", in: "Notes", secondsAgo: 20, core: core)
+        recordText("newer", in: "Notes", secondsAgo: 10, core: core)
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "/clipboard"
+        model.select(at: 1)
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: try keyDown("p", [.command])))
+        XCTAssertEqual(model.results.map(\.name), ["older", "newer"])
+        XCTAssertEqual(model.selectedResult?.clipboard?.isPinned, true)
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: try keyDown("\u{7F}", [.command])))
+        XCTAssertEqual(model.results.map(\.name), ["newer"])
+    }
+
+    func testCommandDeleteWithAnAppSelectedIsLeftToTheSearchField() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        let editor = try editQuery("saf", in: panel, model: model)
+
+        XCTAssertFalse(panel.performKeyEquivalent(with: try keyDown("\u{7F}", [.command])))
+
+        XCTAssertEqual(editor.string, "saf")
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+}
+
 // A click on the Instant Answer drawn in the search field. Only the panel's own
 // handling is exercised: the events never reach AppKit's mouse tracking, which
 // would wait for real events.

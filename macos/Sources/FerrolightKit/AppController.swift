@@ -374,7 +374,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// folder opens in Finder. A path that is no longer there is only logged. An
     /// answer is never opened: the search model copies it instead.
     nonisolated private static func open(_ result: SearchResult) {
-        guard result.kind != .answer else { return }
+        guard result.kind != .answer, result.kind != .clipboard else { return }
         let path = result.locator
         guard FileManager.default.fileExists(atPath: path) else {
             NSLog("Ferrolight could not open %@: it is no longer there", path)
@@ -391,7 +391,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
-        case .answer:
+        case .answer, .clipboard:
             break
         }
     }
