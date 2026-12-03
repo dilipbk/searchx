@@ -22,6 +22,67 @@ pub(crate) const ROOT: u8 = 1 << 3;
 /// An entry whose folded name is its name, byte for byte, so it is stored once.
 const FOLDED_IS_NAME: u8 = 1 << 4;
 
+/// The bits of an entry's flags that hold its class: in the file index, the
+/// type of file its name says it is, worked out from the name's extension
+/// whenever the name is written; among the apps, whether it is an app or a
+/// settings page, fixed when it is added.
+pub(crate) const CLASS: u8 = 0b111 << 5;
+/// A file or folder whose name says nothing of its type.
+pub(crate) const OTHER: u8 = 0;
+pub(crate) const VIDEO: u8 = 1 << 5;
+pub(crate) const IMAGE: u8 = 2 << 5;
+pub(crate) const AUDIO: u8 = 3 << 5;
+pub(crate) const DOCUMENT: u8 = 4 << 5;
+/// A settings page, among the apps.
+pub(crate) const SETTINGS_PAGE: u8 = 5 << 5;
+/// An app, among the apps.
+pub(crate) const APP: u8 = 6 << 5;
+
+/// The extensions, in lower case, that make a file a video, an image, a sound
+/// or a document. Ambiguous ones are left out: `.ts` is as often TypeScript as
+/// a video stream.
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "3gp", "avi", "flv", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "ogv", "vob",
+    "webm", "wmv",
+];
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "arw", "avif", "bmp", "cr2", "cr3", "dng", "gif", "heic", "heif", "ico", "jpeg", "jpg", "nef",
+    "png", "psd", "raw", "svg", "tif", "tiff", "webp",
+];
+const AUDIO_EXTENSIONS: &[&str] = &[
+    "aac", "aif", "aiff", "caf", "flac", "m4a", "mid", "midi", "mp3", "oga", "ogg", "opus", "wav",
+    "wma",
+];
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "csv", "doc", "docx", "epub", "key", "keynote", "markdown", "md", "numbers", "odp", "ods",
+    "odt", "pages", "pdf", "ppt", "pptx", "rtf", "tsv", "txt", "xls", "xlsx",
+];
+
+/// The class a folded name's extension gives a file: the part after its last
+/// dot, when that dot is not its first character.
+fn class_of(folded: &[u8]) -> u8 {
+    let Some(dot) = folded.iter().rposition(|&byte| byte == b'.') else {
+        return OTHER;
+    };
+    if dot == 0 {
+        return OTHER;
+    }
+    let Ok(extension) = std::str::from_utf8(&folded[dot + 1..]) else {
+        return OTHER;
+    };
+    for (extensions, class) in [
+        (VIDEO_EXTENSIONS, VIDEO),
+        (IMAGE_EXTENSIONS, IMAGE),
+        (AUDIO_EXTENSIONS, AUDIO),
+        (DOCUMENT_EXTENSIONS, DOCUMENT),
+    ] {
+        if extensions.contains(&extension) {
+            return class;
+        }
+    }
+    OTHER
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Names {
     /// Every name followed by its folded form, one entry after another.
@@ -116,6 +177,10 @@ impl Names {
         self.prefixes[index] = fold::prefix_key(folded_text);
         self.pairs[index] = fold::pair_mask(folded_text);
         self.folded_len[index] = fold::offset(folded_text.len());
+        // An app's or a settings page's class is fixed; a file's follows its name.
+        if self.flags[index] & CLASS < SETTINGS_PAGE {
+            self.flags[index] = (self.flags[index] & !CLASS) | class_of(folded_text);
+        }
         if folded_text == name.as_bytes() {
             self.text.truncate(at + name.len());
             self.flags[index] |= FOLDED_IS_NAME;

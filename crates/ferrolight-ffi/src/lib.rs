@@ -28,7 +28,7 @@ use ferrolight_answers::EXCHANGE_RATES_URL;
 use ferrolight_clipboard::{
     Content, ContentKind, Copied, Dimensions, Entry, ImageFormat, Recorded, Refusal, SourceApp,
 };
-use ferrolight_core::{Core, IndexState, Item, Kind, Picked, Tier};
+use ferrolight_core::{Core, IndexState, Item, Kind, Picked, SearchResult, Tier};
 use zeroize::Zeroize;
 
 use crate::answers::{AnswerRow, Answers};
@@ -37,7 +37,7 @@ use crate::scope::{Chosen, Scope};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 7;
+pub const ABI_VERSION: u32 = 8;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -50,6 +50,13 @@ const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
 const KIND_ANSWER: u32 = 3;
 /// The Kind code of a clipboard entry, or of a notice about the clipboard history.
 const KIND_CLIPBOARD: u32 = 4;
+/// The Kind code of a settings page.
+const KIND_SETTINGS: u32 = 5;
+/// The Kind code of a Suggestion: a past Query, or a Scope, to type.
+const KIND_SUGGESTION: u32 = 6;
+
+/// The most past Queries offered as Suggestions, after the top Result.
+const SUGGESTIONS: usize = 2;
 /// The Tier code of a Result that is matched by no name: an answer or a
 /// clipboard entry.
 const TIER_NONE: u32 = u32::MAX;
@@ -93,6 +100,9 @@ pub struct FerrolightCore {
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
 pub struct FerrolightResults {
     rows: Vec<Row>,
+    /// The text that would finish the Query as the top Result's name
+    /// (Completion); empty when there is none.
+    completion: String,
 }
 
 #[derive(Default)]
@@ -390,19 +400,23 @@ fn guard<T>(fallback: T, body: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
 }
 
+/// The Kind of the Items an interface gives the core: apps and settings pages.
 fn kind_from_code(code: u32) -> Option<Kind> {
     match code {
         0 => Some(Kind::App),
+        KIND_SETTINGS => Some(Kind::SettingsPage),
         _ => None,
     }
 }
 
-/// The Kind of an Item that can be chosen: an app, a file or a folder.
+/// The Kind of an Item that can be chosen: an app, a file, a folder or a
+/// settings page.
 fn chosen_kind_from_code(code: u32) -> Option<Kind> {
     match code {
         0 => Some(Kind::App),
         1 => Some(Kind::File),
         2 => Some(Kind::Folder),
+        KIND_SETTINGS => Some(Kind::SettingsPage),
         _ => None,
     }
 }
@@ -412,6 +426,7 @@ fn kind_code(kind: Kind) -> u32 {
         Kind::App => 0,
         Kind::File => 1,
         Kind::Folder => 2,
+        Kind::SettingsPage => KIND_SETTINGS,
     }
 }
 
@@ -781,27 +796,48 @@ pub unsafe extern "C" fn ferrolight_core_search(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &*core };
-        let rows = match scope::choose(&query) {
+        let (rows, completion) = match scope::choose(&query) {
             Chosen::One {
                 scope: Scope::Clipboard,
                 words,
-            } => core
-                .clipboard
-                .rows(words, limit)
-                .into_iter()
-                .map(Row::from)
-                .collect(),
-            // Piece 5 offers the Scopes that fit as Suggestions; until then a
-            // Query that fits several is an ordinary one.
-            Chosen::None | Chosen::Several(_) => ordinary_rows(core, &query, limit),
+            } => (
+                core.clipboard
+                    .rows(words, limit)
+                    .into_iter()
+                    .map(Row::from)
+                    .collect(),
+                String::new(),
+            ),
+            Chosen::One {
+                scope: Scope::Items(items),
+                words,
+            } => {
+                let found = core.core.search_in(words, Some(items), limit);
+                let completion = completion(words, &found);
+                let rows = found.into_iter().map(item_row).collect();
+                (with_suggestions(core, &query, rows, limit), completion)
+            }
+            // The Scopes that fit are offered to pick from, then the Query is
+            // searched as typed, so a path still finds what it names.
+            Chosen::Several(scopes) => {
+                let mut rows: Vec<Row> = scopes.into_iter().take(limit).map(scope_row).collect();
+                let (ordinary, _) = ordinary_rows(core, &query, limit - rows.len());
+                rows.extend(ordinary);
+                (rows, String::new())
+            }
+            Chosen::None => {
+                let (rows, completion) = ordinary_rows(core, &query, limit);
+                (with_suggestions(core, &query, rows, limit), completion)
+            }
         };
-        Box::into_raw(Box::new(FerrolightResults { rows }))
+        Box::into_raw(Box::new(FerrolightResults { rows, completion }))
     })
 }
 
 /// The Results of a Query narrowed to no Scope: its Instant Answer or the
-/// calculations it recalls, then the apps, files and folders it finds.
-fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> Vec<Row> {
+/// calculations it recalls, then the apps, files, folders and settings pages
+/// it finds; and the Completion of the Query, if the first of them is an Item.
+fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> (Vec<Row>, String) {
     let mut rows: Vec<Row> = core
         .answers
         .rows(query)
@@ -815,15 +851,87 @@ fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> Vec<Row> {
     } else {
         core.core.search(query, limit - rows.len())
     };
-    rows.extend(items.into_iter().map(|result| Row {
+    let completion = if rows.is_empty() {
+        completion(query, &items)
+    } else {
+        String::new()
+    };
+    rows.extend(items.into_iter().map(item_row));
+    (rows, completion)
+}
+
+/// The text that would finish `typed` as the name of the first of `found`,
+/// when that was chosen before and its name starts with what was typed; empty
+/// otherwise.
+fn completion(typed: &str, found: &[SearchResult]) -> String {
+    found
+        .first()
+        .filter(|first| first.why.opened_before && first.tier.is_some())
+        .and_then(|first| ferrolight_core::completion(typed, &first.name))
+        .unwrap_or_default()
+}
+
+/// `rows` with up to [`SUGGESTIONS`] past Queries that start with `query`
+/// after the first of them, all within `limit`.
+fn with_suggestions(
+    core: &FerrolightCore,
+    query: &str,
+    mut rows: Vec<Row>,
+    limit: usize,
+) -> Vec<Row> {
+    let room = if rows.is_empty() {
+        limit
+    } else {
+        limit.saturating_sub(1)
+    };
+    let suggestions = core.core.suggestions(query, room.min(SUGGESTIONS));
+    if suggestions.is_empty() {
+        return rows;
+    }
+    rows.truncate(limit - suggestions.len());
+    let at = rows.len().min(1);
+    rows.splice(at..at, suggestions.into_iter().map(suggestion_row));
+    rows
+}
+
+fn item_row(result: SearchResult) -> Row {
+    Row {
         kind: kind_code(result.kind),
         tier: result.tier.map_or(TIER_NONE, tier_code),
-        forgettable: result.why.picked == Some(Picked::ThisQuery) || result.tier.is_none(),
+        // Picked for this very Query, or listed with nothing typed because it
+        // was opened before.
+        forgettable: result.why.picked == Some(Picked::ThisQuery)
+            || (result.tier.is_none() && result.why.opened_before),
         name: result.name,
         locator: result.locator,
         ..Row::default()
-    }));
-    rows
+    }
+}
+
+/// A past Query offered to run again; forgettable, from the Query History.
+fn suggestion_row(query: String) -> Row {
+    Row {
+        name: query.clone(),
+        locator: query,
+        kind: KIND_SUGGESTION,
+        tier: TIER_NONE,
+        forgettable: true,
+        ..Row::default()
+    }
+}
+
+/// A Scope offered to pick, as `/name`, typed with a space after it, and what
+/// it lists as its note.
+fn scope_row(scope: Scope) -> Row {
+    let named = scope::named(scope);
+    Row {
+        name: format!("/{}", named.name),
+        locator: format!("/{} ", named.name),
+        note: named.label.to_string(),
+        kind: KIND_SUGGESTION,
+        tier: TIER_NONE,
+        ..Row::default()
+    }
 }
 
 /// The number of Results; zero for null.
@@ -891,6 +999,32 @@ pub unsafe extern "C" fn ferrolight_results_get(
         // writing one Result.
         unsafe { out.write(result) };
         true
+    })
+}
+
+/// Returns the Completion of the Query the Results were found for: the text
+/// that would finish it as the top Result's name, valid until the Results are
+/// freed; writes its length to `len` unless it is null. Null, with a length of
+/// 0, when there is none or `results` is null.
+///
+/// # Safety
+///
+/// `results` is null or came from [`ferrolight_core_search`] and has not been
+/// freed. `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_results_completion(
+    results: *const FerrolightResults,
+    len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, `results` is null or live.
+        let completion = unsafe { results.as_ref() }.map_or("", |results| &results.completion);
+        if !len.is_null() {
+            // SAFETY: `len` is not null and, by this function's contract, valid
+            // for writing one length.
+            unsafe { len.write(completion.len()) };
+        }
+        start_or_null(completion.as_bytes())
     })
 }
 
@@ -1066,7 +1200,12 @@ pub unsafe extern "C" fn ferrolight_core_record_calculation(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; its answers synchronise every other call.
         let core = unsafe { &*core };
-        core.answers.record(&query, &answer)
+        let recorded = core.answers.record(&query, &answer);
+        if recorded {
+            // Kept like any Query a Result was chosen for, to suggest it again.
+            let _ = core.core.record_query(&query, SystemTime::now());
+        }
+        recorded
     })
 }
 
@@ -1153,9 +1292,6 @@ pub unsafe extern "C" fn ferrolight_core_forget(
         if core.is_null() {
             return false;
         }
-        let Some(kind) = chosen_kind_from_code(kind) else {
-            return false;
-        };
         // SAFETY: by this function's contract, `query` is null or valid for
         // reads of `query_len` bytes.
         let query = unsafe { text(query, query_len) };
@@ -1164,12 +1300,76 @@ pub unsafe extern "C" fn ferrolight_core_forget(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &*core };
-        let forgotten = if query.trim().is_empty() {
+        if kind == KIND_SUGGESTION {
+            return matches!(core.core.forget_query(&locator), Ok(true));
+        }
+        let Some(kind) = chosen_kind_from_code(kind) else {
+            return false;
+        };
+        // Nothing typed, or a Scope with nothing after it: the Item is listed
+        // because it was opened before.
+        let nothing_typed = match scope::choose(&query) {
+            Chosen::One { words, .. } => words.trim().is_empty(),
+            _ => query.trim().is_empty(),
+        };
+        let forgotten = if nothing_typed {
             core.core.forget_item(kind, &locator)
         } else {
             core.core.forget_pick(&query, kind, &locator)
         };
         matches!(forgotten, Ok(true))
+    })
+}
+
+/// Forgets every Query in the Query History. True once forgotten and saved.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clear_query_history(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &*core };
+        core.core.clear_query_history().is_ok()
+    })
+}
+
+/// Pauses recording Queries, or takes it up again. True once saved.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_query_history_paused(
+    core: *mut FerrolightCore,
+    paused: bool,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &*core };
+        core.core.set_query_history_paused(paused).is_ok()
+    })
+}
+
+/// Whether recording Queries is paused; false for null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_query_history_paused(core: *const FerrolightCore) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { core.as_ref() }.is_some_and(|core| core.core.query_history_paused())
     })
 }
 

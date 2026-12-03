@@ -732,7 +732,15 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// answer or a clipboard entry is never opened: the search model copies or
     /// pastes it instead.
     nonisolated private static func open(_ result: SearchResult) {
-        guard result.kind != .answer, result.kind != .clipboard else { return }
+        guard result.kind.isItem else { return }
+        if result.kind == .settingsPage {
+            guard let url = URL(string: result.locator) else {
+                NSLog("Ferrolight could not open the settings page %@", result.locator)
+                return
+            }
+            NSWorkspace.shared.open(url)
+            return
+        }
         let path = result.locator
         guard FileManager.default.fileExists(atPath: path) else {
             NSLog("Ferrolight could not open %@: it is no longer there", path)
@@ -749,7 +757,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
-        case .answer, .clipboard:
+        case .answer, .clipboard, .settingsPage, .suggestion:
             break
         }
     }

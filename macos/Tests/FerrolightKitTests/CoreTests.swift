@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 7)
+        XCTAssertEqual(Core.abiVersion, 8)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -565,5 +565,85 @@ extension CoreTests {
 
         XCTAssertEqual(after.search("tex", limit: 50).first?.name, "Tex Studio")
         XCTAssertTrue(FileManager.default.fileExists(atPath: data.at("learned.txt")))
+    }
+}
+
+// Scopes, settings pages, Suggestions and Completion.
+extension CoreTests {
+    private func coreWithSettingsPages() throws -> Core {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app,
+            items: ["Safari", "Safari Technology Preview", "Notes"].map {
+                Item(name: $0, locator: "/Applications/\($0).app")
+            })
+        core.replaceItems(
+            kind: .settingsPage,
+            items: ["Displays", "Wi-Fi"].map {
+                Item(name: $0, locator: "x-apple.systempreferences:\($0)")
+            })
+        return core
+    }
+
+    func testSettingsPagesAreGivenToTheCoreAndComeBackWithTheirOwnKind() throws {
+        let core = try coreWithSettingsPages()
+
+        let first = try XCTUnwrap(core.search("wi", limit: 50).first)
+        XCTAssertEqual(first.kind, .settingsPage)
+        XCTAssertEqual(first.name, "Wi-Fi")
+        XCTAssertEqual(first.locator, "x-apple.systempreferences:Wi-Fi")
+        XCTAssertEqual(core.search("/settings", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
+        XCTAssertEqual(Kind.settingsPage.label, "Settings")
+    }
+
+    func testScopesThatFitEquallyAreOfferedAsSuggestions() throws {
+        let core = try coreWithSettingsPages()
+
+        let offered = core.search("/f", limit: 50).prefix(2)
+
+        XCTAssertEqual(offered.map(\.kind), [.suggestion, .suggestion])
+        XCTAssertEqual(offered.map(\.name), ["/file", "/folder"])
+        XCTAssertEqual(offered.map(\.locator), ["/file ", "/folder "])
+        XCTAssertEqual(offered.map(\.note), ["Files", "Folders"])
+    }
+
+    func testPastQueriesAreSuggestedAfterTheFirstResultAndCanBeForgotten() throws {
+        let core = try coreWithSettingsPages()
+        let preview = try XCTUnwrap(core.search("safari tech", limit: 50).first)
+        XCTAssertTrue(core.recordPick(query: "safari tech", result: preview))
+
+        let found = core.search("sa", limit: 50)
+
+        XCTAssertEqual(found[0].kind, .app)
+        XCTAssertEqual(found[1].kind, .suggestion)
+        XCTAssertEqual(found[1].name, "safari tech")
+        XCTAssertTrue(found[1].isForgettable)
+        XCTAssertTrue(core.forget(query: "sa", result: found[1]))
+        XCTAssertFalse(core.search("sa", limit: 50).contains { $0.kind == .suggestion })
+    }
+
+    func testTheCompletionComesWithTheResults() throws {
+        let core = try coreWithSettingsPages()
+        XCTAssertEqual(core.lookUp("saf", limit: 50).completion, "")
+        let safari = try XCTUnwrap(core.search("safari", limit: 50).first)
+
+        XCTAssertTrue(core.recordPick(query: "", result: safari))
+
+        XCTAssertEqual(core.lookUp("saf", limit: 50).completion, "ari")
+        XCTAssertEqual(core.lookUp("saf ", limit: 50).completion, "")
+    }
+
+    func testTheQueryHistoryCanBePausedAndCleared() throws {
+        let core = try coreWithSettingsPages()
+        XCTAssertFalse(core.queryHistoryIsPaused)
+
+        core.queryHistoryIsPaused = true
+        XCTAssertTrue(core.queryHistoryIsPaused)
+        core.queryHistoryIsPaused = false
+        let notes = try XCTUnwrap(core.search("notes", limit: 50).first)
+        core.recordPick(query: "notes app", result: notes)
+        XCTAssertTrue(core.clearQueryHistory())
+
+        XCTAssertFalse(core.search("not", limit: 50).contains { $0.kind == .suggestion })
     }
 }

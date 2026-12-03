@@ -828,3 +828,35 @@ extension SearchModelTests {
         XCTAssertEqual(model.results, [])
     }
 }
+
+// Suggestions and settings pages.
+extension SearchModelTests {
+    func testChoosingASuggestionPutsItsTextInTheFieldAndKeepsThePanel() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "/f"
+        XCTAssertEqual(model.selectedResult?.kind, .suggestion)
+
+        model.openSelection()
+
+        XCTAssertEqual(model.query, "/file ")
+        XCTAssertEqual(opened, [])
+        XCTAssertEqual(dismissals, 0)
+    }
+
+    func testEnterOnASettingsPageOpensItAndRemembersTheChoice() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .settingsPage,
+            items: [Item(name: "Displays", locator: "x-apple.systempreferences:Displays")])
+        let model = SearchModel(
+            core: core, open: { [unowned self] in self.opened.append($0) },
+            copy: { [unowned self] in self.copied.append($0) })
+        model.query = "disp"
+
+        model.openSelection()
+        model.query = ""
+
+        XCTAssertEqual(opened.map(\.kind), [.settingsPage])
+        XCTAssertEqual(model.results.map(\.name), ["Displays"])
+    }
+}

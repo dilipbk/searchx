@@ -66,8 +66,8 @@ public struct SearchView: View {
     /// for an app.
     static func subtitle(for result: SearchResult, home: String, now: Date = Date()) -> String? {
         switch result.kind {
-        case .app: return nil
-        case .answer: return result.note
+        case .app, .settingsPage: return nil
+        case .answer, .suggestion: return result.note
         case .clipboard:
             guard let entry = result.clipboard else { return result.note }
             return clipboardSubtitle(entry, now: now)

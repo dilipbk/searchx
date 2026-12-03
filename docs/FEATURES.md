@@ -36,7 +36,7 @@ Each piece is usable when it lands.
 
 ### Finding apps
 - Every installed app is findable by name, by initials ("vsc" for Visual Studio Code) and by well-known alternate names.
-- System settings pages are findable, and listed on their own with the `/settings` **Scope**.
+- System settings pages are findable, and listed on their own with the `/settings` **Scope**. They rank, and are learned about, like apps.
 
 ### Finding files and folders
 - Ferrolight keeps its own index of file and folder names, so results do not depend on the operating system's search.
@@ -67,13 +67,16 @@ Each piece is usable when it lands.
 - What is learned is kept only on the device, in a plain-text file in Ferrolight's data folder, and survives a restart. It is bounded: at most 1,000 things and 1,000 **Picks**; past that the least used are forgotten first, and something unused for about 100 days fades out by itself.
 
 ### Help while typing
-- **Completion** of the **Query** from your own history.
-- **Suggestion** rows from **Query History**.
+- **Completion** of the **Query** from your own history: greyed text finishing the **Query** as the top **Result**'s name, when that **Result** was chosen before and its name starts with what was typed. None once a space ends what was typed, since the next word is still to come, and none when an **Instant Answer** is first.
+- **Suggestion** rows from **Query History**: up to two past **Queries** that start with what was typed, right after the top **Result**, the most used first, then the most recent. With nothing else found they are the only rows.
+- **Query History** records each **Query** a **Result** was chosen for: an app, file, folder or settings page opened, or an answer copied. Each is kept once however it was written, as last typed, and fades like **Frecency**; at most 500 are kept.
 
 ### Scopes
-- `/file`, `/folder`, `/app`, `/settings`.
-- File-type **Scopes**: `/video`, `/image`, `/audio`, `/doc`. *(image, audio, doc added)*
+- `/file` (also `/files`), `/folder` (`/folders`, `/dir`), `/app` (`/apps`), `/settings` (`/prefs`). `/file` never lists folders.
+- File-type **Scopes**: `/video` (`/videos`, `/movies`), `/image` (`/images`, `/photos`, `/pictures`), `/audio` (`/music`), `/doc` (`/docs`, `/documents`), told by the file's extension in any case. *(image, audio, doc added)*
 - `/clipboard` for clipboard history, also written `/clip` or `/cb`. *(added)*
+- No alias is a folder at the root of a Mac or Linux disk (`/users`, `/applications`, `/library`, `/home`), so typing such a path is never taken for a **Scope**.
+- Within a **Scope**, **Results** are ranked as without one, among the **Scope**'s **Items** alone; nothing learned brings an **Item** into a **Scope** it is not in. With nothing typed after it, a **Scope** lists its **Items**: the ones opened most first, then apps and settings pages alphabetically, files and folders the most recently changed first.
 - Nobody has to remember a **Scope**'s exact name. Each has a name and short aliases, and a **Scope** is chosen by its name, an alias, any beginning of either that only one **Scope** starts with (`/c` is the clipboard while no other **Scope** starts with "c"), or failing that letters that appear in order in only one name (`/clpbrd`). When several **Scopes** fit what was typed (`/f` for `/file` and `/folder`), they are offered as **Suggestions** to pick from instead of guessing.
 - A **Scope** shows as a visible chip that Backspace removes, and typing a real path such as `/usr/local` still works as a path. *(added)*
 

@@ -48,6 +48,9 @@ use std::time::SystemTime;
 use crate::files::{seconds, Epoch};
 use crate::names::{Names, DEAD, HIDDEN, ROOT};
 use crate::query::FoldedQuery;
+use crate::stored::{
+    escape, finite, half_lives, unescape, used, worth, write_beside, FORGOTTEN_BELOW,
+};
 use crate::top::Candidate;
 use crate::{tier_of, Index, Kind, Tier};
 
@@ -63,33 +66,9 @@ const LAST_LINE: &str = "end";
 const MAX_ITEMS: usize = 1000;
 /// The most Picks remembered; past it, the ones chosen longest ago are forgotten.
 const MAX_PICKS: usize = 1000;
-/// Frecency, and the weight of a Pick, halve every 30 days without use.
-const HALF_LIFE: f64 = 30.0 * 86_400.0;
-/// An Item whose Frecency has faded below this is forgotten, with its Picks:
-/// about 100 days after a single use.
-const FORGOTTEN_BELOW: f64 = 0.1;
 /// Affinity starts with apps this far ahead: files and folders come first once
 /// the weight of their Picks is more than this above the weight of the apps'.
 const APPS_HEAD_START: f64 = 2.0;
-
-/// `seconds` since 1970, in half-lives.
-fn half_lives(seconds: i64) -> f64 {
-    seconds as f64 / HALF_LIFE
-}
-
-/// A fading score stored as `level` (or none yet), after one more use at `now`,
-/// in half-lives since 1970.
-fn used(level: Option<f64>, now: f64) -> f64 {
-    match level {
-        None => now,
-        Some(level) => now + ((level - now).exp2() + 1.0).log2(),
-    }
-}
-
-/// What a fading score stored as `level` is worth at `now`.
-fn worth(level: f64, now: f64) -> f64 {
-    (level - now).exp2()
-}
 
 /// Where a remembered Item was last looked for, and what was found.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -303,10 +282,10 @@ impl Memory {
         let (mut apps, mut files) = (0.0, 0.0);
         for pick in &self.picks {
             let weight = worth(pick.level, now);
-            if self.items[pick.item].kind == Kind::App {
-                apps += weight;
-            } else {
+            if matches!(self.items[pick.item].kind, Kind::File | Kind::Folder) {
                 files += weight;
+            } else {
+                apps += weight;
             }
         }
         files > apps + APPS_HEAD_START
@@ -389,7 +368,8 @@ impl Memory {
         let mut apps: Option<HashMap<&str, u32>> = None;
         for item in &mut self.items {
             item.found = match item.kind {
-                Kind::App => match item.found {
+                // Settings pages are kept among the apps.
+                Kind::App | Kind::SettingsPage => match item.found {
                     Found::App { epoch, .. } if epoch == index.apps_epoch => item.found,
                     Found::MissingApp { changes } if changes == index.apps_changes => item.found,
                     _ => {
@@ -402,11 +382,13 @@ impl Memory {
                                 .collect()
                         });
                         match apps.get(item.locator.as_str()) {
-                            Some(&entry) => Found::App {
-                                epoch: index.apps_epoch,
-                                entry,
-                            },
-                            None => Found::MissingApp {
+                            Some(&entry) if index.app_kind(entry as usize) == item.kind => {
+                                Found::App {
+                                    epoch: index.apps_epoch,
+                                    entry,
+                                }
+                            }
+                            _ => Found::MissingApp {
                                 changes: index.apps_changes,
                             },
                         }
@@ -518,10 +500,7 @@ impl Memory {
         }
         text.push_str(LAST_LINE);
         text.push('\n');
-        fs::create_dir_all(directory)?;
-        let temporary = directory.join(TEMPORARY_NAME);
-        fs::write(&temporary, text)?;
-        fs::rename(&temporary, directory.join(FILE_NAME))
+        write_beside(directory, FILE_NAME, TEMPORARY_NAME, &text)
     }
 }
 
@@ -551,6 +530,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::App => "app",
         Kind::File => "file",
         Kind::Folder => "folder",
+        Kind::SettingsPage => "settings",
     }
 }
 
@@ -559,6 +539,7 @@ fn kind_named(name: &str) -> Option<Kind> {
         "app" => Some(Kind::App),
         "file" => Some(Kind::File),
         "folder" => Some(Kind::Folder),
+        "settings" => Some(Kind::SettingsPage),
         _ => None,
     }
 }
@@ -602,42 +583,4 @@ fn load(path: &Path) -> Option<(Vec<Remembered>, Vec<Pick>)> {
         }
     }
     ended.then_some((items, picks))
-}
-
-fn finite(text: &str) -> Option<f64> {
-    text.parse::<f64>().ok().filter(|value| value.is_finite())
-}
-
-/// Appends `text` to `out`, writing a backslash, tab, line feed or carriage
-/// return as an escape.
-fn escape(text: &str, out: &mut String) {
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            c => out.push(c),
-        }
-    }
-}
-
-/// The text `escape` wrote as `escaped`; `None` for an escape it never writes.
-fn unescape(escaped: &str) -> Option<String> {
-    let mut text = String::with_capacity(escaped.len());
-    let mut chars = escaped.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            text.push(c);
-            continue;
-        }
-        text.push(match chars.next()? {
-            '\\' => '\\',
-            't' => '\t',
-            'n' => '\n',
-            'r' => '\r',
-            _ => return None,
-        });
-    }
-    Some(text)
 }
