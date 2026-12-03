@@ -381,6 +381,18 @@ extension SearchModelTests {
         XCTAssertEqual(model.results.map(\.lead), ["120 + 15% =", "15% of 80 ="])
     }
 
+    func testDownFromAnInstantAnswerSelectsTheNextResultAndUpReturnsToTheAnswer() throws {
+        let (_, model) = try makeCoreAndModel(apps: ["Budget 120 + 15%"])
+        model.query = "120 + 15%"
+
+        model.selectNext()
+        XCTAssertEqual(model.selectedResult?.name, "Budget 120 + 15%")
+        model.selectPrevious()
+
+        XCTAssertEqual(model.selectedIndex, 0)
+        XCTAssertEqual(model.selectedResult?.kind, .answer)
+    }
+
     func testACurrencyConversionIsAnsweredWithTheRatesHandedToTheCore() throws {
         let data = try TempFolder("model-rates")
         let (core, model) = try makeCoreAndModel(apps: [])
@@ -392,5 +404,95 @@ extension SearchModelTests {
         XCTAssertEqual(model.selectedResult?.name, "14,849.79 NPR")
         XCTAssertEqual(
             model.selectedResult?.note, "Exchange rates from 3 Dec 2026 · Frankfurter")
+    }
+}
+
+// The mouse: the pointer selects a Result by its position, and a click opens or
+// copies it as Enter does.
+extension SearchModelTests {
+    func testSelectingAResultByItsPositionSelectsIt() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper", "Notes Three"])
+        model.query = "notes"
+
+        model.select(at: 2)
+
+        XCTAssertEqual(model.selectedIndex, 2)
+        XCTAssertEqual(model.selectedResult, model.results[2])
+    }
+
+    func testSelectingAPositionPastTheLastSelectsTheLastAndBeforeTheFirstTheFirst() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper", "Notes Three"])
+        model.query = "notes"
+
+        model.select(at: 7)
+        XCTAssertEqual(model.selectedIndex, 2)
+        model.select(at: -1)
+
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testSelectingAPositionDoesNothingWithoutResults() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "zqx"
+
+        model.select(at: 0)
+
+        XCTAssertNil(model.selectedIndex)
+    }
+
+    func testActivatingAResultSelectsAndOpensItThenAsksToBeDismissed() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+
+        model.activate(at: 1)
+
+        XCTAssertEqual(model.selectedIndex, 1)
+        XCTAssertEqual(opened, [model.results[1]])
+        XCTAssertEqual(copied, [])
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testActivatingAnInstantAnswerCopiesItAndAsksToBeDismissedWithoutOpening() throws {
+        let (_, model) = try makeCoreAndModel(apps: ["Budget 120 + 15%"])
+        model.query = "120 + 15%"
+        model.selectNext()
+
+        model.activate(at: 0)
+
+        XCTAssertEqual(copied, ["138"])
+        XCTAssertEqual(opened, [])
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testActivatingARecalledCalculationCopiesItsAnswerAgainAndMovesItToTheTop() throws {
+        let data = try TempFolder("model-recall-click")
+        let (core, model) = try makeCoreAndModel(apps: [])
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        for query in ["120 + 15%", "15% of 80"] {
+            model.query = query
+            model.openSelection()
+        }
+        copied = []
+        model.query = "="
+
+        model.activate(at: 1)
+
+        XCTAssertEqual(copied, ["138"])
+        model.query = "="
+        XCTAssertEqual(model.results.map(\.lead), ["120 + 15% =", "15% of 80 ="])
+    }
+
+    func testActivatingAPositionOutsideTheResultsDoesNothing() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        model.selectNext()
+
+        model.activate(at: 2)
+        model.activate(at: -1)
+
+        XCTAssertEqual(model.selectedIndex, 1)
+        XCTAssertEqual(opened, [])
+        XCTAssertEqual(copied, [])
+        XCTAssertEqual(dismissals, 0)
     }
 }

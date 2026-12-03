@@ -68,6 +68,17 @@ public final class SearchModel: ObservableObject {
         selectedIndex = max(index - 1, 0)
     }
 
+    /// The pointer moved onto the Result at `index`: selects it. A position
+    /// before the first or past the last selects the first or the last. Does
+    /// nothing without Results.
+    public func select(at index: Int) {
+        guard !results.isEmpty else { return }
+        let clamped = min(max(index, 0), results.count - 1)
+        if selectedIndex != clamped {
+            selectedIndex = clamped
+        }
+    }
+
     /// Enter: opens the selected app, file or folder, or copies the selected
     /// answer's text and has the core record the calculation, so `=` recalls it;
     /// then asks to be dismissed. Does nothing when nothing is selected.
@@ -80,6 +91,15 @@ public final class SearchModel: ObservableObject {
             open(result)
         }
         onDismiss()
+    }
+
+    /// A click on the Result at `index`: selects it, then opens or copies it as
+    /// Enter does and asks to be dismissed. Does nothing for a position outside
+    /// the Results.
+    public func activate(at index: Int) {
+        guard results.indices.contains(index) else { return }
+        selectedIndex = index
+        openSelection()
     }
 
     /// Esc: asks to be dismissed without opening anything.
