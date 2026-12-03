@@ -50,23 +50,31 @@ and hides the panel. Type `=` alone to see the calculations whose answers you
 copied, newest first (at most 100); Return copies one again. "Clear calculation
 history" in the menu-bar menu forgets them.
 
-Currency conversion uses the European Central Bank's reference rates, which the
-app downloads from Frankfurter (`api.frankfurter.dev`) at launch when the ones it
-has are more than a day old, checking again about once an hour. This is the only
-network request Ferrolight makes; it sends nothing about you (no cookies, no
-identifiers, a generic User-Agent). Turn off "Download exchange rates" in the
-menu to stop it; currencies are then converted only with rates already saved.
-The rates and the calculations are kept in the same folder as the index.
+Currency conversion uses every currency's rate against the euro from central
+banks and other official sources, blended by Frankfurter (frankfurter.dev),
+which the app downloads from `api.frankfurter.dev` at launch when the ones it
+has are more than a day old, checking again about once an hour. Each currency
+keeps its own date; the note under an answer names the older of the two rates
+it used and credits Frankfurter ("Exchange rates from 3 Dec 2026 · Frankfurter"),
+and names a rate more than a week older than the newest ("Rate for NPR from 25
+Nov 2026, older than the others · Frankfurter"). Crypto assets and precious
+metals are not converted. This is the only network request Ferrolight makes; it
+sends nothing about you (no cookies, no identifiers, a generic User-Agent), and
+Frankfurter says it logs no personal data or IP addresses. Turn off "Download
+exchange rates" in the menu to stop it; currencies are then converted only with
+rates already saved. The rates and the calculations are kept in the same folder
+as the index.
 
 `swift run Ferrolight --self-check` builds everything without showing it, lists
 this Mac's apps, checks that "saf" finds Safari first and "term" finds Terminal
 first, checks that "120 + 15%" has the answer 138 first, hands a saved response
 of exchange rates to the core through the same calls the app downloads with (no
-network) and checks "100 usd to eur", records a calculation, recalls it with
-"=" and clears it (all in a temporary folder, never the app's own), indexes a
-small temporary folder tree (never the home folder) and checks what is found in
-it, saves that index, and reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to print the milliseconds from each
-hotkey press to the panel being ordered front.
+network) and checks "100 usd to eur" and "100 usd to npr" (and that gold is not
+converted), records a calculation, recalls it with "=" and clears it (all in a
+temporary folder, never the app's own), indexes a small temporary folder tree
+(never the home folder) and checks what is found in it, saves that index, and
+reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to
+print the milliseconds from each hotkey press to the panel being ordered front.
 
 ## Check on a real Mac
 
@@ -99,10 +107,11 @@ Instant Answers:
   TextEdit to check) and hides the panel; nothing is pasted by itself. Return on
   any other row still opens it.
 - "3pm PST in Kathmandu" shows the time there with the time zone under it.
-- A currency conversion ("100 usd to eur") shows the date of the exchange rates
-  under the answer. On the first launch with a network, it is answered within a
-  few seconds; `~/Library/Application Support/io.github.dilipbk.ferrolight/`
-  then holds `exchange-rates.txt`.
+- A currency conversion ("100 usd to eur", "100 usd to npr") shows the date of
+  the exchange rates and "· Frankfurter" under the answer. On the first launch
+  with a network, it is answered within a few seconds;
+  `~/Library/Application Support/io.github.dilipbk.ferrolight/` then holds
+  `exchange-rates.txt`. "1 btc to usd" and "1 xau to usd" have no answer.
 - The menu-bar menu shows "Download exchange rates" with a checkmark. With a
   network monitor such as Little Snitch, if you have one: Ferrolight connects to
   `api.frankfurter.dev` at launch only when the saved rates are more than a day
@@ -111,10 +120,10 @@ Instant Answers:
   currency Queries are still answered from rates already saved, and not at all
   once `exchange-rates.txt` is deleted. Checking it again downloads at once if
   the rates are due.
-- After copying a few answers, typing `=` lists them newest first, as
-  "Query = answer"; Return on one copies its answer again and moves it to the
-  top. "Clear calculation history" in the menu empties the list, also after a
-  relaunch.
+- After copying a few answers, typing `=` lists them newest first, each as
+  "Query =" in grey and its answer in bold, at the size of any other row;
+  Return on one copies its answer again and moves it to the top. "Clear
+  calculation history" in the menu empties the list, also after a relaunch.
 
 Files and folders (start with no saved index: quit Ferrolight and delete
 `~/Library/Application Support/io.github.dilipbk.ferrolight/` first). macOS keys

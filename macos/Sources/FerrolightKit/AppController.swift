@@ -316,7 +316,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         rates.target = self
         rates.state = Self.downloadsExchangeRates ? .on : .off
         rates.toolTip =
-            "Once a day, download the European Central Bank's exchange rates from Frankfurter to convert currencies. Nothing about you is sent."
+            "Once a day, download central banks' exchange rates, blended by Frankfurter (frankfurter.dev), to convert currencies. Nothing about you is sent."
         menu.addItem(rates)
         exchangeRatesMenuItem = rates
         let clear = NSMenuItem(
