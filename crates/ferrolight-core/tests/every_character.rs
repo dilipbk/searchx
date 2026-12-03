@@ -21,7 +21,7 @@ fn app(name: String) -> Item {
 #[test]
 #[ignore = "slow in a debug build; run in release mode by CI"]
 fn no_character_in_a_name_or_a_query_makes_search_panic() {
-    let mut names = Core::new();
+    let names = Core::new();
     for c in every_character() {
         names.add(app(c.to_string()));
         names.add(app(format!("a{c}b {c}c")));
@@ -30,7 +30,7 @@ fn no_character_in_a_name_or_a_query_makes_search_panic() {
         names.search(query, 50);
     }
 
-    let mut small = Core::new();
+    let small = Core::new();
     for name in [
         "Safari",
         "Visual Studio Code",

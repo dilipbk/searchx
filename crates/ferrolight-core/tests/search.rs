@@ -3,7 +3,7 @@
 use ferrolight_core::{Core, Item, Kind, Tier};
 
 fn core_with_apps(names: &[&str]) -> Core {
-    let mut core = Core::new();
+    let core = Core::new();
     for name in names {
         core.add(Item {
             kind: Kind::App,
@@ -18,7 +18,7 @@ fn core_with_apps(names: &[&str]) -> Core {
 fn ranked(core: &Core, query: &str) -> Vec<(String, Tier)> {
     core.search(query, 50)
         .into_iter()
-        .map(|result| (result.item.name.clone(), result.tier))
+        .map(|result| (result.name, result.tier))
         .collect()
 }
 
@@ -184,7 +184,7 @@ fn a_limit_larger_than_the_better_matches_is_not_filled_up_with_loose_ones() {
     let names = |limit: usize| -> Vec<(String, Tier)> {
         core.search("saf", limit)
             .into_iter()
-            .map(|result| (result.item.name.clone(), result.tier))
+            .map(|result| (result.name, result.tier))
             .collect()
     };
 
@@ -205,7 +205,7 @@ fn the_limit_keeps_the_best_loose_matches_when_nothing_better_matched() {
     let best_one: Vec<(String, Tier)> = core
         .search("qrtrly", 1)
         .into_iter()
-        .map(|result| (result.item.name.clone(), result.tier))
+        .map(|result| (result.name, result.tier))
         .collect();
 
     assert_eq!(best_one, [hit("Quarterly Taxes", Tier::Loose)]);
@@ -214,7 +214,7 @@ fn the_limit_keeps_the_best_loose_matches_when_nothing_better_matched() {
 /// 200,000 Items, enough to be scanned in parallel parts: every one a Loose match
 /// for "saf" except the Item at `better_at`, if any, which is "Safari".
 fn many_loose_matches_and(better_at: Option<usize>) -> Core {
-    let mut core = Core::new();
+    let core = Core::new();
     for position in 0..200_000 {
         let name = if Some(position) == better_at {
             "Safari"
@@ -477,7 +477,7 @@ fn the_limit_keeps_the_best_results_in_ranked_order() {
     let best_two: Vec<(String, Tier)> = core
         .search("code", 2)
         .into_iter()
-        .map(|result| (result.item.name.clone(), result.tier))
+        .map(|result| (result.name, result.tier))
         .collect();
 
     assert_eq!(
@@ -494,7 +494,7 @@ fn the_limit_keeps_the_best_results_within_a_tier_too() {
     let best_two: Vec<(String, Tier)> = core
         .search("no", 2)
         .into_iter()
-        .map(|result| (result.item.name.clone(), result.tier))
+        .map(|result| (result.name, result.tier))
         .collect();
 
     assert_eq!(
@@ -511,7 +511,7 @@ fn a_core_with_many_items_ranks_the_same_way_as_a_small_one() {
     // 200,000 Items. Every 25th is "My Notes 7999" counting down to "My Notes 0000",
     // so the best of them come last; another WordPrefix match sits in the middle
     // and the ExactName match is the very last Item. Everything else does not match.
-    let mut core = Core::new();
+    let core = Core::new();
     for position in 0..200_000 {
         let name = match position {
             100_001 => "Meeting Notes".to_string(),
@@ -554,7 +554,7 @@ fn a_limit_larger_than_the_number_of_items_returns_every_match_in_ranked_order()
     let every: Vec<(String, Tier)> = core
         .search("saf", usize::MAX)
         .into_iter()
-        .map(|result| (result.item.name.clone(), result.tier))
+        .map(|result| (result.name, result.tier))
         .collect();
 
     assert_eq!(
@@ -568,7 +568,7 @@ fn a_limit_larger_than_the_number_of_items_returns_every_match_in_ranked_order()
 
 #[test]
 fn a_result_carries_the_locator_of_its_item() {
-    let mut core = Core::new();
+    let core = Core::new();
     core.add(Item {
         kind: Kind::App,
         name: "Safari".to_string(),
@@ -578,12 +578,12 @@ fn a_result_carries_the_locator_of_its_item() {
     let results = core.search("saf", 50);
 
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].item.locator, "/Applications/Safari.app");
+    assert_eq!(results[0].locator, "/Applications/Safari.app");
 }
 
 #[test]
 fn a_query_matches_only_the_name_never_the_locator() {
-    let mut core = Core::new();
+    let core = Core::new();
     core.add(Item {
         kind: Kind::App,
         name: "Terminal".to_string(),
@@ -604,7 +604,7 @@ fn app(name: &str, locator: &str) -> Item {
 
 #[test]
 fn replacing_the_items_of_a_kind_forgets_the_old_ones_and_finds_the_new_ones() {
-    let mut core = Core::new();
+    let core = Core::new();
     core.replace(
         Kind::App,
         [
@@ -624,14 +624,14 @@ fn replacing_the_items_of_a_kind_forgets_the_old_ones_and_finds_the_new_ones() {
     assert_eq!(ranked(&core, "safari"), []);
     let notes = core.search("no", 50);
     assert_eq!(notes.len(), 1);
-    assert_eq!(notes[0].item.name, "Notes");
-    assert_eq!(notes[0].item.locator, "/Applications/Notes.app");
+    assert_eq!(notes[0].name, "Notes");
+    assert_eq!(notes[0].locator, "/Applications/Notes.app");
     assert_eq!(ranked(&core, "num"), [hit("Numbers", Tier::NamePrefix)]);
 }
 
 #[test]
 fn replacing_the_items_of_a_kind_with_none_leaves_nothing_to_find() {
-    let mut core = core_with_apps(&["Safari", "Notes"]);
+    let core = core_with_apps(&["Safari", "Notes"]);
 
     core.replace(Kind::App, []);
 
@@ -641,7 +641,7 @@ fn replacing_the_items_of_a_kind_with_none_leaves_nothing_to_find() {
 
 #[test]
 fn items_added_after_a_replace_are_found_beside_the_replacements() {
-    let mut core = Core::new();
+    let core = Core::new();
     core.replace(Kind::App, [app("Notes", "/Applications/Notes.app")]);
 
     core.add(app("Notes Helper", "/Applications/Notes Helper.app"));
@@ -653,4 +653,29 @@ fn items_added_after_a_replace_are_found_beside_the_replacements() {
             hit("Notes Helper", Tier::NamePrefix),
         ]
     );
+}
+
+#[test]
+fn a_core_answers_queries_from_several_threads_while_items_are_added() {
+    let core = core_with_apps(&["Safari", "Notes"]);
+
+    std::thread::scope(|scope| {
+        let searchers: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    for _ in 0..200 {
+                        assert_eq!(ranked(&core, "safari"), [hit("Safari", Tier::ExactName)]);
+                    }
+                })
+            })
+            .collect();
+        for n in 0..200 {
+            core.add(app(&format!("Numbers {n}"), ""));
+        }
+        for searcher in searchers {
+            searcher.join().unwrap();
+        }
+    });
+
+    assert_eq!(core.search("numbers", usize::MAX).len(), 200);
 }

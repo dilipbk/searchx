@@ -76,6 +76,10 @@ fn kind_from_code(code: u32) -> Option<Kind> {
 fn kind_code(kind: Kind) -> u32 {
     match kind {
         Kind::App => 0,
+        // Nothing through this boundary adds files or folders yet, so these codes
+        // are not declared in the header until it does.
+        Kind::File => 1,
+        Kind::Folder => 2,
     }
 }
 
@@ -186,8 +190,8 @@ pub unsafe extern "C" fn ferrolight_core_replace_items(
             })
             .collect();
         // SAFETY: `core` is not null and, by this function's contract, a live Core
-        // that no other call is using, so this is the only reference to it.
-        let core = unsafe { &mut (*core).core };
+        // that no other call is using.
+        let core = unsafe { &(*core).core };
         core.replace(kind, replacements);
         true
     })
@@ -222,10 +226,10 @@ pub unsafe extern "C" fn ferrolight_core_search(
             .search(&query, limit)
             .into_iter()
             .map(|result| Row {
-                name: result.item.name.clone(),
-                locator: result.item.locator.clone(),
-                kind: kind_code(result.item.kind),
+                kind: kind_code(result.kind),
                 tier: tier_code(result.tier),
+                name: result.name,
+                locator: result.locator,
             })
             .collect();
         Box::into_raw(Box::new(FerrolightResults { rows }))
