@@ -440,9 +440,11 @@ extension CoreTests {
     func testPinningDeletingClearingPausingAndRetentionCrossTheBoundary() throws {
         let folder = try TempFolder("core-clip-managed")
         let core = try coreWithClipboardHistory(in: folder)
+        // Listed in the order they are recorded, newest first, as the app
+        // records them as they are copied.
+        recordText("old note", in: "Notes", secondsAgo: 10 * 86_400, core: core)
         let password = recordText("wifi password", in: "Notes", secondsAgo: 30, core: core)
         let name = recordText("wifi name", in: "Notes", secondsAgo: 20, core: core)
-        recordText("old note", in: "Notes", secondsAgo: 10 * 86_400, core: core)
 
         XCTAssertTrue(core.pinClipboardEntry(password, pinned: true))
         XCTAssertEqual(
