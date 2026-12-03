@@ -1,9 +1,10 @@
-//! How long the history keeps entries: unpinned entries last copied more than
-//! the retention period ago are pruned, 30 days unless the settings say otherwise.
+//! How long and how much the history keeps: unpinned entries last copied more
+//! than the retention period ago are pruned, 30 days unless the settings say
+//! otherwise, and the history holds at most 5,000 entries.
 
 mod support;
 
-use ferrolight_clipboard::{ClipboardStore, Copied, Settings};
+use ferrolight_clipboard::{ClipboardStore, Copied, Recorded, Refusal, Settings};
 use support::{added, at, open, previews, TempFolder, DAY, KEY};
 
 #[test]
@@ -105,4 +106,49 @@ fn a_retention_period_changed_while_the_store_is_open_applies_from_the_next_prun
 
     assert_eq!(store.prune(at(2 * DAY + 10)).unwrap(), 1);
     assert_eq!(previews(&store.search("", 10)), ["half a day old"]);
+}
+
+#[test]
+fn a_full_history_of_5000_entries_makes_room_by_deleting_the_oldest_unpinned_entry() {
+    let folder = TempFolder::new("full");
+    {
+        let store = open(&folder);
+        let oldest = added(store.record(Copied::text("entry 0"), at(0)).unwrap());
+        store.pin(oldest, true).unwrap();
+        for n in 1..=5_000 {
+            store
+                .record(Copied::text(format!("entry {n}")), at(n))
+                .unwrap();
+        }
+
+        let listed = store.search("", 10_000);
+        assert_eq!(listed.len(), 5_000);
+        assert_eq!(
+            previews(&listed[..3]),
+            ["entry 0", "entry 5000", "entry 4999"]
+        );
+        assert_eq!(listed[4_999].preview, "entry 2");
+    }
+    assert_eq!(open(&folder).search("", 10_000).len(), 5_000);
+}
+
+#[test]
+fn a_history_of_5000_pinned_entries_keeps_nothing_more() {
+    let folder = TempFolder::new("full-of-pins");
+    let store = open(&folder);
+    for n in 0..5_000 {
+        let id = added(
+            store
+                .record(Copied::text(format!("pinned {n}")), at(n))
+                .unwrap(),
+        );
+        store.pin(id, true).unwrap();
+    }
+
+    assert_eq!(
+        store.record(Copied::text("one more"), at(5_000)).unwrap(),
+        Recorded::Refused(Refusal::Full)
+    );
+    assert_eq!(store.search("", 10_000).len(), 5_000);
+    assert!(store.search("one more", 10).is_empty());
 }

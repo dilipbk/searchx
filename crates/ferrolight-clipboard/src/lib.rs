@@ -66,6 +66,9 @@ pub enum Refusal {
     Empty,
     /// It is larger than the [`limits`] allow.
     TooLarge,
+    /// The history holds [`limits::MAX_ENTRIES`] entries and every one is
+    /// pinned, so there is no room without deleting something pinned.
+    Full,
 }
 
 /// One clipboard entry with everything it holds.
@@ -311,6 +314,7 @@ impl ClipboardStore {
         let fingerprint = blake3::keyed_hash(&inner.fingerprint_key, &encoded.content);
         let recency = inner.next_recency;
 
+        let mut evicted = Vec::new();
         let transaction = inner.connection.transaction()?;
         let recorded = match database::find(&transaction, fingerprint.as_bytes())? {
             Some(id) => {
@@ -318,6 +322,22 @@ impl ClipboardStore {
                 Recorded::MovedToTop(EntryId(id))
             }
             None => {
+                // Make room by deleting the least recently copied unpinned entries.
+                let over = (inner.listed.len() + 1).saturating_sub(limits::MAX_ENTRIES);
+                evicted.extend(
+                    inner
+                        .listed
+                        .iter()
+                        .filter(|listed| !listed.summary.pinned)
+                        .take(over)
+                        .map(|listed| listed.summary.id),
+                );
+                if evicted.len() < over {
+                    return Ok(Recorded::Refused(Refusal::Full));
+                }
+                for id in &evicted {
+                    database::delete(&transaction, id.0)?;
+                }
                 let id = database::insert(
                     &transaction,
                     &database::NewRow {
@@ -335,6 +355,9 @@ impl ClipboardStore {
         transaction.commit()?;
 
         inner.next_recency += 1;
+        inner
+            .listed
+            .retain(|listed| !evicted.contains(&listed.summary.id));
         match recorded {
             Recorded::MovedToTop(id) => {
                 let position = inner
