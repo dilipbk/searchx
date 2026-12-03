@@ -14,15 +14,19 @@
 //! The Core synchronises itself, so every call but [`ferrolight_core_free`] may
 //! run on one Core from many threads at once.
 
+mod answers;
+
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::{ptr, slice};
 
 use ferrolight_core::{Core, IndexState, Item, Kind, Tier};
 
+use crate::answers::{AnswerRow, Answers};
+
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -31,9 +35,15 @@ const INDEX_FOLDER_NOT_A_FOLDER: u32 = 1;
 /// Indexing could not start for another reason.
 const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
 
+/// The Kind code of an answer Result, which points at no Item.
+const KIND_ANSWER: u32 = 3;
+/// The Tier code of an answer Result: it is matched by no name.
+const TIER_NONE: u32 = u32::MAX;
+
 /// A Core owned by a native interface, created by [`ferrolight_core_new`].
 pub struct FerrolightCore {
     core: Core,
+    answers: Answers,
 }
 
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
@@ -46,6 +56,21 @@ struct Row {
     locator: String,
     kind: u32,
     tier: u32,
+    copied: String,
+    note: String,
+}
+
+impl From<AnswerRow> for Row {
+    fn from(answer: AnswerRow) -> Row {
+        Row {
+            name: answer.shown,
+            locator: answer.query,
+            kind: KIND_ANSWER,
+            tier: TIER_NONE,
+            copied: answer.copied,
+            note: answer.note,
+        }
+    }
 }
 
 /// One Item handed to the core: its name and locator as UTF-8 pointer and length pairs.
@@ -70,6 +95,13 @@ pub struct FerrolightResult {
     pub kind: u32,
     /// The Tier the Item matched with, as a `FERROLIGHT_TIER_` code.
     pub tier: u32,
+    /// An answer's text to copy when it is chosen; empty for an Item.
+    pub copied: *const u8,
+    pub copied_len: usize,
+    /// A short note shown beside an answer, such as the date of the exchange
+    /// rates; empty for an Item and for an answer without one.
+    pub note: *const u8,
+    pub note_len: usize,
 }
 
 /// What the file index holds and what it is doing, read by
@@ -178,7 +210,10 @@ pub extern "C" fn ferrolight_abi_version() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
     guard(ptr::null_mut(), || {
-        Box::into_raw(Box::new(FerrolightCore { core: Core::new() }))
+        Box::into_raw(Box::new(FerrolightCore {
+            core: Core::new(),
+            answers: Answers::default(),
+        }))
     })
 }
 
@@ -376,17 +411,27 @@ pub unsafe extern "C" fn ferrolight_core_search(
         let query = unsafe { text(query, query_len) };
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
-        let core = unsafe { &(*core).core };
-        let rows = core
-            .search(&query, limit)
+        let core = unsafe { &*core };
+        let mut rows: Vec<Row> = core
+            .answers
+            .rows(&query)
             .into_iter()
-            .map(|result| Row {
-                kind: kind_code(result.kind),
-                tier: tier_code(result.tier),
-                name: result.name,
-                locator: result.locator,
-            })
+            .take(limit)
+            .map(Row::from)
             .collect();
+        rows.extend(
+            core.core
+                .search(&query, limit - rows.len())
+                .into_iter()
+                .map(|result| Row {
+                    kind: kind_code(result.kind),
+                    tier: tier_code(result.tier),
+                    name: result.name,
+                    locator: result.locator,
+                    copied: String::new(),
+                    note: String::new(),
+                }),
+        );
         Box::into_raw(Box::new(FerrolightResults { rows }))
     })
 }
@@ -438,6 +483,10 @@ pub unsafe extern "C" fn ferrolight_results_get(
             locator_len: row.locator.len(),
             kind: row.kind,
             tier: row.tier,
+            copied: row.copied.as_ptr(),
+            copied_len: row.copied.len(),
+            note: row.note.as_ptr(),
+            note_len: row.note.len(),
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Result.

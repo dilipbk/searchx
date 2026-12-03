@@ -94,6 +94,10 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         locator_len: 0,
         kind: u32::MAX,
         tier: u32::MAX,
+        copied: ptr::null(),
+        copied_len: 0,
+        note: ptr::null(),
+        note_len: 0,
     };
     // SAFETY: `result` is a valid place to write one Result.
     unsafe { ferrolight_results_get(results, index, &mut result) }.then_some(result)
@@ -136,8 +140,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_three() {
-    assert_eq!(ferrolight_abi_version(), 3);
+fn reports_abi_version_four() {
+    assert_eq!(ferrolight_abi_version(), 4);
 }
 
 #[test]
@@ -763,6 +767,8 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_KIND_APP 0u",
         "#define FERROLIGHT_KIND_FILE 1u",
         "#define FERROLIGHT_KIND_FOLDER 2u",
+        "#define FERROLIGHT_KIND_ANSWER 3u",
+        "#define FERROLIGHT_TIER_NONE 0xFFFFFFFFu",
         "#define FERROLIGHT_TIER_EXACT_NAME 0u",
         "#define FERROLIGHT_TIER_NAME_PREFIX 1u",
         "#define FERROLIGHT_TIER_WORD_PREFIX 2u",
@@ -796,6 +802,42 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
         );
     }
     assert_eq!(exported, 11, "every exported function was checked");
+}
+
+/// The fields of a struct the header declares, in order, without its comments.
+fn header_fields(header: &str, name: &str) -> Vec<String> {
+    let start = header
+        .find(&format!("typedef struct {name} {{"))
+        .unwrap_or_else(|| panic!("the header declares {name}"));
+    let end = start + header[start..].find(&format!("}} {name};")).unwrap();
+    header[start..end]
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("/*") && !line.starts_with('*'))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightResult"),
+        [
+            "const uint8_t *name;",
+            "size_t name_len;",
+            "const uint8_t *locator;",
+            "size_t locator_len;",
+            "uint32_t kind;",
+            "uint32_t tier;",
+            "const uint8_t *copied;",
+            "size_t copied_len;",
+            "const uint8_t *note;",
+            "size_t note_len;",
+        ]
+    );
 }
 
 #[test]

@@ -221,7 +221,9 @@ dependencies = [
 name = "ferrolight-ffi"
 version = "0.0.0"
 dependencies = [
+ "ferrolight-answers",
  "ferrolight-core",
+ "jiff",
 ]
 
 [[package]]
@@ -293,6 +295,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link",
 ]
 
 [[package]]

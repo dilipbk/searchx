@@ -38,14 +38,22 @@ extern "C" {
  * path; a file's or folder's is its full path, starting with the indexed folder's
  * path exactly as it was given. A package, such as an app or a Photos library
  * found in the indexed folder, is a file.
+ *
+ * FERROLIGHT_KIND_ANSWER marks a Result that carries an answer instead of
+ * pointing at an Item: an Instant Answer, or a recalled calculation (see
+ * ferrolight_core_search). Its name is the text to show, its `copied` text is
+ * what Return copies, its note is shown beside it, and its locator is the Query
+ * it answers, which is what ferrolight_core_record_calculation is given back.
  */
 #define FERROLIGHT_KIND_APP 0u
 #define FERROLIGHT_KIND_FILE 1u
 #define FERROLIGHT_KIND_FOLDER 2u
+#define FERROLIGHT_KIND_ANSWER 3u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
- * Loose Results come back only when nothing matched in a better Tier.
+ * Loose Results come back only when nothing matched in a better Tier. An answer
+ * is matched by no name, so its Tier code is FERROLIGHT_TIER_NONE.
  */
 #define FERROLIGHT_TIER_EXACT_NAME 0u
 #define FERROLIGHT_TIER_NAME_PREFIX 1u
@@ -53,6 +61,7 @@ extern "C" {
 #define FERROLIGHT_TIER_INITIALS 3u
 #define FERROLIGHT_TIER_SUBSTRING 4u
 #define FERROLIGHT_TIER_LOOSE 5u
+#define FERROLIGHT_TIER_NONE 0xFFFFFFFFu
 
 /*
  * What ferrolight_core_index_folder returns: indexing started; the root is not
@@ -96,14 +105,25 @@ typedef struct FerrolightItem {
 
 /* One Result read back from the core. Its text is valid until its Results are freed. */
 typedef struct FerrolightResult {
+    /* An Item's name, or the text an answer shows. */
     const uint8_t *name;
     size_t name_len;
+    /* Where the interface finds an Item; for an answer, the Query it answers. */
     const uint8_t *locator;
     size_t locator_len;
     /* A FERROLIGHT_KIND_ code. */
     uint32_t kind;
-    /* A FERROLIGHT_TIER_ code. */
+    /* A FERROLIGHT_TIER_ code; FERROLIGHT_TIER_NONE for an answer. */
     uint32_t tier;
+    /* An answer's text to copy when it is chosen; empty for an Item. */
+    const uint8_t *copied;
+    size_t copied_len;
+    /*
+     * A short note shown beside an answer, such as the date of the exchange
+     * rates or a time zone; empty for an Item and for an answer without one.
+     */
+    const uint8_t *note;
+    size_t note_len;
 } FerrolightResult;
 
 /*
@@ -124,7 +144,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 3. Check it before making any other call. */
+/* The version of this boundary: 4. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -151,6 +171,11 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * `limit` Results, best first. An empty or blank Query has no Results. Returns
  * null if `core` is null or the search failed; otherwise free the Results with
  * ferrolight_results_free.
+ *
+ * When the Query is calculable (a calculation, a conversion, a time in another
+ * zone, a count of days), its Instant Answer is the first Result, of Kind
+ * FERROLIGHT_KIND_ANSWER, ahead of every app, file and folder; it counts toward
+ * `limit`. "Now" is read from the system clock in the system's time zone.
  */
 FerrolightResults *ferrolight_core_search(const FerrolightCore *core, const uint8_t *query, size_t query_len, size_t limit);
 
