@@ -39,9 +39,10 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
     ),
 ]
 
-/// What a screen state searches: the sample apps alone; the sample apps and
-/// files, with the saved exchange rates and a few recorded calculations; or the
-/// sample apps with exchange rates of which one is old.
+/// What a screen state searches: the sample apps alone, with no calculation
+/// recorded; the sample apps and files, with the saved exchange rates and a few
+/// recorded calculations; or the sample apps with exchange rates of which one
+/// is old.
 enum Sample {
     case apps
     case files
@@ -68,10 +69,16 @@ let states: [SnapshotState] = [
     ("answer-time-zone", "3pm PST in Kathmandu", 0, .files),
     ("answer-currency", "100 usd to eur", 0, .files),
     ("answer-currency-npr", "100 usd to npr", 0, .files),
+    ("answer-currency-name", "100 usd to nrs", 0, .files),
+    // At most two decimal places.
+    ("answer-third", "1/3", 0, .files),
+    ("answer-temperature", "100 f to c", 0, .files),
     // An answer that does not fit, or warns of an old rate, stays a row.
     ("answer-long", "5 kilometres per hour to metres per second", 0, .files),
     ("answer-currency-old-rate", "100 usd to npr", 0, .oldRates),
+    // The calculation history, and what "=" says while it is empty.
     ("answer-recall", "=", 0, .files),
+    ("answer-recall-empty", "=", 0, .apps),
 ]
 
 /// A response from the exchange-rate source with the Nepalese rupee's rate

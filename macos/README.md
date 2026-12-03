@@ -50,10 +50,34 @@ Type a calculation, a conversion, a time in another place or a count of days
 until 25 dec") and its answer appears in grey after what you typed, in the
 search field itself ("120 + 15%  = 138"), with its note small at the right of
 the field when there is room. An answer too long to fit there, or one whose note
-warns that an exchange rate is old, is the first row instead. Return, or a click
-on the answer, copies it as plain text and hides the panel. Type `=` alone to see
-the calculations whose answers you copied, newest first (at most 100); Return
-copies one again. "Clear calculation history" in the menu-bar menu forgets them.
+warns that an exchange rate is old, is the first row instead. Answers show at
+most two decimal places, without trailing zeros ("1/3" is 0.33, "100 f to c" is
+37.78 °C); a number too small for that keeps its significant digits
+("0.000123"), and money is always to the cent. What is copied is what is shown,
+without the thousands separators. Return, or a click on the answer, copies it as
+plain text and hides the panel, and keeps the calculation.
+
+Type `=` alone, or choose "Show calculation history" in the menu-bar menu, to
+see the calculations whose answers you copied, newest first (at most 100);
+Return copies one again. With none kept yet, `=` shows a single row, "No
+calculations yet", saying how to keep one; Return and a click on it do nothing.
+"Clear calculation history" in the menu-bar menu forgets them.
+
+Currencies are understood however people write them, before or after the
+amount and after "to" or "in": the ISO code ("npr"), a symbol ("$", "€", "₹",
+"रु"), a common abbreviation ("nrs", "rs", "Rs.100", "us$"), the name in the
+singular or plural, with or without the country ("rupees", "nepali rupees",
+"us dollars", "pounds sterling"), or the country or its people alone ("in
+nepal", "in japanese"). The names come from the Unicode CLDR; see
+`crates/ferrolight-answers/tools/currency_names.py`. A name several currencies
+share ("rupees", "rs", "dollars", "$", "pesos", "¥") means the currency of the
+region the Mac is set to in System Settings when that region uses one of them,
+so a Mac set to Nepal reads "100 rs to usd" in Nepalese rupees and one set to
+India in Indian rupees; otherwise it means a fixed default (US dollars, Indian
+rupees, Mexican pesos, the yen, Swiss francs, and the rest listed in
+`crates/ferrolight-answers/src/currency_names.rs`). The answer always shows the
+ISO code, so the reading is visible. "Pounds" alone is a mass unless the other
+side is money; "£" and "pounds sterling" are always sterling.
 
 Currency conversion uses every currency's rate against the euro from central
 banks and other official sources, blended by Frankfurter (frankfurter.dev),
@@ -74,9 +98,11 @@ as the index.
 this Mac's apps, checks that "saf" finds Safari first and "term" finds Terminal
 first, checks that "120 + 15%" has the answer 138 first, hands a saved response
 of exchange rates to the core through the same calls the app downloads with (no
-network) and checks "100 usd to eur" and "100 usd to npr" (and that gold is not
-converted), records a calculation, recalls it with "=" and clears it (all in a
-temporary folder, never the app's own), indexes a small temporary folder tree
+network) and checks "100 usd to eur", "100 usd to npr" and "100 usd to nrs"
+(and that gold is not converted), reads "100 rs to usd" in Nepalese rupees
+with the region set to Nepal, records a calculation, recalls it with "=", clears
+it and checks that "=" then says "No calculations yet" (all in a temporary
+folder, never the app's own), indexes a small temporary folder tree
 (never the home folder) and checks what is found in it, saves that index, and
 reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to
 print the milliseconds from each hotkey press to the panel being ordered front.
@@ -96,9 +122,9 @@ press a global hotkey or watch a window come and go. A person checks that:
 - Apps show their own icons and the names Finder shows, in the system language.
 - Installing or removing an app changes the list within a few seconds.
 - There is no Dock icon and no app switcher entry.
-- The menu-bar item shows "Show Ferrolight", the hotkey line, the file index line,
-  "Download exchange rates", "Clear calculation history" and "Quit Ferrolight",
-  and each works.
+- The menu-bar item shows "Show Ferrolight", "Show calculation history", the
+  hotkey line, the file index line, "Download exchange rates", "Clear
+  calculation history" and "Quit Ferrolight", and each works.
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
   line reads "⌥Space is used by another app"; the app keeps running.
@@ -165,11 +191,27 @@ Instant Answers:
   currency Queries are still answered from rates already saved, and not at all
   once `exchange-rates.txt` is deleted. Checking it again downloads at once if
   the rates are due.
+- Answers show at most two decimal places: "1/3" reads "= 0.33", "100 f to c"
+  "= 37.78 °C", "5 m to ft" "= 16.4 ft"; "0.000123 * 1" keeps "= 0.000123".
+  Pasting a copied answer gives exactly what was shown, without thousands
+  separators.
+- Currencies by name: "100 usd to nrs", "100 usd in nepalese rupees", "100 usd
+  to nepal", "€50 in nrs" and "Rs.100 to usd" are answered, each naming its
+  currency by its ISO code. With the Mac's region (System Settings, General,
+  Language & Region) set to Nepal, "100 rs to usd" is converted from NPR; set
+  to India, from INR, and after changing the region the next Query follows it
+  without relaunching. "5 pounds to kg" is still a mass, and "100 apples to
+  oranges" has no answer.
 - After copying a few answers, typing `=` lists them newest first, each as
   "Query =" in grey and its answer in bold, at the size of any other row, never
   in the search field; Return on one, or a click, copies its answer again and
-  moves it to the top. "Clear calculation history" in the menu empties the
-  list, also after a relaunch.
+  moves it to the top. A click on an answer in the search field keeps its
+  calculation just as Return does. "Show calculation history" in the menu-bar
+  menu opens the panel with `=` in the search field and the list below it.
+  "Clear calculation history" in the menu empties the list, also after a
+  relaunch; `=` then shows one row, "No calculations yet", with "Press Return
+  on an answer to keep it here" under it, which is never highlighted, and
+  Return or a click on it does nothing.
 
 Files and folders (start with no saved index: quit Ferrolight and delete
 `~/Library/Application Support/io.github.dilipbk.ferrolight/` first). macOS keys
