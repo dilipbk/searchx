@@ -28,8 +28,15 @@
 extern "C" {
 #endif
 
-/* Kind codes: the category an Item belongs to. */
+/*
+ * Kind codes: the category an Item belongs to. An app's locator is its bundle
+ * path; a file's or folder's is its full path, starting with the indexed folder's
+ * path exactly as it was given. A package, such as an app or a Photos library
+ * found in the indexed folder, is a file.
+ */
 #define FERROLIGHT_KIND_APP 0u
+#define FERROLIGHT_KIND_FILE 1u
+#define FERROLIGHT_KIND_FOLDER 2u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
@@ -70,7 +77,7 @@ typedef struct FerrolightResult {
     uint32_t tier;
 } FerrolightResult;
 
-/* The version of this boundary: 2. Check it before making any other call. */
+/* The version of this boundary: 3. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */

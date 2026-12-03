@@ -81,7 +81,7 @@ public struct SearchResult: Sendable, Hashable {
 /// holds the core alone, as the boundary requires.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 2
+    public static let expectedABIVersion: UInt32 = 3
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {

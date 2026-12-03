@@ -100,8 +100,8 @@ fn free(core: *mut FerrolightCore) {
 }
 
 #[test]
-fn reports_abi_version_two() {
-    assert_eq!(ferrolight_abi_version(), 2);
+fn reports_abi_version_three() {
+    assert_eq!(ferrolight_abi_version(), 3);
 }
 
 #[test]
@@ -426,6 +426,8 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_results_get(const FerrolightResults *results, size_t index, FerrolightResult *out);",
         "void ferrolight_results_free(FerrolightResults *results);",
         "#define FERROLIGHT_KIND_APP 0u",
+        "#define FERROLIGHT_KIND_FILE 1u",
+        "#define FERROLIGHT_KIND_FOLDER 2u",
         "#define FERROLIGHT_TIER_EXACT_NAME 0u",
         "#define FERROLIGHT_TIER_NAME_PREFIX 1u",
         "#define FERROLIGHT_TIER_WORD_PREFIX 2u",
