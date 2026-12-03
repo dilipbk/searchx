@@ -292,3 +292,32 @@ fn copied_files_are_listed_by_their_names_and_keep_their_paths() {
         ])
     );
 }
+
+#[test]
+fn debug_output_shows_the_kind_and_size_of_what_was_copied_and_nothing_of_it() {
+    let folder = TempFolder::new("debug");
+    let store = open(&folder);
+    let copied = || {
+        Copied::new(Content::RichText {
+            plain: "MARKERPLAIN".to_string(),
+            html: Some(b"MARKERHTML".to_vec()),
+            rtf: None,
+        })
+        .with_source_app(app("org.example.MARKERID", "MARKERNAME"))
+    };
+    let id = added(store.record(copied(), at(10)).unwrap());
+
+    let shown = [
+        format!("{:?}", copied()),
+        format!("{:?}", copied().source_app),
+        format!("{:?}", store.get(id).unwrap().unwrap()),
+        format!("{:?}", store.search("", 10)),
+    ];
+
+    for text in shown {
+        for marker in ["MARKERPLAIN", "MARKERHTML", "MARKERID", "MARKERNAME"] {
+            assert!(!text.contains(marker), "{marker} shown in {text}");
+        }
+    }
+    assert_eq!(format!("{:?}", copied().content), "RichText (21 bytes)");
+}

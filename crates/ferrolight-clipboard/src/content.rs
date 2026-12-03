@@ -88,7 +88,10 @@ impl fmt::Debug for Content {
 }
 
 /// The app something was copied from, as far as the app knows it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// It is kept encrypted like what was copied, and its `Debug` output does not
+/// show it.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SourceApp {
     /// Its stable identifier, such as a macOS bundle identifier.
     pub identifier: Option<String>,
@@ -96,7 +99,14 @@ pub struct SourceApp {
     pub name: Option<String>,
 }
 
+impl fmt::Debug for SourceApp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SourceApp").finish_non_exhaustive()
+    }
+}
+
 /// Something the app saw copied, to be recorded.
+#[derive(Debug)]
 pub struct Copied {
     pub content: Content,
     pub source_app: SourceApp,
