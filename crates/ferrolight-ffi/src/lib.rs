@@ -1214,6 +1214,132 @@ pub unsafe extern "C" fn ferrolight_clipboard_entry_free(entry: *mut FerrolightC
     })
 }
 
+/// Runs `body` on a live Core's clipboard history; false if `core` is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+unsafe fn with_clipboard(
+    core: *const FerrolightCore,
+    body: impl FnOnce(&Clipboard) -> bool,
+) -> bool {
+    // SAFETY: by this function's contract, `core` is null or a live Core that is
+    // not being freed; its clipboard synchronises every other call.
+    match unsafe { core.as_ref() } {
+        Some(core) => body(&core.clipboard),
+        None => false,
+    }
+}
+
+/// Pins or unpins clipboard entry `id`. True if the open history holds it and
+/// it is changed.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_pin_clipboard_entry(
+    core: *mut FerrolightCore,
+    id: i64,
+    pinned: bool,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.pin(id, pinned)) }
+    })
+}
+
+/// Deletes clipboard entry `id`. True if the open history held it.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_delete_clipboard_entry(
+    core: *mut FerrolightCore,
+    id: i64,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.delete(id)) }
+    })
+}
+
+/// Deletes every unpinned entry of the open clipboard history. True once done.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clear_clipboard(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.clear(false)) }
+    })
+}
+
+/// Deletes every entry of the open clipboard history, pinned or not. True once done.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clear_clipboard_everything(
+    core: *mut FerrolightCore,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.clear(true)) }
+    })
+}
+
+/// Pauses or resumes recording into the open clipboard history. True once done.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_clipboard_paused(
+    core: *mut FerrolightCore,
+    paused: bool,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.set_paused(paused)) }
+    })
+}
+
+/// Whether recording into the open clipboard history is paused; false if
+/// `core` is null or no history is open.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clipboard_paused(core: *const FerrolightCore) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, Clipboard::is_paused) }
+    })
+}
+
+/// Keeps unpinned clipboard entries for `days` after they were last copied.
+/// False, changing nothing, if `core` is null or `days` is zero.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_clipboard_retention(
+    core: *mut FerrolightCore,
+    days: u32,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.set_retention(days)) }
+    })
+}
+
 /// Closes the clipboard history, if one is open, keeping what it holds on disk.
 /// False only if `core` is null.
 ///

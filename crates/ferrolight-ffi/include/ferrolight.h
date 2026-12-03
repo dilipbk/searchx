@@ -591,6 +591,50 @@ bool ferrolight_clipboard_entry_read(const FerrolightClipboardEntry *entry, Ferr
 /* Frees an entry and its bytes. Null is ignored. */
 void ferrolight_clipboard_entry_free(FerrolightClipboardEntry *entry);
 
+/*
+ * Managing the open history. Each of these returns false, changing nothing,
+ * if `core` is null or no history is open, and the ones that write the
+ * database also if it could not be written.
+ */
+
+/*
+ * Pins (`pinned` true) or unpins clipboard entry `id`. A pinned entry is listed
+ * before the others, is never forgotten for its age or to make room, and is
+ * kept by ferrolight_core_clear_clipboard. Returns true if the history holds
+ * the entry; false also for a notice's entry_id, 0.
+ */
+bool ferrolight_core_pin_clipboard_entry(FerrolightCore *core, int64_t id, bool pinned);
+
+/* Deletes clipboard entry `id`, pinned or not. Returns true if the history held it. */
+bool ferrolight_core_delete_clipboard_entry(FerrolightCore *core, int64_t id);
+
+/* Deletes every entry that is not pinned. Returns true once done. */
+bool ferrolight_core_clear_clipboard(FerrolightCore *core);
+
+/* Deletes every entry, pinned or not. Returns true once done. */
+bool ferrolight_core_clear_clipboard_everything(FerrolightCore *core);
+
+/*
+ * Pauses (`paused` true) or resumes recording: while paused, every copy is
+ * refused with FERROLIGHT_RECORD_CLIPBOARD_PAUSED. The history remembers it,
+ * so it is still paused when opened again. Returns true once done.
+ */
+bool ferrolight_core_set_clipboard_paused(FerrolightCore *core, bool paused);
+
+/* Whether recording is paused; false also if `core` is null or no history is open. Quick. */
+bool ferrolight_core_clipboard_paused(const FerrolightCore *core);
+
+/*
+ * Keeps unpinned clipboard entries for `days` days after they were last copied
+ * (30 until this is called), for the history open now and any opened later;
+ * the history does not remember it, so the app sets it from its settings each
+ * time it starts. Entries past the period are forgotten at once, when a
+ * history is opened, whenever something is recorded and before the clipboard
+ * Scope lists entries, by the system clock. Returns false, changing nothing,
+ * if `core` is null or `days` is 0; true otherwise, also with no history open.
+ */
+bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days);
+
 #ifdef __cplusplus
 }
 #endif

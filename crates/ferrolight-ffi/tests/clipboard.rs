@@ -11,12 +11,15 @@ use std::{fs, ptr};
 
 use ferrolight_ffi::{
     ferrolight_clipboard_entry_free, ferrolight_clipboard_entry_read,
-    ferrolight_core_clipboard_entry, ferrolight_core_close_clipboard,
+    ferrolight_core_clear_clipboard, ferrolight_core_clear_clipboard_everything,
+    ferrolight_core_clipboard_entry, ferrolight_core_clipboard_paused,
+    ferrolight_core_close_clipboard, ferrolight_core_delete_clipboard_entry,
     ferrolight_core_erase_clipboard, ferrolight_core_free, ferrolight_core_new,
-    ferrolight_core_open_clipboard, ferrolight_core_record_clipboard,
-    ferrolight_core_replace_items, ferrolight_core_search, ferrolight_results_count,
-    ferrolight_results_free, ferrolight_results_get, FerrolightCopied, FerrolightCore,
-    FerrolightItem, FerrolightResult, FerrolightText,
+    ferrolight_core_open_clipboard, ferrolight_core_pin_clipboard_entry,
+    ferrolight_core_record_clipboard, ferrolight_core_replace_items, ferrolight_core_search,
+    ferrolight_core_set_clipboard_paused, ferrolight_core_set_clipboard_retention,
+    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCopied,
+    FerrolightCore, FerrolightItem, FerrolightResult, FerrolightText,
 };
 
 use crate::support::TempFolder;
@@ -37,6 +40,7 @@ const RECORD_CLIPBOARD_ADDED: u32 = 0;
 const RECORD_CLIPBOARD_MOVED_TO_TOP: u32 = 1;
 const RECORD_CLIPBOARD_CONCEALED: u32 = 2;
 const RECORD_CLIPBOARD_TRANSIENT: u32 = 3;
+const RECORD_CLIPBOARD_PAUSED: u32 = 4;
 const RECORD_CLIPBOARD_EMPTY: u32 = 5;
 const RECORD_CLIPBOARD_TOO_LARGE: u32 = 6;
 const RECORD_CLIPBOARD_OFF: u32 = 8;
@@ -1079,5 +1083,236 @@ fn an_entry_is_given_back_only_while_it_is_in_an_open_history() {
         assert!(!ferrolight_clipboard_entry_read(entry, ptr::null_mut()));
         ferrolight_clipboard_entry_free(entry);
     }
+    free(core);
+}
+
+fn pin(core: *mut FerrolightCore, id: i64, pinned: bool) -> bool {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_pin_clipboard_entry(core, id, pinned) }
+}
+
+fn delete(core: *mut FerrolightCore, id: i64) -> bool {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_delete_clipboard_entry(core, id) }
+}
+
+fn set_paused(core: *mut FerrolightCore, paused: bool) -> bool {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_set_clipboard_paused(core, paused) }
+}
+
+fn is_paused(core: *const FerrolightCore) -> bool {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_clipboard_paused(core) }
+}
+
+fn set_retention(core: *mut FerrolightCore, days: u32) -> bool {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_set_clipboard_retention(core, days) }
+}
+
+/// The names of the entries `/clipboard` lists, each with whether it is pinned.
+fn pinned_and_names(core: *const FerrolightCore) -> Vec<(String, bool)> {
+    search(core, "/clipboard")
+        .into_iter()
+        .map(|shown| (shown.name, shown.pinned))
+        .collect()
+}
+
+fn three_texts(core: *mut FerrolightCore) -> [i64; 3] {
+    let now = now_ms();
+    [
+        added(core, &Copy::text("wifi password", "Notes", now - 3000)),
+        added(core, &Copy::text("wifi name", "Notes", now - 2000)),
+        added(core, &Copy::text("call the plumber", "Notes", now - 1000)),
+    ]
+}
+
+fn named(entries: &[(&str, bool)]) -> Vec<(String, bool)> {
+    entries
+        .iter()
+        .map(|(name, pinned)| (name.to_string(), *pinned))
+        .collect()
+}
+
+#[test]
+fn a_pinned_entry_is_listed_first_until_it_is_unpinned() {
+    let folder = TempFolder::new("clip-pinned");
+    let core = core_with_history(&folder);
+    let [password, ..] = three_texts(core);
+
+    assert!(pin(core, password, true));
+
+    assert_eq!(
+        pinned_and_names(core),
+        named(&[
+            ("wifi password", true),
+            ("call the plumber", false),
+            ("wifi name", false)
+        ])
+    );
+    assert_eq!(
+        names(core, "/c wifi"),
+        [
+            ("wifi password".to_string(), KIND_CLIPBOARD),
+            ("wifi name".to_string(), KIND_CLIPBOARD)
+        ]
+    );
+    assert!(pin(core, password, false));
+    assert_eq!(
+        pinned_and_names(core),
+        named(&[
+            ("call the plumber", false),
+            ("wifi name", false),
+            ("wifi password", false)
+        ])
+    );
+    assert!(!pin(core, password + 100, true), "no such entry");
+    assert!(!pin(core, 0, true), "a notice is no entry");
+    assert!(!pin(ptr::null_mut(), password, true));
+    assert!(close_clipboard(core));
+    assert!(!pin(core, password, true), "no history is open");
+    free(core);
+}
+
+#[test]
+fn a_deleted_entry_is_gone_from_the_list_and_cannot_be_fetched() {
+    let folder = TempFolder::new("clip-deleted");
+    let core = core_with_history(&folder);
+    let [_, name, _] = three_texts(core);
+
+    assert!(delete(core, name));
+
+    assert_eq!(
+        pinned_and_names(core),
+        named(&[("call the plumber", false), ("wifi password", false)])
+    );
+    assert!(entry_content(core, name).is_none());
+    assert!(!delete(core, name), "deleted already");
+    assert!(!delete(ptr::null_mut(), name));
+    free(core);
+}
+
+#[test]
+fn clearing_keeps_the_pinned_entries_and_clearing_everything_does_not() {
+    let folder = TempFolder::new("clip-cleared");
+    let core = core_with_history(&folder);
+    let [password, ..] = three_texts(core);
+    assert!(pin(core, password, true));
+
+    // SAFETY: `core` is alive.
+    assert!(unsafe { ferrolight_core_clear_clipboard(core) });
+
+    assert_eq!(pinned_and_names(core), named(&[("wifi password", true)]));
+    // SAFETY: `core` is alive.
+    assert!(unsafe { ferrolight_core_clear_clipboard_everything(core) });
+    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    assert!(close_clipboard(core));
+    // SAFETY: `core` is alive, and null is a documented argument.
+    unsafe {
+        assert!(!ferrolight_core_clear_clipboard(core), "no history is open");
+        assert!(!ferrolight_core_clear_clipboard_everything(core));
+        assert!(!ferrolight_core_clear_clipboard(ptr::null_mut()));
+        assert!(!ferrolight_core_clear_clipboard_everything(ptr::null_mut()));
+    }
+    free(core);
+}
+
+#[test]
+fn nothing_is_recorded_while_paused_and_the_pause_lasts_until_it_is_resumed() {
+    let folder = TempFolder::new("clip-paused");
+    let core = core_with_history(&folder);
+    assert!(!is_paused(core));
+
+    assert!(set_paused(core, true));
+
+    assert!(is_paused(core));
+    assert_eq!(
+        record(core, &Copy::text("copied while paused", "Notes", now_ms())),
+        (RECORD_CLIPBOARD_PAUSED, -7)
+    );
+    assert_eq!(
+        search(core, "/clipboard"),
+        [notice(
+            "Nothing copied yet",
+            "Clipboard history is paused; resume it from the Ferrolight menu"
+        )]
+    );
+    free(core);
+
+    let core = core_with_history(&folder);
+    assert!(is_paused(core), "still paused once opened again");
+    assert!(set_paused(core, false));
+    assert!(!is_paused(core));
+    added(
+        core,
+        &Copy::text("copied after resuming", "Notes", now_ms()),
+    );
+    assert!(close_clipboard(core));
+    assert!(!is_paused(core), "no history is open");
+    assert!(!set_paused(core, true), "no history is open");
+    assert!(!set_paused(ptr::null_mut(), true));
+    assert!(!is_paused(ptr::null()));
+    free(core);
+}
+
+const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
+
+#[test]
+fn entries_copied_longer_ago_than_the_retention_period_are_forgotten_unless_pinned() {
+    let folder = TempFolder::new("clip-retention");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    let old_pinned = added(
+        core,
+        &Copy::text("pinned 40 days ago", "Notes", now - 40 * DAY_MS),
+    );
+    assert!(pin(core, old_pinned, true));
+    added(core, &Copy::text("31 days ago", "Notes", now - 31 * DAY_MS));
+    added(core, &Copy::text("10 days ago", "Notes", now - 10 * DAY_MS));
+    added(
+        core,
+        &Copy::text("an hour ago", "Notes", now - 60 * MINUTE_MS),
+    );
+
+    assert_eq!(
+        pinned_and_names(core),
+        named(&[
+            ("pinned 40 days ago", true),
+            ("an hour ago", false),
+            ("10 days ago", false)
+        ]),
+        "30 days by default"
+    );
+    assert!(set_retention(core, 7));
+    assert_eq!(
+        pinned_and_names(core),
+        named(&[("pinned 40 days ago", true), ("an hour ago", false)])
+    );
+    assert!(!set_retention(core, 0), "at least a day");
+    assert!(!set_retention(ptr::null_mut(), 7));
+    free(core);
+}
+
+#[test]
+fn the_retention_period_set_before_opening_applies_once_the_history_opens() {
+    let folder = TempFolder::new("clip-retention-later");
+    let first = core_with_history(&folder);
+    let now = now_ms();
+    added(
+        first,
+        &Copy::text("two days ago", "Notes", now - 2 * DAY_MS),
+    );
+    added(first, &Copy::text("just now", "Notes", now));
+    free(first);
+    let core = ferrolight_core_new();
+
+    assert!(set_retention(core, 1));
+    assert_eq!(
+        open_clipboard(core, &folder.path, &KEY),
+        OPEN_CLIPBOARD_OPENED
+    );
+
+    assert_eq!(pinned_and_names(core), named(&[("just now", false)]));
     free(core);
 }

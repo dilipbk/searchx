@@ -776,6 +776,13 @@ fn header_declares_every_exported_function_and_code() {
         "FerrolightClipboardEntry *ferrolight_core_clipboard_entry(const FerrolightCore *core, int64_t id);",
         "bool ferrolight_clipboard_entry_read(const FerrolightClipboardEntry *entry, FerrolightCopied *out);",
         "void ferrolight_clipboard_entry_free(FerrolightClipboardEntry *entry);",
+        "bool ferrolight_core_pin_clipboard_entry(FerrolightCore *core, int64_t id, bool pinned);",
+        "bool ferrolight_core_delete_clipboard_entry(FerrolightCore *core, int64_t id);",
+        "bool ferrolight_core_clear_clipboard(FerrolightCore *core);",
+        "bool ferrolight_core_clear_clipboard_everything(FerrolightCore *core);",
+        "bool ferrolight_core_set_clipboard_paused(FerrolightCore *core, bool paused);",
+        "bool ferrolight_core_clipboard_paused(const FerrolightCore *core);",
+        "bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days);",
         "bool ferrolight_core_erase_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);",
         "#define FERROLIGHT_KIND_CLIPBOARD 4u",
         "#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u",
@@ -849,7 +856,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 25, "every exported function was checked");
+    assert_eq!(exported, 32, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
