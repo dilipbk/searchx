@@ -50,6 +50,8 @@ const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
 const KIND_ANSWER: u32 = 3;
 /// The Kind code of a clipboard entry, or of a notice about the clipboard history.
 const KIND_CLIPBOARD: u32 = 4;
+/// The Kind code of a settings page.
+const KIND_SETTINGS: u32 = 5;
 /// The Tier code of a Result that is matched by no name: an answer or a
 /// clipboard entry.
 const TIER_NONE: u32 = u32::MAX;
@@ -412,6 +414,7 @@ fn kind_code(kind: Kind) -> u32 {
         Kind::App => 0,
         Kind::File => 1,
         Kind::Folder => 2,
+        Kind::SettingsPage => KIND_SETTINGS,
     }
 }
 

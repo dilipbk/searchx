@@ -28,7 +28,9 @@ use rayon::prelude::*;
 use crate::files::{EntryKind, Files, FILE_KEY};
 use crate::indexer::{Indexer, Shared};
 use crate::learned::Memory;
-use crate::names::{Names, DEAD, HIDDEN, ROOT};
+use crate::names::{
+    Names, APP, AUDIO, CLASS, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE, ROOT, SETTINGS_PAGE, VIDEO,
+};
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
 
@@ -38,6 +40,83 @@ pub enum Kind {
     App,
     File,
     Folder,
+    /// A page of the operating system's settings, such as Displays or Wi-Fi.
+    /// Ranked, and learned about, like an app.
+    SettingsPage,
+}
+
+/// A type of file, told by its name's extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileType {
+    Video,
+    Image,
+    Audio,
+    Document,
+}
+
+/// What a Scope narrows a search to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scope {
+    Apps,
+    SettingsPages,
+    /// Files, of any type, and never folders.
+    Files,
+    Folders,
+    /// Files of one type; never a folder, whatever its name.
+    FileType(FileType),
+}
+
+/// Which entries of one store a Scope lets through: those whose flags,
+/// masked with `mask`, equal `value`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Filter {
+    mask: u8,
+    value: u8,
+}
+
+impl Filter {
+    const ALL: Filter = Filter { mask: 0, value: 0 };
+    const NONE: Filter = Filter { mask: 0, value: 1 };
+
+    fn admits(self, flags: u8) -> bool {
+        flags & self.mask == self.value
+    }
+}
+
+/// The filters a Scope, or none, sets on the apps and on the files and folders.
+fn filters(scope: Option<Scope>) -> (Filter, Filter) {
+    let class = |value| Filter { mask: CLASS, value };
+    match scope {
+        None => (Filter::ALL, Filter::ALL),
+        Some(Scope::Apps) => (class(APP), Filter::NONE),
+        Some(Scope::SettingsPages) => (class(SETTINGS_PAGE), Filter::NONE),
+        Some(Scope::Files) => (
+            Filter::NONE,
+            Filter {
+                mask: FOLDER,
+                value: 0,
+            },
+        ),
+        Some(Scope::Folders) => (
+            Filter::NONE,
+            Filter {
+                mask: FOLDER,
+                value: FOLDER,
+            },
+        ),
+        Some(Scope::FileType(file_type)) => (
+            Filter::NONE,
+            Filter {
+                mask: FOLDER | CLASS,
+                value: match file_type {
+                    FileType::Video => VIDEO,
+                    FileType::Image => IMAGE,
+                    FileType::Audio => AUDIO,
+                    FileType::Document => DOCUMENT,
+                },
+            },
+        ),
+    }
 }
 
 /// A thing Ferrolight can find and act on.
@@ -250,24 +329,32 @@ impl Core {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Adds an app Item, folding its name once so every later Query can match it quickly.
+    /// Adds an app or settings page Item, folding its name once so every later
+    /// Query can match it quickly.
     ///
     /// # Panics
     ///
-    /// If the Item is not an app.
+    /// If the Item is neither an app nor a settings page.
     pub fn add(&self, item: Item) {
-        assert_eq!(item.kind, Kind::App, "Items added this way are apps");
+        assert!(
+            matches!(item.kind, Kind::App | Kind::SettingsPage),
+            "Items added this way are apps and settings pages"
+        );
         self.write().add_app(item);
     }
 
-    /// Replaces every Item of `kind` with `items`, as when the installed apps are
-    /// listed again. Items of other Kinds are kept.
+    /// Replaces every Item of `kind` with `items`, as when the installed apps or
+    /// the settings pages are listed again. Items of other Kinds are kept.
     ///
     /// # Panics
     ///
-    /// If an Item in `items` is not of `kind`, or `kind` is not App.
+    /// If an Item in `items` is not of `kind`, or `kind` is neither App nor
+    /// SettingsPage.
     pub fn replace(&self, kind: Kind, items: impl IntoIterator<Item = Item>) {
-        assert_eq!(kind, Kind::App, "only apps are replaced this way");
+        assert!(
+            matches!(kind, Kind::App | Kind::SettingsPage),
+            "only apps and settings pages are replaced this way"
+        );
         let items: Vec<Item> = items.into_iter().collect();
         for item in &items {
             assert_eq!(
@@ -275,13 +362,27 @@ impl Core {
                 "every replacing Item is of the Kind replaced"
             );
         }
-        let mut apps = Index::default();
-        for item in items {
-            apps.add_app(item);
-        }
         let mut index = self.write();
-        index.apps = apps.apps;
-        index.app_locators = apps.app_locators;
+        let kept: Vec<Item> = (0..index.apps.len())
+            .filter(|&entry| index.app_kind(entry) != kind)
+            .map(|entry| Item {
+                kind: index.app_kind(entry),
+                name: index.apps.name(entry).to_string(),
+                locator: index.app_locators[entry].clone(),
+            })
+            .collect();
+        // Apps first, then settings pages, each in the order it was given in.
+        let (apps, pages) = if kind == Kind::App {
+            (items, kept)
+        } else {
+            (kept, items)
+        };
+        let mut store = Index::default();
+        for item in apps.into_iter().chain(pages) {
+            store.add_app(item);
+        }
+        index.apps = store.apps;
+        index.app_locators = store.app_locators;
         index.apps_epoch += 1;
         index.apps_changes += 1;
     }
@@ -302,7 +403,7 @@ impl Core {
         let kind = match kind {
             Kind::File => EntryKind::File,
             Kind::Folder => EntryKind::Folder,
-            Kind::App => panic!("only files and folders are added by path"),
+            Kind::App | Kind::SettingsPage => panic!("only files and folders are added by path"),
         };
         let _changing = self.shared.lock_folder();
         self.write()
@@ -412,9 +513,26 @@ impl Core {
     /// returned, by Frecency, best first, with no Tier; none until something
     /// was chosen. Items whose name starts with a dot are left out then.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult> {
+        self.search_in(query, None, limit)
+    }
+
+    /// The best `limit` Results for `query` within `scope`, ranked as by
+    /// [`Core::search`]; with no Scope, the same as it. Items outside the Scope
+    /// are never found, whatever was learned about them, and a Loose match is
+    /// left out only for a better match within the Scope.
+    ///
+    /// With nothing typed, a Scope lists its Items: the ones opened most first,
+    /// by Frecency, then the rest, apps and settings pages in alphabetical
+    /// order, files and folders the most recently changed first. Items whose
+    /// name starts with a dot are left out then. All have no Tier.
+    pub fn search_in(&self, query: &str, scope: Option<Scope>, limit: usize) -> Vec<SearchResult> {
         let Some(query) = FoldedQuery::new(query) else {
-            return self.frequent(limit);
+            return match scope {
+                None => self.frequent(limit),
+                Some(scope) => self.browse(scope, limit),
+            };
         };
+        let (apps_filter, files_filter) = filters(scope);
         let index = self.read();
         // There can never be more Results than Items, and a limit beyond that must
         // not size any allocation.
@@ -422,7 +540,7 @@ impl Core {
         if limit == 0 {
             return Vec::new();
         }
-        let (learned, files_first) = {
+        let (mut learned, files_first) = {
             let mut memory = self.memory();
             let learned = memory.matching(&index, &query);
             (
@@ -430,12 +548,13 @@ impl Core {
                 memory.files_first(files::seconds(SystemTime::now())),
             )
         };
+        learned.retain(|(candidate, _)| index.admits(candidate, apps_filter, files_filter));
         // Apps and files are selected apart, then ranked together. Within
         // either a better Tier always ranks first, which lets a scan skip work,
         // and an app that ranks above every file is kept however many files match
         // better than it.
-        let apps = index.scan(&index.apps, &query, limit);
-        let files = index.scan(&index.files.names, &query, limit);
+        let apps = index.scan(&index.apps, &query, limit, apps_filter);
+        let files = index.scan(&index.files.names, &query, limit, files_filter);
         rank::rank(&index, apps, files, learned, files_first, limit)
             .into_iter()
             .map(|(candidate, why)| index.result(&candidate, Some(candidate.tier), why))
@@ -460,6 +579,68 @@ impl Core {
             .into_iter()
             .map(|(candidate, _)| index.result(&candidate, None, why.clone()))
             .collect()
+    }
+
+    /// The Items of `scope` with nothing typed: the `limit` opened most, by
+    /// Frecency, then the rest; see [`Core::search_in`].
+    fn browse(&self, scope: Scope, limit: usize) -> Vec<SearchResult> {
+        let (apps_filter, files_filter) = filters(Some(scope));
+        let index = self.read();
+        let limit = limit.min(index.apps.len() + index.files.len());
+        let mut frequent = self.memory().frequent(&index);
+        frequent.retain(|(candidate, _)| index.admits(candidate, apps_filter, files_filter));
+        frequent.sort_by(|(a, a_frecency), (b, b_frecency)| {
+            b_frecency
+                .total_cmp(a_frecency)
+                .then_with(|| index.usual_order(a, b))
+        });
+        frequent.truncate(limit);
+        let rest = if apps_filter == Filter::NONE {
+            index
+                .scan_all(&index.files.names, files_filter, limit)
+                .into_sorted()
+        } else {
+            let mut apps: Vec<Candidate> = (0..index.apps.len())
+                .filter(|&entry| {
+                    let flags = index.apps.flags[entry];
+                    flags & (HIDDEN | DEAD) == 0 && apps_filter.admits(flags)
+                })
+                .map(|entry| Candidate {
+                    tier: Tier::ExactName,
+                    key: index.apps.keys[entry],
+                    length: index.apps.lengths[entry],
+                    index: entry as u32,
+                })
+                .collect();
+            apps.sort_by(|a, b| {
+                index
+                    .apps
+                    .folded(a.index as usize)
+                    .cmp(index.apps.folded(b.index as usize))
+                    .then(a.index.cmp(&b.index))
+            });
+            apps
+        };
+        let opened = Why {
+            opened_before: true,
+            ..Why::default()
+        };
+        let mut listed: Vec<SearchResult> = frequent
+            .iter()
+            .map(|(candidate, _)| index.result(candidate, None, opened.clone()))
+            .collect();
+        for candidate in rest {
+            if listed.len() >= limit {
+                break;
+            }
+            let is_frequent = frequent.iter().any(|(kept, _)| {
+                kept.index == candidate.index && (kept.key & FILE_KEY) == (candidate.key & FILE_KEY)
+            });
+            if !is_frequent {
+                listed.push(index.result(&candidate, None, Why::default()));
+            }
+        }
+        listed
     }
 
     /// Keeps what is learned in the folder at `data_dir`, created when first
@@ -531,13 +712,77 @@ impl Core {
 
 impl Index {
     fn add_app(&mut self, item: Item) {
-        self.apps.push(&item.name, APP_KEY, 0);
+        let class = if item.kind == Kind::SettingsPage {
+            SETTINGS_PAGE
+        } else {
+            APP
+        };
+        self.apps.push(&item.name, APP_KEY, class);
         self.app_locators.push(item.locator);
         self.apps_changes += 1;
     }
 
-    /// The best `limit` candidates among `names`.
-    fn scan(&self, names: &Names, query: &FoldedQuery, limit: usize) -> Top {
+    /// Whether entry `entry` of the apps is an app or a settings page.
+    pub(crate) fn app_kind(&self, entry: usize) -> Kind {
+        if self.apps.flags[entry] & CLASS == SETTINGS_PAGE {
+            Kind::SettingsPage
+        } else {
+            Kind::App
+        }
+    }
+
+    /// Whether a candidate passes the filter of the store it comes from.
+    fn admits(&self, candidate: &Candidate, apps: Filter, files: Filter) -> bool {
+        let filter = if candidate.key & FILE_KEY == 0 {
+            apps
+        } else {
+            files
+        };
+        filter.admits(self.names_of(candidate).flags[candidate.index as usize])
+    }
+
+    /// The best `limit` entries of `names` that `filter` lets through, in the
+    /// usual order, whatever their names: for a Scope with nothing typed.
+    /// Removed entries, roots and names that start with a dot are left out.
+    fn scan_all(&self, names: &Names, filter: Filter, limit: usize) -> Top {
+        if filter == Filter::NONE || limit == 0 {
+            return Top::new(limit);
+        }
+        let chunks = names.len().div_ceil(ITEMS_PER_CHUNK);
+        (0..chunks)
+            .into_par_iter()
+            .with_min_len(MIN_CHUNKS_PER_TASK)
+            .fold(
+                || Top::new(limit),
+                |mut top, chunk| {
+                    let start = chunk * ITEMS_PER_CHUNK;
+                    let end = (start + ITEMS_PER_CHUNK).min(names.len());
+                    for entry in start..end {
+                        let flags = names.flags[entry];
+                        if flags & (HIDDEN | DEAD | ROOT) != 0 || !filter.admits(flags) {
+                            continue;
+                        }
+                        top.offer(
+                            Candidate {
+                                tier: Tier::ExactName,
+                                key: names.keys[entry],
+                                length: names.lengths[entry],
+                                index: entry as u32,
+                            },
+                            self,
+                        );
+                    }
+                    top
+                },
+            )
+            .reduce(|| Top::new(limit), |a, b| a.merge(b, self))
+    }
+
+    /// The best `limit` candidates among `names` that `filter` lets through.
+    fn scan(&self, names: &Names, query: &FoldedQuery, limit: usize, filter: Filter) -> Top {
+        if filter == Filter::NONE {
+            return Top::new(limit);
+        }
         let chunks = names.len().div_ceil(ITEMS_PER_CHUNK);
         (0..chunks)
             .into_par_iter()
@@ -568,7 +813,7 @@ impl Index {
                         }
                     }
                     for &offset in &survivors[..count] {
-                        self.consider(names, start + offset as usize, query, &mut top);
+                        self.consider(names, start + offset as usize, query, filter, &mut top);
                     }
                     (top, survivors)
                 },
@@ -578,10 +823,19 @@ impl Index {
     }
 
     /// Offers entry `index` of `names`, which holds every character of the Query,
-    /// to `top` if it matches the Query well enough to be kept.
+    /// to `top` if `filter` lets it through and it matches the Query well enough
+    /// to be kept.
     #[inline]
-    fn consider(&self, names: &Names, index: usize, query: &FoldedQuery, top: &mut Top) {
-        if names.flags[index] & HIDDEN != 0 && !query.starts_with_dot {
+    fn consider(
+        &self,
+        names: &Names,
+        index: usize,
+        query: &FoldedQuery,
+        filter: Filter,
+        top: &mut Top,
+    ) {
+        let flags = names.flags[index];
+        if !filter.admits(flags) || (flags & HIDDEN != 0 && !query.starts_with_dot) {
             return;
         }
         let length = names.lengths[index];
@@ -652,7 +906,7 @@ impl Index {
         let index = candidate.index as usize;
         if candidate.key & FILE_KEY == 0 {
             SearchResult {
-                kind: Kind::App,
+                kind: self.app_kind(index),
                 name: self.apps.name(index).to_string(),
                 locator: self.app_locators[index].clone(),
                 tier,

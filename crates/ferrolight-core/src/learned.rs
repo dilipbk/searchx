@@ -303,10 +303,10 @@ impl Memory {
         let (mut apps, mut files) = (0.0, 0.0);
         for pick in &self.picks {
             let weight = worth(pick.level, now);
-            if self.items[pick.item].kind == Kind::App {
-                apps += weight;
-            } else {
+            if matches!(self.items[pick.item].kind, Kind::File | Kind::Folder) {
                 files += weight;
+            } else {
+                apps += weight;
             }
         }
         files > apps + APPS_HEAD_START
@@ -389,7 +389,8 @@ impl Memory {
         let mut apps: Option<HashMap<&str, u32>> = None;
         for item in &mut self.items {
             item.found = match item.kind {
-                Kind::App => match item.found {
+                // Settings pages are kept among the apps.
+                Kind::App | Kind::SettingsPage => match item.found {
                     Found::App { epoch, .. } if epoch == index.apps_epoch => item.found,
                     Found::MissingApp { changes } if changes == index.apps_changes => item.found,
                     _ => {
@@ -402,11 +403,13 @@ impl Memory {
                                 .collect()
                         });
                         match apps.get(item.locator.as_str()) {
-                            Some(&entry) => Found::App {
-                                epoch: index.apps_epoch,
-                                entry,
-                            },
-                            None => Found::MissingApp {
+                            Some(&entry) if index.app_kind(entry as usize) == item.kind => {
+                                Found::App {
+                                    epoch: index.apps_epoch,
+                                    entry,
+                                }
+                            }
+                            _ => Found::MissingApp {
                                 changes: index.apps_changes,
                             },
                         }
@@ -551,6 +554,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::App => "app",
         Kind::File => "file",
         Kind::Folder => "folder",
+        Kind::SettingsPage => "settings",
     }
 }
 
@@ -559,6 +563,7 @@ fn kind_named(name: &str) -> Option<Kind> {
         "app" => Some(Kind::App),
         "file" => Some(Kind::File),
         "folder" => Some(Kind::Folder),
+        "settings" => Some(Kind::SettingsPage),
         _ => None,
     }
 }
