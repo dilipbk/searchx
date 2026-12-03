@@ -2,9 +2,10 @@ import AppKit
 
 /// Everything the running app is made of, wired together: the core, the app
 /// catalogue feeding it, the home folder's file index, the exchange rates, the
-/// search model and panel, the hotkey and the menu-bar item. `--self-check`
-/// builds the same objects without entering the run loop, indexing the home
-/// folder, touching the data directory or downloading anything.
+/// clipboard history, the search model and panel, the hotkey and the menu-bar
+/// item. `--self-check` builds the same objects without entering the run loop,
+/// indexing the home folder, touching the data directory, the keychain or the
+/// pasteboard, or downloading anything.
 @MainActor
 public final class AppController: NSObject, NSMenuDelegate {
     public let core: Core
@@ -12,6 +13,10 @@ public final class AppController: NSObject, NSMenuDelegate {
     public let model: SearchModel
     public let panel: SearchPanel
     public let exchangeRates: ExchangeRateRefresher
+    /// The clipboard history kept in the data directory, with its key in the
+    /// login keychain.
+    public let clipboardHistory: ClipboardHistory
+    public let paster: ClipboardPaster
     public private(set) var hotKeyStatus: HotKeyStatus?
 
     /// The folder whose files and folders are indexed: the home folder.
@@ -39,6 +44,40 @@ public final class AppController: NSObject, NSMenuDelegate {
         set { UserDefaults.standard.set(newValue, forKey: downloadsExchangeRatesKey) }
     }
 
+    /// The UserDefaults key of whether the person keeps a clipboard history.
+    nonisolated static let keepsClipboardHistoryKey = "KeepClipboardHistory"
+    /// The UserDefaults key of how many days clipboard entries are kept.
+    nonisolated static let clipboardRetentionDaysKey = "ClipboardHistoryDays"
+
+    /// Whether the person keeps a clipboard history: nil until they have
+    /// answered the question asked at first launch, so it is never on without
+    /// their saying so. Kept in UserDefaults for now; it moves to the settings
+    /// file when settings arrive (piece 8).
+    nonisolated public static var keepsClipboardHistory: Bool? {
+        get { UserDefaults.standard.object(forKey: keepsClipboardHistoryKey) as? Bool }
+        set { UserDefaults.standard.set(newValue, forKey: keepsClipboardHistoryKey) }
+    }
+
+    /// The choices of how many days clipboard entries are kept.
+    public static let clipboardRetentionChoices = [1, 7, 30, 90]
+
+    /// How many days unpinned clipboard entries are kept after they were last
+    /// copied: 30 unless the person chose another of
+    /// `clipboardRetentionChoices`. Kept in UserDefaults for now; it moves to
+    /// the settings file when settings arrive (piece 8).
+    nonisolated public static var clipboardRetentionDays: Int {
+        get {
+            let days = UserDefaults.standard.integer(forKey: clipboardRetentionDaysKey)
+            return days > 0 ? days : 30
+        }
+        set { UserDefaults.standard.set(newValue, forKey: clipboardRetentionDaysKey) }
+    }
+
+    /// "1 day" or "7 days".
+    static func days(_ count: Int) -> String {
+        count == 1 ? "1 day" : "\(count) days"
+    }
+
     private var hotKey: HotKey?
     /// Tells the core the region again whenever the person changes it.
     private var regionObserver: NSObjectProtocol?
@@ -61,21 +100,55 @@ public final class AppController: NSObject, NSMenuDelegate {
     private var hotKeyPressedAt: DispatchTime?
     private let reportsTiming = ProcessInfo.processInfo.environment["FERROLIGHT_TIMING"] == "1"
 
+    /// Opens the clipboard history and records into it, in order, off the
+    /// main thread: opening can wait for the keychain, and recording a large
+    /// image takes a moment.
+    private let clipboardQueue = DispatchQueue(
+        label: "io.github.dilipbk.ferrolight.clipboard", qos: .userInitiated)
+    /// Watches the pasteboard while the clipboard history is open and not paused.
+    private var clipboardWatcher: ClipboardWatcher?
+    /// Whether the clipboard history is open.
+    private var clipboardIsOpen = false
+    /// Why the clipboard history cannot be used, for the menu; nil while it can.
+    private var clipboardProblem: String?
+    /// Set when an entry was copied but not pasted, for want of the
+    /// Accessibility permission.
+    private var needsAccessibility = false
+    private var clipboardMenuItem: NSMenuItem?
+    private var pauseClipboardMenuItem: NSMenuItem?
+    private var keepForMenuItems: [NSMenuItem] = []
+    private var clipboardProblemMenuItem: NSMenuItem?
+    private var accessibilityMenuItem: NSMenuItem?
+
     /// Builds every object, hidden; nil only if the core could not be created.
-    public init?(catalogue: AppCatalogue = AppCatalogue(), icons: IconProvider = .workspace) {
+    /// The clipboard history's key is kept in `keys`, read only once the app
+    /// starts.
+    public init?(
+        catalogue: AppCatalogue = AppCatalogue(), icons: IconProvider? = nil,
+        keys: ClipboardKeyStore = KeychainKeyStore()
+    ) {
         guard let core = Core() else { return nil }
         self.core = core
         self.catalogue = catalogue
+        let paster = ClipboardPaster(core: core)
+        self.paster = paster
         model = SearchModel(
-            core: core, open: AppController.open, copy: AppController.copyToPasteboard)
+            core: core, open: AppController.open, copy: AppController.copyToPasteboard,
+            paste: { paster.paste($0) })
         exchangeRates = ExchangeRateRefresher(
             core: core, isAllowed: { AppController.downloadsExchangeRates })
-        panel = SearchPanel(model: model, icons: icons, home: Self.homeFolder)
+        clipboardHistory = ClipboardHistory(
+            core: core, directory: Self.dataDirectory, keys: keys)
+        panel = SearchPanel(
+            model: model, icons: icons ?? IconProvider.workspace(clipboardEntries: core),
+            home: Self.homeFolder)
         super.init()
         let panel = self.panel
         model.onDismiss = { [weak panel] in panel?.hide() }
         panel.onShow = { [weak self] in self?.panelShown() }
         panel.onHide = { [weak self] in self?.followIndexWhileOnScreen() }
+        paster.onCopiedWithoutPasting = { [weak self] in self?.copiedWithoutPasting() }
+        paster.onPasted = { [weak self] in self?.pasted() }
     }
 
     /// Lists the installed apps and gives them to the core; returns how many.
@@ -103,13 +176,16 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// Starts the app: apps listed, the saved exchange rates and calculations
     /// loaded, the Mac's region given to the core, menu-bar item shown, hotkey
     /// registered, the app folders watched, the home folder indexed in the
-    /// background and the exchange rates downloaded when due. The panel stays
-    /// hidden until it is asked for, and finds apps at once.
+    /// background, the exchange rates downloaded when due, and the clipboard
+    /// history opened if the person keeps one, or the question asked whether
+    /// to keep one if they never answered it. The panel stays hidden until it
+    /// is asked for, and finds apps at once.
     public func start() {
         loadApps()
         if !core.setDataDirectory(Self.dataDirectory.path) {
             NSLog("Ferrolight could not use %@ for its data", Self.dataDirectory.path)
         }
+        core.setClipboardRetention(days: Self.clipboardRetentionDays)
         followRegion()
         installStatusItem()
         let status = registerHotKey()
@@ -121,6 +197,16 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
         indexHomeFolder()
         exchangeRates.start()
+        switch Self.keepsClipboardHistory {
+        case true?:
+            openClipboardHistory()
+        case false?:
+            break
+        case nil:
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.askAboutClipboardHistory() }
+            }
+        }
     }
 
     /// Saves the file index before the app quits, waiting at most `timeout`
@@ -171,6 +257,194 @@ public final class AppController: NSObject, NSMenuDelegate {
             NSLog("Ferrolight could not clear the calculation history")
         }
         model.refresh()
+    }
+
+    /// Shows the panel with `/clipboard ` in the search field and the caret
+    /// after it, so the clipboard history is listed at once and typing filters it.
+    @objc public func showClipboardHistory() {
+        model.showClipboardHistory()
+        panel.show(selectingQuery: false)
+    }
+
+    /// The question asked once, after the first launch: clipboard history is
+    /// never on unless the person says so.
+    private func askAboutClipboardHistory() {
+        let alert = NSAlert()
+        alert.messageText = "Keep a history of what you copy?"
+        alert.informativeText =
+            "What you copy is kept encrypted on this Mac for \(Self.days(Self.clipboardRetentionDays)), and typing /clipboard in Ferrolight finds it again. Passwords that password managers mark as private are never kept."
+        alert.addButton(withTitle: "Keep history")
+        alert.addButton(withTitle: "Not now")
+        NSApp.activate()
+        let keeps = alert.runModal() == .alertFirstButtonReturn
+        Self.keepsClipboardHistory = keeps
+        if keeps { openClipboardHistory() }
+        updateClipboardMenu()
+    }
+
+    /// Turns the clipboard history on, opening it, or off, closing it and
+    /// keeping what it holds.
+    @objc private func toggleClipboardHistory() {
+        let keeps = Self.keepsClipboardHistory != true
+        Self.keepsClipboardHistory = keeps
+        if keeps {
+            openClipboardHistory()
+        } else {
+            closeClipboardHistory()
+        }
+        updateClipboardMenu()
+    }
+
+    /// Opens the clipboard history off the main thread, making its key on first
+    /// use, then watches the pasteboard unless recording is paused.
+    private func openClipboardHistory() {
+        let history = clipboardHistory
+        let data = Self.dataDirectory
+        clipboardQueue.async { [weak self] in
+            try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+            let opened = history.open()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.clipboardHistoryOpened(opened) }
+            }
+        }
+    }
+
+    private func clipboardHistoryOpened(_ opened: ClipboardHistory.Opened) {
+        // Turned off while it was opening.
+        guard Self.keepsClipboardHistory == true else {
+            closeClipboardHistory()
+            return
+        }
+        switch opened {
+        case .opened, .startedOver:
+            clipboardIsOpen = true
+            clipboardProblem = nil
+        case .unavailable(let reason):
+            clipboardIsOpen = false
+            clipboardProblem = "Clipboard history is unavailable. \(reason)."
+        }
+        followClipboard()
+        updateClipboardMenu()
+        model.refresh()
+    }
+
+    /// Stops watching the pasteboard and closes the clipboard history, keeping
+    /// what it holds for when it is turned on again.
+    private func closeClipboardHistory() {
+        clipboardIsOpen = false
+        followClipboard()
+        clipboardHistory.close()
+        model.refresh()
+    }
+
+    /// Watches the pasteboard while the clipboard history is open and not
+    /// paused, and not at all otherwise.
+    private func followClipboard() {
+        guard clipboardIsOpen, !core.clipboardIsPaused else {
+            clipboardWatcher?.stop()
+            return
+        }
+        if clipboardWatcher == nil {
+            clipboardWatcher = makeClipboardWatcher()
+        }
+        clipboardWatcher?.start()
+    }
+
+    private func makeClipboardWatcher() -> ClipboardWatcher {
+        let core = self.core
+        let queue = clipboardQueue
+        let watcher = ClipboardWatcher(
+            pasteboard: SystemPasteboard(), frontmostApp: Self.frontmostApp,
+            record: { copied in
+                queue.async {
+                    if core.recordClipboard(copied) == .failed {
+                        NSLog("Ferrolight could not record what was copied")
+                    }
+                }
+            })
+        watcher.onDenied = { [weak self] in
+            NSLog("Ferrolight may not read the clipboard; clipboard history stopped watching it")
+            self?.clipboardProblem =
+                "Reading the clipboard is not allowed for Ferrolight in System Settings, Privacy & Security."
+            self?.updateClipboardMenu()
+        }
+        return watcher
+    }
+
+    /// The app in front, which is the one something was just copied in.
+    nonisolated static func frontmostApp() -> ClipboardSourceApp {
+        let app = NSWorkspace.shared.frontmostApplication
+        return ClipboardSourceApp(identifier: app?.bundleIdentifier, name: app?.localizedName)
+    }
+
+    /// Pauses recording, or resumes it. The history remembers it.
+    @objc private func toggleClipboardPause() {
+        if !core.setClipboardPaused(!core.clipboardIsPaused) {
+            NSLog("Ferrolight could not pause or resume the clipboard history")
+        }
+        followClipboard()
+        updateClipboardMenu()
+        model.refresh()
+    }
+
+    /// Keeps clipboard entries for the number of days in the item's tag.
+    @objc private func keepClipboardHistory(_ sender: NSMenuItem) {
+        let days = sender.tag
+        Self.clipboardRetentionDays = days
+        let core = self.core
+        clipboardQueue.async { [weak self] in
+            core.setClipboardRetention(days: days)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.model.refresh() }
+            }
+        }
+        updateClipboardMenu()
+    }
+
+    /// Deletes every clipboard entry that is not pinned.
+    @objc private func clearClipboardHistory() {
+        let core = self.core
+        clipboardQueue.async { [weak self] in
+            if !core.clearClipboard() {
+                NSLog("Ferrolight could not clear the clipboard history")
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.model.refresh() }
+            }
+        }
+    }
+
+    private func copiedWithoutPasting() {
+        needsAccessibility = true
+        updateClipboardMenu()
+    }
+
+    private func pasted() {
+        guard needsAccessibility else { return }
+        needsAccessibility = false
+        updateClipboardMenu()
+    }
+
+    /// Opens the Accessibility list in System Settings, where the person
+    /// allows Ferrolight to paste for them.
+    @objc private func openAccessibilitySettings() {
+        let address = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        if let url = URL(string: address) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Shows in the menu whether the clipboard history is kept and paused, for
+    /// how long, and anything the person should know about it.
+    private func updateClipboardMenu() {
+        clipboardMenuItem?.state = Self.keepsClipboardHistory == true ? .on : .off
+        pauseClipboardMenuItem?.state = clipboardIsOpen && core.clipboardIsPaused ? .on : .off
+        for item in keepForMenuItems {
+            item.state = item.tag == Self.clipboardRetentionDays ? .on : .off
+        }
+        clipboardProblemMenuItem?.title = clipboardProblem ?? ""
+        clipboardProblemMenuItem?.isHidden = clipboardProblem == nil
+        accessibilityMenuItem?.isHidden = !needsAccessibility
     }
 
     /// Gives the core the region this Mac is set to in System Settings, which
@@ -304,6 +578,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         menuIsOpen = true
         followIndex()
         followIndexWhileOnScreen()
+        updateClipboardMenu()
     }
 
     public func menuDidClose(_ menu: NSMenu) {
@@ -332,6 +607,13 @@ public final class AppController: NSObject, NSMenuDelegate {
         history.toolTip =
             "The calculations whose answers you copied with Return, newest first. Typing = in Ferrolight shows them too."
         menu.addItem(history)
+        let clipboard = NSMenuItem(
+            title: "Show clipboard history",
+            action: #selector(AppController.showClipboardHistory), keyEquivalent: "")
+        clipboard.target = self
+        clipboard.toolTip =
+            "What you copied, pinned entries first, then newest first. Typing /clipboard, or just /c, in Ferrolight shows it too."
+        menu.addItem(clipboard)
         menu.addItem(.separator())
         let hotKeyLine = NSMenuItem(
             title: hotKeyStatus?.menuTitle ?? "Hotkey: \(HotKey.optionSpace)", action: nil,
@@ -362,6 +644,8 @@ public final class AppController: NSObject, NSMenuDelegate {
         clear.toolTip = "Type = to see the calculations whose answers you copied."
         menu.addItem(clear)
         menu.addItem(.separator())
+        addClipboardItems(to: menu)
+        menu.addItem(.separator())
         let quitItem = NSMenuItem(
             title: "Quit Ferrolight", action: #selector(AppController.quit), keyEquivalent: "q")
         quitItem.target = self
@@ -370,9 +654,62 @@ public final class AppController: NSObject, NSMenuDelegate {
         statusItem = item
     }
 
+    /// The clipboard history's items in the menu-bar menu: whether it is kept,
+    /// paused and for how long, clearing it, and a line for anything the person
+    /// should know, hidden while there is nothing.
+    private func addClipboardItems(to menu: NSMenu) {
+        let keeps = NSMenuItem(
+            title: "Clipboard history", action: #selector(AppController.toggleClipboardHistory),
+            keyEquivalent: "")
+        keeps.target = self
+        keeps.toolTip =
+            "Keep what you copy, encrypted on this Mac, to find it again with /clipboard. Turning it off stops recording and keeps what is there."
+        menu.addItem(keeps)
+        clipboardMenuItem = keeps
+        let pause = NSMenuItem(
+            title: "Pause clipboard history",
+            action: #selector(AppController.toggleClipboardPause), keyEquivalent: "")
+        pause.target = self
+        menu.addItem(pause)
+        pauseClipboardMenuItem = pause
+        let keepFor = NSMenuItem(title: "Keep for", action: nil, keyEquivalent: "")
+        let choices = NSMenu()
+        keepForMenuItems = Self.clipboardRetentionChoices.map { count in
+            let item = NSMenuItem(
+                title: Self.days(count), action: #selector(AppController.keepClipboardHistory(_:)),
+                keyEquivalent: "")
+            item.target = self
+            item.tag = count
+            choices.addItem(item)
+            return item
+        }
+        keepFor.submenu = choices
+        menu.addItem(keepFor)
+        let clear = NSMenuItem(
+            title: "Clear clipboard history",
+            action: #selector(AppController.clearClipboardHistory), keyEquivalent: "")
+        clear.target = self
+        clear.toolTip = "Delete every entry that is not pinned."
+        menu.addItem(clear)
+        let problem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        problem.isEnabled = false
+        menu.addItem(problem)
+        clipboardProblemMenuItem = problem
+        let accessibility = NSMenuItem(
+            title: "Copied. Allow Ferrolight in Accessibility to paste directly",
+            action: #selector(AppController.openAccessibilitySettings), keyEquivalent: "")
+        accessibility.target = self
+        accessibility.toolTip =
+            "Opens Privacy & Security, Accessibility in System Settings. Until Ferrolight is allowed there, Return puts the entry on the clipboard for you to paste."
+        menu.addItem(accessibility)
+        accessibilityMenuItem = accessibility
+        updateClipboardMenu()
+    }
+
     /// Opens a Result: an app is launched, a file opens in its default app and a
     /// folder opens in Finder. A path that is no longer there is only logged. An
-    /// answer is never opened: the search model copies it instead.
+    /// answer or a clipboard entry is never opened: the search model copies or
+    /// pastes it instead.
     nonisolated private static func open(_ result: SearchResult) {
         guard result.kind != .answer, result.kind != .clipboard else { return }
         let path = result.locator
@@ -396,8 +733,9 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Puts an answer's text on the general pasteboard as plain text. It is not
-    /// pasted into the app the person was in: that comes with clipboard history.
+    /// Puts an answer's text on the general pasteboard as plain text, for the
+    /// person to paste. While a clipboard history is kept, the watcher records
+    /// it like any other copy.
     nonisolated private static func copyToPasteboard(_ text: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -431,5 +769,19 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
         NSApp.activate()
         alert.runModal()
+    }
+}
+
+extension AppController: NSMenuItemValidation {
+    /// Pausing and clearing the clipboard history are offered only while it is
+    /// open; every other item with an action always.
+    public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(AppController.toggleClipboardPause)?,
+            #selector(AppController.clearClipboardHistory)?:
+            return clipboardIsOpen
+        default:
+            return true
+        }
     }
 }
