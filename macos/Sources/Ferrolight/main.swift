@@ -2,8 +2,9 @@ import AppKit
 import FerrolightKit
 
 /// Builds the objects the app runs with, lists this Mac's real apps, indexes a
-/// small folder tree made for the check (never the home folder) and checks a
-/// few Queries, without entering the run loop. Returns the exit status.
+/// small folder tree made for the check (never the home folder), checks a few
+/// Queries and the Instant Answers, without entering the run loop or using the
+/// network. Returns the exit status.
 @MainActor
 func selfCheck() -> Int32 {
     func fail(_ message: String) -> Int32 {
@@ -49,6 +50,11 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkAnswers(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
     if let problem = checkFileIndex(controller) {
         return fail(problem)
     }
@@ -60,6 +66,110 @@ func selfCheck() -> Int32 {
 
     print("self-check ok")
     return 0
+}
+
+/// A response from the exchange-rate source, saved and cut down to four of its
+/// currencies: the European Central Bank's reference rates of 2 December 2026.
+let sampleExchangeRates = Data(
+    #"""
+    [{"date":"2026-12-02","base":"EUR","quote":"EUR","rate":1.0},
+    {"date":"2026-12-02","base":"EUR","quote":"GBP","rate":0.83385},
+    {"date":"2026-12-02","base":"EUR","quote":"JPY","rate":175.17},
+    {"date":"2026-12-02","base":"EUR","quote":"USD","rate":1.0856}]
+    """#.utf8)
+
+/// Checks Instant Answers through the app's own core and the same calls the app
+/// makes: the answer first, the exchange rates handed over by the same refresher
+/// the app downloads with (given the saved response instead of the network),
+/// and a calculation recorded, recalled with "=" and cleared. The rates and the
+/// history are kept in a temporary folder, never the app's own. Returns what
+/// went wrong, or nil.
+@MainActor
+func checkAnswers(_ controller: AppController) -> String? {
+    let model = controller.model
+    let core = controller.core
+
+    model.query = "120 + 15%"
+    guard let answer = model.results.first, answer.kind == .answer, answer.name == "138",
+        answer.copied == "138"
+    else {
+        return "Query \"120 + 15%\" should have the answer 138 first: \(model.results)"
+    }
+    print("Query \"120 + 15%\": first Result \(answer.kind.label) \(answer.name)")
+
+    model.query = "saf"
+    guard model.results.first?.name == "Safari",
+        !model.results.contains(where: { $0.kind == .answer })
+    else {
+        return "Query \"saf\" should have Safari first and no answer: \(model.results)"
+    }
+    print("Query \"saf\": first Result Safari, no answer")
+
+    let files = FileManager.default
+    let data = files.temporaryDirectory.appendingPathComponent(
+        "ferrolight-self-check-answers-\(UUID().uuidString)", isDirectory: true)
+    defer { try? files.removeItem(at: data) }
+    guard core.setDataDirectory(data.path) else { return "the core refused \(data.path)" }
+
+    guard let url = Core.exchangeRatesURL, url.scheme == "https" else {
+        return "the exchange-rate URL should be https: \(String(describing: Core.exchangeRatesURL))"
+    }
+    print("exchange rates URL: \(url.absoluteString)")
+    guard core.exchangeRatesAreDue() else {
+        return "exchange rates should be due with none saved"
+    }
+    // Downloading turned off: nothing is fetched, even though the rates are due.
+    var fetched: [URL] = []
+    let off = ExchangeRateRefresher(
+        core: core, isAllowed: { false }, fetch: { url, _ in fetched.append(url) })
+    guard !off.check(), fetched.isEmpty else {
+        return "a refresher with downloading off should fetch nothing"
+    }
+    let sample = sampleExchangeRates
+    let refresher = ExchangeRateRefresher(
+        core: core, isAllowed: { true },
+        fetch: { url, done in
+            fetched.append(url)
+            done(sample)
+        })
+    guard refresher.check(), fetched == [url] else {
+        return "the refresher should have fetched \(url) once: \(fetched)"
+    }
+    guard !core.exchangeRatesAreDue() else {
+        return "exchange rates are still due after the saved response was handed over"
+    }
+    model.query = "100 usd to eur"
+    guard let converted = model.results.first, converted.kind == .answer,
+        converted.name == "92.11 EUR", converted.note == "Exchange rates from 2 Dec 2026"
+    else {
+        return "Query \"100 usd to eur\" should be answered 92.11 EUR with the rates' date: "
+            + "\(model.results)"
+    }
+    print(
+        "Query \"100 usd to eur\": first Result \(converted.name)"
+            + " (\(converted.note ?? "no note"))")
+
+    // Return on an answer, through a model that copies into a list rather than
+    // onto this Mac's pasteboard.
+    var copied: [String] = []
+    let recorder = SearchModel(core: core, open: { _ in }, copy: { copied.append($0) })
+    recorder.query = "120 + 15%"
+    recorder.openSelection()
+    guard copied == ["138"] else { return "Return on 138 should copy it: \(copied)" }
+    recorder.query = "="
+    guard let recalled = recorder.results.first, recalled.kind == .answer,
+        recalled.name == "120 + 15% = 138", recalled.copied == "138"
+    else {
+        return "Query \"=\" should recall \"120 + 15% = 138\": \(recorder.results)"
+    }
+    print("Query \"=\": first Result \(recalled.name)")
+    guard core.clearCalculations() else { return "the calculation history was not cleared" }
+    recorder.query = "="
+    guard recorder.results.isEmpty else {
+        return "Query \"=\" should recall nothing once cleared: \(recorder.results)"
+    }
+    print("calculation history cleared")
+    return nil
 }
 
 /// Indexes a temporary folder tree through the app's own core and checks what a
