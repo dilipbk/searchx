@@ -60,6 +60,7 @@ struct Row {
     tier: u32,
     copied: String,
     note: String,
+    lead: String,
 }
 
 impl From<AnswerRow> for Row {
@@ -71,6 +72,7 @@ impl From<AnswerRow> for Row {
             tier: TIER_NONE,
             copied: answer.copied,
             note: answer.note,
+            lead: answer.lead,
         }
     }
 }
@@ -104,6 +106,10 @@ pub struct FerrolightResult {
     /// rates; empty for an Item and for an answer without one.
     pub note: *const u8,
     pub note_len: usize,
+    /// Text shown before the name in a quieter style: for a recalled
+    /// calculation, its Query and an equals sign; empty otherwise.
+    pub lead: *const u8,
+    pub lead_len: usize,
 }
 
 /// What the file index holds and what it is doing, read by
@@ -434,6 +440,7 @@ pub unsafe extern "C" fn ferrolight_core_search(
             locator: result.locator,
             copied: String::new(),
             note: String::new(),
+            lead: String::new(),
         }));
         Box::into_raw(Box::new(FerrolightResults { rows }))
     })
@@ -490,6 +497,8 @@ pub unsafe extern "C" fn ferrolight_results_get(
             copied_len: row.copied.len(),
             note: row.note.as_ptr(),
             note_len: row.note.len(),
+            lead: row.lead.as_ptr(),
+            lead_len: row.lead.len(),
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Result.

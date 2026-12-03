@@ -171,11 +171,11 @@ func checkAnswers(_ controller: AppController) -> String? {
     guard copied == ["138"] else { return "Return on 138 should copy it: \(copied)" }
     recorder.query = "="
     guard let recalled = recorder.results.first, recalled.kind == .answer,
-        recalled.name == "120 + 15% = 138", recalled.copied == "138"
+        recalled.lead == "120 + 15% =", recalled.name == "138", recalled.copied == "138"
     else {
-        return "Query \"=\" should recall \"120 + 15% = 138\": \(recorder.results)"
+        return "Query \"=\" should recall \"120 + 15% =\" 138: \(recorder.results)"
     }
-    print("Query \"=\": first Result \(recalled.name)")
+    print("Query \"=\": first Result \(recalled.lead ?? "") \(recalled.name)")
     guard core.clearCalculations() else { return "the calculation history was not cleared" }
     recorder.query = "="
     guard recorder.results.isEmpty else {

@@ -353,11 +353,11 @@ extension SearchModelTests {
             model.results,
             [
                 SearchResult(
-                    name: "15% of 80 = 12", locator: "15% of 80", kind: .answer, tier: nil,
-                    copied: "12"),
+                    name: "12", locator: "15% of 80", kind: .answer, tier: nil, copied: "12",
+                    lead: "15% of 80 ="),
                 SearchResult(
-                    name: "120 + 15% = 138", locator: "120 + 15%", kind: .answer, tier: nil,
-                    copied: "138"),
+                    name: "138", locator: "120 + 15%", kind: .answer, tier: nil, copied: "138",
+                    lead: "120 + 15% ="),
             ])
         XCTAssertEqual(model.selectedIndex, 0)
     }
@@ -378,7 +378,7 @@ extension SearchModelTests {
 
         XCTAssertEqual(copied, ["138"])
         model.query = "="
-        XCTAssertEqual(model.results.map(\.name), ["120 + 15% = 138", "15% of 80 = 12"])
+        XCTAssertEqual(model.results.map(\.lead), ["120 + 15% =", "15% of 80 ="])
     }
 
     func testACurrencyConversionIsAnsweredWithTheRatesHandedToTheCore() throws {

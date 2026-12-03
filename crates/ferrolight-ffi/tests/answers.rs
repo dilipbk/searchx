@@ -41,6 +41,7 @@ struct Shown {
     tier: u32,
     copied: String,
     note: String,
+    lead: String,
 }
 
 /// An Instant Answer as it should cross the boundary: shown as `name`, copied
@@ -53,6 +54,7 @@ fn answer(name: &str, query: &str, copied: &str, note: &str) -> Shown {
         tier: TIER_NONE,
         copied: copied.to_string(),
         note: note.to_string(),
+        lead: String::new(),
     }
 }
 
@@ -65,6 +67,7 @@ fn item(name: &str, locator: &str, kind: u32, tier: u32) -> Shown {
         tier,
         copied: String::new(),
         note: String::new(),
+        lead: String::new(),
     }
 }
 
@@ -99,6 +102,8 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 copied_len: 0,
                 note: ptr::null(),
                 note_len: 0,
+                lead: ptr::null(),
+                lead_len: 0,
             };
             // SAFETY: `results` is alive and `result` is a valid place to write one.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });
@@ -109,6 +114,7 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 tier: result.tier,
                 copied: text(result.copied, result.copied_len),
                 note: text(result.note, result.note_len),
+                lead: text(result.lead, result.lead_len),
             }
         })
         .collect();
@@ -407,9 +413,13 @@ fn record(core: *mut FerrolightCore, query: &str, answer: &str) -> bool {
     }
 }
 
-/// A recalled calculation as it should cross the boundary.
+/// A recalled calculation as it should cross the boundary: the answer as its
+/// name, led by its Query and an equals sign, shown more quietly.
 fn recalled(query: &str, answer: &str) -> Shown {
-    self::answer(&format!("{query} = {answer}"), query, answer, "")
+    Shown {
+        lead: format!("{query} ="),
+        ..self::answer(answer, query, answer, "")
+    }
 }
 
 #[test]

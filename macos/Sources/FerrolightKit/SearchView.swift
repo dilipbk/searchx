@@ -153,18 +153,11 @@ private struct ResultRowView: View {
             icon
                 .frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 1) {
-                Text(result.name)
-                    // An answer is what the person came for: large and bold.
-                    .font(
-                        isAnswer
-                            ? Font.system(size: 20, weight: .bold).monospacedDigit()
-                            : Font.system(size: 15)
-                    )
+                title
                     .lineLimit(1)
                     // A file's name keeps its end, where its extension is, as in
                     // Finder; a long answer keeps both its ends.
                     .truncationMode(result.kind == .app ? .tail : .middle)
-                    .foregroundStyle(isSelected ? Color.white : Color.primary)
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: 11.5))
@@ -191,6 +184,25 @@ private struct ResultRowView: View {
                 .fill(isSelected ? Color.accentColor : Color.clear)
         )
         .contentShape(Rectangle())
+    }
+
+    /// The row's first line. A live answer is what the person came for: large
+    /// and bold. A recalled calculation is one of a list, at the size of any
+    /// other row: its lead (the Query and an equals sign) quiet, its answer bold.
+    private var title: Text {
+        let strong = isSelected ? Color.white : Color.primary
+        if let lead = result.lead {
+            let quiet = isSelected ? Color.white.opacity(0.85) : Color.secondary
+            return Text(lead + " ").font(.system(size: 15)).foregroundStyle(quiet)
+                + Text(result.name).font(.system(size: 15, weight: .bold)).foregroundStyle(strong)
+        }
+        return Text(result.name)
+            .font(
+                isAnswer
+                    ? Font.system(size: 20, weight: .bold).monospacedDigit()
+                    : Font.system(size: 15)
+            )
+            .foregroundStyle(strong)
     }
 
     @ViewBuilder private var icon: some View {

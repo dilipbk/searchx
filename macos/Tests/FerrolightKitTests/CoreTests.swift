@@ -282,11 +282,11 @@ extension CoreTests {
             core.search("=", limit: 50),
             [
                 SearchResult(
-                    name: "2^10 = 1024", locator: "2^10", kind: .answer, tier: nil,
-                    copied: "1024"),
+                    name: "1024", locator: "2^10", kind: .answer, tier: nil, copied: "1024",
+                    lead: "2^10 ="),
                 SearchResult(
-                    name: "120 + 15% = 138", locator: "120 + 15%", kind: .answer, tier: nil,
-                    copied: "138"),
+                    name: "138", locator: "120 + 15%", kind: .answer, tier: nil, copied: "138",
+                    lead: "120 + 15% ="),
             ])
         XCTAssertTrue(core.clearCalculations())
         XCTAssertEqual(core.search("=", limit: 50), [])

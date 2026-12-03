@@ -98,6 +98,8 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         copied_len: 0,
         note: ptr::null(),
         note_len: 0,
+        lead: ptr::null(),
+        lead_len: 0,
     };
     // SAFETY: `result` is a valid place to write one Result.
     unsafe { ferrolight_results_get(results, index, &mut result) }.then_some(result)
@@ -842,6 +844,8 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "size_t copied_len;",
             "const uint8_t *note;",
             "size_t note_len;",
+            "const uint8_t *lead;",
+            "size_t lead_len;",
         ]
     );
 }

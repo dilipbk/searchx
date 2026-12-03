@@ -147,10 +147,14 @@ public struct SearchResult: Sendable, Hashable {
     /// A short note shown under an answer, such as the date of the exchange
     /// rates or a time zone; nil for an Item and for an answer without one.
     public let note: String?
+    /// Text shown before the name in a quieter style: for a recalled calculation,
+    /// its Query and an equals sign ("120 + 15% ="), the name being its answer;
+    /// nil for everything else.
+    public let lead: String?
 
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
-        note: String? = nil
+        note: String? = nil, lead: String? = nil
     ) {
         self.name = name
         self.locator = locator
@@ -158,6 +162,7 @@ public struct SearchResult: Sendable, Hashable {
         self.tier = tier
         self.copied = copied
         self.note = note
+        self.lead = lead
     }
 }
 
@@ -240,6 +245,7 @@ public final class Core: @unchecked Sendable {
             let tier = Tier(code: result.tier)
             guard kind == .answer || tier != nil else { continue }
             let note = Self.string(result.note, result.note_len)
+            let lead = Self.string(result.lead, result.lead_len)
             results.append(
                 SearchResult(
                     name: Self.string(result.name, result.name_len),
@@ -247,7 +253,8 @@ public final class Core: @unchecked Sendable {
                     kind: kind,
                     tier: tier,
                     copied: Self.string(result.copied, result.copied_len),
-                    note: note.isEmpty ? nil : note))
+                    note: note.isEmpty ? nil : note,
+                    lead: lead.isEmpty ? nil : lead))
         }
         return results
     }

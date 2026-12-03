@@ -36,14 +36,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// An answer Result: what is shown, what is copied, the note beside it, and the
-/// Query it answers.
+/// An answer Result: what is shown, what is copied, the note beside it, the
+/// Query it answers, and the text shown more quietly before it (for a recalled
+/// calculation, its Query and an equals sign).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AnswerRow {
     pub shown: String,
     pub copied: String,
     pub note: String,
     pub query: String,
+    pub lead: String,
 }
 
 /// What Instant Answers are computed from besides the Query, safe to use from
@@ -121,8 +123,8 @@ impl Answers {
         }
     }
 
-    /// The past calculations as answer Results, newest first: each shown as
-    /// "Query = answer", copying the answer.
+    /// The past calculations as answer Results, newest first: each shows its
+    /// answer, led by "Query =", and copies the answer.
     fn recalled(&self) -> Vec<AnswerRow> {
         let history = lock(&self.history);
         let Some(history) = history.as_ref() else {
@@ -132,10 +134,11 @@ impl Answers {
             .calculations()
             .iter()
             .map(|calculation| AnswerRow {
-                shown: format!("{} = {}", calculation.query, calculation.answer),
+                shown: calculation.answer.clone(),
                 copied: calculation.answer.clone(),
                 note: String::new(),
                 query: calculation.query.clone(),
+                lead: format!("{} =", calculation.query),
             })
             .collect()
     }
@@ -192,6 +195,7 @@ impl Answers {
                 copied: answer.copied,
                 note: answer.note.unwrap_or_default(),
                 query: query.to_string(),
+                lead: String::new(),
             })
             .into_iter()
             .collect()

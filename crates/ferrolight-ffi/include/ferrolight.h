@@ -124,6 +124,13 @@ typedef struct FerrolightResult {
      */
     const uint8_t *note;
     size_t note_len;
+    /*
+     * Text shown before the name in a quieter style: for a recalled
+     * calculation, its Query and an equals sign ("120 + 15% ="), so the name
+     * is its answer alone; empty for everything else.
+     */
+    const uint8_t *lead;
+    size_t lead_len;
 } FerrolightResult;
 
 /*
@@ -288,9 +295,10 @@ bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *
  * The calculation history: each calculation whose answer the person copied,
  * newest first, at most 100. A Query of `=` alone (spaces around it ignored)
  * recalls it: ferrolight_core_search then returns the history, newest first, as
- * Results of Kind FERROLIGHT_KIND_ANSWER shown as "Query = answer", copying the
- * answer, with the Query as the locator; it finds no Items. It is kept in the
- * data directory, in a plain file holding only the Queries and answers.
+ * Results of Kind FERROLIGHT_KIND_ANSWER whose name is the answer, led by
+ * "Query =" in their lead, copying the answer, with the Query as the locator;
+ * it finds no Items. It is kept in the data directory, in a plain file holding
+ * only the Queries and answers.
  */
 
 /*
