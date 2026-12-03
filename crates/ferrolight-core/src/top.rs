@@ -29,6 +29,8 @@ impl Candidate {
 
 /// Holds at most `limit` candidates, best first, and never a Loose one beside a
 /// better one: once a better candidate is seen, Loose ones are dropped and refused.
+/// It can also be told to refuse them when a better one is kept by another Top
+/// it will be merged with ([`Top::refuse_loose`]).
 ///
 /// The shortcuts that let a scan skip work ([`Top::worst_kept_tier`] and
 /// [`Top::worst_tier_worth_checking`]) assume a better Tier always ranks first,
@@ -38,6 +40,9 @@ impl Candidate {
 pub(crate) struct Top {
     limit: usize,
     best: Vec<Candidate>,
+    /// Whether Loose candidates are refused even while nothing better is kept,
+    /// because a better candidate is known to be kept elsewhere.
+    refuses_loose: bool,
 }
 
 impl Top {
@@ -46,7 +51,24 @@ impl Top {
             limit,
             // Reserve for a typical list of Results; a larger limit grows as matches arrive.
             best: Vec::with_capacity(limit.min(64) + 1),
+            refuses_loose: false,
         }
+    }
+
+    /// Whether a candidate better than Loose is kept.
+    pub fn keeps_better_than_loose(&self) -> bool {
+        self.best
+            .first()
+            .is_some_and(|best| best.tier < Tier::Loose)
+    }
+
+    /// Drops any Loose candidates kept and refuses more, for when a candidate
+    /// better than Loose is kept by another Top this one will be merged with.
+    pub fn refuse_loose(&mut self) {
+        if !self.keeps_better_than_loose() {
+            self.best.clear();
+        }
+        self.refuses_loose = true;
     }
 
     /// The Tier of the worst candidate kept once full, or Loose while there is room.
@@ -75,6 +97,7 @@ impl Top {
             // being better than Loose means a better one is kept and a Loose one
             // would only be refused.
             Some(worst) if worst.tier < Tier::Loose => Some(Tier::Substring),
+            _ if self.refuses_loose => Some(Tier::Substring),
             _ => Some(Tier::Loose),
         }
     }
@@ -83,6 +106,9 @@ impl Top {
     /// A Loose candidate is refused once a better one is kept, and a better one drops
     /// every Loose one kept.
     pub fn offer(&mut self, candidate: Candidate, index: &Index) {
+        if candidate.tier == Tier::Loose && self.refuses_loose {
+            return;
+        }
         match self.best.first() {
             Some(best) if candidate.tier == Tier::Loose && best.tier < Tier::Loose => return,
             // Everything kept is Loose, since a better candidate would be first.

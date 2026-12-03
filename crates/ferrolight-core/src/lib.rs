@@ -19,7 +19,7 @@ mod top;
 use std::cmp::Ordering;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::Ordering as AtomicOrdering;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::SystemTime;
 
@@ -539,12 +539,20 @@ impl Index {
     /// The best `limit` candidates among `names`.
     fn scan(&self, names: &Names, query: &FoldedQuery, limit: usize) -> Top {
         let chunks = names.len().div_ceil(ITEMS_PER_CHUNK);
+        // Set once any task keeps a candidate better than Loose.
+        let better_than_loose = AtomicBool::new(false);
         (0..chunks)
             .into_par_iter()
             .with_min_len(MIN_CHUNKS_PER_TASK)
             .fold(
                 || (Top::new(limit), vec![0; ITEMS_PER_CHUNK]),
                 |(mut top, mut survivors), chunk| {
+                    // A Loose candidate is shown only when nothing better is found
+                    // anywhere, so once any task keeps a better one, the rest stop
+                    // looking for Loose ones.
+                    if better_than_loose.load(AtomicOrdering::Relaxed) {
+                        top.refuse_loose();
+                    }
                     let start = chunk * ITEMS_PER_CHUNK;
                     let end = (start + ITEMS_PER_CHUNK).min(names.len());
                     // Collect the Items worth a closer look without a branch per Item:
@@ -569,6 +577,9 @@ impl Index {
                     }
                     for &offset in &survivors[..count] {
                         self.consider(names, start + offset as usize, query, &mut top);
+                    }
+                    if top.keeps_better_than_loose() {
+                        better_than_loose.store(true, AtomicOrdering::Relaxed);
                     }
                     (top, survivors)
                 },

@@ -247,14 +247,13 @@ fn the_limit_keeps_the_best_loose_matches_when_nothing_better_matched() {
 }
 
 /// 200,000 Items, enough to be scanned in parallel parts: every one a Loose match
-/// for "saf" except the Item at `better_at`, if any, which is "Safari".
-fn many_loose_matches_and(better_at: Option<usize>) -> Core {
+/// for "saf" except the one at `better`'s position, if any, which has its name.
+fn many_loose_matches_and(better: Option<(usize, &str)>) -> Core {
     let core = Core::new();
     for position in 0..200_000 {
-        let name = if Some(position) == better_at {
-            "Safari"
-        } else {
-            "Messages Archive Folder"
+        let name = match better {
+            Some((at, name)) if at == position => name,
+            _ => "Messages Archive Folder",
         };
         core.add(Item {
             kind: Kind::App,
@@ -267,14 +266,19 @@ fn many_loose_matches_and(better_at: Option<usize>) -> Core {
 
 #[test]
 fn one_better_match_anywhere_in_a_large_core_leaves_every_loose_match_out() {
-    for better_at in [0, 100_000, 199_999] {
-        let core = many_loose_matches_and(Some(better_at));
+    for (name, tier) in [
+        ("Safari", Tier::NamePrefix),
+        ("Stocks And Funds", Tier::Initials),
+    ] {
+        for at in [0, 100_000, 199_999] {
+            let core = many_loose_matches_and(Some((at, name)));
 
-        assert_eq!(
-            ranked(&core, "saf"),
-            [hit("Safari", Tier::NamePrefix)],
-            "with Safari at position {better_at}"
-        );
+            assert_eq!(
+                ranked(&core, "saf"),
+                [hit(name, tier)],
+                "with {name} at position {at}"
+            );
+        }
     }
 }
 
