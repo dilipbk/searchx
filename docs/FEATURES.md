@@ -70,7 +70,8 @@ Each piece is usable when it lands.
 ### Scopes
 - `/file`, `/folder`, `/app`, `/settings`.
 - File-type **Scopes**: `/video`, `/image`, `/audio`, `/doc`. *(image, audio, doc added)*
-- `/clip` for clipboard history. *(added)*
+- `/clipboard` for clipboard history, also written `/clip` or `/cb`. *(added)*
+- Nobody has to remember a **Scope**'s exact name. Each has a name and short aliases, and a **Scope** is chosen by its name, an alias, any beginning of either that only one **Scope** starts with (`/c` is the clipboard while no other **Scope** starts with "c"), or failing that letters that appear in order in only one name (`/clpbrd`). When several **Scopes** fit what was typed (`/f` for `/file` and `/folder`), they are offered as **Suggestions** to pick from instead of guessing.
 - A **Scope** shows as a visible chip that Backspace removes, and typing a real path such as `/usr/local` still works as a path. *(added)*
 
 ### Instant Answers
