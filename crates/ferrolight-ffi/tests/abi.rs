@@ -7,8 +7,9 @@ use std::fs;
 use std::{ptr, thread};
 
 use ferrolight_ffi::{
-    ferrolight_abi_version, ferrolight_core_free, ferrolight_core_index_folder,
-    ferrolight_core_index_status, ferrolight_core_new, ferrolight_core_replace_items,
+    ferrolight_abi_version, ferrolight_core_forget_learned, ferrolight_core_forget_pick,
+    ferrolight_core_free, ferrolight_core_index_folder, ferrolight_core_index_status,
+    ferrolight_core_new, ferrolight_core_record_pick, ferrolight_core_replace_items,
     ferrolight_core_save_index, ferrolight_core_search, ferrolight_results_count,
     ferrolight_results_free, ferrolight_results_get, FerrolightCore, FerrolightIndexStatus,
     FerrolightItem, FerrolightResult, FerrolightResults,
@@ -106,6 +107,9 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         source_app_len: 0,
         content_kind: 0,
         pinned: false,
+        why: ptr::null(),
+        why_len: 0,
+        picked: false,
     };
     // SAFETY: `result` is a valid place to write one Result.
     unsafe { ferrolight_results_get(results, index, &mut result) }.then_some(result)
@@ -148,8 +152,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_six() {
-    assert_eq!(ferrolight_abi_version(), 6);
+fn reports_abi_version_seven() {
+    assert_eq!(ferrolight_abi_version(), 7);
 }
 
 #[test]
@@ -415,6 +419,36 @@ fn every_call_but_freeing_may_run_on_one_core_at_the_same_time() {
                 // Fails until indexing has started; only its safety matters here.
                 // SAFETY: the core is alive until every thread has ended.
                 let _ = unsafe { ferrolight_core_save_index(core.get()) };
+            }
+        });
+        threads.spawn(|| {
+            let (query, locator) = (b"note", b"/a");
+            for n in 0..100 {
+                // SAFETY: the core is alive until every thread has ended, and
+                // the text outlives each call.
+                unsafe {
+                    assert!(ferrolight_core_record_pick(
+                        core.get(),
+                        query.as_ptr(),
+                        query.len(),
+                        KIND_APP,
+                        locator.as_ptr(),
+                        locator.len()
+                    ));
+                    if n % 10 == 0 {
+                        let _ = ferrolight_core_forget_pick(
+                            core.get(),
+                            query.as_ptr(),
+                            query.len(),
+                            KIND_APP,
+                            locator.as_ptr(),
+                            locator.len(),
+                        );
+                    }
+                    if n % 25 == 0 {
+                        assert!(ferrolight_core_forget_learned(core.get()));
+                    }
+                }
             }
         });
     });
@@ -770,6 +804,9 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *response, size_t response_len);",
         "bool ferrolight_core_record_calculation(FerrolightCore *core, const uint8_t *query, size_t query_len, const uint8_t *answer, size_t answer_len);",
         "bool ferrolight_core_clear_calculations(FerrolightCore *core);",
+        "bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);",
+        "bool ferrolight_core_forget_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);",
+        "bool ferrolight_core_forget_learned(FerrolightCore *core);",
         "uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);",
         "uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);",
         "bool ferrolight_core_close_clipboard(FerrolightCore *core);",
@@ -856,7 +893,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 32, "every exported function was checked");
+    assert_eq!(exported, 35, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -899,6 +936,9 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "size_t source_app_len;",
             "uint32_t content_kind;",
             "bool pinned;",
+            "const uint8_t *why;",
+            "size_t why_len;",
+            "bool picked;",
         ]
     );
 }

@@ -108,6 +108,9 @@ fn unwritten_result() -> FerrolightResult {
         source_app_len: 0,
         content_kind: u32::MAX - 1,
         pinned: true,
+        why: ptr::null(),
+        why_len: usize::MAX,
+        picked: true,
     }
 }
 

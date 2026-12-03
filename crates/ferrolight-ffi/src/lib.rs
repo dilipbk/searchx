@@ -28,7 +28,7 @@ use ferrolight_answers::EXCHANGE_RATES_URL;
 use ferrolight_clipboard::{
     Content, ContentKind, Copied, Dimensions, Entry, ImageFormat, Recorded, Refusal, SourceApp,
 };
-use ferrolight_core::{Core, IndexState, Item, Kind, Tier};
+use ferrolight_core::{Core, IndexState, Item, Kind, Picked, Tier};
 use zeroize::Zeroize;
 
 use crate::answers::{AnswerRow, Answers};
@@ -37,7 +37,7 @@ use crate::scope::{Chosen, Scope};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -109,6 +109,8 @@ struct Row {
     source_app: String,
     content_kind: u32,
     pinned: bool,
+    why: String,
+    picked: bool,
 }
 
 impl From<AnswerRow> for Row {
@@ -309,6 +311,14 @@ pub struct FerrolightResult {
     pub content_kind: u32,
     /// Whether a clipboard entry is pinned; false for every other Result.
     pub pinned: bool,
+    /// One line saying why an app, file or folder is ranked where it is, such
+    /// as "Its name starts with “tex” · you chose it for “te”"; empty for every
+    /// other Result.
+    pub why: *const u8,
+    pub why_len: usize,
+    /// Whether an app, file or folder is first because it was chosen for this
+    /// very Query, so that Pick can be forgotten; false for every other Result.
+    pub picked: bool,
 }
 
 /// UTF-8 text as a pointer and a length, one of a list.
@@ -388,6 +398,16 @@ fn guard<T>(fallback: T, body: impl FnOnce() -> T) -> T {
 fn kind_from_code(code: u32) -> Option<Kind> {
     match code {
         0 => Some(Kind::App),
+        _ => None,
+    }
+}
+
+/// The Kind of an Item that can be chosen: an app, a file or a folder.
+fn chosen_kind_from_code(code: u32) -> Option<Kind> {
+    match code {
+        0 => Some(Kind::App),
+        1 => Some(Kind::File),
+        2 => Some(Kind::Folder),
         _ => None,
     }
 }
@@ -803,6 +823,8 @@ fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> Vec<Row> {
     rows.extend(items.into_iter().map(|result| Row {
         kind: kind_code(result.kind),
         tier: result.tier.map_or(TIER_NONE, tier_code),
+        why: result.explain(query),
+        picked: result.why.picked == Some(Picked::ThisQuery),
         name: result.name,
         locator: result.locator,
         ..Row::default()
@@ -869,6 +891,9 @@ pub unsafe extern "C" fn ferrolight_results_get(
             source_app_len: row.source_app.len(),
             content_kind: row.content_kind,
             pinned: row.pinned,
+            why: row.why.as_ptr(),
+            why_len: row.why.len(),
+            picked: row.picked,
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Result.
@@ -893,9 +918,10 @@ pub unsafe extern "C" fn ferrolight_results_free(results: *mut FerrolightResults
     })
 }
 
-/// Keeps the core's exchange rates in the folder at `data_dir`, loading those
-/// saved there. Returns false, changing nothing, if `core` is null or
-/// `data_dir` is empty or not UTF-8.
+/// Keeps the core's exchange rates, calculation history and what it learns
+/// from what is chosen in the folder at `data_dir`, loading what is saved
+/// there. Returns false, changing nothing, if `core` is null or `data_dir` is
+/// empty or not UTF-8.
 ///
 /// # Safety
 ///
@@ -923,6 +949,7 @@ pub unsafe extern "C" fn ferrolight_core_set_data_directory(
         // that is not being freed; its answers synchronise every other call.
         let core = unsafe { &*core };
         core.answers.set_data_directory(Path::new(&data_dir));
+        core.core.set_data_directory(Path::new(&data_dir));
         true
     })
 }
@@ -1067,6 +1094,103 @@ pub unsafe extern "C" fn ferrolight_core_clear_calculations(core: *mut Ferroligh
         // that is not being freed; its answers synchronise every other call.
         let core = unsafe { &*core };
         core.answers.clear()
+    })
+}
+
+/// Records that the app, file or folder of Kind code `kind` at the locator of
+/// `locator_len` bytes at `locator` was chosen for the Query of `query_len`
+/// bytes at `query`, now: a Pick, and a use toward its Frecency. True once
+/// recorded and saved.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `query` and
+/// `locator` are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_record_pick(
+    core: *mut FerrolightCore,
+    query: *const u8,
+    query_len: usize,
+    kind: u32,
+    locator: *const u8,
+    locator_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        let Some(kind) = chosen_kind_from_code(kind) else {
+            return false;
+        };
+        // SAFETY: by this function's contract, `query` is null or valid for
+        // reads of `query_len` bytes.
+        let query = unsafe { text(query, query_len) };
+        // SAFETY: as for `query`.
+        let locator = unsafe { text(locator, locator_len) };
+        if locator.is_empty() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &*core };
+        core.core
+            .record_pick(&query, kind, &locator, SystemTime::now())
+            .is_ok()
+    })
+}
+
+/// Forgets the Pick of the app, file or folder of Kind code `kind` at
+/// `locator` for `query`. True once forgotten and saved; false if there was no
+/// such Pick.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `query` and
+/// `locator` are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_forget_pick(
+    core: *mut FerrolightCore,
+    query: *const u8,
+    query_len: usize,
+    kind: u32,
+    locator: *const u8,
+    locator_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        let Some(kind) = chosen_kind_from_code(kind) else {
+            return false;
+        };
+        // SAFETY: by this function's contract, `query` is null or valid for
+        // reads of `query_len` bytes.
+        let query = unsafe { text(query, query_len) };
+        // SAFETY: as for `query`.
+        let locator = unsafe { text(locator, locator_len) };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &*core };
+        matches!(core.core.forget_pick(&query, kind, &locator), Ok(true))
+    })
+}
+
+/// Forgets everything learned from what was chosen. True once forgotten and
+/// saved, also when nothing was learned.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_forget_learned(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &*core };
+        core.core.forget_learned().is_ok()
     })
 }
 
