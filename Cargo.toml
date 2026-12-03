@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/ferrolight-answers",
+    "crates/ferrolight-clipboard",
     "crates/ferrolight-core",
     "crates/ferrolight-ffi",
 ]
