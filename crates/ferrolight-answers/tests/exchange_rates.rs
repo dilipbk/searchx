@@ -2,9 +2,9 @@
 //! temporary data directory: it keeps the rates the app downloaded, says when a
 //! refresh is due, and keeps the rates it had when a download cannot be read.
 //!
-//! `fixtures/frankfurter-ecb-2026-12-02.json` is a response saved from the
-//! source, the European Central Bank's reference rates of 2 December 2026 as
-//! Frankfurter serves them.
+//! `fixtures/frankfurter-eur-2026-12-03.json` is a response saved from the
+//! source on 3 December 2026: every currency's rate against the euro, central
+//! banks' rates blended by Frankfurter.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,8 +14,10 @@ use ferrolight_answers::{answer, Context, ExchangeRateCache, InstantAnswer, Rate
 use jiff::civil::date;
 use jiff::Timestamp;
 
-/// A response from the source, saved on 3 December 2026.
-const RESPONSE: &[u8] = include_bytes!("fixtures/frankfurter-ecb-2026-12-02.json");
+/// A response from the source, saved on 3 December 2026: each row dated 2 or 3
+/// December, with 1.0885 US dollars and 174.78 yen to the euro, and crypto
+/// assets and precious metals among the currencies.
+const RESPONSE: &[u8] = include_bytes!("fixtures/frankfurter-eur-2026-12-03.json");
 
 /// A folder of its own under the system's temporary folder, removed when dropped.
 struct TempDir {
@@ -79,17 +81,17 @@ fn the_rates_of_a_response_from_the_source_are_used_to_convert_currencies() {
         .accept(RESPONSE, at("2026-12-03T04:35:59Z"))
         .expect("the saved response is understood");
 
-    // The response gives 1.0856 US dollars per euro: 100 / 1.0856 = 92.1149...
+    // 100 / 1.0885 = 91.8695...
     let converted = ask(&cache, "100 usd to eur").expect("an answer");
-    assert_eq!(converted.shown, "92.11 EUR");
+    assert_eq!(converted.shown, "91.87 EUR");
     assert_eq!(
         converted.note.as_deref(),
-        Some("Exchange rates from 2 Dec 2026")
+        Some("Exchange rates from 3 Dec 2026 · Frankfurter")
     );
-    // 100 × 175.17 yen per euro.
+    // 100 × 174.78 yen per euro.
     assert_eq!(
         ask(&cache, "100 eur in jpy").map(|answer| answer.shown),
-        Some("17,517.00 JPY".to_string())
+        Some("17,478.00 JPY".to_string())
     );
 }
 
@@ -120,13 +122,13 @@ fn a_broken_response_is_refused_and_the_rates_held_before_are_kept() {
 
     assert_eq!(
         ask(&cache, "100 usd to eur").map(|answer| answer.shown),
-        Some("92.11 EUR".to_string())
+        Some("91.87 EUR".to_string())
     );
     assert_eq!(
         ExchangeRateCache::open(data.path())
             .rates()
             .map(|rates| rates.date()),
-        Some(date(2026, 12, 2))
+        Some(date(2026, 12, 3))
     );
 }
 
@@ -166,11 +168,11 @@ fn accepted_rates_are_kept_on_disk_and_held_by_the_next_cache_opened_there() {
 
     assert_eq!(
         reopened.rates().map(|rates| rates.date()),
-        Some(date(2026, 12, 2))
+        Some(date(2026, 12, 3))
     );
     assert_eq!(
         ask(&reopened, "100 usd to eur").map(|answer| answer.shown),
-        Some("92.11 EUR".to_string())
+        Some("91.87 EUR".to_string())
     );
 }
 
@@ -247,4 +249,99 @@ fn a_damaged_saved_file_is_ignored_and_a_refresh_is_due() {
 
     assert_eq!(reopened.rates(), None);
     assert!(reopened.refresh_due(at("2026-12-03T04:36:00Z")));
+}
+
+#[test]
+fn the_currencies_people_convert_every_day_are_converted_with_the_date_and_source_named() {
+    let data = TempDir::new("all-rates");
+    let mut cache = ExchangeRateCache::open(data.path());
+
+    cache.accept(RESPONSE, at("2026-12-03T05:00:00Z")).unwrap();
+
+    // 100 US dollars at 1.0885 per euro, in each currency at its rate per euro,
+    // all of them published on 3 December.
+    for (query, shown) in [
+        ("100 usd to npr", "14,849.79 NPR"),
+        ("100 usd to aed", "367.23 AED"),
+        ("100 usd to sar", "374.98 SAR"),
+        ("100 usd to pkr", "27,690.40 PKR"),
+        ("100 usd to bdt", "12,525.49 BDT"),
+        ("100 usd to lkr", "33,270.56 LKR"),
+        ("100 usd to vnd", "2,604,869.09 VND"),
+        ("100 usd to egp", "5,409.19 EGP"),
+        ("100 usd to kes", "13,005.97 KES"),
+        ("100 usd to ngn", "137,507.58 NGN"),
+    ] {
+        let converted = ask(&cache, query).unwrap_or_else(|| panic!("{query} has no answer"));
+        assert_eq!(converted.shown, shown, "for {query:?}");
+        assert_eq!(
+            converted.note.as_deref(),
+            Some("Exchange rates from 3 Dec 2026 · Frankfurter"),
+            "for {query:?}"
+        );
+    }
+}
+
+#[test]
+fn each_currency_keeps_the_date_of_its_own_rate() {
+    let data = TempDir::new("own-dates");
+    let mut cache = ExchangeRateCache::open(data.path());
+
+    cache.accept(RESPONSE, at("2026-12-03T05:00:00Z")).unwrap();
+
+    // The dram's rate, 391.86 per euro, is from 2 December, a day older than the
+    // dollar's: 100 / 1.0885 × 391.86 = 36,000.
+    let to_drams = ask(&cache, "100 usd to amd").unwrap();
+    assert_eq!(to_drams.shown, "36,000.00 AMD");
+    assert_eq!(
+        to_drams.note.as_deref(),
+        Some("Exchange rates from 2 Dec 2026 · Frankfurter")
+    );
+}
+
+/// Only currencies are kept: not crypto assets, nor gold, silver, platinum or
+/// palladium, which the source also quotes.
+#[test]
+fn crypto_assets_and_precious_metals_are_left_out() {
+    let data = TempDir::new("not-currencies");
+    let mut cache = ExchangeRateCache::open(data.path());
+    cache.accept(RESPONSE, at("2026-12-03T05:00:00Z")).unwrap();
+
+    for query in ["1 xau to usd", "1 xag to eur", "100 usd to xpt"] {
+        assert_eq!(ask(&cache, query), None, "for {query:?}");
+    }
+
+    // Crypto rates are published every day of the week; kept, a Sunday's would
+    // make Friday's currency rates look two days old.
+    let weekend = br#"[
+        {"date":"2026-12-04","base":"EUR","quote":"USD","rate":1.09},
+        {"date":"2026-12-06","base":"EUR","quote":"BTC","rate":0.0000181},
+        {"date":"2026-12-06","base":"EUR","quote":"USDT","rate":1.09},
+        {"date":"2026-12-06","base":"EUR","quote":"XAU","rate":0.0003}
+    ]"#;
+    cache.accept(weekend, at("2026-12-06T12:00:00Z")).unwrap();
+    assert_eq!(
+        cache.rates().map(|rates| rates.date()),
+        Some(date(2026, 12, 4))
+    );
+}
+
+#[test]
+fn a_rate_in_the_response_more_than_a_week_older_than_the_rest_is_named() {
+    let data = TempDir::new("old-rate");
+    let mut cache = ExchangeRateCache::open(data.path());
+    let response = br#"[
+        {"date":"2026-12-03","base":"EUR","quote":"USD","rate":1.0885},
+        {"date":"2026-11-25","base":"EUR","quote":"NPR","rate":160.0}
+    ]"#;
+
+    cache.accept(response, at("2026-12-03T05:00:00Z")).unwrap();
+
+    // 100 / 1.0885 × 160 = 14,699.13...
+    let to_rupees = ask(&cache, "100 usd to npr").unwrap();
+    assert_eq!(to_rupees.shown, "14,699.13 NPR");
+    assert_eq!(
+        to_rupees.note.as_deref(),
+        Some("Rate for NPR from 25 Nov 2026, older than the others · Frankfurter")
+    );
 }

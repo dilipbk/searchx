@@ -29,14 +29,16 @@ const TEMPORARY_NAME: &str = "exchange-rates.txt.tmp";
 /// What the saved file's first line starts with, before the fetch time.
 const FETCHED: &str = "fetched ";
 
-/// Where the app downloads the exchange rates: the European Central Bank's
-/// reference rates, as Frankfurter serves them, with no key and nothing about
-/// the person in the request. A response from here is what
-/// [`ExchangeRateCache::accept`] reads.
-pub const EXCHANGE_RATES_URL: &str = "https://api.frankfurter.dev/v2/providers/ecb/rates";
+/// Where the app downloads the exchange rates: every currency's rate against
+/// the euro, from central banks and other official sources, blended by
+/// Frankfurter, with no key and nothing about the person in the request. A
+/// response from here is what [`ExchangeRateCache::accept`] reads. Frankfurter's
+/// terms: its blended rates are its own calculation, free for any use, with
+/// credit appreciated but not required; answers credit it in their note.
+pub const EXCHANGE_RATES_URL: &str = "https://api.frankfurter.dev/v2/rates?base=EUR";
 
-/// How long downloaded rates are used before a refresh is due: the source
-/// publishes once each working day.
+/// How long downloaded rates are used before a refresh is due: the source's
+/// rates change once or a few times a day.
 pub const REFRESH_AFTER: SignedDuration = SignedDuration::from_hours(24);
 
 /// The exchange rates kept in one data directory, and when they were fetched.

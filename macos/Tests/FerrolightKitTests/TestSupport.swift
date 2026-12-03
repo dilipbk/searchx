@@ -64,9 +64,9 @@ func waitUntilWatching(_ core: Core, file: StaticString = #filePath, line: UInt 
     }
 }
 
-/// A response saved from the exchange-rate source, the European Central Bank's
-/// reference rates of 2 December 2026 (1.0856 US dollars to the euro): the
-/// fixture the core's own tests use, read from this checkout.
+/// A response saved from the exchange-rate source on 3 December 2026, every
+/// currency's rate against the euro (1.0885 US dollars, 161.64 Nepalese rupees):
+/// the fixture the core's own tests use, read from this checkout.
 func sampleExchangeRates() throws -> Data {
     let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // FerrolightKitTests
@@ -74,6 +74,6 @@ func sampleExchangeRates() throws -> Data {
         .deletingLastPathComponent()  // macos
         .deletingLastPathComponent()  // the repository
         .appendingPathComponent("crates/ferrolight-answers/tests/fixtures")
-        .appendingPathComponent("frankfurter-ecb-2026-12-02.json")
+        .appendingPathComponent("frankfurter-eur-2026-12-03.json")
     return try Data(contentsOf: fixture)
 }

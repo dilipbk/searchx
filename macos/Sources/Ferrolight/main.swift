@@ -68,14 +68,18 @@ func selfCheck() -> Int32 {
     return 0
 }
 
-/// A response from the exchange-rate source, saved and cut down to four of its
-/// currencies: the European Central Bank's reference rates of 2 December 2026.
+/// A response from the exchange-rate source, saved on 3 December 2026 and cut
+/// down to a few of its rows, a crypto asset and gold among them (both are left
+/// out by the core).
 let sampleExchangeRates = Data(
     #"""
-    [{"date":"2026-12-02","base":"EUR","quote":"EUR","rate":1.0},
-    {"date":"2026-12-02","base":"EUR","quote":"GBP","rate":0.83385},
-    {"date":"2026-12-02","base":"EUR","quote":"JPY","rate":175.17},
-    {"date":"2026-12-02","base":"EUR","quote":"USD","rate":1.0856}]
+    [{"date":"2026-12-02","base":"EUR","quote":"BTC","rate":1.8093e-05},
+    {"date":"2026-12-03","base":"EUR","quote":"EUR","rate":1.0},
+    {"date":"2026-12-03","base":"EUR","quote":"GBP","rate":0.83453},
+    {"date":"2026-12-03","base":"EUR","quote":"JPY","rate":174.78},
+    {"date":"2026-12-03","base":"EUR","quote":"NPR","rate":161.64},
+    {"date":"2026-12-03","base":"EUR","quote":"USD","rate":1.0885},
+    {"date":"2026-12-03","base":"EUR","quote":"XAU","rate":0.00029932}]
     """#.utf8)
 
 /// Checks Instant Answers through the app's own core and the same calls the app
@@ -138,16 +142,25 @@ func checkAnswers(_ controller: AppController) -> String? {
     guard !core.exchangeRatesAreDue() else {
         return "exchange rates are still due after the saved response was handed over"
     }
-    model.query = "100 usd to eur"
-    guard let converted = model.results.first, converted.kind == .answer,
-        converted.name == "92.11 EUR", converted.note == "Exchange rates from 2 Dec 2026"
-    else {
-        return "Query \"100 usd to eur\" should be answered 92.11 EUR with the rates' date: "
-            + "\(model.results)"
+    let rateNote = "Exchange rates from 3 Dec 2026 · Frankfurter"
+    let conversions = [("100 usd to eur", "91.87 EUR"), ("100 usd to npr", "14,849.79 NPR")]
+    for (query, expected) in conversions {
+        model.query = query
+        guard let converted = model.results.first, converted.kind == .answer,
+            converted.name == expected, converted.note == rateNote
+        else {
+            return "Query \"\(query)\" should be answered \(expected) with \"\(rateNote)\": "
+                + "\(model.results)"
+        }
+        print(
+            "Query \"\(query)\": first Result \(converted.name)"
+                + " (\(converted.note ?? "no note"))")
     }
-    print(
-        "Query \"100 usd to eur\": first Result \(converted.name)"
-            + " (\(converted.note ?? "no note"))")
+    model.query = "1 xau to usd"
+    guard !model.results.contains(where: { $0.kind == .answer }) else {
+        return "gold should not be converted: \(model.results)"
+    }
+    print("Query \"1 xau to usd\": no answer")
 
     // Return on an answer, through a model that copies into a list rather than
     // onto this Mac's pasteboard.

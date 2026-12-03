@@ -56,6 +56,7 @@ let states: [SnapshotState] = [
     ("answer-percentage", "120 + 15%", 0, true),
     ("answer-time-zone", "3pm PST in Kathmandu", 0, true),
     ("answer-currency", "100 usd to eur", 0, true),
+    ("answer-currency-npr", "100 usd to npr", 0, true),
     ("answer-recall", "=", 0, true),
 ]
 
@@ -63,9 +64,9 @@ let states: [SnapshotState] = [
 /// answers had been copied with Return, so "=" recalls them newest first.
 let recordedCalculations = ["120 + 15%", "15% of 80", "100 usd to eur"]
 
-/// A response saved from the exchange-rate source, the European Central Bank's
-/// reference rates of 2 December 2026: the fixture the core's own tests use,
-/// read from this checkout.
+/// A response saved from the exchange-rate source on 3 December 2026, every
+/// currency's rate against the euro: the fixture the core's own tests use, read
+/// from this checkout.
 func sampleExchangeRates() throws -> Data {
     let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // FerrolightSnapshots
@@ -73,7 +74,7 @@ func sampleExchangeRates() throws -> Data {
         .deletingLastPathComponent()  // macos
         .deletingLastPathComponent()  // the repository
         .appendingPathComponent("crates/ferrolight-answers/tests/fixtures")
-        .appendingPathComponent("frankfurter-ecb-2026-12-02.json")
+        .appendingPathComponent("frankfurter-eur-2026-12-03.json")
     return try Data(contentsOf: fixture)
 }
 

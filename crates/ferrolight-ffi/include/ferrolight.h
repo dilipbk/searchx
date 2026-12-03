@@ -258,8 +258,10 @@ bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *dat
 
 /*
  * Returns the URL to download the exchange rates from, as UTF-8 text that is
- * never freed, and writes its length to `len` unless it is null. It is the
- * European Central Bank's reference rates, as Frankfurter serves them.
+ * never freed, and writes its length to `len` unless it is null. It is every
+ * currency's rate against the euro, from central banks and other official
+ * sources, blended by Frankfurter (frankfurter.dev). Each currency keeps its own
+ * date; crypto assets and precious metals in the response are left out.
  */
 const uint8_t *ferrolight_exchange_rates_url(size_t *len);
 

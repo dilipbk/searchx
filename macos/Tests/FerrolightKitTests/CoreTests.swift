@@ -242,7 +242,7 @@ extension CoreTests {
         XCTAssertTrue(core.exchangeRatesAreDue())
         XCTAssertEqual(
             Core.exchangeRatesURL?.absoluteString,
-            "https://api.frankfurter.dev/v2/providers/ecb/rates")
+            "https://api.frankfurter.dev/v2/rates?base=EUR")
 
         XCTAssertTrue(core.acceptExchangeRates(try sampleExchangeRates()))
 
@@ -251,9 +251,10 @@ extension CoreTests {
             core.search("100 usd to eur", limit: 50),
             [
                 SearchResult(
-                    name: "92.11 EUR", locator: "100 usd to eur", kind: .answer, tier: nil,
-                    copied: "92.11 EUR", note: "Exchange rates from 2 Dec 2026")
+                    name: "91.87 EUR", locator: "100 usd to eur", kind: .answer, tier: nil,
+                    copied: "91.87 EUR", note: "Exchange rates from 3 Dec 2026 · Frankfurter")
             ])
+        XCTAssertEqual(core.search("100 usd to npr", limit: 50).first?.name, "14,849.79 NPR")
     }
 
     func testAResponseThatIsNotExchangeRatesIsRefused() throws {

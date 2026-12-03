@@ -17,10 +17,11 @@ use ferrolight_ffi::{
 
 use crate::support::{eventually, TempFolder};
 
-/// A response saved from the exchange-rate source: the European Central Bank's
-/// reference rates of 2 December 2026, with 1.0856 US dollars to the euro.
+/// A response saved from the exchange-rate source on 3 December 2026: every
+/// currency's rate against the euro, with 1.0885 US dollars and 161.64 Nepalese
+/// rupees to the euro, both published that day.
 const RATES_RESPONSE: &[u8] =
-    include_bytes!("../../ferrolight-answers/tests/fixtures/frankfurter-ecb-2026-12-02.json");
+    include_bytes!("../../ferrolight-answers/tests/fixtures/frankfurter-eur-2026-12-03.json");
 
 const KIND_APP: u32 = 0;
 const KIND_FILE: u32 = 1;
@@ -255,7 +256,7 @@ fn the_url_to_download_the_exchange_rates_from_is_the_central_banks_rates_on_fra
 
     assert_eq!(
         text(url, len),
-        "https://api.frankfurter.dev/v2/providers/ecb/rates"
+        "https://api.frankfurter.dev/v2/rates?base=EUR"
     );
     // The length may also be left unread.
     // SAFETY: a null length place is allowed.
@@ -286,14 +287,24 @@ fn exchange_rates_handed_to_the_core_convert_currencies_and_are_not_due_again_th
 
     assert!(accept_exchange_rates(core, RATES_RESPONSE));
 
-    // 100 / 1.0856 = 92.1149...
+    // 100 / 1.0885 = 91.8695...
     assert_eq!(
         search(core, "100 usd to eur"),
         [answer(
-            "92.11 EUR",
+            "91.87 EUR",
             "100 usd to eur",
-            "92.11 EUR",
-            "Exchange rates from 2 Dec 2026"
+            "91.87 EUR",
+            "Exchange rates from 3 Dec 2026 · Frankfurter"
+        )]
+    );
+    // 100 / 1.0885 × 161.64 = 14,849.79...
+    assert_eq!(
+        search(core, "100 usd to npr"),
+        [answer(
+            "14,849.79 NPR",
+            "100 usd to npr",
+            "14849.79 NPR",
+            "Exchange rates from 3 Dec 2026 · Frankfurter"
         )]
     );
     assert!(!exchange_rates_due(core));
@@ -316,7 +327,7 @@ fn exchange_rates_kept_by_one_core_are_used_by_the_next_with_the_same_data_direc
         search(next, "100 usd to eur")
             .first()
             .map(|shown| shown.note.as_str()),
-        Some("Exchange rates from 2 Dec 2026")
+        Some("Exchange rates from 3 Dec 2026 · Frankfurter")
     );
     free(next);
 }
@@ -339,7 +350,7 @@ fn a_response_that_is_not_exchange_rates_is_refused_and_the_rates_before_are_kep
         search(core, "100 usd to eur")
             .first()
             .map(|shown| shown.name.as_str()),
-        Some("92.11 EUR")
+        Some("91.87 EUR")
     );
     free(core);
 }
@@ -599,6 +610,6 @@ fn every_answer_call_may_run_on_one_core_at_the_same_time_as_searches() {
         }
     });
 
-    assert_eq!(search(core.get(), "100 usd to eur")[0].name, "92.11 EUR");
+    assert_eq!(search(core.get(), "100 usd to eur")[0].name, "91.87 EUR");
     free(core.get());
 }

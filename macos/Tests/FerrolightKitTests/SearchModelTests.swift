@@ -387,9 +387,10 @@ extension SearchModelTests {
         XCTAssertTrue(core.setDataDirectory(data.path))
         XCTAssertTrue(core.acceptExchangeRates(try sampleExchangeRates()))
 
-        model.query = "100 usd to eur"
+        model.query = "100 usd to npr"
 
-        XCTAssertEqual(model.selectedResult?.name, "92.11 EUR")
-        XCTAssertEqual(model.selectedResult?.note, "Exchange rates from 2 Dec 2026")
+        XCTAssertEqual(model.selectedResult?.name, "14,849.79 NPR")
+        XCTAssertEqual(
+            model.selectedResult?.note, "Exchange rates from 3 Dec 2026 · Frankfurter")
     }
 }
