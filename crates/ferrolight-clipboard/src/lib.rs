@@ -423,6 +423,14 @@ impl ClipboardStore {
 
     /// The entries that match `query`, at most `limit` of them: pinned entries
     /// first, then the others, each newest first.
+    ///
+    /// An entry matches when its text contains every word of the Query, ignoring
+    /// case and accents. Its text is the plain text, the plain form of rich text,
+    /// or the paths of copied files, and the name of the app it was copied from.
+    /// Only the first [`limits::MAX_SEARCHED_BYTES`] (16 KiB) of an entry's
+    /// folded text are matched: words past that point are not found, though
+    /// [`ClipboardStore::get`] still returns the whole text. The app's name is
+    /// always matched. An empty Query lists every entry.
     pub fn search(&self, query: &str, limit: usize) -> Vec<EntrySummary> {
         let words = fold::query_words(query);
         let inner = self.lock();
@@ -568,22 +576,26 @@ impl Listed {
                 pinned,
             },
             searched: {
+                let limit = limits::MAX_SEARCHED_BYTES;
                 let mut searched = String::new();
                 match &about.described {
                     Described::Text(text) | Described::RichText(text) => {
-                        fold::fold_into(text, &mut searched);
+                        fold::fold_into(text, &mut searched, limit);
                     }
                     Described::Image { .. } => {}
                     Described::Files(paths) => {
                         for path in paths {
-                            fold::fold_into(&path.to_string_lossy(), &mut searched);
-                            searched.push('\n');
+                            fold::fold_into(&path.to_string_lossy(), &mut searched, limit);
+                            if searched.len() < limit {
+                                searched.push('\n');
+                            }
                         }
                     }
                 }
+                // The app's name is searched however long the text is.
                 if let Some(name) = &about.source_app.name {
                     searched.push('\n');
-                    fold::fold_into(name, &mut searched);
+                    fold::fold_into(name, &mut searched, usize::MAX);
                 }
                 searched
             },

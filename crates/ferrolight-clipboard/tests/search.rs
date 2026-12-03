@@ -6,7 +6,7 @@ mod support;
 use std::path::PathBuf;
 
 use ferrolight_clipboard::{Content, Copied};
-use support::{app, at, open, previews, TempFolder};
+use support::{added, app, at, open, previews, TempFolder};
 
 #[test]
 fn a_query_keeps_the_entries_that_contain_every_one_of_its_words() {
@@ -143,4 +143,59 @@ fn rich_text_is_found_by_its_plain_form_and_not_by_its_formatting() {
         ["Quarterly results"]
     );
     assert!(store.search("teal", 10).is_empty());
+}
+
+#[test]
+fn only_the_first_16_kib_of_a_text_is_searched_and_all_of_it_is_kept() {
+    let folder = TempFolder::new("first-16-kib");
+    let store = open(&folder);
+    // 9 bytes, then 16,368, then " inside" ends at byte 16,384.
+    let long = format!("aardvark {} inside beyond", "x".repeat(16_368));
+    let id = added(store.record(Copied::text(long.clone()), at(10)).unwrap());
+
+    assert_eq!(store.search("aardvark", 10).len(), 1);
+    assert_eq!(store.search("inside", 10).len(), 1);
+    assert!(store.search("beyond", 10).is_empty());
+    assert_eq!(
+        store.get(id).unwrap().unwrap().content,
+        Content::Text(format!("aardvark {} inside beyond", "x".repeat(16_368)))
+    );
+}
+
+#[test]
+fn the_16_kib_searched_are_counted_once_the_text_is_folded() {
+    let folder = TempFolder::new("folded-16-kib");
+    let store = open(&folder);
+    // 20,000 bytes as copied, but "é" folds to the one byte "e".
+    store
+        .record(
+            Copied::text(format!("{} within", "é".repeat(10_000))),
+            at(10),
+        )
+        .unwrap();
+    // 30,000 bytes as copied, 20,000 once folded.
+    store
+        .record(
+            Copied::text(format!("{} beyond", "É".repeat(20_000))),
+            at(20),
+        )
+        .unwrap();
+
+    assert_eq!(store.search("within", 10).len(), 1);
+    assert!(store.search("beyond", 10).is_empty());
+}
+
+#[test]
+fn the_app_a_long_text_was_copied_from_is_still_found_by_its_name() {
+    let folder = TempFolder::new("long-text-app");
+    let store = open(&folder);
+    store
+        .record(
+            Copied::text("log line ".repeat(10_000))
+                .with_source_app(app("com.apple.Console", "Console")),
+            at(10),
+        )
+        .unwrap();
+
+    assert_eq!(store.search("console", 10).len(), 1);
 }

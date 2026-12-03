@@ -6,23 +6,33 @@
 
 use unicode_normalization::UnicodeNormalization;
 
-/// Appends the folded form of `text` to `folded`.
-pub(crate) fn fold_into(text: &str, folded: &mut String) {
-    if text.is_ascii() {
-        folded.push_str(&text.to_ascii_lowercase());
+/// Appends the folded form of `text` to `folded`, stopping before the first
+/// character whose folded form would make `folded` longer than `limit` bytes.
+pub(crate) fn fold_into(text: &str, folded: &mut String, limit: usize) {
+    let room = limit.saturating_sub(folded.len());
+    let head = &text.as_bytes()[..text.len().min(room)];
+    if head.is_ascii() {
+        // ASCII folds byte for byte, and a cut after an ASCII byte is a
+        // character boundary.
+        folded.push_str(&text[..head.len()].to_ascii_lowercase());
         return;
     }
     for c in text.chars() {
+        let before = folded.len();
         if c.is_ascii() {
             folded.push(c.to_ascii_lowercase());
-            continue;
-        }
-        for decomposed in std::iter::once(c).nfkd() {
-            for lower in decomposed.to_lowercase() {
-                if !is_diacritic(lower) {
-                    folded.push(lower);
+        } else {
+            for decomposed in std::iter::once(c).nfkd() {
+                for lower in decomposed.to_lowercase() {
+                    if !is_diacritic(lower) {
+                        folded.push(lower);
+                    }
                 }
             }
+        }
+        if folded.len() > limit {
+            folded.truncate(before);
+            return;
         }
     }
 }
@@ -30,7 +40,7 @@ pub(crate) fn fold_into(text: &str, folded: &mut String) {
 /// The folded words of a Query.
 pub(crate) fn query_words(query: &str) -> Vec<String> {
     let mut folded = String::with_capacity(query.len());
-    fold_into(query, &mut folded);
+    fold_into(query, &mut folded, usize::MAX);
     folded.split_whitespace().map(str::to_owned).collect()
 }
 
