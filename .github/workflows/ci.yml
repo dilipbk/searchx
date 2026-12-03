@@ -46,6 +46,8 @@ jobs:
         run: cargo test --release -p ferrolight-answers --test speed -- --ignored --nocapture
       - name: Instant Answers, every character
         run: cargo test --release -p ferrolight-answers --test every_character -- --ignored --nocapture
+      - name: Clipboard history speed gate
+        run: cargo test --release -p ferrolight-clipboard --test speed -- --ignored --nocapture
       # Writes 200,000 files and reads them back; about 10 minutes on Windows, so it runs
       # only on main and when started by hand, not on every branch push.
       - name: Crawl measurement
