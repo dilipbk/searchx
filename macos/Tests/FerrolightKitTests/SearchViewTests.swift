@@ -5,8 +5,8 @@ import XCTest
 
 /// The search window's own decisions about drawing, made by plain functions so
 /// they need no window: whether an Instant Answer is drawn in the search field
-/// after the Query instead of as a row. The drawing itself is checked by
-/// screenshots and on a real Mac.
+/// after the Query instead of as a row, and which row the pointer is over. The
+/// drawing itself is checked by screenshots and on a real Mac.
 @MainActor
 final class SearchViewTests: XCTestCase {
     private var font: NSFont { SearchView.fieldFont }
@@ -112,5 +112,22 @@ final class SearchViewTests: XCTestCase {
         let results = [answer(String(repeating: "9", count: 80), to: "9^80"), budget]
 
         XCTAssertEqual(SearchView.listedRows(results, query: "9^80").map { $0.offset }, [0, 1])
+    }
+
+    // Which row the pointer is over.
+
+    func testThePointerIsOverTheRowWhoseHeightItFallsIn() {
+        let row = SearchView.rowHeight
+
+        XCTAssertEqual(SearchView.row(atY: 0, rowCount: 3), 0)
+        XCTAssertEqual(SearchView.row(atY: row - 0.5, rowCount: 3), 0)
+        XCTAssertEqual(SearchView.row(atY: row, rowCount: 3), 1)
+        XCTAssertEqual(SearchView.row(atY: 3 * row - 0.5, rowCount: 3), 2)
+    }
+
+    func testThePointerIsOverNoRowAboveTheFirstOrBelowTheLast() {
+        XCTAssertNil(SearchView.row(atY: -1, rowCount: 3))
+        XCTAssertNil(SearchView.row(atY: 3 * SearchView.rowHeight, rowCount: 3))
+        XCTAssertNil(SearchView.row(atY: 0, rowCount: 0))
     }
 }

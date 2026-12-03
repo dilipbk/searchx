@@ -47,6 +47,9 @@ public struct SearchView: View {
     let icons: IconProvider
     /// The home folder, written as `~` in the folder shown under a file or folder.
     let home: String
+    /// The position of the Result the pointer last selected, so the list does
+    /// not scroll under the pointer.
+    @State private var pointerSelection: Int? = nil
 
     /// A view of `model`, with icons from `icons`, writing paths inside `home` from `~`.
     public init(model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory()) {
@@ -144,6 +147,14 @@ public struct SearchView: View {
         return Array(results.enumerated().dropFirst(inField))
     }
 
+    /// The row, of `rowCount`, that a point `y` below the top of the first row
+    /// is over; nil above the first row or below the last.
+    static func row(atY y: CGFloat, rowCount: Int) -> Int? {
+        guard y >= 0 else { return nil }
+        let row = Int(y / rowHeight)
+        return row < rowCount ? row : nil
+    }
+
     public var body: some View {
         let answer = Self.inlineAnswer(in: model.results, query: model.query)
         let rows = Self.listedRows(model.results, query: model.query)
@@ -219,19 +230,39 @@ public struct SearchView: View {
                         .id(index)
                     }
                 }
+                // Over the rows, to take the pointer and clicks; the scroll wheel
+                // passes through it to the list.
+                .overlay {
+                    RowPointer(
+                        rowCount: rows.count,
+                        moved: { row in pointerMoved(to: rows[row].offset) },
+                        clicked: { row in model.activate(at: rows[row].offset) })
+                }
                 .padding(.horizontal, 8)
                 .padding(.vertical, Self.listPadding)
             }
             // Hidden even with more rows than fit: a scroller would take a gutter
-            // from every row when a mouse is attached; the arrows scroll the list.
+            // from every row when a mouse is attached; the arrows, the scroll
+            // wheel and the trackpad scroll the list.
             .scrollIndicators(.never)
             .frame(height: Self.listHeight(resultCount: rows.count))
             .onChange(of: model.selectedIndex) { _, selected in
-                guard let selected else { return }
+                let chosenByPointer = selected == pointerSelection
+                pointerSelection = nil
+                // A row the pointer chose is under it already; scrolling would
+                // move it away.
+                guard let selected, !chosenByPointer else { return }
                 // An answer drawn in the field has no row: the list goes to its top.
                 proxy.scrollTo(max(selected, rows.first?.offset ?? 0))
             }
         }
+    }
+
+    /// The pointer moved onto the row of the Result at `index`.
+    private func pointerMoved(to index: Int) {
+        guard model.selectedIndex != index else { return }
+        pointerSelection = index
+        model.select(at: index)
     }
 }
 
@@ -449,6 +480,19 @@ public final class QueryTextField: NSTextField {
         drawLine(noted, from: noteStart, baseline: end.baseline, font: noteFont)
     }
 
+    /// Whether `point`, in the window's coordinates, is on the inline answer:
+    /// from its equals sign to its end, over the field's height. The gap
+    /// before it belongs to the Query, so a click there places the caret.
+    func inlineAnswerContains(windowPoint point: NSPoint) -> Bool {
+        guard let answer = inlineAnswer, let font, let end = queryEnd(font: font) else {
+            return false
+        }
+        let gap = SearchView.textWidth(SearchView.answerGap, font: font)
+        let width = SearchView.textWidth(SearchView.answerSeparator + answer.text, font: font)
+        let area = NSRect(x: end.x + gap, y: bounds.minY, width: width - gap, height: bounds.height)
+        return area.contains(convert(point, from: nil))
+    }
+
     /// Where the typed Query ends and the baseline it sits on, in the field's
     /// own coordinates; nil when nothing is typed.
     private func queryEnd(font: NSFont) -> (x: CGFloat, baseline: CGFloat)? {
@@ -486,5 +530,85 @@ public final class QueryTextField: NSTextField {
             x: x, y: isFlipped ? top : top - size.height, width: size.width + 4,
             height: size.height)
         line.draw(with: rect, options: [.usesLineFragmentOrigin])
+    }
+}
+
+/// Over the rows of the list, taking the pointer: moving it selects the row
+/// under it, and a click on a row opens or copies that row's Result, as Return
+/// would. The scroll wheel and the trackpad scroll the list through it.
+struct RowPointer: NSViewRepresentable {
+    let rowCount: Int
+    /// Called with the row, counted from the top, the pointer moved onto.
+    let moved: (Int) -> Void
+    /// Called with the row clicked.
+    let clicked: (Int) -> Void
+
+    func makeNSView(context: Context) -> RowPointerView {
+        let view = RowPointerView(frame: .zero)
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: RowPointerView, context: Context) {
+        view.rowCount = rowCount
+        view.moved = moved
+        view.clicked = clicked
+    }
+}
+
+/// The AppKit view of a `RowPointer`.
+final class RowPointerView: NSView {
+    var rowCount = 0
+    var moved: (Int) -> Void = { _ in }
+    var clicked: (Int) -> Void = { _ in }
+    /// The row a press began on; releasing over the same row clicks it.
+    private var pressedRow: Int?
+    /// Where on the screen the pointer was when it last moved over the rows.
+    private var lastPointer: NSPoint?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Always active: the panel takes the keyboard without Ferrolight ever
+        // becoming the active app. Kept to the visible rows as the list scrolls.
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect],
+                owner: self, userInfo: nil))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("RowPointerView is not loaded from a nib")
+    }
+
+    // Rows are counted from the top.
+    override var isFlipped: Bool { true }
+
+    // No click is spent on making the panel key.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseMoved(with event: NSEvent) {
+        // Only a pointer that really moved selects: rows changing or scrolling
+        // under a still pointer, as while typing, select nothing.
+        let pointer = NSEvent.mouseLocation
+        guard pointer != lastPointer else { return }
+        lastPointer = pointer
+        if let row = row(under: event) { moved(row) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pressedRow = row(under: event)
+        if let pressedRow { moved(pressedRow) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { pressedRow = nil }
+        if let pressedRow, row(under: event) == pressedRow { clicked(pressedRow) }
+    }
+
+    private func row(under event: NSEvent) -> Int? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return nil }
+        return SearchView.row(atY: point.y - bounds.minY, rowCount: rowCount)
     }
 }

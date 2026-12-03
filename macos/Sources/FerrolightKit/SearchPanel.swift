@@ -12,6 +12,8 @@ import SwiftUI
 public final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var resultChanges: AnyCancellable?
+    /// Whether a click began on the answer drawn in the search field.
+    private var isPressingInlineAnswer = false
 
     /// Called each time the panel is shown, after it is ordered front.
     public var onShow: () -> Void = {}
@@ -153,6 +155,32 @@ public final class SearchPanel: NSPanel {
         hide()
     }
 
+    // A click on the answer drawn in the search field copies it, as Return
+    // does. It is taken here, before the field editor drawn over it would
+    // place the caret. Any other click is handled as usual, then the search
+    // field keeps the keyboard.
+    override public func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            if queryField?.inlineAnswerContains(windowPoint: event.locationInWindow) == true {
+                isPressingInlineAnswer = true
+                return
+            }
+            super.sendEvent(event)
+            keepQueryFieldEditing()
+        case .leftMouseDragged where isPressingInlineAnswer:
+            return
+        case .leftMouseUp where isPressingInlineAnswer:
+            isPressingInlineAnswer = false
+            if queryField?.inlineAnswerContains(windowPoint: event.locationInWindow) == true {
+                // The answer in the field is always the first Result.
+                model.activate(at: 0)
+            }
+        default:
+            super.sendEvent(event)
+        }
+    }
+
     private func fitHeight(_ height: CGFloat) {
         guard frame.height != height else { return }
         let top = frame.maxY
@@ -182,6 +210,15 @@ public final class SearchPanel: NSPanel {
         guard let field = queryField else { return }
         makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
+    }
+
+    /// Makes the search field the first responder again, with the caret after
+    /// the Query, if a click left it without the keyboard.
+    private func keepQueryFieldEditing() {
+        guard isVisible, !(firstResponder is NSTextView), let field = queryField else { return }
+        makeFirstResponder(field)
+        let end = (field.stringValue as NSString).length
+        field.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
     }
 
     private static func queryField(in view: NSView) -> QueryTextField? {

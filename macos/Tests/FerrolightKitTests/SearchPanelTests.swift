@@ -142,3 +142,38 @@ extension SearchPanelTests {
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 3, length: 0))
     }
 }
+
+// A click on the Instant Answer drawn in the search field. Only the panel's own
+// handling is exercised: the events never reach AppKit's mouse tracking, which
+// would wait for real events.
+extension SearchPanelTests {
+    private func mouse(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+        try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
+    func testAClickOnTheAnswerDrawnInTheFieldCopiesItAndAsksToBeDismissed() throws {
+        let core = try XCTUnwrap(Core())
+        var copied: [String] = []
+        var dismissals = 0
+        let model = SearchModel(core: core, open: { _ in }, copy: { copied.append($0) })
+        model.onDismiss = { dismissals += 1 }
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        _ = try editQuery("120 + 15%", in: panel, model: model)
+        let field = try XCTUnwrap(panel.queryField)
+        // Just inside the end of "120 + 15%  = 138", on the answer.
+        let answerEnd = SearchView.answerEnd(
+            query: "120 + 15%", answer: "138", font: SearchView.fieldFont)
+        let onAnswer = field.convert(NSPoint(x: answerEnd - 10, y: field.bounds.midY), to: nil)
+        let press = try mouse(.leftMouseDown, at: onAnswer)
+        let release = try mouse(.leftMouseUp, at: onAnswer)
+
+        panel.sendEvent(press)
+        panel.sendEvent(release)
+
+        XCTAssertEqual(copied, ["138"])
+        XCTAssertEqual(dismissals, 1)
+    }
+}
