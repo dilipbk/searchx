@@ -11,9 +11,9 @@ use std::{fs, ptr};
 
 use ferrolight_ffi::{
     ferrolight_core_free, ferrolight_core_new, ferrolight_core_open_clipboard,
-    ferrolight_core_record_clipboard, ferrolight_core_search, ferrolight_results_count,
-    ferrolight_results_free, ferrolight_results_get, FerrolightCopied, FerrolightCore,
-    FerrolightResult, FerrolightText,
+    ferrolight_core_record_clipboard, ferrolight_core_replace_items, ferrolight_core_search,
+    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCopied,
+    FerrolightCore, FerrolightItem, FerrolightResult, FerrolightText,
 };
 
 use crate::support::TempFolder;
@@ -322,4 +322,112 @@ fn the_clipboard_scope_is_chosen_by_its_name_or_an_alias_in_any_case() {
         assert_eq!(names(core, query), listed, "{query:?}");
     }
     free(core);
+}
+
+#[test]
+fn a_beginning_only_the_clipboard_scopes_names_start_with_chooses_it() {
+    let folder = TempFolder::new("clip-prefix");
+    let core = core_with_history(&folder);
+    added(core, &Copy::text("tracking number", "Mail", now_ms()));
+    let listed = vec![("tracking number".to_string(), KIND_CLIPBOARD)];
+
+    for query in ["/c", "/cl", "/cli", "/clipb", "/clipboar", "/C", "/CL"] {
+        assert_eq!(names(core, query), listed, "{query:?}");
+    }
+    free(core);
+}
+
+#[test]
+fn letters_that_appear_in_order_in_the_clipboard_scopes_name_choose_it() {
+    let folder = TempFolder::new("clip-loose");
+    let core = core_with_history(&folder);
+    added(core, &Copy::text("tracking number", "Mail", now_ms()));
+    let listed = vec![("tracking number".to_string(), KIND_CLIPBOARD)];
+
+    for query in ["/clpbrd", "/cpbd", "/CLPBRD", "/lbd"] {
+        assert_eq!(names(core, query), listed, "{query:?}");
+    }
+    free(core);
+}
+
+#[test]
+fn the_words_after_the_first_space_filter_within_the_clipboard_scope() {
+    let folder = TempFolder::new("clip-words");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    added(core, &Copy::text("invoice 2291 for March", "Mail", now - 3));
+    added(core, &Copy::text("lunch at noon", "Messages", now - 2));
+    added(core, &Copy::text("Invoice 2304, paid", "Safari", now - 1));
+
+    assert_eq!(
+        names(core, "/c invoice"),
+        [
+            ("Invoice 2304, paid".to_string(), KIND_CLIPBOARD),
+            ("invoice 2291 for March".to_string(), KIND_CLIPBOARD),
+        ]
+    );
+    assert_eq!(
+        names(core, "/clipboard   invoice   march"),
+        [("invoice 2291 for March".to_string(), KIND_CLIPBOARD)]
+    );
+    // The source app's name is searched too.
+    assert_eq!(
+        names(core, "/cb messages"),
+        [("lunch at noon".to_string(), KIND_CLIPBOARD)]
+    );
+    assert_eq!(names(core, "/clpbrd zebra"), []);
+    free(core);
+}
+
+/// Gives the core the apps named `names`, as the app does.
+fn replace_apps(core: *mut FerrolightCore, names: &[&str]) {
+    let items: Vec<FerrolightItem> = names
+        .iter()
+        .map(|name| FerrolightItem {
+            name: name.as_ptr(),
+            name_len: name.len(),
+            locator: name.as_ptr(),
+            locator_len: name.len(),
+        })
+        .collect();
+    // SAFETY: `items` and the names it points at outlive the call.
+    assert!(unsafe { ferrolight_core_replace_items(core, 0, items.as_ptr(), items.len()) });
+}
+
+#[test]
+fn a_slash_that_fits_no_scope_starts_an_ordinary_query() {
+    let folder = TempFolder::new("clip-ordinary");
+    let core = core_with_history(&folder);
+    added(core, &Copy::text("usr local bin", "Terminal", now_ms()));
+    let apps = ["Xcode", "Local Server", "Clipboard Viewer"];
+    replace_apps(core, &apps);
+    let without_history = ferrolight_core_new();
+    replace_apps(without_history, &apps);
+
+    for query in [
+        "/x",
+        "/usr/local",
+        "/usr/local bin",
+        "/",
+        "/ clip",
+        "/clipboards",
+        "/clip/notes",
+        "clip",
+        "clipboard",
+        "x /clip",
+        "10/2",
+    ] {
+        let found = search(core, query);
+        assert!(
+            found.iter().all(|shown| shown.kind != KIND_CLIPBOARD),
+            "{query:?} listed the clipboard history: {found:?}"
+        );
+        assert_eq!(found, search(without_history, query), "{query:?}");
+    }
+    assert_eq!(
+        names(core, "clipboard"),
+        [("Clipboard Viewer".to_string(), 0)]
+    );
+    free(core);
+    free(without_history);
 }

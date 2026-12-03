@@ -679,7 +679,9 @@ pub unsafe extern "C" fn ferrolight_core_search(
                 .into_iter()
                 .map(Row::from)
                 .collect(),
-            Chosen::None => ordinary_rows(core, &query, limit),
+            // Piece 5 offers the Scopes that fit as Suggestions; until then a
+            // Query that fits several is an ordinary one.
+            Chosen::None | Chosen::Several(_) => ordinary_rows(core, &query, limit),
         };
         Box::into_raw(Box::new(FerrolightResults { rows }))
     })

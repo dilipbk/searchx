@@ -223,13 +223,24 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * FERROLIGHT_KIND_ANSWER, ahead of every app, file and folder; it counts toward
  * `limit`. "Now" is read from the system clock in the system's time zone.
  *
- * A Query that starts with a Scope, written `/` and the Scope's name or an
- * alias in any case (spaces before it ignored), is narrowed to that Scope, and
- * the words after the first space filter within it. The one Scope so far is
- * the clipboard history, named `clipboard`, with the aliases `clip` and `cb`:
- * it returns the clipboard entries instead of answers, apps, files and
- * folders, as Results of Kind FERROLIGHT_KIND_CLIPBOARD, pinned entries first,
- * then the others, each newest first. Ordinary Queries never list them.
+ * Scopes. A Query that starts, after any spaces, with `/` and letters up to the
+ * first space (or its end) may be narrowed to a Scope; the words after that
+ * space filter within it. Nobody has to remember a Scope's exact name: each
+ * has a name and aliases, and the letters choose one, ignoring case, by the
+ * first of these that some Scope fits: (1) they are exactly a Scope's name or
+ * an alias; (2) they begin a Scope's name or alias and no other Scope's; (3)
+ * they appear in order in one Scope's name and in no other's. When nothing
+ * fits, or several Scopes fit equally, the Query is an ordinary one, so a path
+ * such as `/usr/local` is searched as typed (piece 5 will offer Scopes that
+ * fit equally as Suggestions, and show a chosen Scope as a chip).
+ *
+ * The clipboard history is the first Scope, named `clipboard`, with the
+ * aliases `clip` and `cb`; while it is the only one, `/c`, `/cl` and `/clpbrd`
+ * choose it too. It returns the clipboard entries whose text, file paths or
+ * source app's name hold every filtering word (ignoring case and accents)
+ * instead of answers, apps, files and folders, as Results of Kind
+ * FERROLIGHT_KIND_CLIPBOARD: pinned entries first, then the others, each newest
+ * first, at most `limit`. Ordinary Queries never list clipboard entries.
  */
 FerrolightResults *ferrolight_core_search(const FerrolightCore *core, const uint8_t *query, size_t query_len, size_t limit);
 
