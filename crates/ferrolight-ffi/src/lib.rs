@@ -15,20 +15,29 @@
 //! run on one Core from many threads at once.
 
 mod answers;
+mod clipboard;
 mod history;
+mod scope;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use std::{ptr, slice};
 
 use ferrolight_answers::EXCHANGE_RATES_URL;
+use ferrolight_clipboard::{
+    Content, ContentKind, Copied, Dimensions, Entry, ImageFormat, Recorded, Refusal, SourceApp,
+};
 use ferrolight_core::{Core, IndexState, Item, Kind, Tier};
+use zeroize::Zeroize;
 
 use crate::answers::{AnswerRow, Answers};
+use crate::clipboard::{Clipboard, ClipboardRow, NotRecorded, Opening};
+use crate::scope::{Chosen, Scope};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -39,13 +48,46 @@ const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
 
 /// The Kind code of an answer Result, which points at no Item.
 const KIND_ANSWER: u32 = 3;
-/// The Tier code of an answer Result: it is matched by no name.
+/// The Kind code of a clipboard entry, or of a notice about the clipboard history.
+const KIND_CLIPBOARD: u32 = 4;
+/// The Tier code of a Result that is matched by no name: an answer or a
+/// clipboard entry.
 const TIER_NONE: u32 = u32::MAX;
+
+/// What [`ferrolight_core_open_clipboard`] returns.
+const OPEN_CLIPBOARD_OPENED: u32 = 0;
+const OPEN_CLIPBOARD_WRONG_KEY: u32 = 1;
+const OPEN_CLIPBOARD_DAMAGED: u32 = 2;
+const OPEN_CLIPBOARD_FAILED: u32 = 3;
+
+/// What [`ferrolight_core_record_clipboard`] returns.
+const RECORD_CLIPBOARD_ADDED: u32 = 0;
+const RECORD_CLIPBOARD_MOVED_TO_TOP: u32 = 1;
+const RECORD_CLIPBOARD_CONCEALED: u32 = 2;
+const RECORD_CLIPBOARD_TRANSIENT: u32 = 3;
+const RECORD_CLIPBOARD_PAUSED: u32 = 4;
+const RECORD_CLIPBOARD_EMPTY: u32 = 5;
+const RECORD_CLIPBOARD_TOO_LARGE: u32 = 6;
+const RECORD_CLIPBOARD_FULL: u32 = 7;
+const RECORD_CLIPBOARD_OFF: u32 = 8;
+const RECORD_CLIPBOARD_FAILED: u32 = 9;
+
+/// The content codes of what was copied; none for a Result that is not a
+/// clipboard entry.
+const CONTENT_NONE: u32 = 0;
+const CONTENT_TEXT: u32 = 1;
+const CONTENT_RICH_TEXT: u32 = 2;
+const CONTENT_IMAGE: u32 = 3;
+const CONTENT_FILES: u32 = 4;
+
+/// The length of the clipboard history's key, in bytes.
+const CLIPBOARD_KEY_BYTES: usize = 32;
 
 /// A Core owned by a native interface, created by [`ferrolight_core_new`].
 pub struct FerrolightCore {
     core: Core,
     answers: Answers,
+    clipboard: Clipboard,
 }
 
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
@@ -53,6 +95,7 @@ pub struct FerrolightResults {
     rows: Vec<Row>,
 }
 
+#[derive(Default)]
 struct Row {
     name: String,
     locator: String,
@@ -61,6 +104,11 @@ struct Row {
     copied: String,
     note: String,
     lead: String,
+    entry_id: i64,
+    copied_at_ms: i64,
+    source_app: String,
+    content_kind: u32,
+    pinned: bool,
 }
 
 impl From<AnswerRow> for Row {
@@ -73,7 +121,143 @@ impl From<AnswerRow> for Row {
             copied: answer.copied,
             note: answer.note,
             lead: answer.lead,
+            ..Row::default()
         }
+    }
+}
+
+impl From<ClipboardRow> for Row {
+    fn from(entry: ClipboardRow) -> Row {
+        Row {
+            name: entry.name,
+            kind: KIND_CLIPBOARD,
+            tier: TIER_NONE,
+            note: entry.note,
+            entry_id: entry.entry_id,
+            copied_at_ms: entry.copied_at_ms,
+            source_app: entry.source_app,
+            content_kind: entry.content_kind.map_or(CONTENT_NONE, content_code),
+            pinned: entry.pinned,
+            ..Row::default()
+        }
+    }
+}
+
+fn content_code(kind: ContentKind) -> u32 {
+    match kind {
+        ContentKind::Text => CONTENT_TEXT,
+        ContentKind::RichText => CONTENT_RICH_TEXT,
+        ContentKind::Image => CONTENT_IMAGE,
+        ContentKind::Files => CONTENT_FILES,
+    }
+}
+
+fn image_format_from_code(code: u32) -> Option<ImageFormat> {
+    match code {
+        1 => Some(ImageFormat::Png),
+        2 => Some(ImageFormat::Tiff),
+        3 => Some(ImageFormat::Jpeg),
+        4 => Some(ImageFormat::Gif),
+        5 => Some(ImageFormat::Heic),
+        6 => Some(ImageFormat::Bmp),
+        _ => None,
+    }
+}
+
+fn image_format_code(format: ImageFormat) -> u32 {
+    match format {
+        ImageFormat::Png => 1,
+        ImageFormat::Tiff => 2,
+        ImageFormat::Jpeg => 3,
+        ImageFormat::Gif => 4,
+        ImageFormat::Heic => 5,
+        ImageFormat::Bmp => 6,
+        // A format the store learned after this boundary was written.
+        _ => 0,
+    }
+}
+
+/// One clipboard entry, whole, owning its bytes, created by
+/// [`ferrolight_core_clipboard_entry`] and read by [`ferrolight_clipboard_entry_read`].
+pub struct FerrolightClipboardEntry {
+    content_kind: u32,
+    text: String,
+    html: Vec<u8>,
+    rtf: Vec<u8>,
+    image: Vec<u8>,
+    image_format: u32,
+    image_width: u32,
+    image_height: u32,
+    paths: Vec<String>,
+    /// `paths` as the boundary hands them out, pointing into their text.
+    path_texts: Vec<FerrolightText>,
+    source_app_id: String,
+    source_app_name: String,
+    copied_at_ms: i64,
+}
+
+impl FerrolightClipboardEntry {
+    fn new(entry: Entry) -> Self {
+        let mut whole = FerrolightClipboardEntry {
+            content_kind: content_code(entry.content.kind()),
+            text: String::new(),
+            html: Vec::new(),
+            rtf: Vec::new(),
+            image: Vec::new(),
+            image_format: 0,
+            image_width: 0,
+            image_height: 0,
+            paths: Vec::new(),
+            path_texts: Vec::new(),
+            source_app_id: entry.source_app.identifier.unwrap_or_default(),
+            source_app_name: entry.source_app.name.unwrap_or_default(),
+            copied_at_ms: clipboard::millis(entry.copied_at),
+        };
+        match entry.content {
+            Content::Text(text) => whole.text = text,
+            Content::RichText { plain, html, rtf } => {
+                whole.text = plain;
+                whole.html = html.unwrap_or_default();
+                whole.rtf = rtf.unwrap_or_default();
+            }
+            Content::Image {
+                bytes,
+                format,
+                dimensions,
+            } => {
+                whole.image = bytes;
+                whole.image_format = image_format_code(format);
+                if let Some(size) = dimensions {
+                    whole.image_width = size.width;
+                    whole.image_height = size.height;
+                }
+            }
+            Content::Files(paths) => {
+                whole.paths = paths
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect();
+            }
+        }
+        // Each String's text stays where it is when the entry moves.
+        whole.path_texts = whole
+            .paths
+            .iter()
+            .map(|path| FerrolightText {
+                text: path.as_ptr(),
+                len: path.len(),
+            })
+            .collect();
+        whole
+    }
+}
+
+/// The start of `bytes`, or null when there are none.
+fn start_or_null(bytes: &[u8]) -> *const u8 {
+    if bytes.is_empty() {
+        ptr::null()
+    } else {
+        bytes.as_ptr()
     }
 }
 
@@ -110,6 +294,70 @@ pub struct FerrolightResult {
     /// calculation, its Query and an equals sign; empty otherwise.
     pub lead: *const u8,
     pub lead_len: usize,
+    /// A clipboard entry's id, which the clipboard calls take; 0 for a notice
+    /// and for every Result that is not a clipboard entry.
+    pub entry_id: i64,
+    /// When a clipboard entry was last copied, in milliseconds since
+    /// 1970-01-01 UTC; 0 for every other Result.
+    pub copied_at_ms: i64,
+    /// The name of the app a clipboard entry was copied from; empty when it is
+    /// not known and for every other Result.
+    pub source_app: *const u8,
+    pub source_app_len: usize,
+    /// What a clipboard entry holds, as a `FERROLIGHT_CONTENT_` code;
+    /// `FERROLIGHT_CONTENT_NONE` for every other Result.
+    pub content_kind: u32,
+    /// Whether a clipboard entry is pinned; false for every other Result.
+    pub pinned: bool,
+}
+
+/// UTF-8 text as a pointer and a length, one of a list.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightText {
+    pub text: *const u8,
+    pub len: usize,
+}
+
+/// Something copied: what the app hands to [`ferrolight_core_record_clipboard`],
+/// and what [`ferrolight_clipboard_entry_read`] gives back of a kept entry.
+/// Fields a content kind does not use are null, zero or false.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightCopied {
+    /// A `FERROLIGHT_CONTENT_` code other than none.
+    pub content_kind: u32,
+    /// Text: the text; rich text: its plain form.
+    pub text: *const u8,
+    pub text_len: usize,
+    /// Rich text: its HTML form, if it has one.
+    pub html: *const u8,
+    pub html_len: usize,
+    /// Rich text: its RTF form, if it has one.
+    pub rtf: *const u8,
+    pub rtf_len: usize,
+    /// An image: its encoded bytes, how they are encoded (a
+    /// `FERROLIGHT_IMAGE_` code) and its size in pixels, 0 by 0 if not known.
+    pub image: *const u8,
+    pub image_len: usize,
+    pub image_format: u32,
+    pub image_width: u32,
+    pub image_height: u32,
+    /// Files and folders: their full paths.
+    pub paths: *const FerrolightText,
+    pub path_count: usize,
+    /// The app it was copied from, as far as the app knows it: its stable
+    /// identifier, such as a bundle identifier, and its name as shown.
+    pub source_app_id: *const u8,
+    pub source_app_id_len: usize,
+    pub source_app_name: *const u8,
+    pub source_app_name_len: usize,
+    /// When it was copied, in milliseconds since 1970-01-01 UTC.
+    pub copied_at_ms: i64,
+    /// Marked as concealed, as password managers mark passwords.
+    pub concealed: bool,
+    /// Marked as transient: to be pasted once and not remembered.
+    pub transient: bool,
 }
 
 /// What the file index holds and what it is doing, read by
@@ -207,6 +455,103 @@ unsafe fn path_text(pointer: *const u8, len: usize) -> Option<String> {
     std::str::from_utf8(bytes).ok().map(str::to_string)
 }
 
+/// Copies `len` bytes at `pointer`; empty for null.
+///
+/// # Safety
+///
+/// If `pointer` is not null, it must be valid for reads of `len` bytes.
+unsafe fn bytes(pointer: *const u8, len: usize) -> Vec<u8> {
+    if pointer.is_null() || len == 0 || len > isize::MAX as usize {
+        return Vec::new();
+    }
+    // SAFETY: `pointer` is not null and, by this function's contract, valid for
+    // reads of `len` bytes, which is at most isize::MAX.
+    unsafe { slice::from_raw_parts(pointer, len) }.to_vec()
+}
+
+/// Borrows the `count` items at `items` as a slice; `None` if `items` is null
+/// while `count` is not zero, or they would span more than isize::MAX bytes.
+///
+/// # Safety
+///
+/// If `items` is not null, it must be valid for reads of `count` items.
+unsafe fn list<'a, T>(items: *const T, count: usize) -> Option<&'a [T]> {
+    if count == 0 {
+        return Some(&[]);
+    }
+    if items.is_null() || count.checked_mul(size_of::<T>())? > isize::MAX as usize {
+        return None;
+    }
+    // SAFETY: `items` is not null and, by this function's contract, valid for
+    // reads of `count` items, which span at most isize::MAX bytes.
+    Some(unsafe { slice::from_raw_parts(items, count) })
+}
+
+/// Reads what the app handed over as something copied; `None` if it is not
+/// one: a content code that is unknown (or none, unless the copy is marked
+/// concealed or transient, whose content the app never reads), an unknown image
+/// format, a path that is not UTF-8, or a time this system's clock cannot hold.
+///
+/// # Safety
+///
+/// Each non-null pointer in `copied` is valid for reads of its length, and
+/// `paths` is null or valid for reads of `path_count` texts, each likewise.
+unsafe fn copied_from(copied: &FerrolightCopied) -> Option<(Copied, SystemTime)> {
+    // SAFETY: by this function's contract, each pointer is null or valid for
+    // reads of its length.
+    let read_text = |pointer, len| unsafe { text(pointer, len) };
+    // SAFETY: as for the text.
+    let read_bytes = |pointer, len| unsafe { bytes(pointer, len) };
+    let optional = |bytes: Vec<u8>| (!bytes.is_empty()).then_some(bytes);
+    let content = match copied.content_kind {
+        CONTENT_TEXT => Content::Text(read_text(copied.text, copied.text_len)),
+        CONTENT_RICH_TEXT => Content::RichText {
+            plain: read_text(copied.text, copied.text_len),
+            html: optional(read_bytes(copied.html, copied.html_len)),
+            rtf: optional(read_bytes(copied.rtf, copied.rtf_len)),
+        },
+        CONTENT_IMAGE => Content::Image {
+            bytes: read_bytes(copied.image, copied.image_len),
+            format: image_format_from_code(copied.image_format)?,
+            dimensions: (copied.image_width > 0 && copied.image_height > 0).then_some(Dimensions {
+                width: copied.image_width,
+                height: copied.image_height,
+            }),
+        },
+        CONTENT_FILES => {
+            // SAFETY: by this function's contract, `paths` is null or valid for
+            // reads of `path_count` texts.
+            let paths = unsafe { list(copied.paths, copied.path_count) }?;
+            let paths = paths
+                .iter()
+                // SAFETY: by this function's contract, each text is valid for
+                // reads of its length.
+                .map(|path| unsafe { path_text(path.text, path.len) }.map(PathBuf::from))
+                .collect::<Option<Vec<_>>>()?;
+            Content::Files(paths)
+        }
+        CONTENT_NONE if copied.concealed || copied.transient => Content::Text(String::new()),
+        _ => return None,
+    };
+    let known = |text: String| (!text.is_empty()).then_some(text);
+    let source_app = SourceApp {
+        identifier: known(read_text(copied.source_app_id, copied.source_app_id_len)),
+        name: known(read_text(
+            copied.source_app_name,
+            copied.source_app_name_len,
+        )),
+    };
+    let copied_at = clipboard::time_from_millis(copied.copied_at_ms)?;
+    let mut recorded = Copied::new(content).with_source_app(source_app);
+    if copied.concealed {
+        recorded = recorded.concealed();
+    }
+    if copied.transient {
+        recorded = recorded.transient();
+    }
+    Some((recorded, copied_at))
+}
+
 /// Returns [`ABI_VERSION`].
 // The symbol name is unique to this crate and matches the C header.
 #[unsafe(no_mangle)]
@@ -221,6 +566,7 @@ pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
         Box::into_raw(Box::new(FerrolightCore {
             core: Core::new(),
             answers: Answers::default(),
+            clipboard: Clipboard::default(),
         }))
     })
 }
@@ -420,30 +766,48 @@ pub unsafe extern "C" fn ferrolight_core_search(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &*core };
-        let mut rows: Vec<Row> = core
-            .answers
-            .rows(&query)
-            .into_iter()
-            .take(limit)
-            .map(Row::from)
-            .collect();
-        // A Query that recalls past calculations finds no Items.
-        let items = if answers::recalls(&query) {
-            Vec::new()
-        } else {
-            core.core.search(&query, limit - rows.len())
+        let rows = match scope::choose(&query) {
+            Chosen::One {
+                scope: Scope::Clipboard,
+                words,
+            } => core
+                .clipboard
+                .rows(words, limit)
+                .into_iter()
+                .map(Row::from)
+                .collect(),
+            // Piece 5 offers the Scopes that fit as Suggestions; until then a
+            // Query that fits several is an ordinary one.
+            Chosen::None | Chosen::Several(_) => ordinary_rows(core, &query, limit),
         };
-        rows.extend(items.into_iter().map(|result| Row {
-            kind: kind_code(result.kind),
-            tier: tier_code(result.tier),
-            name: result.name,
-            locator: result.locator,
-            copied: String::new(),
-            note: String::new(),
-            lead: String::new(),
-        }));
         Box::into_raw(Box::new(FerrolightResults { rows }))
     })
+}
+
+/// The Results of a Query narrowed to no Scope: its Instant Answer or the
+/// calculations it recalls, then the apps, files and folders it finds.
+fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> Vec<Row> {
+    let mut rows: Vec<Row> = core
+        .answers
+        .rows(query)
+        .into_iter()
+        .take(limit)
+        .map(Row::from)
+        .collect();
+    // A Query that recalls past calculations finds no Items.
+    let items = if answers::recalls(query) {
+        Vec::new()
+    } else {
+        core.core.search(query, limit - rows.len())
+    };
+    rows.extend(items.into_iter().map(|result| Row {
+        kind: kind_code(result.kind),
+        tier: tier_code(result.tier),
+        name: result.name,
+        locator: result.locator,
+        ..Row::default()
+    }));
+    rows
 }
 
 /// The number of Results; zero for null.
@@ -499,6 +863,12 @@ pub unsafe extern "C" fn ferrolight_results_get(
             note_len: row.note.len(),
             lead: row.lead.as_ptr(),
             lead_len: row.lead.len(),
+            entry_id: row.entry_id,
+            copied_at_ms: row.copied_at_ms,
+            source_app: row.source_app.as_ptr(),
+            source_app_len: row.source_app.len(),
+            content_kind: row.content_kind,
+            pinned: row.pinned,
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Result.
@@ -697,5 +1067,379 @@ pub unsafe extern "C" fn ferrolight_core_clear_calculations(core: *mut Ferroligh
         // that is not being freed; its answers synchronise every other call.
         let core = unsafe { &*core };
         core.answers.clear()
+    })
+}
+
+/// Opens the clipboard history kept in the folder at `data_dir` with the
+/// 32-byte `key`, creating it there if there is none, and returns a
+/// `FERROLIGHT_OPEN_CLIPBOARD_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `data_dir` and `key`
+/// are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_open_clipboard(
+    core: *mut FerrolightCore,
+    data_dir: *const u8,
+    data_dir_len: usize,
+    key: *const u8,
+    key_len: usize,
+) -> u32 {
+    guard(OPEN_CLIPBOARD_FAILED, || {
+        if core.is_null() || key.is_null() || key_len != CLIPBOARD_KEY_BYTES {
+            return OPEN_CLIPBOARD_FAILED;
+        }
+        // SAFETY: by this function's contract, `data_dir` is null or valid for
+        // reads of `data_dir_len` bytes.
+        let Some(data_dir) = (unsafe { path_text(data_dir, data_dir_len) }) else {
+            return OPEN_CLIPBOARD_FAILED;
+        };
+        if data_dir.is_empty() {
+            return OPEN_CLIPBOARD_FAILED;
+        }
+        let mut copy = [0; CLIPBOARD_KEY_BYTES];
+        // SAFETY: `key` is not null and, by this function's contract, valid for
+        // reads of `key_len` bytes, which is the length of `copy`.
+        copy.copy_from_slice(unsafe { slice::from_raw_parts(key, key_len) });
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        let opened = core.clipboard.open(Path::new(&data_dir), copy);
+        copy.zeroize();
+        match opened {
+            Opening::Opened => OPEN_CLIPBOARD_OPENED,
+            Opening::WrongKey => OPEN_CLIPBOARD_WRONG_KEY,
+            Opening::Damaged => OPEN_CLIPBOARD_DAMAGED,
+            Opening::Failed => OPEN_CLIPBOARD_FAILED,
+        }
+    })
+}
+
+/// Entry `id` of the open clipboard history, whole; null if `core` is null, no
+/// history is open, it holds no such entry, or the entry could not be read.
+/// Otherwise the caller frees it with [`ferrolight_clipboard_entry_free`].
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clipboard_entry(
+    core: *const FerrolightCore,
+    id: i64,
+) -> *mut FerrolightClipboardEntry {
+    guard(ptr::null_mut(), || {
+        if core.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        match core.clipboard.entry(id) {
+            Some(entry) => Box::into_raw(Box::new(FerrolightClipboardEntry::new(entry))),
+            None => ptr::null_mut(),
+        }
+    })
+}
+
+/// Writes what `entry` holds to `out` and returns true; returns false, writing
+/// nothing, if `entry` or `out` is null. The pointers written stay valid until
+/// the entry is freed.
+///
+/// # Safety
+///
+/// `entry` is null or came from [`ferrolight_core_clipboard_entry`] and has not
+/// been freed. `out` is null or valid for writing one copy.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_clipboard_entry_read(
+    entry: *const FerrolightClipboardEntry,
+    out: *mut FerrolightCopied,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `entry` is null or live.
+        let Some(entry) = (unsafe { entry.as_ref() }) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        let read = FerrolightCopied {
+            content_kind: entry.content_kind,
+            text: start_or_null(entry.text.as_bytes()),
+            text_len: entry.text.len(),
+            html: start_or_null(&entry.html),
+            html_len: entry.html.len(),
+            rtf: start_or_null(&entry.rtf),
+            rtf_len: entry.rtf.len(),
+            image: start_or_null(&entry.image),
+            image_len: entry.image.len(),
+            image_format: entry.image_format,
+            image_width: entry.image_width,
+            image_height: entry.image_height,
+            paths: if entry.path_texts.is_empty() {
+                ptr::null()
+            } else {
+                entry.path_texts.as_ptr()
+            },
+            path_count: entry.path_texts.len(),
+            source_app_id: start_or_null(entry.source_app_id.as_bytes()),
+            source_app_id_len: entry.source_app_id.len(),
+            source_app_name: start_or_null(entry.source_app_name.as_bytes()),
+            source_app_name_len: entry.source_app_name.len(),
+            copied_at_ms: entry.copied_at_ms,
+            concealed: false,
+            transient: false,
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one copy.
+        unsafe { out.write(read) };
+        true
+    })
+}
+
+/// Frees an entry. Null is ignored.
+///
+/// # Safety
+///
+/// `entry` is null or came from [`ferrolight_core_clipboard_entry`] and has not
+/// been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_clipboard_entry_free(entry: *mut FerrolightClipboardEntry) {
+    guard((), || {
+        if !entry.is_null() {
+            // SAFETY: by this function's contract, `entry` came from Box::into_raw
+            // in ferrolight_core_clipboard_entry and is freed only here, once.
+            drop(unsafe { Box::from_raw(entry) });
+        }
+    })
+}
+
+/// Runs `body` on a live Core's clipboard history; false if `core` is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+unsafe fn with_clipboard(
+    core: *const FerrolightCore,
+    body: impl FnOnce(&Clipboard) -> bool,
+) -> bool {
+    // SAFETY: by this function's contract, `core` is null or a live Core that is
+    // not being freed; its clipboard synchronises every other call.
+    match unsafe { core.as_ref() } {
+        Some(core) => body(&core.clipboard),
+        None => false,
+    }
+}
+
+/// Pins or unpins clipboard entry `id`. True if the open history holds it and
+/// it is changed.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_pin_clipboard_entry(
+    core: *mut FerrolightCore,
+    id: i64,
+    pinned: bool,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.pin(id, pinned)) }
+    })
+}
+
+/// Deletes clipboard entry `id`. True if the open history held it.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_delete_clipboard_entry(
+    core: *mut FerrolightCore,
+    id: i64,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.delete(id)) }
+    })
+}
+
+/// Deletes every unpinned entry of the open clipboard history. True once done.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clear_clipboard(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.clear(false)) }
+    })
+}
+
+/// Deletes every entry of the open clipboard history, pinned or not. True once done.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clear_clipboard_everything(
+    core: *mut FerrolightCore,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.clear(true)) }
+    })
+}
+
+/// Pauses or resumes recording into the open clipboard history. True once done.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_clipboard_paused(
+    core: *mut FerrolightCore,
+    paused: bool,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.set_paused(paused)) }
+    })
+}
+
+/// Whether recording into the open clipboard history is paused; false if
+/// `core` is null or no history is open.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_clipboard_paused(core: *const FerrolightCore) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, Clipboard::is_paused) }
+    })
+}
+
+/// Keeps unpinned clipboard entries for `days` after they were last copied.
+/// False, changing nothing, if `core` is null or `days` is zero.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_clipboard_retention(
+    core: *mut FerrolightCore,
+    days: u32,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, |clipboard| clipboard.set_retention(days)) }
+    })
+}
+
+/// Closes the clipboard history, if one is open, keeping what it holds on disk.
+/// False only if `core` is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_close_clipboard(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        core.clipboard.close();
+        true
+    })
+}
+
+/// Closes the clipboard history, if one is open, and erases the one in the
+/// folder at `data_dir`. True once erased, also when there was none there.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `data_dir` is null or
+/// valid for reads of `data_dir_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_erase_clipboard(
+    core: *mut FerrolightCore,
+    data_dir: *const u8,
+    data_dir_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `data_dir` is null or valid for
+        // reads of `data_dir_len` bytes.
+        let Some(data_dir) = (unsafe { path_text(data_dir, data_dir_len) }) else {
+            return false;
+        };
+        if data_dir.is_empty() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        core.clipboard.erase(Path::new(&data_dir))
+    })
+}
+
+/// Records something copied in the open clipboard history and returns a
+/// `FERROLIGHT_RECORD_CLIPBOARD_` code; on added or moved to the top, writes
+/// the entry's id to `id` unless it is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `copied` is null or
+/// valid for reads of one copy, whose non-null pointers are valid for reads of
+/// their lengths and whose `paths` is null or valid for reads of `path_count`
+/// texts, each likewise. `id` is null or valid for writing one id.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_record_clipboard(
+    core: *mut FerrolightCore,
+    copied: *const FerrolightCopied,
+    id: *mut i64,
+) -> u32 {
+    guard(RECORD_CLIPBOARD_FAILED, || {
+        if core.is_null() || copied.is_null() {
+            return RECORD_CLIPBOARD_FAILED;
+        }
+        // SAFETY: `copied` is not null and, by this function's contract, valid
+        // for reads of one copy whose pointers are valid for their lengths.
+        let Some((copied, copied_at)) = (unsafe { copied_from(&*copied) }) else {
+            return RECORD_CLIPBOARD_FAILED;
+        };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its clipboard synchronises every other call.
+        let core = unsafe { &*core };
+        let recorded = match core.clipboard.record(copied, copied_at) {
+            Ok(recorded) => recorded,
+            Err(NotRecorded::Off) => return RECORD_CLIPBOARD_OFF,
+            Err(NotRecorded::Failed) => return RECORD_CLIPBOARD_FAILED,
+        };
+        let (code, entry) = match recorded {
+            Recorded::Added(entry) => (RECORD_CLIPBOARD_ADDED, Some(entry)),
+            Recorded::MovedToTop(entry) => (RECORD_CLIPBOARD_MOVED_TO_TOP, Some(entry)),
+            Recorded::Refused(Refusal::Concealed) => (RECORD_CLIPBOARD_CONCEALED, None),
+            Recorded::Refused(Refusal::Transient) => (RECORD_CLIPBOARD_TRANSIENT, None),
+            Recorded::Refused(Refusal::Paused) => (RECORD_CLIPBOARD_PAUSED, None),
+            Recorded::Refused(Refusal::Empty) => (RECORD_CLIPBOARD_EMPTY, None),
+            Recorded::Refused(Refusal::TooLarge) => (RECORD_CLIPBOARD_TOO_LARGE, None),
+            Recorded::Refused(Refusal::Full) => (RECORD_CLIPBOARD_FULL, None),
+        };
+        if let (Some(entry), false) = (entry, id.is_null()) {
+            // SAFETY: `id` is not null and, by this function's contract, valid
+            // for writing one id.
+            unsafe { id.write(entry.number()) };
+        }
+        code
     })
 }

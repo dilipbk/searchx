@@ -1,8 +1,9 @@
-//! Managing the history: pinning, deleting, clearing and pausing.
+//! Managing the history: pinning, deleting, clearing and pausing, and naming
+//! an entry by the number its id is handed out as.
 
 mod support;
 
-use ferrolight_clipboard::{Copied, Recorded, Refusal};
+use ferrolight_clipboard::{Content, Copied, EntryId, Recorded, Refusal};
 use support::{added, at, open, previews, TempFolder};
 
 #[test]
@@ -186,4 +187,43 @@ fn a_paused_store_is_still_paused_when_it_is_opened_again() {
 
     store.set_paused(false).unwrap();
     assert!(!open(&folder).is_paused());
+}
+
+#[test]
+fn an_entrys_number_names_the_same_entry_after_the_store_is_opened_again() {
+    let folder = TempFolder::new("numbers");
+    let number = {
+        let store = open(&folder);
+        let id = added(store.record(Copied::text("handed out"), at(10)).unwrap());
+        store.record(Copied::text("newer"), at(20)).unwrap();
+        id.number()
+    };
+
+    let store = open(&folder);
+    let id = EntryId::from_number(number);
+
+    assert_eq!(id.number(), number);
+    let entry = store.get(id).unwrap().unwrap();
+    assert_eq!(entry.content, Content::Text("handed out".to_string()));
+    assert!(store.pin(id, true).unwrap());
+    assert_eq!(previews(&store.search("", 10)), ["handed out", "newer"]);
+}
+
+#[test]
+fn a_number_no_entry_has_names_nothing() {
+    let folder = TempFolder::new("unknown-numbers");
+    let store = open(&folder);
+    let id = added(
+        store
+            .record(Copied::text("the only entry"), at(10))
+            .unwrap(),
+    );
+
+    for number in [0, -1, id.number() + 1, i64::MAX, i64::MIN] {
+        let unknown = EntryId::from_number(number);
+        assert_eq!(store.get(unknown).unwrap(), None, "{number}");
+        assert!(!store.pin(unknown, true).unwrap(), "{number}");
+        assert!(!store.delete(unknown).unwrap(), "{number}");
+    }
+    assert_eq!(previews(&store.search("", 10)), ["the only entry"]);
 }

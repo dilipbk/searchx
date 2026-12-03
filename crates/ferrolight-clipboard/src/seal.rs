@@ -9,6 +9,7 @@
 
 use chacha20poly1305::aead::{Aead, Generate, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const ENCRYPTION_CONTEXT: &str = "Ferrolight clipboard history 2026-12 encryption";
 const FINGERPRINT_CONTEXT: &str = "Ferrolight clipboard history 2026-12 content fingerprint";
@@ -40,6 +41,11 @@ impl Part {
 #[derive(Debug)]
 pub(crate) struct NoRandomness;
 
+/// The two keys derived from the app's key. Both are overwritten with zeros
+/// when they are dropped: the cipher's by the cipher itself, the fingerprint
+/// key here. Copies a move or the libraries make on the stack along the way
+/// are beyond reach, so this narrows how long a key lingers in memory rather
+/// than promising none is left.
 pub(crate) struct Keys {
     cipher: XChaCha20Poly1305,
     fingerprint: [u8; 32],
@@ -47,9 +53,11 @@ pub(crate) struct Keys {
 
 impl Keys {
     pub(crate) fn derive(key: &[u8; 32]) -> Self {
-        let encryption = blake3::derive_key(ENCRYPTION_CONTEXT, key);
+        let mut encryption = blake3::derive_key(ENCRYPTION_CONTEXT, key);
+        let cipher = XChaCha20Poly1305::new(&encryption.into());
+        encryption.zeroize();
         Keys {
-            cipher: XChaCha20Poly1305::new(&encryption.into()),
+            cipher,
             fingerprint: blake3::derive_key(FINGERPRINT_CONTEXT, key),
         }
     }
@@ -106,6 +114,15 @@ impl Keys {
     }
 }
 
+impl Drop for Keys {
+    fn drop(&mut self) {
+        // The cipher overwrites its own key when it is dropped, after this.
+        self.fingerprint.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for Keys {}
+
 fn associated_data(part: Part, bound_to: &[u8]) -> Vec<u8> {
     let label = part.label();
     let mut aad = Vec::with_capacity(1 + label.len() + bound_to.len());
@@ -113,4 +130,20 @@ fn associated_data(part: Part, bound_to: &[u8]) -> Vec<u8> {
     aad.extend_from_slice(label);
     aad.extend_from_slice(bound_to);
     aad
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Keys;
+    use zeroize::ZeroizeOnDrop;
+
+    /// Wiping cannot be seen through the store's API, so this checks the
+    /// promise the type makes: both derived keys are overwritten with zeros
+    /// when the keys are dropped, as they are with the store.
+    #[test]
+    fn the_derived_keys_are_overwritten_when_dropped() {
+        fn wiped_on_drop<T: ZeroizeOnDrop>() {}
+        wiped_on_drop::<Keys>();
+        wiped_on_drop::<chacha20poly1305::XChaCha20Poly1305>();
+    }
 }

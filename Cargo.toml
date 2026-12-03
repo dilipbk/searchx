@@ -19,3 +19,10 @@ rust-version = "1.97"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Build scripts and proc-macros run on the build machine and are never shipped.
+# Keep them unstripped: on macOS 27 with Xcode 27, a stripped proc-macro dylib
+# built with MACOSX_DEPLOYMENT_TARGET set fails to load, and rustc reports it as
+# "can't find crate" (E0463).
+[profile.release.build-override]
+strip = false

@@ -3,8 +3,9 @@ import FerrolightKit
 
 /// Builds the objects the app runs with, lists this Mac's real apps, indexes a
 /// small folder tree made for the check (never the home folder), checks a few
-/// Queries and the Instant Answers, without entering the run loop or using the
-/// network. Returns the exit status.
+/// Queries, the Instant Answers and the clipboard history, without entering the
+/// run loop, using the network, or touching this Mac's pasteboard or keychain.
+/// Returns the exit status.
 @MainActor
 func selfCheck() -> Int32 {
     func fail(_ message: String) -> Int32 {
@@ -51,6 +52,11 @@ func selfCheck() -> Int32 {
     controller.model.query = ""
 
     if let problem = checkAnswers(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
+    if let problem = checkClipboard(controller) {
         return fail(problem)
     }
     controller.model.query = ""
@@ -200,6 +206,163 @@ func checkAnswers(_ controller: AppController) -> String? {
     recorder.openSelection()
     guard copied == ["138"] else { return "Return on the notice should copy nothing: \(copied)" }
     print("calculation history cleared; Query \"=\": \(notice.name) (\(notice.note ?? "no note"))")
+    return nil
+}
+
+/// A small PNG image of `width` by `height` pixels, with `marker` after its end,
+/// where image readers ignore it, so the files on disk can be searched for it.
+func markedImage(width: Int, height: Int, marker: String) -> Data? {
+    guard
+        let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0),
+        let png = bitmap.representation(using: .png, properties: [:])
+    else { return nil }
+    return png + Data(marker.utf8)
+}
+
+/// Checks the clipboard history through the app's own core and search model,
+/// with a watcher reading a pasteboard held in memory and a key held in memory,
+/// in a temporary folder: never this Mac's pasteboard, keychain or data
+/// directory. Returns what went wrong, or nil.
+@MainActor
+func checkClipboard(_ controller: AppController) -> String? {
+    let core = controller.core
+    let model = controller.model
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(
+        "ferrolight-self-check-clipboard-\(UUID().uuidString)", isDirectory: true)
+    defer {
+        core.closeClipboard()
+        try? files.removeItem(at: folder)
+    }
+
+    model.query = "/clipboard"
+    guard model.results.map(\.name) == ["Clipboard history is off"] else {
+        return "Query \"/clipboard\" should say the history is off before it opens: \(model.results)"
+    }
+    let keys = InMemoryKeyStore()
+    let history = ClipboardHistory(core: core, directory: folder, keys: keys)
+    guard history.open() == .opened, (try? keys.key())?.count == 32 else {
+        return "the clipboard history did not open with a new key"
+    }
+    print("clipboard history opened in a temporary folder with a key held in memory")
+
+    // Each copy carries a marker word, looked for in the files on disk below.
+    let pasteboard = MemoryPasteboard()
+    var clock = Date().addingTimeInterval(-600)
+    var recordings: [ClipboardRecording] = []
+    let watcher = ClipboardWatcher(
+        pasteboard: pasteboard,
+        frontmostApp: { ClipboardSourceApp(identifier: "com.apple.TextEdit", name: "TextEdit") },
+        now: { clock },
+        record: { recordings.append(core.recordClipboard($0)) })
+    guard let image = markedImage(width: 40, height: 30, marker: "FERROIMAGE") else {
+        return "could not make an image to copy"
+    }
+    let copies: [[String: Data]] = [
+        [PasteboardTypes.plainText: Data("Invoice FERROPLAIN 2291 for March".utf8)],
+        [
+            PasteboardTypes.plainText: Data("Quarterly FERRORICH review".utf8),
+            PasteboardTypes.rtf: Data("{\\rtf1 FERRORTF}".utf8),
+            PasteboardTypes.html: Data("<b>FERROHTML</b>".utf8),
+        ],
+        [PasteboardTypes.png: image],
+        [
+            PasteboardTypes.fileURL: Data(
+                URL(fileURLWithPath: "/Users/ana/Documents/FERROPATH invoice.pdf")
+                    .absoluteString.utf8)
+        ],
+        [
+            PasteboardTypes.concealed: Data(),
+            PasteboardTypes.plainText: Data("FERROSECRET hunter2".utf8),
+        ],
+        [PasteboardTypes.plainText: Data("FERROONCE 481516".utf8), PasteboardTypes.transient: Data()],
+    ]
+    for copy in copies {
+        clock = clock.addingTimeInterval(60)
+        pasteboard.copy([copy])
+        watcher.check()
+    }
+    let kept = recordings.prefix(4).allSatisfy { recording in
+        if case .added = recording { return true }
+        return false
+    }
+    guard recordings.count == 6, kept,
+        Array(recordings.suffix(2)) == [.refusedConcealed, .refusedTransient]
+    else {
+        return "the four copies should be kept and the concealed and transient ones refused: \(recordings)"
+    }
+    print("copied text, rich text, an image and a file: kept; a concealed and a transient copy: refused")
+
+    let listed = [
+        "FERROPATH invoice.pdf", "Image 40 × 30", "Quarterly FERRORICH review",
+        "Invoice FERROPLAIN 2291 for March",
+    ]
+    model.query = "/clipboard"
+    guard model.results.map(\.name) == listed,
+        model.results.compactMap(\.clipboard?.content) == [.files, .image, .richText, .text],
+        model.results.allSatisfy({ $0.clipboard?.sourceApp == "TextEdit" })
+    else {
+        return "Query \"/clipboard\" should list the four kept copies newest first: \(model.results)"
+    }
+    print("Query \"/clipboard\": \(model.results.map(\.name).joined(separator: " | "))")
+
+    model.query = "/c invoice"
+    guard model.results.map(\.name) == [listed[0], listed[3]] else {
+        return "Query \"/c invoice\" should find the file and the invoice: \(model.results)"
+    }
+    print("Query \"/c invoice\": \(model.results.map(\.name).joined(separator: " | "))")
+
+    model.query = "/clipboard"
+    model.select(at: 3)
+    guard model.togglePinOfSelection(), model.selectedIndex == 0,
+        model.results.first?.name == listed[3], model.results.first?.clipboard?.isPinned == true
+    else {
+        return "pinning the invoice should list it first: \(model.results)"
+    }
+    print("pinned \"\(listed[3])\": now first")
+    model.select(at: 2)
+    guard model.selectedResult?.name == listed[1], model.deleteSelection(),
+        model.results.map(\.name) == [listed[3], listed[0], listed[2]]
+    else {
+        return "deleting the image should leave three entries: \(model.results)"
+    }
+    print("deleted the image: \(model.results.count) entries left")
+
+    let markers = [
+        "FERROPLAIN", "FERRORICH", "FERRORTF", "FERROHTML", "FERROIMAGE", "FERROPATH",
+        "FERROSECRET", "FERROONCE", "TextEdit",
+    ]
+    let stored = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    guard !stored.isEmpty else { return "the clipboard history left no file in \(folder.path)" }
+    for file in stored {
+        guard let bytes = try? Data(contentsOf: file) else {
+            return "could not read \(file.lastPathComponent)"
+        }
+        if let marker = markers.first(where: { bytes.range(of: Data($0.utf8)) != nil }) {
+            return "\(marker) can be read in \(file.lastPathComponent)"
+        }
+    }
+    print(
+        "none of what was copied can be read in \(stored.map(\.lastPathComponent).sorted().joined(separator: ", "))"
+    )
+
+    history.close()
+    do {
+        try keys.save(Data(repeating: 1, count: 32))
+    } catch {
+        return "could not replace the key held in memory: \(error)"
+    }
+    guard history.open() == .startedOver else {
+        return "opening with another key should erase the history and start over"
+    }
+    model.query = "/clipboard"
+    guard model.results.map(\.name) == ["Nothing copied yet"] else {
+        return "the history started over should be empty: \(model.results)"
+    }
+    print("opened with another key: erased and started over; Query \"/clipboard\": Nothing copied yet")
     return nil
 }
 

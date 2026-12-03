@@ -68,11 +68,13 @@ public final class SearchPanel: NSPanel {
     override public var canBecomeKey: Bool { true }
 
     /// Shows the panel on the screen the pointer is on, horizontally centred and
-    /// in the upper third, with the Query field focused and any Query selected.
-    public func show() {
+    /// in the upper third, with the Query field focused and any Query selected,
+    /// so typing replaces it; or, without `selectingQuery`, with the caret after
+    /// it, so typing adds to it.
+    public func show(selectingQuery: Bool = true) {
         placeOnPointerScreen()
         makeKeyAndOrderFront(nil)
-        focusQueryField()
+        focusQueryField(selectingQuery: selectingQuery)
         onShow()
     }
 
@@ -118,10 +120,41 @@ public final class SearchPanel: NSPanel {
         }
     }
 
+    /// What a key equivalent does to the selected clipboard entry.
+    enum ClipboardKey: Equatable {
+        /// Command-P: pins it, or unpins it.
+        case pin
+        /// Command-Delete: deletes it.
+        case delete
+    }
+
+    /// The clipboard action a key equivalent stands for: Command-P pins and
+    /// Command-Delete deletes. Nil for any other key.
+    static func clipboardKey(for event: NSEvent) -> ClipboardKey? {
+        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased()
+        else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers == .command else { return nil }
+        switch key {
+        case "p": return .pin
+        // The Delete key, which deletes backwards, types DEL.
+        case "\u{7F}": return .delete
+        default: return nil
+        }
+    }
+
     // Ferrolight has no Edit menu, whose key equivalents would otherwise send
     // the text actions, so the panel sends them to the search field itself.
     // Command-C copies the field's selected text, never the selected Result.
+    // Command-P and Command-Delete pin and delete a selected clipboard entry;
+    // with anything else selected, Command-Delete deletes the Query back to its
+    // start, as in any text field.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let key = Self.clipboardKey(for: event) {
+            let done =
+                key == .pin ? model.togglePinOfSelection() : model.deleteSelection()
+            if done { return true }
+        }
         if let action = Self.textAction(for: event), performTextAction(action) {
             return true
         }
@@ -218,7 +251,7 @@ public final class SearchPanel: NSPanel {
         contentView.flatMap(Self.queryField(in:))
     }
 
-    private func focusQueryField() {
+    private func focusQueryField(selectingQuery: Bool) {
         guard let field = queryField else { return }
         // The Query may have been set while the panel was hidden, as "Show
         // calculation history" does, before SwiftUI put it in the field.
@@ -226,7 +259,12 @@ public final class SearchPanel: NSPanel {
             field.stringValue = model.query
         }
         makeFirstResponder(field)
-        field.currentEditor()?.selectAll(nil)
+        if selectingQuery {
+            field.currentEditor()?.selectAll(nil)
+        } else {
+            let end = (field.stringValue as NSString).length
+            field.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
+        }
     }
 
     /// Makes the search field the first responder again, with the caret after

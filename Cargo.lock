@@ -71,6 +71,7 @@ dependencies = [
  "cfg-if",
  "cipher",
  "cpufeatures",
+ "zeroize",
 ]
 
 [[package]]
@@ -83,6 +84,7 @@ dependencies = [
  "chacha20",
  "cipher",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -205,6 +207,7 @@ dependencies = [
  "chacha20poly1305",
  "rusqlite",
  "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]
@@ -222,8 +225,10 @@ name = "ferrolight-ffi"
 version = "0.0.0"
 dependencies = [
  "ferrolight-answers",
+ "ferrolight-clipboard",
  "ferrolight-core",
  "jiff",
+ "zeroize",
 ]
 
 [[package]]
@@ -674,3 +679,9 @@ name = "xxhash-rust"
 version = "0.8.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"

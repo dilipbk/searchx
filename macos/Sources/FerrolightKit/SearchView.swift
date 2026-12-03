@@ -60,11 +60,17 @@ public struct SearchView: View {
 
     /// The line under a Result's name: for a file or folder, the folder it is in,
     /// with the home folder written as `~` (as in `~/Documents/Taxes`); for an
-    /// answer, its note, such as the date of the exchange rates; nil for an app.
-    static func subtitle(for result: SearchResult, home: String) -> String? {
+    /// answer, its note, such as the date of the exchange rates; for a clipboard
+    /// entry, the app it was copied from and how long before `now` ("Mail · 5
+    /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; nil
+    /// for an app.
+    static func subtitle(for result: SearchResult, home: String, now: Date = Date()) -> String? {
         switch result.kind {
         case .app: return nil
         case .answer: return result.note
+        case .clipboard:
+            guard let entry = result.clipboard else { return result.note }
+            return clipboardSubtitle(entry, now: now)
         case .file, .folder: break
         }
         let parent = (result.locator as NSString).deletingLastPathComponent
@@ -74,6 +80,30 @@ public struct SearchView: View {
             return "~" + String(parent.dropFirst(home.count))
         }
         return parent
+    }
+
+    /// The line under a clipboard entry: "Pinned" if it is, the app it was
+    /// copied from if known, and how long before `now` it was copied, joined by
+    /// " · ".
+    static func clipboardSubtitle(_ entry: ClipboardDetails, now: Date) -> String {
+        var parts: [String] = []
+        if entry.isPinned { parts.append("Pinned") }
+        if let app = entry.sourceApp { parts.append(app) }
+        parts.append(timeAgo(entry.copiedAt, now: now))
+        return parts.joined(separator: " · ")
+    }
+
+    /// How long before `now` `time` was, in words: "just now" within a minute
+    /// (or for a time after `now`), then "5 min ago", "1 hour ago", "3 hours
+    /// ago", "yesterday" from 24 hours and "4 days ago" from 48.
+    static func timeAgo(_ time: Date, now: Date) -> String {
+        let minutes = Int(now.timeIntervalSince(time) / 60)
+        if minutes < 1 { return "just now" }
+        if minutes < 60 { return "\(minutes) min ago" }
+        let hours = minutes / 60
+        if hours < 24 { return hours == 1 ? "1 hour ago" : "\(hours) hours ago" }
+        let days = hours / 24
+        return days == 1 ? "yesterday" : "\(days) days ago"
     }
 
     /// The height of the window for `resultCount` Results, and whether it shows
@@ -272,6 +302,18 @@ private struct ResultRowView: View {
     /// The symbol beside an answer, as on a calculator's key.
     static let answerSymbol = "equal.circle.fill"
 
+    /// The symbol beside a clipboard entry with no picture of its own, by what
+    /// it holds, or beside a notice about the clipboard history.
+    static func clipboardSymbol(_ content: ClipboardContentKind?) -> String {
+        switch content {
+        case .text?: return "text.alignleft"
+        case .richText?: return "doc.richtext"
+        case .image?: return "photo"
+        case .files?: return "doc"
+        case nil: return "doc.on.clipboard"
+        }
+    }
+
     let result: SearchResult
     let subtitle: String?
     let icons: IconProvider
@@ -348,11 +390,33 @@ private struct ResultRowView: View {
                 .scaledToFit()
                 .padding(1)
                 .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+        } else if result.kind == .clipboard {
+            clipboardIcon
         } else {
             // Asked for here, as the row is drawn, so only rows on screen fetch icons.
             Image(nsImage: icons.icon(for: result))
                 .resizable()
                 .interpolation(.high)
+        }
+    }
+}
+
+extension ResultRowView {
+    /// A clipboard entry's picture, a thumbnail of an image or its first file's
+    /// icon, asked for as the row is drawn; otherwise a symbol for what it holds.
+    @ViewBuilder fileprivate var clipboardIcon: some View {
+        if let entry = result.clipboard, let picture = icons.clipboardIcon(for: entry) {
+            Image(nsImage: picture)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: entry.content == .image ? 4 : 0))
+        } else {
+            Image(systemName: Self.clipboardSymbol(result.clipboard?.content))
+                .resizable()
+                .scaledToFit()
+                .padding(4)
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
         }
     }
 }
@@ -431,6 +495,9 @@ struct QueryField: NSViewRepresentable {
                 model.selectNext()
             case #selector(NSResponder.insertNewline(_:)):
                 model.openSelection()
+            // Option-Return: a clipboard entry is pasted with its formatting.
+            case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                model.openSelection(keepingFormatting: true)
             case #selector(NSResponder.cancelOperation(_:)):
                 model.cancel()
             default:

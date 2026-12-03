@@ -1,18 +1,33 @@
 import AppKit
+import ImageIO
 
-/// Gives the icon shown beside a Result, by the Result's Kind and locator.
+/// Gives the icon shown beside a Result, by the Result's Kind and locator, and
+/// the picture shown beside a clipboard entry.
 ///
 /// The search window asks for an icon only as it draws a row, so only the rows
 /// on screen fetch theirs.
 public struct IconProvider {
     private let image: (Kind, String) -> NSImage
+    private let clipboardImage: (ClipboardDetails) -> NSImage?
 
-    public init(_ image: @escaping (_ kind: Kind, _ locator: String) -> NSImage) {
+    /// Icons from `image`, and clipboard pictures from `clipboard`.
+    public init(
+        _ image: @escaping (_ kind: Kind, _ locator: String) -> NSImage,
+        clipboard: @escaping (ClipboardDetails) -> NSImage? = { _ in nil }
+    ) {
         self.image = image
+        clipboardImage = clipboard
     }
 
     public func icon(for result: SearchResult) -> NSImage {
         image(result.kind, result.locator)
+    }
+
+    /// The picture beside a clipboard entry: a small thumbnail of an image, or
+    /// the icon of the first of its files; nil for text, whose row draws a
+    /// symbol instead.
+    public func clipboardIcon(for entry: ClipboardDetails) -> NSImage? {
+        clipboardImage(entry)
     }
 
     /// The most icons the workspace provider keeps: a few screens of rows.
@@ -21,33 +36,52 @@ public struct IconProvider {
     /// The icon macOS shows for the app, file or folder at the locator, as in
     /// Finder. Icons are kept by path, at most `cachedIcons` of them.
     public static var workspace: IconProvider {
+        workspace(clipboardEntries: nil)
+    }
+
+    /// The icon macOS shows for the app, file or folder at the locator, as in
+    /// Finder, and for a clipboard entry, a thumbnail of its image or the
+    /// Finder icon of its first file, made from the entry `core` gives back.
+    public static func workspace(clipboardEntries core: Core?) -> IconProvider {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = cachedIcons
-        return IconProvider { _, path in
+        let icon = { (path: String) -> NSImage in
             if let icon = cache.object(forKey: path as NSString) { return icon }
             let icon = NSWorkspace.shared.icon(forFile: path)
             cache.setObject(icon, forKey: path as NSString)
             return icon
         }
+        let pictures = ClipboardPictures(core: core, fileIcon: icon)
+        return IconProvider({ _, path in icon(path) }, clipboard: pictures.picture(for:))
     }
 
     /// One fixed, plain icon for each Kind, so screenshots look the same on every
     /// machine. An answer's row draws its own symbol and asks for no icon.
     public static var placeholder: IconProvider {
+        placeholder(clipboardEntries: nil)
+    }
+
+    /// One fixed, plain icon for each Kind and for copied files, so screenshots
+    /// look the same on every machine, and a real thumbnail of a copied image,
+    /// made from the entry `core` gives back.
+    public static func placeholder(clipboardEntries core: Core?) -> IconProvider {
         let app = placeholderAppIcon()
         let file = placeholderFileIcon()
         let folder = placeholderFolderIcon()
         let answer =
             NSImage(systemSymbolName: "equal.circle.fill", accessibilityDescription: "Answer")
             ?? app
-        return IconProvider { kind, _ in
-            switch kind {
-            case .app: return app
-            case .file: return file
-            case .folder: return folder
-            case .answer: return answer
-            }
-        }
+        let pictures = ClipboardPictures(core: core, fileIcon: { _ in file })
+        return IconProvider(
+            { kind, _ in
+                switch kind {
+                case .app: return app
+                case .file: return file
+                case .folder: return folder
+                case .answer, .clipboard: return answer
+                }
+            },
+            clipboard: { entry in entry.content == .files ? file : pictures.picture(for: entry) })
     }
 
     private static let side: CGFloat = 64
@@ -125,5 +159,60 @@ public struct IconProvider {
             )?.draw(in: body, angle: -90)
             return true
         }
+    }
+}
+
+/// Pictures of clipboard entries, made from what the core gives back of each
+/// and kept by the entry's id: a thumbnail of an image, scaled down from its
+/// bytes without decoding it at full size, or the icon of a first file.
+final class ClipboardPictures {
+    /// The longest side of a thumbnail, in pixels: a row's icon at 2x.
+    static let thumbnailPixels = 64
+    /// The most pictures kept: a few screens of rows.
+    static let cachedPictures = 128
+
+    private let core: Core?
+    private let fileIcon: (String) -> NSImage
+    private let cache = NSCache<NSNumber, NSImage>()
+
+    init(core: Core?, fileIcon: @escaping (String) -> NSImage) {
+        self.core = core
+        self.fileIcon = fileIcon
+        cache.countLimit = Self.cachedPictures
+    }
+
+    /// The picture of `entry`; nil for text, and when the entry is gone.
+    func picture(for entry: ClipboardDetails) -> NSImage? {
+        guard entry.content == .image || entry.content == .files, let core else { return nil }
+        let key = NSNumber(value: entry.entryID)
+        if let kept = cache.object(forKey: key) { return kept }
+        guard let whole = core.clipboardEntry(entry.entryID) else { return nil }
+        let picture: NSImage?
+        switch whole.content {
+        case .image(let data, _, _, _):
+            picture = Self.thumbnail(of: data, maxPixels: Self.thumbnailPixels)
+        case .files(let paths):
+            picture = paths.first.map(fileIcon)
+        case .text, .richText:
+            picture = nil
+        }
+        if let picture { cache.setObject(picture, forKey: key) }
+        return picture
+    }
+
+    /// `data`, an encoded image, scaled down to at most `maxPixels` on its
+    /// longest side; nil if it is not an image ImageIO reads.
+    static func thumbnail(of data: Data, maxPixels: Int) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { return nil }
+        return NSImage(
+            cgImage: image,
+            size: NSSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
     }
 }

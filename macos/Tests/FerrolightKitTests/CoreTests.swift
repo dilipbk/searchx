@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 5)
+        XCTAssertEqual(Core.abiVersion, 6)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -315,5 +315,158 @@ extension CoreTests {
                     copied: "", note: "Press Return on an answer to keep it here")
             ])
         XCTAssertFalse(notice.isChoosable)
+    }
+}
+
+// The clipboard history: opened with a key, recorded into, listed by the
+// clipboard Scope, given back whole and managed.
+extension CoreTests {
+    /// A clipboard entry as a Result lists it.
+    private func entry(
+        _ name: String, id: Int64, app: String?, at time: Date, content: ClipboardContentKind,
+        pinned: Bool = false
+    ) -> SearchResult {
+        SearchResult(
+            name: name, locator: "", kind: .clipboard, tier: nil,
+            clipboard: ClipboardDetails(
+                entryID: id, copiedAt: time, sourceApp: app, content: content, isPinned: pinned))
+    }
+
+    func testACopiedTextIsListedByTheClipboardScopeWithItsAppAndTime() throws {
+        let folder = try TempFolder("core-clip-listed")
+        let core = try coreWithClipboardHistory(in: folder)
+        let time = secondsAgo(300)
+
+        let recorded = core.recordClipboard(
+            Copied(
+                content: .text("Meet at the north entrance"),
+                sourceApp: ClipboardSourceApp(identifier: "com.apple.mail", name: "Mail"),
+                copiedAt: time))
+
+        guard case .added(let id) = recorded else { return XCTFail("not added: \(recorded)") }
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50),
+            [entry("Meet at the north entrance", id: id, app: "Mail", at: time, content: .text)])
+        XCTAssertEqual(Kind.clipboard.label, "Clipboard")
+        XCTAssertTrue(try XCTUnwrap(core.search("/c", limit: 50).first).isChoosable)
+    }
+
+    func testEachKindOfContentComesBackWholeFromTheCore() throws {
+        let folder = try TempFolder("core-clip-kinds")
+        let core = try coreWithClipboardHistory(in: folder)
+        let image = try pngImage(width: 3, height: 2)
+        let contents: [ClipboardContent] = [
+            .text("Meet at the north entrance"),
+            .richText(
+                plain: "Quarterly summary", html: Data("<b>Quarterly</b> summary".utf8),
+                rtf: Data("{\\rtf1 {\\b Quarterly} summary}".utf8)),
+            .image(image, format: .png, width: 3, height: 2),
+            .files(["/Users/ana/Documents/report.pdf", "/Users/ana/Pictures/Café"]),
+        ]
+
+        for (offset, content) in contents.enumerated() {
+            let copy = copying(content, in: "Notes", secondsAgo: Double(10 - offset))
+            guard case .added(let id) = core.recordClipboard(copy) else {
+                return XCTFail("\(content.kind) was not added")
+            }
+            let whole = try XCTUnwrap(core.clipboardEntry(id))
+            XCTAssertEqual(whole.content, content)
+            XCTAssertEqual(whole.sourceApp, copy.sourceApp)
+            XCTAssertEqual(whole.copiedAt, copy.copiedAt)
+        }
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50).map(\.name),
+            ["report.pdf, Café", "Image 3 × 2", "Quarterly summary", "Meet at the north entrance"])
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50).compactMap(\.clipboard?.content),
+            [.files, .image, .richText, .text])
+    }
+
+    func testConcealedAndTransientCopiesAreRefusedWithoutTheirContent() throws {
+        let folder = try TempFolder("core-clip-refused")
+        let core = try coreWithClipboardHistory(in: folder)
+
+        XCTAssertEqual(
+            core.recordClipboard(Copied(content: nil, copiedAt: Date(), isConcealed: true)),
+            .refusedConcealed)
+        XCTAssertEqual(
+            core.recordClipboard(Copied(content: nil, copiedAt: Date(), isTransient: true)),
+            .refusedTransient)
+        XCTAssertEqual(core.recordClipboard(copying(.text(""), in: "Notes")), .refusedEmpty)
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+    }
+
+    func testCopyingTheSameAgainMovesItsEntryToTheTop() throws {
+        let folder = try TempFolder("core-clip-again")
+        let core = try coreWithClipboardHistory(in: folder)
+        let first = recordText("copied twice", in: "Notes", secondsAgo: 30, core: core)
+        recordText("copied once", in: "Notes", secondsAgo: 20, core: core)
+
+        XCTAssertEqual(
+            core.recordClipboard(copying(.text("copied twice"), in: "Safari", secondsAgo: 10)),
+            .movedToTop(first))
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50).map(\.name), ["copied twice", "copied once"])
+    }
+
+    func testTheClipboardScopeSaysTheHistoryIsOffWhileNoneIsOpen() throws {
+        let core = try XCTUnwrap(Core())
+
+        let notice = SearchResult(
+            name: "Clipboard history is off", locator: "", kind: .clipboard, tier: nil,
+            note: "Turn it on from the Ferrolight menu in the menu bar")
+        XCTAssertEqual(core.search("/clipboard", limit: 50), [notice])
+        XCTAssertFalse(notice.isChoosable)
+        XCTAssertEqual(core.recordClipboard(copying(.text("not kept"), in: "Notes")), .off)
+    }
+
+    func testAHistoryMadeWithAnotherKeyIsRefusedUntilItIsErased() throws {
+        let folder = try TempFolder("core-clip-other-key")
+        let core = try coreWithClipboardHistory(in: folder)
+        recordText("kept with the first key", in: "Notes", secondsAgo: 5, core: core)
+        core.closeClipboard()
+        let otherKey = Data(repeating: 9, count: 32)
+
+        XCTAssertEqual(core.openClipboard(directory: folder.path, key: otherKey), .wrongKey)
+        XCTAssertEqual(
+            core.openClipboard(directory: folder.path, key: Data(count: 31)), .failed)
+        XCTAssertTrue(core.eraseClipboard(directory: folder.path))
+        XCTAssertEqual(core.openClipboard(directory: folder.path, key: otherKey), .opened)
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+    }
+
+    func testPinningDeletingClearingPausingAndRetentionCrossTheBoundary() throws {
+        let folder = try TempFolder("core-clip-managed")
+        let core = try coreWithClipboardHistory(in: folder)
+        // Listed in the order they are recorded, newest first, as the app
+        // records them as they are copied.
+        recordText("old note", in: "Notes", secondsAgo: 10 * 86_400, core: core)
+        let password = recordText("wifi password", in: "Notes", secondsAgo: 30, core: core)
+        let name = recordText("wifi name", in: "Notes", secondsAgo: 20, core: core)
+
+        XCTAssertTrue(core.pinClipboardEntry(password, pinned: true))
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50).map { "\($0.name) \($0.clipboard!.isPinned)" },
+            ["wifi password true", "wifi name false", "old note false"])
+        XCTAssertTrue(core.deleteClipboardEntry(name))
+        XCTAssertNil(core.clipboardEntry(name))
+        XCTAssertFalse(core.deleteClipboardEntry(name))
+        XCTAssertTrue(core.setClipboardRetention(days: 7))
+        XCTAssertFalse(core.setClipboardRetention(days: 0))
+        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["wifi password"])
+
+        XCTAssertTrue(core.setClipboardPaused(true))
+        XCTAssertTrue(core.clipboardIsPaused)
+        XCTAssertEqual(
+            core.recordClipboard(copying(.text("while paused"), in: "Notes")), .refusedPaused)
+        XCTAssertTrue(core.setClipboardPaused(false))
+        recordText("after resuming", in: "Notes", secondsAgo: 0, core: core)
+        XCTAssertTrue(core.clearClipboard())
+        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["wifi password"])
+        XCTAssertTrue(core.clearClipboardEverything())
+        XCTAssertEqual(
+            core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
     }
 }

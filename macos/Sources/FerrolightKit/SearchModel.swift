@@ -1,12 +1,27 @@
 import Combine
 import Foundation
 
+/// A clipboard entry chosen to be pasted into the app the person was in.
+public struct ClipboardPaste: Sendable, Hashable {
+    /// The entry's id.
+    public let entryID: Int64
+    /// Whether to paste it with its original formatting (Option-Return), or as
+    /// plain text (Return).
+    public let keepsFormatting: Bool
+
+    public init(entryID: Int64, keepsFormatting: Bool) {
+        self.entryID = entryID
+        self.keepsFormatting = keepsFormatting
+    }
+}
+
 /// What the search window shows and what its keys do: the Query, the Results the
 /// core returned for it, and which Result is selected.
 ///
 /// It decides nothing about the Results (ADR 0004): it passes the Query to the
 /// core and keeps what comes back, in the order it comes back, with any Instant
-/// Answer first because the core put it there.
+/// Answer first because the core put it there, and clipboard entries filtered
+/// and ordered by the core too.
 @MainActor
 public final class SearchModel: ObservableObject {
     /// The most Results asked of the core for one Query.
@@ -28,15 +43,19 @@ public final class SearchModel: ObservableObject {
     private let core: Core
     private let open: (SearchResult) -> Void
     private let copy: (String) -> Void
+    private let paste: (ClipboardPaste) -> Void
 
     /// A model asking `core` for Results, calling `open` with an app, file or
-    /// folder chosen and `copy` with the text of an answer chosen.
+    /// folder chosen, `copy` with the text of an answer chosen, and `paste`
+    /// with a clipboard entry chosen.
     public init(
-        core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void
+        core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
+        paste: @escaping (ClipboardPaste) -> Void = { _ in }
     ) {
         self.core = core
         self.open = open
         self.copy = copy
+        self.paste = paste
     }
 
     public var selectedResult: SearchResult? {
@@ -50,7 +69,7 @@ public final class SearchModel: ObservableObject {
         let selected = selectedResult
         let found = core.search(query, limit: Self.resultLimit)
         let kept = selected.flatMap { selected in
-            found.firstIndex { $0.kind == selected.kind && $0.locator == selected.locator }
+            found.firstIndex { $0.isSame(as: selected) }
         }
         results = found
         selectedIndex = kept ?? (found.isEmpty ? nil : 0)
@@ -81,18 +100,52 @@ public final class SearchModel: ObservableObject {
 
     /// Enter: opens the selected app, file or folder, or copies the selected
     /// answer's text and has the core record the calculation, so `=` recalls it;
-    /// then asks to be dismissed. Does nothing when nothing is selected, nor for
-    /// a notice that cannot be chosen, such as the one `=` shows while no
-    /// calculation is kept.
-    public func openSelection() {
+    /// then asks to be dismissed. On a clipboard entry, asks to be dismissed
+    /// first, so the app the person was in is in front again, then asks for the
+    /// entry to be pasted there: as plain text, or with its original formatting
+    /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
+    /// selected, nor for a notice that cannot be chosen, such as the one `=`
+    /// shows while no calculation is kept.
+    public func openSelection(keepingFormatting: Bool = false) {
         guard let result = selectedResult, result.isChoosable else { return }
-        if result.kind == .answer {
+        switch result.kind {
+        case .answer:
             copy(result.copied)
             core.recordCalculation(query: result.locator, answer: result.copied)
-        } else {
+            onDismiss()
+        case .clipboard:
+            guard let entry = result.clipboard else { return }
+            onDismiss()
+            paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
+        case .app, .file, .folder:
             open(result)
+            onDismiss()
         }
-        onDismiss()
+    }
+
+    /// Command-P: pins the selected clipboard entry, or unpins it if it is
+    /// pinned, and lists the entries again, the same one still selected
+    /// wherever the core now lists it. Returns false, doing nothing, when the
+    /// selected Result is not a clipboard entry.
+    @discardableResult
+    public func togglePinOfSelection() -> Bool {
+        guard let entry = selectedResult?.clipboard else { return false }
+        core.pinClipboardEntry(entry.entryID, pinned: !entry.isPinned)
+        refresh()
+        return true
+    }
+
+    /// Command-Delete: deletes the selected clipboard entry and lists the
+    /// entries again, selecting the one that took its place, or the last if it
+    /// was the last. Returns false, doing nothing, when the selected Result is
+    /// not a clipboard entry.
+    @discardableResult
+    public func deleteSelection() -> Bool {
+        guard let index = selectedIndex, let entry = selectedResult?.clipboard else { return false }
+        core.deleteClipboardEntry(entry.entryID)
+        results = core.search(query, limit: Self.resultLimit)
+        selectedIndex = results.isEmpty ? nil : min(index, results.count - 1)
+        return true
     }
 
     /// A click on the Result at `index`: selects it, then opens or copies it as
@@ -117,6 +170,17 @@ public final class SearchModel: ObservableObject {
     /// selected, or says how they are kept while there are none.
     public func showCalculationHistory() {
         query = Self.calculationHistoryQuery
+    }
+
+    /// The Query for which the core lists the clipboard history: its Scope by
+    /// name, and a space, so what is typed next filters the entries.
+    public static let clipboardHistoryQuery = "/clipboard "
+
+    /// Shows the clipboard history, as the menu-bar item does: types
+    /// `/clipboard ` so the core lists the entries at once, pinned first, then
+    /// newest first, or says why there are none.
+    public func showClipboardHistory() {
+        query = Self.clipboardHistoryQuery
     }
 
     private func search() {
