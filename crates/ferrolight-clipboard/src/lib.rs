@@ -308,10 +308,11 @@ impl ClipboardStore {
                 .open(Part::About, &row.fingerprint, &row.about)
                 .ok_or_else(damaged)?;
             let about = encoding::decode_about(kind, &about).ok_or_else(damaged)?;
+            let copied_at = time_from_millis(row.copied_at).ok_or_else(damaged)?;
             listed.push(Listed::new(
                 EntryId(row.id),
                 kind,
-                time_from_millis(row.copied_at),
+                copied_at,
                 row.pinned,
                 &about,
             ));
@@ -344,7 +345,7 @@ impl ClipboardStore {
         if let Some(refusal) = refusal(&copied, inner.paused) {
             return Ok(Recorded::Refused(refusal));
         }
-        let now = time_from_millis(millis(now));
+        let now = to_the_millisecond(now);
         let kind = copied.content.kind();
         let encoded = encoding::encode(&copied.content, &copied.source_app);
         let fingerprint = inner.keys.fingerprint(&encoded.content);
@@ -521,7 +522,7 @@ impl ClipboardStore {
             id,
             content,
             source_app: about.source_app,
-            copied_at: time_from_millis(row.copied_at),
+            copied_at: time_from_millis(row.copied_at).ok_or_else(unreadable)?,
             pinned: row.pinned,
         }))
     }
@@ -652,11 +653,17 @@ fn millis(time: SystemTime) -> i64 {
     }
 }
 
-fn time_from_millis(millis: i64) -> SystemTime {
+/// The time kept as `millis`, or `None` if this system's clock cannot hold it.
+fn time_from_millis(millis: i64) -> Option<SystemTime> {
     let duration = Duration::from_millis(millis.unsigned_abs());
     if millis >= 0 {
-        UNIX_EPOCH + duration
+        UNIX_EPOCH.checked_add(duration)
     } else {
-        UNIX_EPOCH - duration
+        UNIX_EPOCH.checked_sub(duration)
     }
+}
+
+/// `time` as it is kept, to the millisecond.
+fn to_the_millisecond(time: SystemTime) -> SystemTime {
+    time_from_millis(millis(time)).unwrap_or(time)
 }
