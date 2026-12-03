@@ -1,0 +1,17 @@
+[package]
+name = "ferrolight-answers"
+description = "Instant Answers: calculations, conversions, time zones and date maths computed locally from a Query."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The calculation engine. MIT, no dependencies of its own.
+fend-core = "1.5.9"
+# Time zones and dates. Unlicense OR MIT. Only the bundled copy of the time-zone
+# database is enabled, so answers never read the system's zoneinfo files and are
+# the same on macOS, Windows and Linux.
+jiff = { version = "1.1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
