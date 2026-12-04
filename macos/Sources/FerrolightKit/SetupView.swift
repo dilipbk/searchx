@@ -62,11 +62,13 @@ public struct SetupView: View {
             )
             VStack(alignment: .leading, spacing: 10) {
                 choice(
-                    "⌥Space", detail: "Option-Space", selected: model.hotKeyChoice == .optionSpace
+                    "⌥Space", detail: "Option-Space",
+                    selected: model.hotKeyChoice == .optionSpace && !model.settings.isRecordingHotKey
                 ) { model.chooseHotKey(.optionSpace) }
                 choice(
                     "⌘Space", detail: "Command-Space, in place of Spotlight",
                     selected: model.hotKeyChoice == .commandSpace
+                        && !model.settings.isRecordingHotKey
                 ) { model.chooseHotKey(.commandSpace) }
                 choice(
                     model.hotKeyChoice == .other && !model.settings.isRecordingHotKey
@@ -108,14 +110,14 @@ public struct SetupView: View {
                 status(
                     "circle.dotted", .secondary,
                     "Spotlight still uses ⌘Space. This page ticks itself once it is off.")
+                caption(
+                    "You can skip this and do it later; until then ⌘Space opens Spotlight. Spotlight stays in the menu bar either way."
+                )
             } else {
                 status(
                     "checkmark.circle.fill", .green,
                     "Spotlight's shortcut is off, so ⌘Space opens Ferrolight.")
             }
-            caption(
-                "You can skip this and do it later; until then ⌘Space opens Spotlight. Spotlight stays in the menu bar either way."
-            )
         }
     }
 
