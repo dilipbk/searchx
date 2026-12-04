@@ -127,6 +127,18 @@ jobs:
           else
             echo "::notice::Rosetta is not installed; the x86_64 slice was not run"
           fi
+      # docs/PERFORMANCE.md's measurement, quick and over a small tree, so that the
+      # script cannot stop working unnoticed. The runner is a shared virtual
+      # machine: its numbers are not published, and a missed target fails nothing.
+      - name: Measure speed, memory and idle (quick)
+        run: scripts/measure-macos.sh --quick --no-build --output "$RUNNER_TEMP/performance"
+      - name: Upload the measurement
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-performance
+          path: ${{ runner.temp }}/performance/*.md
+          if-no-files-found: error
       - name: Zip the app
         run: ditto -c -k --keepParent macos/build/Ferrolight.app "$RUNNER_TEMP/Ferrolight.app.zip"
       - name: Upload the app

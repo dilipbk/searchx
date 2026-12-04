@@ -18,7 +18,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use ferrolight_core::{Core, FileType, Item, Kind, Scope};
@@ -64,6 +64,11 @@ unsafe impl GlobalAlloc for CountingAllocator {
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+/// The slowest Query's median and the slowest single run across every table,
+/// in nanoseconds, printed for scripts/measure-macos.sh as `measure:` lines.
+static SLOWEST_MEDIAN_NS: AtomicU64 = AtomicU64::new(0);
+static SLOWEST_RUN_NS: AtomicU64 = AtomicU64::new(0);
 
 /// SplitMix64: a small fixed-seed generator, so every run sees the same names.
 struct Generator(u64);
@@ -493,6 +498,8 @@ fn time_table(core: &Core, heading: &str, queries: &[Timed]) -> Vec<String> {
     for (n, &(label, query, _)) in queries.iter().enumerate() {
         let worst = *durations[n].iter().max().unwrap();
         let median = median(&mut durations[n]);
+        SLOWEST_MEDIAN_NS.fetch_max(median.as_nanos() as u64, Ordering::Relaxed);
+        SLOWEST_RUN_NS.fetch_max(worst.as_nanos() as u64, Ordering::Relaxed);
         let found = found[n];
         println!("{label:<16} {query:<40} {found:>8} {median:>10.2?} {worst:>10.2?}");
         if median >= BUDGET {
@@ -618,6 +625,22 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
     println!(
         "nothing typed after churn: {frequent} Items opened most, in {:.2?}",
         started.elapsed()
+    );
+
+    // Read by scripts/measure-macos.sh for docs/PERFORMANCE.md.
+    let milliseconds = |ns: &AtomicU64| ns.load(Ordering::Relaxed) as f64 / 1e6;
+    println!("measure: speed_gate.files={FILES}");
+    println!(
+        "measure: speed_gate.slowest_median_ms={:.3}",
+        milliseconds(&SLOWEST_MEDIAN_NS)
+    );
+    println!(
+        "measure: speed_gate.slowest_run_ms={:.3}",
+        milliseconds(&SLOWEST_RUN_NS)
+    );
+    println!(
+        "measure: speed_gate.bytes_per_file={:.1}",
+        per_file(bytes_of_core, FILES)
     );
 
     assert!(

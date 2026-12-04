@@ -899,6 +899,31 @@ MainActor.assumeIsolated {
     if CommandLine.arguments.contains("--self-check") {
         exit(selfCheck())
     }
+    // scripts/measure-macos.sh: the speed, memory and idle numbers of
+    // docs/PERFORMANCE.md, over a folder tree in a workspace of its own.
+    if let start = CommandLine.arguments.firstIndex(of: "--measure") {
+        let options: MeasureOptions
+        do {
+            options = try MeasureOptions(arguments: Array(CommandLine.arguments[(start + 1)...]))
+        } catch {
+            print("measure failed: \(error)")
+            exit(2)
+        }
+        if options.writesTreeOnly {
+            exit(PerformanceMeasurement.writeTree(options))
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        guard let controller = AppController() else {
+            print("measure failed: could not create the core")
+            exit(1)
+        }
+        let measurement = PerformanceMeasurement(controller: controller, options: options)
+        Task { @MainActor in
+            exit(await measurement.run())
+        }
+        app.run()
+    }
     guard Core.abiVersion == Core.expectedABIVersion else {
         FileHandle.standardError.write(Data("Ferrolight: the core does not match this app\n".utf8))
         exit(1)

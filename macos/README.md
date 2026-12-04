@@ -362,6 +362,16 @@ pre-release, no release yet, nothing answering and this build's own version;
 last, it reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to
 print the milliseconds from each hotkey press to the panel being ordered front.
 
+## Measuring speed, memory and idle
+
+`scripts/measure-macos.sh` measures the published targets on this Mac with one
+command: the search core's speed, hotkey to window visible, keystroke to Results,
+memory with a 500,000-file index, and processor use while hidden. It indexes a
+temporary folder tree, never the home folder, needs no permission, and writes a
+Markdown table to paste into [docs/PERFORMANCE.md](../docs/PERFORMANCE.md), which
+explains each number. `scripts/measure-macos.sh --quick` checks that it works in
+a couple of minutes.
+
 ## Check on a real Mac
 
 GitHub Actions builds, tests, self-checks and screenshots the app, but cannot
@@ -608,7 +618,9 @@ io.github.dilipbk.ferrolight` clears earlier answers.
 - Quitting and reopening finds files at once, before the menu says the index has
   caught up.
 - Note the memory Activity Monitor shows for Ferrolight once indexing is done,
-  with the number of files indexed.
+  with the number of files indexed. (`scripts/measure-macos.sh` measures the
+  memory with a 500,000-file tree; see
+  [Measuring speed, memory and idle](#measuring-speed-memory-and-idle).)
 
 Clipboard history (start as a first launch: quit Ferrolight, run `defaults
 delete io.github.dilipbk.ferrolight`, delete

@@ -212,6 +212,16 @@ fn reading_a_tree_of_two_hundred_thousand_files() {
         started.elapsed()
     );
 
+    // Read by scripts/measure-macos.sh for docs/PERFORMANCE.md.
+    println!("measure: crawl.files={FILES}");
+    println!("measure: crawl.first_index_s={:.3}", first.as_secs_f64());
+    println!("measure: crawl.warm_index_s={:.3}", warm.as_secs_f64());
+    println!("measure: crawl.load_s={:.3}", load.as_secs_f64());
+    println!(
+        "measure: crawl.bytes_per_file={:.1}",
+        bytes_of_index as f64 / FILES as f64
+    );
+
     for (what, took) in [
         ("first index", first),
         ("warm index", warm),
