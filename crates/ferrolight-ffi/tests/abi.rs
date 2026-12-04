@@ -160,8 +160,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_thirteen() {
-    assert_eq!(ferrolight_abi_version(), 13);
+fn reports_abi_version_fourteen() {
+    assert_eq!(ferrolight_abi_version(), 14);
 }
 
 #[test]
@@ -888,6 +888,7 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_settings_problem(const FerrolightSettings *settings, size_t index, FerrolightSettingsProblem *out);",
         "bool ferrolight_settings_damaged(const FerrolightSettings *settings);",
         "const uint8_t *ferrolight_settings_path(const FerrolightSettings *settings, size_t *len);",
+        "const uint8_t *ferrolight_settings_refusal(const FerrolightSettings *settings, size_t *len);",
         "uint32_t ferrolight_core_set_setting_bool(FerrolightCore *core, const uint8_t *key, size_t key_len, bool value);",
         "uint32_t ferrolight_core_set_setting_number(FerrolightCore *core, const uint8_t *key, size_t key_len, uint32_t value);",
         "uint32_t ferrolight_core_set_setting_text(FerrolightCore *core, const uint8_t *key, size_t key_len, const uint8_t *value, size_t value_len);",
@@ -937,7 +938,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 58, "every exported function was checked");
+    assert_eq!(exported, 59, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

@@ -44,7 +44,7 @@ use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALI
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 13;
+pub const ABI_VERSION: u32 = 14;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -1580,6 +1580,36 @@ pub unsafe extern "C" fn ferrolight_settings_path(
     })
 }
 
+/// Why the last change asked of the core through
+/// `ferrolight_core_set_setting_*` was refused, in words a person can act on
+/// (such as that a hotkey needs a modifier key), valid until `settings` is
+/// freed, with its length written to `len`. Null, with 0 written to `len`, if
+/// `settings` is null or that change was saved, and after a reload or a reset.
+///
+/// # Safety
+///
+/// `settings` is null or live. `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_refusal(
+    settings: *const FerrolightSettings,
+    len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        let refusal = if settings.is_null() {
+            &[][..]
+        } else {
+            // SAFETY: `settings` is not null and, by this function's contract, live.
+            unsafe { &*settings }
+                .snapshot
+                .refusal
+                .as_deref()
+                .map_or(&[][..], str::as_bytes)
+        };
+        // SAFETY: by this function's contract, `len` is null or valid for writing.
+        unsafe { give(refusal, len) }
+    })
+}
+
 /// Changes the setting with the dotted key of `key_len` bytes at `key` to
 /// `value`, saving it, and returns a `FERROLIGHT_SET_SETTING_` code.
 ///
@@ -1596,15 +1626,16 @@ unsafe fn set_setting(
     if core.is_null() {
         return SET_SETTING_FAILED;
     }
+    // SAFETY: `core` is not null and, by this function's contract, a live Core
+    // that is not being freed; its settings synchronise every other call.
+    let core = unsafe { &*core };
     let Some(value) = value else {
+        core.settings.refuse("the text is not UTF-8");
         return SET_SETTING_INVALID;
     };
     // SAFETY: by this function's contract, `key` is null or valid for reads of
     // `key_len` bytes.
     let key = unsafe { text(key, key_len) };
-    // SAFETY: `core` is not null and, by this function's contract, a live Core
-    // that is not being freed; its settings synchronise every other call.
-    let core = unsafe { &*core };
     let code = core.settings.set(&key, value);
     apply_settings(core);
     code

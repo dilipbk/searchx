@@ -133,6 +133,21 @@ func checkSettings(_ controller: AppController) -> String? {
         saved.contains("theme = \"light\""), saved.contains("search_engine = \"kagi\"")
     else { return "changing the theme should keep the rest of the file" }
     print("theme changed through the core to light; the rest of the file kept")
+
+    // The settings window's model, recording a hotkey the core refuses, then one it takes.
+    guard let window = SettingsModel(core: core, home: NSHomeDirectory()) else {
+        return "the settings window has no settings"
+    }
+    window.startRecordingHotKey()
+    window.recordHotKey(keyCode: 40, modifiers: [])  // K alone
+    guard window.isRecordingHotKey, let refused = window.notice?.text else {
+        return "the core should refuse K alone as the hotkey"
+    }
+    window.recordHotKey(keyCode: 40, modifiers: [.control, .option])
+    guard !window.isRecordingHotKey, window.settings.hotkey == "Control+Option+K" else {
+        return "Control-Option-K should be the hotkey: \(window.settings.hotkey)"
+    }
+    print("settings window: K alone refused (\(refused)); ⌃⌥K recorded")
     return nil
 }
 

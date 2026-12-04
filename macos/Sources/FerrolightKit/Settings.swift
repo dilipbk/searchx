@@ -59,13 +59,16 @@ public struct AppSettings: Equatable, Sendable {
     public var isDamaged: Bool
     /// Where the file is, for opening it in a text editor.
     public var path: String
+    /// Why the core refused the last change asked of it, in words a person can
+    /// act on; nil once a change is saved, and after a reload or a reset.
+    public var refusal: String?
 
     /// Every setting's default, as a new file gives them; for tests.
     static let defaults = AppSettings(
         hotkey: "Option+Space", theme: .system, startsAtLogin: false, indexedFolders: ["~"],
         excludedFolders: [], keepsClipboardHistory: nil, clipboardKeepDays: 30,
         searchEngine: "google", downloadsExchangeRates: true, problems: [], isDamaged: false,
-        path: "")
+        path: "", refusal: nil)
 
     /// Something the app does because a setting changed.
     public enum Change: Equatable, Sendable {
@@ -175,6 +178,10 @@ extension Core {
         }
         var pathLength = 0
         let path = Self.string(ferrolight_settings_path(settings, &pathLength), pathLength)
+        var refusalLength = 0
+        let refusal = ferrolight_settings_refusal(settings, &refusalLength).map {
+            Self.string($0, refusalLength)
+        }
 
         return AppSettings(
             hotkey: text(SettingKey.hotkey),
@@ -188,7 +195,7 @@ extension Core {
             downloadsExchangeRates: bool(SettingKey.downloadExchangeRates) ?? true,
             problems: problems,
             isDamaged: ferrolight_settings_damaged(settings),
-            path: path)
+            path: path, refusal: refusal)
     }
 
     /// Changes the true-or-false setting `key` and saves it. Writes one small file.

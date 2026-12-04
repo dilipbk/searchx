@@ -84,6 +84,19 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(core.settings()).theme, .system)
     }
 
+    func testTheCoreSaysWhyItRefusedAChangeUntilOneIsSaved() throws {
+        let data = try TempFolder("settings-refusal")
+        let core = try core(in: data)
+        XCTAssertNil(try XCTUnwrap(core.settings()).refusal)
+
+        XCTAssertEqual(core.setSetting(SettingKey.hotkey, to: "K"), .invalid)
+        let why = try XCTUnwrap(core.settings()?.refusal)
+        XCTAssertTrue(why.contains("modifier key"), why)
+
+        XCTAssertEqual(core.setSetting(SettingKey.theme, to: "dark"), .saved)
+        XCTAssertNil(try XCTUnwrap(core.settings()).refusal)
+    }
+
     func testAnEditInATextEditorIsReadOnceTheSettingsAreReloaded() throws {
         let data = try TempFolder("settings-reload")
         let core = try core(in: data)

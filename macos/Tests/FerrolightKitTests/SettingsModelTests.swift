@@ -1,0 +1,279 @@
+import AppKit
+import Carbon.HIToolbox
+import XCTest
+
+@testable import FerrolightKit
+
+/// The settings window's model: it shows the settings as the core read them
+/// and changes them only through the core, which decides what can be used.
+@MainActor
+final class SettingsModelTests: XCTestCase {
+    private var data: TempFolder!
+    private var core: Core!
+    private var changes = 0
+    private var recording: [Bool] = []
+
+    /// A model of the settings a new core keeps in a folder of its own, which
+    /// `data` and `core` then hold.
+    private func model(home: String = "/Users/someone") throws -> SettingsModel {
+        try prepare()
+        let model = try XCTUnwrap(SettingsModel(core: core, home: home))
+        model.onChange = { [unowned self] in changes += 1 }
+        model.onRecordingHotKey = { [unowned self] in recording.append($0) }
+        return model
+    }
+
+    /// Makes the folder and the core, once per test.
+    private func prepare() throws {
+        guard data == nil else { return }
+        data = try TempFolder("settings-model")
+        core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+    }
+
+    /// Writes `text` as the settings file, as an editor would, and has the
+    /// core read it again.
+    private func edit(_ text: String) throws {
+        try prepare()
+        try text.write(toFile: data.at("settings.toml"), atomically: true, encoding: .utf8)
+        XCTAssertTrue(core.reloadSettings())
+    }
+
+    private func file() throws -> String {
+        try String(contentsOfFile: data.at("settings.toml"), encoding: .utf8)
+    }
+
+    func testThereIsNoModelWithoutADataDirectory() throws {
+        XCTAssertNil(SettingsModel(core: try XCTUnwrap(Core()), home: "/Users/someone"))
+    }
+
+    func testTheModelShowsTheSettingsTheCoreRead() throws {
+        let model = try model()
+
+        XCTAssertEqual(model.settings.hotkey, "Option+Space")
+        XCTAssertEqual(model.settings.theme, .system)
+        XCTAssertNil(model.notice)
+        XCTAssertFalse(model.isRecordingHotKey)
+    }
+
+    func testAChangeIsSavedReadBackAndAppliedOnce() throws {
+        let model = try model()
+
+        model.setTheme(.dark)
+        model.setStartsAtLogin(true)
+        model.setKeepsClipboardHistory(true)
+        model.setClipboardKeepDays(7)
+        model.setSearchEngine("kagi")
+        model.setDownloadsExchangeRates(false)
+
+        XCTAssertEqual(model.settings.theme, .dark)
+        XCTAssertTrue(model.settings.startsAtLogin)
+        XCTAssertEqual(model.settings.keepsClipboardHistory, true)
+        XCTAssertEqual(model.settings.clipboardKeepDays, 7)
+        XCTAssertEqual(model.settings.searchEngine, "kagi")
+        XCTAssertFalse(model.settings.downloadsExchangeRates)
+        XCTAssertEqual(changes, 6)
+        let saved = try file()
+        XCTAssertTrue(saved.contains("theme = \"dark\""), saved)
+        XCTAssertTrue(saved.contains("search_engine = \"kagi\""), saved)
+        XCTAssertNil(model.notice)
+    }
+
+    func testAHotkeyIsRecordedFromTheKeysPressed() throws {
+        let model = try model()
+
+        model.startRecordingHotKey()
+        XCTAssertTrue(model.isRecordingHotKey)
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_ANSI_K), modifiers: [.command, .shift]))
+
+        XCTAssertFalse(model.isRecordingHotKey)
+        XCTAssertEqual(model.settings.hotkey, "Shift+Command+K")
+        XCTAssertEqual(recording, [true, false])
+        XCTAssertEqual(changes, 1)
+        XCTAssertNil(model.notice)
+    }
+
+    func testKeysTheCoreRefusesAsTheHotkeyAreExplainedAndRecordingGoesOn() throws {
+        let model = try model()
+        model.startRecordingHotKey()
+
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_ANSI_K), modifiers: []))
+
+        XCTAssertTrue(model.isRecordingHotKey)
+        XCTAssertEqual(model.notice?.key, SettingKey.hotkey)
+        XCTAssertTrue(model.notice?.text.contains("modifier key") ?? false, "\(model.notice!)")
+        XCTAssertEqual(model.settings.hotkey, "Option+Space")
+        XCTAssertEqual(changes, 0)
+
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_F5), modifiers: []))
+        XCTAssertFalse(model.isRecordingHotKey)
+        XCTAssertEqual(model.settings.hotkey, "F5")
+        XCTAssertNil(model.notice)
+    }
+
+    func testAKeyNoHotkeyCanUseIsExplainedAndRecordingGoesOn() throws {
+        let model = try model()
+        model.startRecordingHotKey()
+
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_Return), modifiers: [.command]))
+
+        XCTAssertTrue(model.isRecordingHotKey)
+        XCTAssertEqual(model.notice?.key, SettingKey.hotkey)
+        XCTAssertTrue(model.notice?.text.contains("\"Return\"") ?? false, "\(model.notice!)")
+        XCTAssertEqual(changes, 0)
+    }
+
+    func testEscapeStopsRecordingAndKeepsTheHotkey() throws {
+        let model = try model()
+        model.startRecordingHotKey()
+
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_Escape), modifiers: []))
+
+        XCTAssertFalse(model.isRecordingHotKey)
+        XCTAssertEqual(model.settings.hotkey, "Option+Space")
+        XCTAssertEqual(recording, [true, false])
+        XCTAssertNil(model.notice)
+    }
+
+    func testKeysPressedWhileNotRecordingAreLeftAlone() throws {
+        let model = try model()
+
+        XCTAssertFalse(model.recordHotKey(keyCode: UInt16(kVK_ANSI_K), modifiers: [.command]))
+        XCTAssertEqual(model.settings.hotkey, "Option+Space")
+    }
+
+    func testAFolderInTheHomeFolderIsKeptAsATildePath() throws {
+        let model = try model(home: "/Users/someone")
+
+        model.addFolder("/Users/someone/Projects", to: SettingKey.excludedFolders)
+        model.addFolder("/Volumes/Archive", to: SettingKey.excludedFolders)
+        model.addFolder("/Users/someone/Work", to: SettingKey.indexedFolders)
+
+        XCTAssertEqual(model.settings.excludedFolders, ["~/Projects", "/Volumes/Archive"])
+        XCTAssertEqual(model.settings.indexedFolders, ["~", "~/Work"])
+
+        model.removeFolder(at: 0, from: SettingKey.excludedFolders)
+        XCTAssertEqual(model.settings.excludedFolders, ["/Volumes/Archive"])
+        XCTAssertEqual(changes, 4)
+    }
+
+    func testANoticeIsClearedByTheNextChangeSaved() throws {
+        let model = try model()
+        model.startRecordingHotKey()
+        model.recordHotKey(keyCode: UInt16(kVK_ANSI_K), modifiers: [])
+        XCTAssertNotNil(model.notice)
+        model.cancelRecordingHotKey()
+
+        model.setTheme(.light)
+
+        XCTAssertNil(model.notice)
+        XCTAssertFalse(model.isRecordingHotKey)
+    }
+
+    func testTheHomeFolderIsWrittenAsATildeAndOtherFoldersInFull() {
+        XCTAssertEqual(SettingsModel.folderText("/Users/someone", home: "/Users/someone"), "~")
+        XCTAssertEqual(
+            SettingsModel.folderText("/Users/someone/Documents/Work", home: "/Users/someone/"),
+            "~/Documents/Work")
+        XCTAssertEqual(
+            SettingsModel.folderText("/Users/someone-else/Work", home: "/Users/someone"),
+            "/Users/someone-else/Work")
+        XCTAssertEqual(SettingsModel.folderText("/Volumes/Archive", home: "/Users/someone"), "/Volumes/Archive")
+    }
+
+    func testTheFileEditedElsewhereIsShownOnceRefreshed() throws {
+        let model = try model()
+        try edit("[general]\ntheme = \"light\"\n")
+
+        model.refresh()
+
+        XCTAssertEqual(model.settings.theme, .light)
+    }
+
+    func testProblemsInTheFileAreShown() throws {
+        try edit("[general]\ntheme = \"purple\"\n")
+        let model = try model()
+
+        XCTAssertEqual(model.settings.problems.map(\.key), ["general.theme"])
+        XCTAssertEqual(model.settings.problems.first?.line, 2)
+    }
+
+    func testADamagedFileCannotBeChangedUntilItIsReset() throws {
+        try edit("not [toml")
+        let model = try model()
+        XCTAssertTrue(model.settings.isDamaged)
+
+        model.setTheme(.dark)
+        XCTAssertEqual(model.notice?.key, SettingKey.theme)
+        XCTAssertTrue(model.notice?.text.contains("not valid TOML") ?? false, "\(model.notice!)")
+        XCTAssertEqual(changes, 0)
+
+        model.reset()
+        XCTAssertFalse(model.settings.isDamaged)
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(changes, 1)
+        model.setTheme(.dark)
+        XCTAssertEqual(model.settings.theme, .dark)
+    }
+}
+
+/// How the settings window words what the core says.
+final class SettingsViewTextTests: XCTestCase {
+    func testTheCoresReasonIsShownAsASentence() {
+        XCTAssertEqual(
+            SettingsView.sentence("needs a modifier key, such as Option+K"),
+            "Needs a modifier key, such as Option+K.")
+        XCTAssertEqual(SettingsView.sentence("Already one."), "Already one.")
+        XCTAssertEqual(SettingsView.sentence(""), "")
+    }
+
+    func testAProblemNamesItsLineAndSetting() {
+        XCTAssertEqual(
+            SettingsView.describe(
+                SettingsProblem(key: "general.theme", message: "must be dark", line: 2)),
+            "Line 2, general.theme: must be dark")
+        XCTAssertEqual(
+            SettingsView.describe(SettingsProblem(key: "", message: "not TOML", line: nil)),
+            "not TOML")
+    }
+}
+
+/// The keys pressed while recording, written as the settings file writes the hotkey.
+final class HotKeyRecordingTests: XCTestCase {
+    func testModifierKeysAreWrittenInTheSettingsOrder() {
+        XCTAssertEqual(
+            HotKeyCombination.settingText(
+                keyCode: UInt16(kVK_ANSI_K), modifiers: [.command, .shift, .option, .control]),
+            "Control+Option+Shift+Command+K")
+        XCTAssertEqual(
+            HotKeyCombination.settingText(keyCode: UInt16(kVK_Space), modifiers: [.option]),
+            "Option+Space")
+        XCTAssertEqual(
+            HotKeyCombination.settingText(keyCode: UInt16(kVK_ANSI_7), modifiers: [.command]),
+            "Command+7")
+    }
+
+    func testAFunctionKeyIsWrittenWithoutTheFunctionFlag() {
+        XCTAssertEqual(
+            HotKeyCombination.settingText(
+                keyCode: UInt16(kVK_F5), modifiers: [.function, .capsLock]),
+            "F5")
+    }
+
+    func testAKeyNoHotkeyCanUseIsNamedForTheCoreToRefuse() {
+        XCTAssertEqual(
+            HotKeyCombination.settingText(keyCode: UInt16(kVK_Return), modifiers: [.command]),
+            "Command+Return")
+        XCTAssertEqual(
+            HotKeyCombination.settingText(keyCode: UInt16(kVK_LeftArrow), modifiers: [.option]),
+            "Option+Left")
+        XCTAssertNil(HotKeyCombination("Command+Return"))
+    }
+
+    func testRecordedTextIsTheCombinationItNames() throws {
+        let text = HotKeyCombination.settingText(
+            keyCode: UInt16(kVK_ANSI_K), modifiers: [.command])
+        XCTAssertEqual(HotKeyCombination(text)?.keyCode, UInt32(kVK_ANSI_K))
+        XCTAssertEqual(HotKeyCombination(text)?.symbols, "⌘K")
+    }
+}

@@ -34,6 +34,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug, Default)]
 pub(crate) struct Settings {
     file: Mutex<Option<SettingsFile>>,
+    /// Why the last change asked for was refused; none once one is saved, and
+    /// after a reload or a reset.
+    refusal: Mutex<Option<String>>,
 }
 
 impl Settings {
@@ -60,7 +63,15 @@ impl Settings {
 
     /// A copy of everything the interface reads; none with no data directory set.
     pub(crate) fn snapshot(&self) -> Option<Snapshot> {
-        lock(&self.file).as_ref().map(Snapshot::of)
+        let refusal = lock(&self.refusal).clone();
+        lock(&self.file)
+            .as_ref()
+            .map(|file| Snapshot::of(file, refusal))
+    }
+
+    /// Records why a change was refused before it reached the file.
+    pub(crate) fn refuse(&self, reason: &str) {
+        *lock(&self.refusal) = Some(reason.to_string());
     }
 
     /// Changes the setting `key` to `value`, returning a `SET_SETTING_` code.
@@ -69,7 +80,9 @@ impl Settings {
         let Some(file) = file.as_mut() else {
             return SET_SETTING_FAILED;
         };
-        match file.set(key, value) {
+        let result = file.set(key, value);
+        *lock(&self.refusal) = result.as_ref().err().map(SetError::to_string);
+        match result {
             Ok(()) => SET_SETTING_SAVED,
             Err(SetError::UnknownKey) => SET_SETTING_UNKNOWN_KEY,
             Err(SetError::WrongType) => SET_SETTING_WRONG_TYPE,
@@ -81,6 +94,7 @@ impl Settings {
 
     /// Reads the file again; false with no data directory set.
     pub(crate) fn reload(&self) -> bool {
+        *lock(&self.refusal) = None;
         lock(&self.file)
             .as_mut()
             .map(SettingsFile::reload)
@@ -90,6 +104,7 @@ impl Settings {
     /// Replaces the file with the defaults, keeping the old one beside it;
     /// false with no data directory set or if it could not be written.
     pub(crate) fn reset(&self) -> bool {
+        *lock(&self.refusal) = None;
         lock(&self.file)
             .as_mut()
             .is_some_and(|file| file.reset().is_ok())
@@ -104,10 +119,12 @@ pub(crate) struct Snapshot {
     pub problems: Vec<Problem>,
     pub damaged: bool,
     pub path: String,
+    /// Why the last change asked for was refused, if it was.
+    pub refusal: Option<String>,
 }
 
 impl Snapshot {
-    fn of(file: &SettingsFile) -> Snapshot {
+    fn of(file: &SettingsFile, refusal: Option<String>) -> Snapshot {
         let settings = file.settings();
         Snapshot {
             values: KEYS
@@ -117,6 +134,7 @@ impl Snapshot {
             problems: file.problems().to_vec(),
             damaged: file.is_damaged(),
             path: file.path().to_string_lossy().into_owned(),
+            refusal,
         }
     }
 

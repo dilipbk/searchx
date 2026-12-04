@@ -975,6 +975,15 @@ bool ferrolight_settings_damaged(const FerrolightSettings *settings);
  */
 const uint8_t *ferrolight_settings_path(const FerrolightSettings *settings, size_t *len);
 
+/*
+ * Why the last change asked for through ferrolight_core_set_setting_* was
+ * refused, in words a person can act on (such as that a hotkey needs a
+ * modifier key), valid until `settings` is freed. Writes its length to `len`
+ * if `len` is not null. Returns null, writing 0, if `settings` is null, that
+ * change was saved, or the settings were reloaded or reset since.
+ */
+const uint8_t *ferrolight_settings_refusal(const FerrolightSettings *settings, size_t *len);
+
 /* What ferrolight_core_set_setting_* returns: the setting is changed and saved, and applied. */
 #define FERROLIGHT_SET_SETTING_SAVED 0u
 /* The key is not a setting. Nothing was changed. */
