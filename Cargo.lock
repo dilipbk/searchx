@@ -197,6 +197,8 @@ version = "0.0.0"
 dependencies = [
  "fend-core",
  "jiff",
+ "libc",
+ "windows-sys",
 ]
 
 [[package]]
