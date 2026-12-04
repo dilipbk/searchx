@@ -20,12 +20,16 @@ swift run Ferrolight --self-check
 swift run FerrolightSnapshots /tmp/ferrolight-screens
 
 # Assemble macos/build/Ferrolight.app (arm64 and x86_64), signed ad hoc.
+# Its version is 0.0.0 unless FERROLIGHT_VERSION is set (FERROLIGHT_VERSION=0.1.0).
 cd ..
 scripts/bundle-macos-app.sh
 open macos/build/Ferrolight.app
 ```
 
 Run `scripts/build-core-xcframework.sh` again after any change to the Rust code.
+
+Releases are built and published by GitHub Actions from a tag: see
+[`docs/RELEASING.md`](../docs/RELEASING.md).
 
 ## Running it
 
