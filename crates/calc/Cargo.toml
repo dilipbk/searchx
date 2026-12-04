@@ -8,6 +8,11 @@ publish.workspace = true
 
 [dependencies]
 fend-core.workspace = true
+searchx-rates.workspace = true
+
+[dev-dependencies]
+# The `try` example can fetch live rates.
+searchx-rates = { workspace = true, features = ["fetch"] }
 
 [lints]
 workspace = true

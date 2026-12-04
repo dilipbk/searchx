@@ -235,3 +235,137 @@ fn odd_input_never_panics() {
         let _ = searchx_calc::gate::looks_like_math(input);
     }
 }
+
+mod currency {
+    use searchx_calc::{Calculator, RateTable, SharedRates};
+    use std::time::SystemTime;
+
+    /// ECB rates for 2026-12-03: USD 1.0827, GBP 0.834 per EUR.
+    const ECB_2026_12_03: &str =
+        include_str!("../../rates/tests/fixtures/eurofxref-daily-2026-12-03.xml");
+
+    fn loaded() -> SharedRates {
+        let rates = SharedRates::new();
+        rates.set(RateTable::from_ecb_xml(ECB_2026_12_03, SystemTime::now()).unwrap());
+        rates
+    }
+
+    fn value(calc: &Calculator, query: &str) -> Option<String> {
+        calc.evaluate(query).map(|r| r.display())
+    }
+
+    #[test]
+    fn no_rates_means_no_currency_row() {
+        assert_eq!(value(&Calculator::new(), "10 USD to EUR"), None);
+        let empty = Calculator::with_rates(SharedRates::new());
+        assert_eq!(value(&empty, "10 USD to EUR"), None);
+    }
+
+    #[test]
+    fn converts_with_ecb_rates() {
+        let calc = Calculator::with_rates(loaded());
+        assert_eq!(
+            value(&calc, "100 EUR to USD").as_deref(),
+            Some("108.27 USD")
+        );
+        assert_eq!(
+            value(&calc, "10 usd to eur").as_deref(),
+            Some("≈ 9.2361688372 EUR")
+        );
+        assert_eq!(
+            value(&calc, "10 dollars to euros").as_deref(),
+            Some("≈ 9.2361688372 euros")
+        );
+        assert_eq!(
+            value(&calc, "£10 to $").as_deref(),
+            Some("≈ $12.9820143885")
+        );
+        assert_eq!(value(&calc, "10 GBP * 2").as_deref(), Some("20 GBP"));
+    }
+
+    #[test]
+    fn percent_rewrite_works_with_currencies() {
+        // Plain fend rejects `100 EUR + 10%`.
+        let calc = Calculator::with_rates(loaded());
+        assert_eq!(value(&calc, "100 EUR + 10%").as_deref(), Some("110 EUR"));
+    }
+
+    #[test]
+    fn currency_without_a_rate_shows_nothing() {
+        let calc = Calculator::with_rates(loaded());
+        assert_eq!(value(&calc, "10 USD to NPR"), None);
+    }
+
+    #[test]
+    fn row_carries_the_ecb_attribution() {
+        let calc = Calculator::with_rates(loaded());
+        let rates = calc.evaluate("100 EUR to USD").unwrap().rates.unwrap();
+        assert_eq!(rates.source, "European Central Bank");
+        assert_eq!(rates.date, "2026-12-03");
+        assert_eq!(
+            rates.attribution,
+            "Calculated from European Central Bank reference rates of 2026-12-03"
+        );
+        // Rows that do not touch currencies carry no attribution.
+        assert_eq!(calc.evaluate("1 + 2").unwrap().rates, None);
+        // ... including the next row after a currency row on the same thread.
+        calc.evaluate("100 EUR to USD").unwrap();
+        assert_eq!(calc.evaluate("5 km to m").unwrap().rates, None);
+    }
+
+    #[test]
+    fn rates_loaded_later_are_picked_up() {
+        let rates = SharedRates::new();
+        let calc = Calculator::with_rates(rates.clone());
+        assert_eq!(value(&calc, "100 EUR to USD"), None);
+        rates.set(RateTable::from_ecb_xml(ECB_2026_12_03, SystemTime::now()).unwrap());
+        assert_eq!(
+            value(&calc, "100 EUR to USD").as_deref(),
+            Some("108.27 USD")
+        );
+    }
+
+    #[test]
+    fn forced_currency_rows_work_too() {
+        let calc = Calculator::with_rates(loaded());
+        let row = calc.evaluate("=100 EUR to USD").unwrap();
+        assert!(row.forced);
+        assert_eq!(row.value, "108.27 USD");
+        assert!(row.rates.is_some());
+    }
+}
+
+mod time_limits {
+    use searchx_calc::{Calculator, Deadline};
+    use std::time::{Duration, Instant};
+
+    // Takes about 12.7 s in full (release build) and passes the gate.
+    const VERY_SLOW: &str = "2^2^22";
+
+    #[test]
+    fn evaluate_has_a_default_time_limit() {
+        let start = Instant::now();
+        assert_eq!(Calculator::new().evaluate(VERY_SLOW), None);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_deadline_stops_a_single_huge_operation() {
+        let calc = Calculator::new();
+        let start = Instant::now();
+        let deadline = Deadline::after(Duration::from_millis(50));
+        assert_eq!(
+            calc.evaluate_with_interrupt("=(2^1000000) * (3^600000)", &deadline),
+            None
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "took {:?}",
+            start.elapsed()
+        );
+    }
+}

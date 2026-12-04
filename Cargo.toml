@@ -7,11 +7,14 @@ exclude = ["research_notes"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 publish = false
 
 [workspace.dependencies]
 fend-core = "=1.5.9"
+searchx-rates = { path = "crates/rates", default-features = false }
+# OS certificate store, so corporate and proxy CAs are trusted.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

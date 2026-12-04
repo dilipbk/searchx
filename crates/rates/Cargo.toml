@@ -1,0 +1,19 @@
+[package]
+name = "searchx-rates"
+description = "Exchange rates for the searchx calculator: ECB reference rates, an on-disk cache and a refresh policy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["fetch"]
+# HTTP fetching. Without it the crate only parses, caches and shares rates,
+# which is all the calculator itself needs.
+fetch = ["dep:ureq"]
+
+[dependencies]
+ureq = { workspace = true, optional = true }
+
+[lints]
+workspace = true

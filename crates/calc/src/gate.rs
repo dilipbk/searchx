@@ -49,7 +49,10 @@ pub fn looks_like_math(query: &str) -> bool {
                     }
                 } else if FUNCTIONS.contains(&word) || KEYWORDS.contains(&word) {
                     has_operator = true;
-                } else if UNITS.contains(&word) || BASES.contains(&word) {
+                } else if UNITS.contains(&word)
+                    || BASES.contains(&word)
+                    || CURRENCIES.contains(&word)
+                {
                     // allowed, but neither a value nor an operator
                 } else if *after_degree && DEGREE_UNITS.contains(&word) {
                     // `°C`, `°F`, `°K`
@@ -68,7 +71,7 @@ pub fn looks_like_math(query: &str) -> bool {
                 }
             }
             Token::Root => has_operator = true,
-            Token::Degree | Token::Open | Token::Close | Token::Comma => {}
+            Token::Currency | Token::Degree | Token::Open | Token::Close | Token::Comma => {}
         }
         prev = Some(token);
     }
@@ -90,6 +93,8 @@ enum Token {
     Postfix,
     /// `√`.
     Root,
+    /// `$ £ ¥ € ₺`.
+    Currency,
     Degree,
     Open,
     Close,
@@ -105,6 +110,7 @@ impl Token {
                 | Token::Close
                 | Token::Postfix
                 | Token::Degree
+                | Token::Currency
         )
     }
 }
@@ -143,6 +149,7 @@ fn lex(query: &str) -> Option<Vec<Token>> {
                 }
                 '!' | '%' => Token::Postfix,
                 '√' => Token::Root,
+                '$' | '£' | '¥' | '€' | '₺' => Token::Currency,
                 '°' => Token::Degree,
                 '(' => Token::Open,
                 ')' => Token::Close,
@@ -250,6 +257,15 @@ const BASES: &[&str] = &[
     "oct",
     "decimal",
     "dec",
+];
+
+/// Currency names and the ISO codes the ECB publishes (compared in lower
+/// case, as fend accepts `usd`). Codes without a rate pass the gate but fend
+/// then fails, so no row is shown.
+const CURRENCIES: &[&str] = &[
+    "dollar", "dollars", "euro", "euros", "cent", "cents", "aud", "brl", "cad", "chf", "cny",
+    "czk", "dkk", "eur", "gbp", "hkd", "huf", "idr", "ils", "inr", "isk", "jpy", "krw", "mxn",
+    "myr", "nok", "nzd", "php", "pln", "ron", "sek", "sgd", "thb", "try", "usd", "zar",
 ];
 
 /// Temperature letters, allowed only straight after `°`.
@@ -526,9 +542,22 @@ mod tests {
         no("SDL_VIDEODRIVER=");
         no("a = 5");
         no("1 + 2 = 3");
-        no("$5 + 3");
         no("1 + 2?");
         no("5:30 + 1");
+    }
+
+    #[test]
+    fn allows_currencies() {
+        yes("10 USD to EUR");
+        yes("10 usd to eur");
+        yes("100 EUR + 10%");
+        yes("£10 to $");
+        yes("10 ¥ to €");
+        yes("10 dollars to euros");
+        yes("10 GBP + 5 EUR");
+        no("10 USD");
+        no("USD to EUR");
+        no("$");
     }
 
     #[test]
