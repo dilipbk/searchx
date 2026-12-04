@@ -9,7 +9,8 @@
 //! paths is turned into the folders to list again. If the watcher reports that it lost track (an overflow)
 //! or an error, the whole folder is read again; if watching cannot start at all,
 //! the whole folder is read again every few minutes instead. The thread saves the
-//! index now and then when it changed, and once more when it stops.
+//! index once it has caught up, now and then after that when it changed, and
+//! once more when it stops.
 
 use std::collections::HashSet;
 use std::io;
@@ -212,6 +213,11 @@ impl Shared {
             self.finish(watcher);
             return;
         }
+        // Saved as soon as it has caught up, so a first reading is kept if the
+        // app ends uncleanly, and its save is not left for the periodic one to
+        // do later, while the app sits unused. Nothing is written if the saved
+        // index loaded was already current. A failed save is tried again later.
+        let _ = self.save_if_changed();
         // Whether every change is reported: if not, the folder is read again now and then.
         let mut watching = watcher.is_some();
         self.set_state(if watching {

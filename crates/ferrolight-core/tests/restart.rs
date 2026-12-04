@@ -7,8 +7,8 @@ mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ferrolight_core::{Core, SearchResult};
-use support::{eventually_found, file, folder, found, TempFolder};
+use ferrolight_core::{Core, IndexState, SearchResult};
+use support::{eventually, eventually_found, file, folder, found, TempFolder};
 
 /// A Core indexing `tree`, saving its index in `data`.
 fn indexing(tree: &TempFolder, data: &TempFolder) -> Core {
@@ -304,4 +304,44 @@ fn after_loading_the_index_catches_up_with_the_disk_by_itself() {
             file(tree.at("Documents/report 2026.pdf")),
         ],
     );
+}
+
+#[test]
+fn the_index_is_saved_as_soon_as_the_first_reading_ends() {
+    let tree = sample_tree("first-save");
+    let data = TempFolder::new("first-save-data");
+    let core = indexing(&tree, &data);
+
+    eventually("the folder is being watched", || {
+        core.index_status().state == IndexState::Watching
+    });
+
+    // Saved now, not at the next periodic save a minute later: a Core that
+    // starts while the first is still running loads it.
+    saved_file(&data);
+    let again = indexing(&tree, &data);
+    assert!(again.index_status().loaded_saved_index);
+    assert_eq!(results(&again, "report"), results(&core, "report"));
+    assert_eq!(results(&again, "report").len(), 3);
+}
+
+#[test]
+fn a_saved_index_that_is_still_current_is_not_written_again_after_loading() {
+    let tree = sample_tree("still-current");
+    let data = TempFolder::new("still-current-data");
+    {
+        let core = indexing(&tree, &data);
+        core.reconcile();
+    }
+    let saved = saved_file(&data);
+    let written = fs::metadata(&saved).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    let core = indexing(&tree, &data);
+    assert!(core.index_status().loaded_saved_index);
+    eventually("the folder is being watched", || {
+        core.index_status().state == IndexState::Watching
+    });
+
+    assert_eq!(fs::metadata(&saved).unwrap().modified().unwrap(), written);
 }
