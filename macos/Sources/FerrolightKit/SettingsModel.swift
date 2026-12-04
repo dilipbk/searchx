@@ -83,6 +83,12 @@ public final class SettingsModel: ObservableObject {
         if let read = store.read() { settings = read }
     }
 
+    /// Makes the keys `text` names, as the settings file writes them, such as
+    /// "Command+Space", the hotkey.
+    public func setHotKey(_ text: String) {
+        set(SettingKey.hotkey, .text(text))
+    }
+
     public func setTheme(_ theme: Theme) {
         set(SettingKey.theme, .text(theme.rawValue))
     }
