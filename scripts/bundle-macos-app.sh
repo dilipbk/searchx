@@ -8,7 +8,9 @@
 #
 # The app's version (CFBundleShortVersionString and CFBundleVersion) is
 # FERROLIGHT_VERSION, three numbers such as 0.1.0. The release workflow sets it
-# from the tag; a local build without it is 0.0.0, older than every release.
+# from the tag; a local build without it is 0.0.0, older than every release,
+# the same as the workspace version in Cargo.toml that the core reports to a
+# build run with `swift run`. The tag is the only source of a release's version.
 set -euo pipefail
 
 version="${FERROLIGHT_VERSION:-0.0.0}"
@@ -27,14 +29,6 @@ fi
 
 app="build/Ferrolight.app"
 rm -rf "$app"
-
-# The app's version is the workspace's, in Cargo.toml: the same version the core
-# reports, which is what a build run with `swift run` shows, having no bundle.
-version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")"
-if [[ -z "$version" ]]; then
-    echo "error: no version under [workspace.package] in Cargo.toml" >&2
-    exit 1
-fi
 
 # Build each architecture in its own scratch folder and copy its binary out at once:
 # newer SwiftPM build systems put every triple's release build in the same folder,
