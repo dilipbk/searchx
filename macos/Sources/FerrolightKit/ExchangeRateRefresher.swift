@@ -1,14 +1,14 @@
 import Foundation
 
-/// Downloads the exchange rates when the core says they are due: the only
-/// network request Ferrolight makes.
+/// Downloads the exchange rates when the core says they are due: the one
+/// network request Ferrolight makes on its own. (The other, "Check for
+/// updates", is made only when the person chooses it; see UpdateChecker.)
 ///
 /// The core decides when a download is due and reads what comes back (ADR 0004);
-/// this only asks it, now and then, and does the request. It sends a plain GET to
-/// the one URL the core gives, with no cookies, no cache, no identifiers and a
-/// generic User-Agent and language, and nothing at all while downloading is not
-/// allowed. A failure is only logged; the next check, about an hour later, tries
-/// again if the rates are still due.
+/// this only asks it, now and then, and does the request. It sends a plain GET
+/// (see PlainRequest) to the one URL the core gives, and nothing at all while
+/// downloading is not allowed. A failure is only logged; the next check, about
+/// an hour later, tries again if the rates are still due.
 @MainActor
 public final class ExchangeRateRefresher {
     /// Fetches the URL and calls back, on any thread, with the body of a
@@ -82,24 +82,8 @@ public final class ExchangeRateRefresher {
     nonisolated public static func download(
         _ url: URL, completion: @escaping @Sendable (Data?) -> Void
     ) {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieAcceptPolicy = .never
-        configuration.httpShouldSetCookies = false
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 60
-        let session = URLSession(configuration: configuration)
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.httpShouldHandleCookies = false
-        // Generic values in place of the system's, which would name this Mac's
-        // system version and the person's languages.
-        request.setValue("Ferrolight", forHTTPHeaderField: "User-Agent")
-        request.setValue("en", forHTTPHeaderField: "Accept-Language")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let session = URLSession(configuration: PlainRequest.configuration())
+        let request = PlainRequest.request(for: url, accepting: "application/json")
         let task = session.dataTask(with: request) { data, response, error in
             if let error {
                 NSLog(

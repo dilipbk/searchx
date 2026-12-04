@@ -278,6 +278,28 @@ clipboard history", which keeps pinned entries. On macOS 15.4 and later, if
 reading the clipboard is turned off for Ferrolight in Privacy & Security, it
 stops looking and the menu says so instead of asking again and again.
 
+### Check for updates
+
+"Check for Updates…" in the menu-bar menu asks GitHub whether a newer version
+has been released (ADR 0006). It is the only time Ferrolight asks: never at
+launch or on a timer. The request is a plain GET to GitHub's API for the latest
+release of Ferrolight's repository, with no account, no token, no cookies and
+generic headers; the core decides what the answer means. A small window says
+"Checking for updates…", then one of:
+
+- "Ferrolight is up to date", with the version you have;
+- "Ferrolight 0.2.0 is available", with "Open Release Page", which opens the
+  release on GitHub in the browser (nothing is downloaded or installed);
+- "No release yet", while the repository has published none;
+- "Couldn't check for updates", with the reason (offline, GitHub's limit of
+  about sixty checks an hour per network, an error from GitHub, or an answer
+  that could not be read) and "Try Again".
+
+The version you have is the bundle's `CFBundleShortVersionString`, which
+`scripts/bundle-macos-app.sh` writes from the workspace version in
+`Cargo.toml`. A build run with `swift run` has no bundle, so it reports the
+core's version instead, which is that same workspace version.
+
 `swift run Ferrolight --self-check` builds everything without showing it, lists
 this Mac's apps, checks that "saf" finds Safari first and "term" finds Terminal
 first, checks that "120 + 15%" has the answer 138 first, hands a saved response
@@ -304,6 +326,9 @@ temporary folder tree (never the home folder) and checks what is found in it,
 and saves that index; with what is learned kept in a temporary folder, it opens
 Terminal for "term" and checks that "ter" is completed "minal", that Tab types
 "terminal", and that "te" suggests "term" until the query history is cleared;
+it hands saved answers from GitHub to the core through the same checker
+the app uses (no network) and checks a newer release, the same release, a
+pre-release, no release yet, nothing answering and this build's own version;
 last, it reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to
 print the milliseconds from each hotkey press to the panel being ordered front.
 
@@ -571,3 +596,22 @@ reset Accessibility io.github.dilipbk.ferrolight`):
   Settings, Privacy & Security, Paste from Other Apps (if your version has the
   setting), and copy something: nothing is recorded and the menu says reading
   the clipboard is not allowed, with no repeated prompts.
+
+Check for updates (the one check CI cannot make: a real request to GitHub):
+
+- After launching, nothing is asked of GitHub until "Check for Updates…" is
+  chosen (watch with Little Snitch or LuLu, or `nettop -p Ferrolight`: no
+  connection to api.github.com until then).
+- "Check for Updates…" shows the window in front. While no release is
+  published, it says "No release yet" and names the version you have; once one
+  is, a build older than it says "Ferrolight … is available", and "Open Release
+  Page" opens that release on github.com in the default browser and closes the
+  window; a build of the same version says "Ferrolight is up to date".
+- With Wi-Fi off, it says "Couldn't check for updates" with "Ferrolight
+  couldn't reach GitHub…"; turning Wi-Fi on and pressing "Try Again" checks
+  again.
+- Choosing it many times within an hour (over sixty) eventually says GitHub has
+  had too many checks from your network.
+- Esc closes the window, and Return presses the blue button.
+- After the repository is renamed to `ferrolight`, a build made before the
+  rename still finds the latest release (GitHub redirects the old address).
