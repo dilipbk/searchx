@@ -101,7 +101,7 @@ public sealed partial class PanelWindow : Window
         // The layout is the panel as seen: its client area. The window's outer
         // rectangle adds invisible resize borders, so the window is sized by its
         // client area and moved so that the client area lands on the layout.
-        AppWindow.ResizeClient(new SizeInt32(place.Width, place.Height));
+        SetClientSize(place.Width, place.Height);
         var client = WindowStyle.ClientArea(Handle);
         var position = AppWindow.Position;
         AppWindow.Move(new PointInt32(place.X - (client.X - position.X), place.Y - (client.Y - position.Y)));
@@ -120,6 +120,19 @@ public sealed partial class PanelWindow : Window
             AppWindow.Hide();
             _model.PanelHidden(DateTimeOffset.Now);
         }
+    }
+
+    /// <summary>
+    /// Makes the client area, the panel as seen, <paramref name="width"/> by
+    /// <paramref name="height"/> physical pixels. The outer window is resized by
+    /// the difference Windows itself reports, rather than by AppWindow.ResizeClient,
+    /// which counts a title bar this window does not have.
+    /// </summary>
+    private void SetClientSize(int width, int height)
+    {
+        var client = ClientArea;
+        var outer = AppWindow.Size;
+        AppWindow.Resize(new SizeInt32(outer.Width + width - client.Width, outer.Height + height - client.Height));
     }
 
     /// <summary>A solid background in place of the acrylic, for pictures that are the same on every machine.</summary>
@@ -164,7 +177,7 @@ public sealed partial class PanelWindow : Window
         if (IsShown)
         {
             // Grows or shrinks downwards: the top stays where it is.
-            AppWindow.ResizeClient(new SizeInt32(AppWindow.ClientSize.Width, ExpectedHeight));
+            SetClientSize(ClientArea.Width, ExpectedHeight);
         }
         if (_model.SelectedIndex is int selected && Rows.Children[selected] is FrameworkElement row)
         {
