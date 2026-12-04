@@ -31,7 +31,8 @@ use crate::files::{EntryKind, Files, FILE_KEY};
 use crate::indexer::{Indexer, Shared};
 use crate::learned::Memory;
 use crate::names::{
-    Names, APP, AUDIO, CLASS, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE, ROOT, SETTINGS_PAGE, VIDEO,
+    Names, APP, AUDIO, CLASS, COMMAND, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE, ROOT, SETTINGS_PAGE,
+    VIDEO,
 };
 use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
@@ -46,6 +47,17 @@ pub enum Kind {
     /// A page of the operating system's settings, such as Displays or Wi-Fi.
     /// Ranked, and learned about, like an app.
     SettingsPage,
+    /// An action the interface performs when it is chosen, such as locking the
+    /// screen. Ranked, and learned about, like an app; no Scope lists it.
+    Command,
+}
+
+impl Kind {
+    /// Whether Items of this Kind are handed to the core by the interface and
+    /// kept with the apps, rather than found in the file index.
+    fn is_among_apps(self) -> bool {
+        matches!(self, Kind::App | Kind::SettingsPage | Kind::Command)
+    }
 }
 
 /// A type of file, told by its name's extension.
@@ -346,26 +358,27 @@ impl Core {
     ///
     /// # Panics
     ///
-    /// If the Item is neither an app nor a settings page.
+    /// If the Item is not an app, a settings page or a Command.
     pub fn add(&self, item: Item) {
         assert!(
-            matches!(item.kind, Kind::App | Kind::SettingsPage),
-            "Items added this way are apps and settings pages"
+            item.kind.is_among_apps(),
+            "Items added this way are apps, settings pages and Commands"
         );
         self.write().add_app(item);
     }
 
-    /// Replaces every Item of `kind` with `items`, as when the installed apps or
-    /// the settings pages are listed again. Items of other Kinds are kept.
+    /// Replaces every Item of `kind` with `items`, as when the installed apps,
+    /// the settings pages or the Commands are listed again. Items of other
+    /// Kinds are kept.
     ///
     /// # Panics
     ///
-    /// If an Item in `items` is not of `kind`, or `kind` is neither App nor
-    /// SettingsPage.
+    /// If an Item in `items` is not of `kind`, or `kind` is not App,
+    /// SettingsPage or Command.
     pub fn replace(&self, kind: Kind, items: impl IntoIterator<Item = Item>) {
         assert!(
-            matches!(kind, Kind::App | Kind::SettingsPage),
-            "only apps and settings pages are replaced this way"
+            kind.is_among_apps(),
+            "only apps, settings pages and Commands are replaced this way"
         );
         let items: Vec<Item> = items.into_iter().collect();
         for item in &items {
@@ -383,15 +396,14 @@ impl Core {
                 locator: index.app_locators[entry].clone(),
             })
             .collect();
-        // Apps first, then settings pages, each in the order it was given in.
-        let (apps, pages) = if kind == Kind::App {
-            (items, kept)
-        } else {
-            (kept, items)
-        };
+        // Apps first, then settings pages, then Commands, each in the order it
+        // was given in.
         let mut store = Index::default();
-        for item in apps.into_iter().chain(pages) {
-            store.add_app(item);
+        for of_kind in [Kind::App, Kind::SettingsPage, Kind::Command] {
+            let given = if of_kind == kind { &items } else { &kept };
+            for item in given.iter().filter(|item| item.kind == of_kind) {
+                store.add_app(item.clone());
+            }
         }
         index.apps = store.apps;
         index.app_locators = store.app_locators;
@@ -415,7 +427,9 @@ impl Core {
         let kind = match kind {
             Kind::File => EntryKind::File,
             Kind::Folder => EntryKind::Folder,
-            Kind::App | Kind::SettingsPage => panic!("only files and folders are added by path"),
+            Kind::App | Kind::SettingsPage | Kind::Command => {
+                panic!("only files and folders are added by path")
+            }
         };
         let _changing = self.shared.lock_folder();
         self.write()
@@ -786,22 +800,22 @@ impl Core {
 
 impl Index {
     fn add_app(&mut self, item: Item) {
-        let class = if item.kind == Kind::SettingsPage {
-            SETTINGS_PAGE
-        } else {
-            APP
+        let class = match item.kind {
+            Kind::SettingsPage => SETTINGS_PAGE,
+            Kind::Command => COMMAND,
+            _ => APP,
         };
         self.apps.push(&item.name, APP_KEY, class);
         self.app_locators.push(item.locator);
         self.apps_changes += 1;
     }
 
-    /// Whether entry `entry` of the apps is an app or a settings page.
+    /// Whether entry `entry` of the apps is an app, a settings page or a Command.
     pub(crate) fn app_kind(&self, entry: usize) -> Kind {
-        if self.apps.flags[entry] & CLASS == SETTINGS_PAGE {
-            Kind::SettingsPage
-        } else {
-            Kind::App
+        match self.apps.flags[entry] & CLASS {
+            SETTINGS_PAGE => Kind::SettingsPage,
+            COMMAND => Kind::Command,
+            _ => Kind::App,
         }
     }
 

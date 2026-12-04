@@ -368,8 +368,8 @@ impl Memory {
         let mut apps: Option<HashMap<&str, u32>> = None;
         for item in &mut self.items {
             item.found = match item.kind {
-                // Settings pages are kept among the apps.
-                Kind::App | Kind::SettingsPage => match item.found {
+                // Settings pages and Commands are kept among the apps.
+                Kind::App | Kind::SettingsPage | Kind::Command => match item.found {
                     Found::App { epoch, .. } if epoch == index.apps_epoch => item.found,
                     Found::MissingApp { changes } if changes == index.apps_changes => item.found,
                     _ => {
@@ -531,6 +531,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::File => "file",
         Kind::Folder => "folder",
         Kind::SettingsPage => "settings",
+        Kind::Command => "command",
     }
 }
 
@@ -540,6 +541,7 @@ fn kind_named(name: &str) -> Option<Kind> {
         "file" => Some(Kind::File),
         "folder" => Some(Kind::Folder),
         "settings" => Some(Kind::SettingsPage),
+        "command" => Some(Kind::Command),
         _ => None,
     }
 }

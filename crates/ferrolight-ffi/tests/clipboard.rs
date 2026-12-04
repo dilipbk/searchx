@@ -1426,7 +1426,9 @@ fn every_clipboard_call_may_run_on_one_core_at_the_same_time_as_searches() {
             threads.spawn(|| {
                 for _ in 0..100 {
                     assert!(search(core.get(), "/c note").len() <= 50);
-                    assert!(search(core.get(), "note").is_empty());
+                    assert!(search(core.get(), "note")
+                        .iter()
+                        .all(|shown| shown.kind != KIND_CLIPBOARD));
                     is_paused(core.get());
                 }
             });

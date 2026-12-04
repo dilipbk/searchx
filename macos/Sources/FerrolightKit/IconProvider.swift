@@ -60,6 +60,10 @@ public struct IconProvider {
                 // A settings page's locator is a URL; it takes the app's icon.
                 case .settingsPage: return icon(settingsApp)
                 case .suggestion: return suggestion
+                // A Command's locator names it; it takes its symbol.
+                case .command: return IconProvider.commandSymbol(path)
+                // A web search's locator is an address; it takes a globe.
+                case .webSearch: return IconProvider.webSearchSymbol
                 case .app, .file, .folder, .answer, .clipboard: return icon(path)
                 }
             }, clipboard: pictures.picture(for:))
@@ -73,6 +77,24 @@ public struct IconProvider {
     static var suggestionSymbol: NSImage {
         NSImage(
             systemSymbolName: "arrow.uturn.backward.circle", accessibilityDescription: "Suggestion")
+            ?? NSImage()
+    }
+
+    /// The name of the symbol beside the offer to search the web.
+    static let webSearchSymbolName = "globe"
+
+    /// The symbol beside the offer to search the web.
+    static var webSearchSymbol: NSImage {
+        NSImage(systemSymbolName: webSearchSymbolName, accessibilityDescription: "Web search")
+            ?? NSImage()
+    }
+
+    /// The symbol beside the Command whose locator is `locator`.
+    static func commandSymbol(_ locator: String) -> NSImage {
+        let command = SystemCommand(rawValue: locator)
+        return NSImage(
+            systemSymbolName: command?.symbol ?? "gearshape",
+            accessibilityDescription: command?.name ?? "Command")
             ?? NSImage()
     }
 
@@ -95,13 +117,16 @@ public struct IconProvider {
         let pictures = ClipboardPictures(core: core, fileIcon: { _ in file })
         let suggestion = suggestionSymbol
         return IconProvider(
-            { kind, _ in
+            { kind, locator in
                 switch kind {
                 case .app, .settingsPage: return app
                 case .file: return file
                 case .folder: return folder
                 case .answer, .clipboard: return answer
                 case .suggestion: return suggestion
+                // The same symbols on every machine already.
+                case .command: return IconProvider.commandSymbol(locator)
+                case .webSearch: return IconProvider.webSearchSymbol
                 }
             },
             clipboard: { entry in entry.content == .files ? file : pictures.picture(for: entry) })

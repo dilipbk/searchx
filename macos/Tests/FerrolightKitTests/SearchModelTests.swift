@@ -47,10 +47,19 @@ final class SearchModelTests: XCTestCase {
         XCTAssertNil(model.selectedIndex)
     }
 
-    func testAQueryWithNoMatchesShowsNoResults() throws {
+    func testAQueryWithNoMatchesOffersOnlyToSearchTheWebForIt() throws {
         let model = try makeModel(apps: ["Safari", "Notes"])
 
         model.query = "zqx"
+
+        XCTAssertEqual(model.results.map(\.kind), [.webSearch])
+        XCTAssertEqual(model.selectedResult?.name, "zqx")
+    }
+
+    func testAScopeWithNoMatchesShowsNoResults() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+
+        model.query = "/app zqx"
 
         XCTAssertEqual(model.results, [])
         XCTAssertNil(model.selectedResult)
@@ -132,7 +141,7 @@ final class SearchModelTests: XCTestCase {
 
     func testEnterWithNoResultsOpensNothingAndStaysOpen() throws {
         let model = try makeModel(apps: ["Safari"])
-        model.query = "zqx"
+        model.query = "/app zqx"
 
         model.openSelection()
 
@@ -241,7 +250,7 @@ final class SearchModelTests: XCTestCase {
         let core = try XCTUnwrap(Core())
         let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
         model.query = "receipt"
-        XCTAssertEqual(model.results, [])
+        XCTAssertEqual(model.results.map(\.kind), [.webSearch])
 
         XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
         waitUntilWatching(core)
@@ -494,7 +503,7 @@ extension SearchModelTests {
 
     func testSelectingAPositionDoesNothingWithoutResults() throws {
         let model = try makeModel(apps: ["Safari"])
-        model.query = "zqx"
+        model.query = "/app zqx"
 
         model.select(at: 0)
 
@@ -1031,5 +1040,43 @@ extension SearchModelTests {
         model.showCalculationHistory()
         model.panelShowing(at: hidden.addingTimeInterval(3600))
         XCTAssertEqual(model.query, "=")
+    }
+}
+
+// The offer to search the web, last when a Query finds nothing on this device.
+extension SearchModelTests {
+    func testEnterOnTheWebSearchOpensItThenAsksToBeDismissed() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "rust tauri"
+
+        model.openSelection()
+
+        XCTAssertEqual(opened.map(\.kind), [.webSearch])
+        XCTAssertEqual(opened.map(\.locator), ["https://www.google.com/search?q=rust+tauri"])
+        XCTAssertEqual(dismissals, 1)
+        XCTAssertEqual(copied, [])
+    }
+
+    func testAWebSearchChosenIsNotLearned() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "rust tauri"
+        model.openSelection()
+
+        model.query = ""
+        XCTAssertEqual(model.results, [])
+        model.query = "rust tauri"
+        XCTAssertEqual(model.results.map(\.kind), [.webSearch])
+        XCTAssertEqual(model.selectedResult?.isForgettable, false)
+        XCTAssertFalse(model.forgetSelection())
+    }
+
+    func testAClickOnTheWebSearchOpensItToo() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "rust tauri"
+
+        model.activate(at: 0)
+
+        XCTAssertEqual(opened.map(\.kind), [.webSearch])
+        XCTAssertEqual(dismissals, 1)
     }
 }

@@ -137,8 +137,11 @@ public final class AppController: NSObject, NSMenuDelegate {
         let paster = ClipboardPaster(core: core)
         self.paster = paster
         model = SearchModel(
-            core: core, open: AppController.open, copy: AppController.copyToPasteboard,
-            paste: { paster.paste($0) })
+            core: core, open: AppController.open(_:), copy: AppController.copyToPasteboard,
+            paste: { paster.paste($0) }, run: CommandRunner.run, reveal: AppController.reveal,
+            appsToOpen: AppController.appsToOpen, openWith: AppController.open(_:with:))
+        // The Commands this Mac can perform, found and ranked by the core.
+        core.replaceItems(kind: .command, items: SystemCommand.items)
         exchangeRates = ExchangeRateRefresher(
             core: core, isAllowed: { AppController.downloadsExchangeRates })
         clipboardHistory = ClipboardHistory(
@@ -797,12 +800,22 @@ public final class AppController: NSObject, NSMenuDelegate {
         updateClipboardMenu()
     }
 
-    /// Opens a Result: an app is launched, a file opens in its default app and a
-    /// folder opens in Finder. A path that is no longer there is only logged. An
-    /// answer or a clipboard entry is never opened: the search model copies or
-    /// pastes it instead.
+    /// Opens a Result: an app is launched, a file opens in its default app, a
+    /// folder opens in Finder, a settings page in System Settings and a web
+    /// search in the default browser. A path that is no longer there is only
+    /// logged. An answer, a clipboard entry or a Command is never opened: the
+    /// search model copies, pastes or runs it instead.
     nonisolated private static func open(_ result: SearchResult) {
-        guard result.kind.isItem else { return }
+        if result.kind == .webSearch {
+            // Opened in the default browser: the first time anything is sent.
+            guard let url = URL(string: result.locator) else {
+                NSLog("Ferrolight could not open the web search %@", result.locator)
+                return
+            }
+            NSWorkspace.shared.open(url)
+            return
+        }
+        guard result.kind.isItem, result.kind != .command else { return }
         if result.kind == .settingsPage {
             guard let url = URL(string: result.locator) else {
                 NSLog("Ferrolight could not open the settings page %@", result.locator)
@@ -827,19 +840,63 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
-        case .answer, .clipboard, .settingsPage, .suggestion:
+        case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch:
             break
         }
     }
 
-    /// Puts an answer's text on the general pasteboard as plain text, for the
-    /// person to paste. While a clipboard history is kept, the watcher records
+    /// Shows an app, file or folder selected in a Finder window. A path that is
+    /// no longer there is only logged.
+    nonisolated private static func reveal(_ result: SearchResult) {
+        guard [.app, .file, .folder].contains(result.kind) else { return }
+        guard FileManager.default.fileExists(atPath: result.locator) else {
+            NSLog("Ferrolight could not reveal %@: it is no longer there", result.locator)
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: result.locator)])
+    }
+
+    /// The apps macOS says can open a file or folder, as Finder's Open With
+    /// lists them, the default one marked; none for any other Result.
+    nonisolated private static func appsToOpen(_ result: SearchResult) -> [OpenWithApp] {
+        guard result.kind == .file || result.kind == .folder,
+            FileManager.default.fileExists(atPath: result.locator)
+        else { return [] }
+        let item = URL(fileURLWithPath: result.locator)
+        let workspace = NSWorkspace.shared
+        let defaultApp = workspace.urlForApplication(toOpen: item)?.standardizedFileURL.path
+        return workspace.urlsForApplications(toOpen: item).map { app in
+            let path = app.standardizedFileURL.path
+            var name = FileManager.default.displayName(atPath: path)
+            if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
+            return OpenWithApp(name: name, path: path, isDefault: path == defaultApp)
+        }
+    }
+
+    /// Opens a file or folder with `app`, as Finder's Open With does. A path
+    /// that is no longer there is only logged.
+    nonisolated private static func open(_ result: SearchResult, with app: OpenWithApp) {
+        guard result.kind == .file || result.kind == .folder else { return }
+        let path = result.locator
+        guard FileManager.default.fileExists(atPath: path) else {
+            NSLog("Ferrolight could not open %@: it is no longer there", path)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open(
+            [URL(fileURLWithPath: path)], withApplicationAt: URL(fileURLWithPath: app.path),
+            configuration: configuration, completionHandler: logFailure(opening: path))
+    }
+
+    /// Puts an answer's text, or a path or name, on the general pasteboard as
+    /// plain text, for the person to paste. While a clipboard history is kept, the watcher records
     /// it like any other copy.
     nonisolated private static func copyToPasteboard(_ text: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         if !pasteboard.setString(text, forType: .string) {
-            NSLog("Ferrolight could not copy the answer")
+            NSLog("Ferrolight could not copy the text")
         }
     }
 

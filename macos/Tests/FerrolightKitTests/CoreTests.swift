@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 9)
+        XCTAssertEqual(Core.abiVersion, 11)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -72,7 +72,8 @@ final class CoreTests: XCTestCase {
 
         core.replaceItems(kind: .app, items: [Item(name: "Notes", locator: "/Applications/Notes.app")])
 
-        XCTAssertEqual(core.search("safari", limit: 50), [])
+        // Nothing on this Mac is found; only the web is offered.
+        XCTAssertEqual(core.search("safari", limit: 50).map(\.kind), [.webSearch])
         XCTAssertEqual(core.search("notes", limit: 50).map(\.locator), ["/Applications/Notes.app"])
     }
 
@@ -282,7 +283,7 @@ extension CoreTests {
         XCTAssertFalse(core.acceptExchangeRates(Data()))
 
         XCTAssertTrue(core.exchangeRatesAreDue())
-        XCTAssertEqual(core.search("100 usd to eur", limit: 50), [])
+        XCTAssertFalse(core.search("100 usd to eur", limit: 50).contains { $0.kind == .answer })
     }
 
     func testARecordedCalculationIsRecalledByEqualsAndForgottenWhenCleared() throws {
@@ -594,6 +595,50 @@ extension CoreTests {
         XCTAssertEqual(first.locator, "x-apple.systempreferences:Wi-Fi")
         XCTAssertEqual(core.search("/settings", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
         XCTAssertEqual(Kind.settingsPage.label, "Settings")
+    }
+
+    func testCommandsAreGivenToTheCoreAndComeBackWithTheirOwnKindInNoScope() throws {
+        let core = try coreWithSettingsPages()
+
+        XCTAssertTrue(
+            core.replaceItems(
+                kind: .command,
+                items: [
+                    Item(name: "Lock Screen", locator: "lock-screen"),
+                    Item(name: "Sleep", locator: "sleep"),
+                ]))
+
+        let first = try XCTUnwrap(core.search("lock", limit: 50).first)
+        XCTAssertEqual(first.kind, .command)
+        XCTAssertEqual(first.name, "Lock Screen")
+        XCTAssertEqual(first.locator, "lock-screen")
+        XCTAssertEqual(core.search("/settings", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
+        XCTAssertFalse(core.search("/app s", limit: 50).contains { $0.kind == .command })
+        XCTAssertEqual(Kind.command.label, "Command")
+        XCTAssertTrue(first.isChoosable)
+    }
+
+    func testAQueryThatFindsNothingComesBackAsAnOfferToSearchTheWebForIt() throws {
+        let core = try coreWithSettingsPages()
+
+        let offered = core.search("rust tauri", limit: 50)
+
+        XCTAssertEqual(offered.count, 1)
+        let web = try XCTUnwrap(offered.first)
+        XCTAssertEqual(web.kind, .webSearch)
+        XCTAssertEqual(web.name, "rust tauri")
+        XCTAssertEqual(web.locator, "https://www.google.com/search?q=rust+tauri")
+        XCTAssertEqual(web.note, "Google")
+        XCTAssertEqual(web.lead, "Search the web for")
+        XCTAssertNil(web.tier)
+        XCTAssertTrue(web.isChoosable)
+        XCTAssertFalse(web.isForgettable)
+        XCTAssertFalse(web.kind.isItem)
+        XCTAssertEqual(Kind.webSearch.label, "Web")
+        // Not an Item: nothing is learned from it.
+        XCTAssertFalse(core.recordPick(query: "rust tauri", result: web))
+        XCTAssertFalse(core.search("disp", limit: 50).contains { $0.kind == .webSearch })
+        XCTAssertFalse(core.search("/settings rust", limit: 50).contains { $0.kind == .webSearch })
     }
 
     func testScopesThatFitEquallyAreOfferedAsSuggestions() throws {

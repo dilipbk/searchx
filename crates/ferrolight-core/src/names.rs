@@ -25,7 +25,7 @@ const FOLDED_IS_NAME: u8 = 1 << 4;
 /// The bits of an entry's flags that hold its class: in the file index, the
 /// type of file its name says it is, worked out from the name's extension
 /// whenever the name is written; among the apps, whether it is an app or a
-/// settings page, fixed when it is added.
+/// settings page or a Command, fixed when it is added.
 pub(crate) const CLASS: u8 = 0b111 << 5;
 /// A file or folder whose name says nothing of its type.
 pub(crate) const OTHER: u8 = 0;
@@ -37,6 +37,8 @@ pub(crate) const DOCUMENT: u8 = 4 << 5;
 pub(crate) const SETTINGS_PAGE: u8 = 5 << 5;
 /// An app, among the apps.
 pub(crate) const APP: u8 = 6 << 5;
+/// A Command, among the apps.
+pub(crate) const COMMAND: u8 = 7 << 5;
 
 /// The extensions, in lower case, that make a file a video, an image, a sound
 /// or a document. Ambiguous ones are left out: `.ts` is as often TypeScript as
@@ -177,7 +179,8 @@ impl Names {
         self.prefixes[index] = fold::prefix_key(folded_text);
         self.pairs[index] = fold::pair_mask(folded_text);
         self.folded_len[index] = fold::offset(folded_text.len());
-        // An app's or a settings page's class is fixed; a file's follows its name.
+        // The class of an app, a settings page or a Command is fixed; a file's
+        // follows its name.
         if self.flags[index] & CLASS < SETTINGS_PAGE {
             self.flags[index] = (self.flags[index] & !CLASS) | class_of(folded_text);
         }
