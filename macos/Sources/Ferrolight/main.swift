@@ -174,26 +174,32 @@ func checkHelpWhileTyping(_ controller: AppController) -> String? {
     return nil
 }
 
-/// Checks the Commands through the app's own core: each is found first by its
-/// name, as a Command, and this Mac has what performs it; and Restart asks
-/// before it runs, through a model that records the Command it would run
-/// instead of running it. Returns what went wrong, or nil.
+/// Checks the Commands through the app's own core: each is found by its name,
+/// as a Command, in the best Tier, and this Mac has what performs it; and
+/// Restart asks before it runs, through a model that records the Command it
+/// would run instead of running it. Returns what went wrong, or nil.
 @MainActor
 func checkCommands(_ controller: AppController) -> String? {
     let model = controller.model
     for command in SystemCommand.allCases {
         model.query = command.name
-        guard let first = model.results.first, first.kind == .command,
-            first.name == command.name, first.locator == command.rawValue
+        // A settings page of the same name ("Lock Screen") matches as well and
+        // comes first until the Command is chosen, as the core ranks them
+        // (ferrolight-core tests/commands.rs), so the Command need not be first.
+        guard let first = model.results.first,
+            let found = model.results.first(where: { $0.kind == .command }),
+            found.name == command.name, found.locator == command.rawValue,
+            found.tier == first.tier
         else {
-            return "Query \"\(command.name)\" should find the Command first: \(model.results)"
+            return "Query \"\(command.name)\" should find the Command in the best Tier: "
+                + "\(model.results)"
         }
         guard CommandRunner.isAvailable(command) else {
             return "this Mac has nothing that performs \(command.name)"
         }
     }
     let names = SystemCommand.allCases.map(\.name).joined(separator: ", ")
-    print("Commands found first by name, each with what performs it: \(names)")
+    print("Commands found by name in the best Tier, each with what performs it: \(names)")
 
     var ran: [SystemCommand] = []
     let recorder = SearchModel(
