@@ -2,10 +2,7 @@
 //! this device. It only carries the address for the interface to open when it
 //! is chosen: nothing is sent before then.
 
-/// The search engine a web search uses.
-const ENGINE: &str = "Google";
-/// Its address, to which the Query is added, encoded.
-const SEARCH_ADDRESS: &str = "https://www.google.com/search?q=";
+use ferrolight_settings::SearchEngine;
 
 /// The words shown before the Query on the row.
 pub(crate) const LEAD: &str = "Search the web for";
@@ -20,16 +17,17 @@ pub(crate) struct WebSearch {
     pub address: String,
 }
 
-/// The web search for `query`; none when nothing is typed.
-pub(crate) fn web_search(query: &str) -> Option<WebSearch> {
+/// The web search for `query` with `engine`, the one chosen in the settings;
+/// none when nothing is typed.
+pub(crate) fn web_search(query: &str, engine: SearchEngine) -> Option<WebSearch> {
     let query = query.trim();
     if query.is_empty() {
         return None;
     }
     Some(WebSearch {
         query: query.to_string(),
-        engine: ENGINE,
-        address: format!("{SEARCH_ADDRESS}{}", encode(query)),
+        engine: engine.name(),
+        address: format!("{}{}", engine.address(), encode(query)),
     })
 }
 
@@ -69,7 +67,7 @@ mod tests {
 
     #[test]
     fn nothing_typed_is_no_web_search() {
-        assert!(web_search("").is_none());
-        assert!(web_search(" \t ").is_none());
+        assert!(web_search("", SearchEngine::Google).is_none());
+        assert!(web_search(" \t ", SearchEngine::Google).is_none());
     }
 }

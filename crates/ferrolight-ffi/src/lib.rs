@@ -18,6 +18,7 @@ mod answers;
 mod clipboard;
 mod history;
 mod scope;
+mod settings;
 mod web;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -30,15 +31,17 @@ use ferrolight_clipboard::{
     Content, ContentKind, Copied, Dimensions, Entry, ImageFormat, Recorded, Refusal, SourceApp,
 };
 use ferrolight_core::{Core, IndexState, Item, Kind, Picked, SearchResult, Tier};
+use ferrolight_settings::Value;
 use zeroize::Zeroize;
 
 use crate::answers::{AnswerRow, Answers};
 use crate::clipboard::{Clipboard, ClipboardRow, NotRecorded, Opening};
 use crate::scope::{Chosen, Scope};
+use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALID};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -100,6 +103,7 @@ pub struct FerrolightCore {
     core: Core,
     answers: Answers,
     clipboard: Clipboard,
+    settings: Settings,
 }
 
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
@@ -341,6 +345,29 @@ pub struct FerrolightResult {
 pub struct FerrolightText {
     pub text: *const u8,
     pub len: usize,
+}
+
+/// The settings at one moment, owning their text, created by
+/// [`ferrolight_core_settings`] and freed by [`ferrolight_settings_free`].
+pub struct FerrolightSettings {
+    snapshot: Snapshot,
+}
+
+/// Something in the settings file that could not be used, read by
+/// [`ferrolight_settings_problem`]. The text stays valid until its settings
+/// are freed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightSettingsProblem {
+    /// The dotted key of the setting, such as `general.theme`, or the name of a
+    /// table; empty when the problem is with the whole file.
+    pub key: *const u8,
+    pub key_len: usize,
+    /// What is wrong, in a sentence a person can act on.
+    pub message: *const u8,
+    pub message_len: usize,
+    /// The line it is on, counting from 1; 0 when not known.
+    pub line: u32,
 }
 
 /// Something copied: what the app hands to [`ferrolight_core_record_clipboard`],
@@ -610,6 +637,7 @@ pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
             core: Core::new(),
             answers: Answers::default(),
             clipboard: Clipboard::default(),
+            settings: Settings::default(),
         }))
     })
 }
@@ -847,7 +875,8 @@ pub unsafe extern "C" fn ferrolight_core_search(
                 let mut rows = with_suggestions(core, &query, rows, limit);
                 // Last, after any past Queries, when nothing on this device matches.
                 if found_nothing && rows.len() < limit {
-                    rows.extend(web::web_search(&query).map(web_search_row));
+                    let engine = core.settings.search_engine();
+                    rows.extend(web::web_search(&query, engine).map(web_search_row));
                 }
                 (rows, completion)
             }
@@ -1136,9 +1165,10 @@ pub unsafe extern "C" fn ferrolight_results_free(results: *mut FerrolightResults
     })
 }
 
-/// Keeps the core's exchange rates, calculation history and what it learns
-/// from what is chosen in the folder at `data_dir`, loading what is saved
-/// there. Returns false, changing nothing, if `core` is null or `data_dir` is
+/// Keeps the core's settings, exchange rates, calculation history and what it
+/// learns from what is chosen in the folder at `data_dir`, loading what is
+/// saved there; with no settings file there, one giving every setting its
+/// default is written. Returns false, changing nothing, if `core` is null or `data_dir` is
 /// empty or not UTF-8.
 ///
 /// # Safety
@@ -1168,7 +1198,501 @@ pub unsafe extern "C" fn ferrolight_core_set_data_directory(
         let core = unsafe { &*core };
         core.answers.set_data_directory(Path::new(&data_dir));
         core.core.set_data_directory(Path::new(&data_dir));
+        core.settings.load(Path::new(&data_dir));
+        apply_settings(core);
         true
+    })
+}
+
+/// Applies the settings the core uses itself, other than those it reads each
+/// time it needs them (the search engine, and whether exchange rates are due).
+fn apply_settings(core: &FerrolightCore) {
+    core.clipboard
+        .set_retention(core.settings.values().clipboard_keep_days);
+}
+
+/// The settings as they are now, read from the settings file in the data
+/// directory, which the caller frees with [`ferrolight_settings_free`]. They
+/// do not change when a setting does. Null if `core` is null or has no data
+/// directory.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_settings(
+    core: *const FerrolightCore,
+) -> *mut FerrolightSettings {
+    guard(ptr::null_mut(), || {
+        if core.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its settings synchronise every other call.
+        let core = unsafe { &*core };
+        match core.settings.snapshot() {
+            Some(snapshot) => Box::into_raw(Box::new(FerrolightSettings { snapshot })),
+            None => ptr::null_mut(),
+        }
+    })
+}
+
+/// Frees settings. Null is ignored.
+///
+/// # Safety
+///
+/// `settings` is null or came from [`ferrolight_core_settings`] and has not
+/// been freed; no other call is using it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_free(settings: *mut FerrolightSettings) {
+    guard((), || {
+        if !settings.is_null() {
+            // SAFETY: by this function's contract, `settings` came from Box::into_raw
+            // in ferrolight_core_settings and is freed only here, once.
+            drop(unsafe { Box::from_raw(settings) });
+        }
+    })
+}
+
+/// The value of the setting with the dotted key of `key_len` bytes at `key`,
+/// if `settings` is not null and holds that setting.
+///
+/// # Safety
+///
+/// `settings` is null or live. `key` is null or valid for reads of `key_len` bytes.
+unsafe fn setting<'a>(
+    settings: *const FerrolightSettings,
+    key: *const u8,
+    key_len: usize,
+) -> Option<&'a Value> {
+    if settings.is_null() {
+        return None;
+    }
+    // SAFETY: by this function's contract, `key` is null or valid for reads of
+    // `key_len` bytes.
+    let key = unsafe { text(key, key_len) };
+    // SAFETY: `settings` is not null and, by this function's contract, live.
+    let settings = unsafe { &*settings };
+    settings.snapshot.get(&key)
+}
+
+/// Writes the true-or-false setting `key` to `out` and returns true; returns
+/// false, writing nothing, if `settings` or `out` is null, the key is not a
+/// setting, the setting takes another kind of value, or it is not set
+/// (`clipboard.keep_history` before the person has been asked).
+///
+/// # Safety
+///
+/// `settings` is null or live. `key` is null or valid for reads of `key_len`
+/// bytes. `out` is null or valid for writing one bool.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_bool(
+    settings: *const FerrolightSettings,
+    key: *const u8,
+    key_len: usize,
+    out: *mut bool,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, as `setting` requires.
+        let Some(&Value::Bool(value)) = (unsafe { setting(settings, key, key_len) }) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one bool.
+        unsafe { out.write(value) };
+        true
+    })
+}
+
+/// Writes the number setting `key` to `out` and returns true; returns false,
+/// writing nothing, as [`ferrolight_settings_bool`] does.
+///
+/// # Safety
+///
+/// As for [`ferrolight_settings_bool`], with `out` valid for writing one u32.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_number(
+    settings: *const FerrolightSettings,
+    key: *const u8,
+    key_len: usize,
+    out: *mut u32,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, as `setting` requires.
+        let Some(&Value::Number(value)) = (unsafe { setting(settings, key, key_len) }) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one u32.
+        unsafe { out.write(value) };
+        true
+    })
+}
+
+/// Writes `bytes`' length to `len`, if it is not null, and returns where they
+/// start; null for no bytes.
+///
+/// # Safety
+///
+/// `len` is null or valid for writing one length.
+unsafe fn give(bytes: &[u8], len: *mut usize) -> *const u8 {
+    if !len.is_null() {
+        // SAFETY: `len` is not null and, by this function's contract, valid for
+        // writing one length.
+        unsafe { len.write(bytes.len()) };
+    }
+    start_or_null(bytes)
+}
+
+/// The text setting `key`, such as a hotkey or one of a setting's choices as
+/// written in the file, valid until `settings` is freed, with its length
+/// written to `len`. Null, with 0 written to `len`, if `settings` is null, the
+/// key is not a setting or the setting is not text.
+///
+/// # Safety
+///
+/// `settings` is null or live. `key` is null or valid for reads of `key_len`
+/// bytes. `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_text(
+    settings: *const FerrolightSettings,
+    key: *const u8,
+    key_len: usize,
+    len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, as `setting` requires.
+        let value = match unsafe { setting(settings, key, key_len) } {
+            Some(Value::Text(value)) => value.as_bytes(),
+            _ => &[],
+        };
+        // SAFETY: by this function's contract, `len` is null or valid for writing.
+        unsafe { give(value, len) }
+    })
+}
+
+/// How many items the list setting `key` holds, such as folders; 0 if
+/// `settings` is null, the key is not a setting or the setting is not a list.
+///
+/// # Safety
+///
+/// `settings` is null or live. `key` is null or valid for reads of `key_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_list_count(
+    settings: *const FerrolightSettings,
+    key: *const u8,
+    key_len: usize,
+) -> usize {
+    guard(0, || {
+        // SAFETY: by this function's contract, as `setting` requires.
+        match unsafe { setting(settings, key, key_len) } {
+            Some(Value::List(items)) => items.len(),
+            _ => 0,
+        }
+    })
+}
+
+/// Item `index` of the list setting `key`, valid until `settings` is freed,
+/// with its length written to `len`. Null, with 0 written to `len`, if there
+/// is no such item.
+///
+/// # Safety
+///
+/// As for [`ferrolight_settings_text`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_list_item(
+    settings: *const FerrolightSettings,
+    key: *const u8,
+    key_len: usize,
+    index: usize,
+    len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, as `setting` requires.
+        let item = match unsafe { setting(settings, key, key_len) } {
+            Some(Value::List(items)) => items.get(index).map_or(&[][..], |item| item.as_bytes()),
+            _ => &[],
+        };
+        // SAFETY: by this function's contract, `len` is null or valid for writing.
+        unsafe { give(item, len) }
+    })
+}
+
+/// How many problems the settings file had when it was last read; 0 if
+/// `settings` is null.
+///
+/// # Safety
+///
+/// `settings` is null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_problem_count(
+    settings: *const FerrolightSettings,
+) -> usize {
+    guard(0, || {
+        if settings.is_null() {
+            return 0;
+        }
+        // SAFETY: `settings` is not null and, by this function's contract, live.
+        unsafe { &*settings }.snapshot.problems.len()
+    })
+}
+
+/// Writes problem `index` to `out` and returns true, its text valid until
+/// `settings` is freed; returns false, writing nothing, if `settings` or `out`
+/// is null or there is no such problem.
+///
+/// # Safety
+///
+/// `settings` is null or live. `out` is null or valid for writing one problem.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_problem(
+    settings: *const FerrolightSettings,
+    index: usize,
+    out: *mut FerrolightSettingsProblem,
+) -> bool {
+    guard(false, || {
+        if settings.is_null() || out.is_null() {
+            return false;
+        }
+        // SAFETY: `settings` is not null and, by this function's contract, live.
+        let Some(problem) = unsafe { &*settings }.snapshot.problems.get(index) else {
+            return false;
+        };
+        let problem = FerrolightSettingsProblem {
+            key: start_or_null(problem.key.as_bytes()),
+            key_len: problem.key.len(),
+            message: start_or_null(problem.message.as_bytes()),
+            message_len: problem.message.len(),
+            line: problem
+                .line
+                .map_or(0, |line| u32::try_from(line).unwrap_or(u32::MAX)),
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one problem.
+        unsafe { out.write(problem) };
+        true
+    })
+}
+
+/// Whether the settings file could not be read as TOML, in which case every
+/// setting has its default and no setting can be changed until the file is
+/// fixed or reset; false if `settings` is null.
+///
+/// # Safety
+///
+/// `settings` is null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_damaged(settings: *const FerrolightSettings) -> bool {
+    guard(false, || {
+        if settings.is_null() {
+            return false;
+        }
+        // SAFETY: `settings` is not null and, by this function's contract, live.
+        unsafe { &*settings }.snapshot.damaged
+    })
+}
+
+/// Where the settings file is, for opening it in a text editor, valid until
+/// `settings` is freed, with its length written to `len`. Null, with 0
+/// written to `len`, if `settings` is null.
+///
+/// # Safety
+///
+/// `settings` is null or live. `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_path(
+    settings: *const FerrolightSettings,
+    len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        let path = if settings.is_null() {
+            &[][..]
+        } else {
+            // SAFETY: `settings` is not null and, by this function's contract, live.
+            unsafe { &*settings }.snapshot.path.as_bytes()
+        };
+        // SAFETY: by this function's contract, `len` is null or valid for writing.
+        unsafe { give(path, len) }
+    })
+}
+
+/// Changes the setting with the dotted key of `key_len` bytes at `key` to
+/// `value`, saving it, and returns a `FERROLIGHT_SET_SETTING_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `key` is null or
+/// valid for reads of `key_len` bytes.
+unsafe fn set_setting(
+    core: *const FerrolightCore,
+    key: *const u8,
+    key_len: usize,
+    value: Option<Value>,
+) -> u32 {
+    if core.is_null() {
+        return SET_SETTING_FAILED;
+    }
+    let Some(value) = value else {
+        return SET_SETTING_INVALID;
+    };
+    // SAFETY: by this function's contract, `key` is null or valid for reads of
+    // `key_len` bytes.
+    let key = unsafe { text(key, key_len) };
+    // SAFETY: `core` is not null and, by this function's contract, a live Core
+    // that is not being freed; its settings synchronise every other call.
+    let core = unsafe { &*core };
+    let code = core.settings.set(&key, value);
+    apply_settings(core);
+    code
+}
+
+/// Changes the true-or-false setting `key` to `value`, and returns a
+/// `FERROLIGHT_SET_SETTING_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `key` is null or
+/// valid for reads of `key_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_setting_bool(
+    core: *mut FerrolightCore,
+    key: *const u8,
+    key_len: usize,
+    value: bool,
+) -> u32 {
+    guard(SET_SETTING_FAILED, || {
+        // SAFETY: by this function's contract, as `set_setting` requires.
+        unsafe { set_setting(core, key, key_len, Some(Value::Bool(value))) }
+    })
+}
+
+/// Changes the number setting `key` to `value`, and returns a
+/// `FERROLIGHT_SET_SETTING_` code.
+///
+/// # Safety
+///
+/// As for [`ferrolight_core_set_setting_bool`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_setting_number(
+    core: *mut FerrolightCore,
+    key: *const u8,
+    key_len: usize,
+    value: u32,
+) -> u32 {
+    guard(SET_SETTING_FAILED, || {
+        // SAFETY: by this function's contract, as `set_setting` requires.
+        unsafe { set_setting(core, key, key_len, Some(Value::Number(value))) }
+    })
+}
+
+/// Changes the text setting `key` to the `value_len` bytes at `value`, and
+/// returns a `FERROLIGHT_SET_SETTING_` code; `FERROLIGHT_SET_SETTING_INVALID`
+/// if they are not UTF-8.
+///
+/// # Safety
+///
+/// As for [`ferrolight_core_set_setting_bool`], and `value` is null or valid
+/// for reads of `value_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_setting_text(
+    core: *mut FerrolightCore,
+    key: *const u8,
+    key_len: usize,
+    value: *const u8,
+    value_len: usize,
+) -> u32 {
+    guard(SET_SETTING_FAILED, || {
+        // SAFETY: by this function's contract, `value` is null or valid for reads
+        // of `value_len` bytes.
+        let value = unsafe { path_text(value, value_len) }.map(Value::Text);
+        // SAFETY: by this function's contract, as `set_setting` requires.
+        unsafe { set_setting(core, key, key_len, value) }
+    })
+}
+
+/// Changes the list setting `key`, such as a list of folders, to the `count`
+/// texts at `items`, and returns a `FERROLIGHT_SET_SETTING_` code;
+/// `FERROLIGHT_SET_SETTING_INVALID` if any is not UTF-8, and
+/// `FERROLIGHT_SET_SETTING_FAILED` if `items` is null while `count` is not 0.
+///
+/// # Safety
+///
+/// As for [`ferrolight_core_set_setting_bool`], and `items` is null or valid
+/// for reads of `count` texts, each of whose non-null pointers is valid for
+/// reads of its length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_setting_list(
+    core: *mut FerrolightCore,
+    key: *const u8,
+    key_len: usize,
+    items: *const FerrolightText,
+    count: usize,
+) -> u32 {
+    guard(SET_SETTING_FAILED, || {
+        // SAFETY: by this function's contract, `items` is null or valid for reads
+        // of `count` texts.
+        let Some(items) = (unsafe { list(items, count) }) else {
+            return SET_SETTING_FAILED;
+        };
+        let value = items
+            .iter()
+            // SAFETY: by this function's contract, each non-null pointer is valid
+            // for reads of its length.
+            .map(|item| unsafe { path_text(item.text, item.len) })
+            .collect::<Option<Vec<String>>>()
+            .map(Value::List);
+        // SAFETY: by this function's contract, as `set_setting` requires.
+        unsafe { set_setting(core, key, key_len, value) }
+    })
+}
+
+/// Reads the settings file again, such as after it was edited in a text
+/// editor, and applies it. False if `core` is null or has no data directory.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_reload_settings(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its settings synchronise every other call.
+        let core = unsafe { &*core };
+        let reloaded = core.settings.reload();
+        apply_settings(core);
+        reloaded
+    })
+}
+
+/// Replaces the settings file with one giving every setting its default,
+/// keeping the old file beside it as `settings.toml.old`, and applies it.
+/// False if `core` is null, has no data directory, or the file could not be
+/// written.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_reset_settings(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its settings synchronise every other call.
+        let core = unsafe { &*core };
+        let reset = core.settings.reset();
+        apply_settings(core);
+        reset
     })
 }
 
@@ -1220,7 +1744,7 @@ pub unsafe extern "C" fn ferrolight_exchange_rates_url(len: *mut usize) -> *cons
 }
 
 /// Whether the app should download the exchange rates now; false if `core` is
-/// null or has no data directory.
+/// null, has no data directory, or the settings turn the download off.
 ///
 /// # Safety
 ///
@@ -1234,7 +1758,7 @@ pub unsafe extern "C" fn ferrolight_core_exchange_rates_due(core: *const Ferroli
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; its answers synchronise every other call.
         let core = unsafe { &*core };
-        core.answers.exchange_rates_due()
+        core.settings.values().download_exchange_rates && core.answers.exchange_rates_due()
     })
 }
 
@@ -1857,4 +2381,45 @@ pub unsafe extern "C" fn ferrolight_core_record_clipboard(
         }
         code
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn the_clipboard_keeps_entries_for_as_long_as_the_settings_say() {
+        let folder =
+            std::env::temp_dir().join(format!("ferrolight-ffi-retention-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("settings.toml"), "[clipboard]\nkeep_days = 7\n").unwrap();
+        let data_dir = folder.to_str().unwrap();
+        let core = ferrolight_core_new();
+
+        // SAFETY: `core` is live and `data_dir` outlives the call.
+        assert!(unsafe {
+            ferrolight_core_set_data_directory(core, data_dir.as_ptr(), data_dir.len())
+        });
+        // SAFETY: `core` is live and not being freed.
+        assert_eq!(unsafe { &*core }.clipboard.retention_days(), 7);
+
+        let key = "clipboard.keep_days";
+        // SAFETY: `core` is live and `key` outlives the call.
+        let saved =
+            unsafe { ferrolight_core_set_setting_number(core, key.as_ptr(), key.len(), 90) };
+        assert_eq!(saved, settings::SET_SETTING_SAVED);
+        // SAFETY: as above.
+        assert_eq!(unsafe { &*core }.clipboard.retention_days(), 90);
+
+        // SAFETY: `core` is live.
+        assert!(unsafe { ferrolight_core_reset_settings(core) });
+        // SAFETY: as above.
+        assert_eq!(unsafe { &*core }.clipboard.retention_days(), 30);
+
+        // SAFETY: freed once, and not used again.
+        unsafe { ferrolight_core_free(core) };
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

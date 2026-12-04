@@ -1,0 +1,12 @@
+[package]
+name = "ferrolight-settings"
+description = "Ferrolight's settings: one plain-text TOML file that can be read, edited and copied to another machine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+toml_edit = { version = "0.25.21", default-features = false, features = ["parse", "display"] }

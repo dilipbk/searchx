@@ -1,0 +1,130 @@
+//! The settings file as the boundary holds it: loaded once the data directory
+//! is known, changed one setting at a time, and read by the interface as a
+//! snapshot that stays the same while it is held.
+
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+use ferrolight_settings::{
+    Problem, SearchEngine, SetError, Settings as Values, SettingsFile, Value, KEYS,
+};
+
+/// What `ferrolight_core_set_setting_*` returns: the setting is changed and saved.
+pub(crate) const SET_SETTING_SAVED: u32 = 0;
+/// The key is not a setting.
+pub(crate) const SET_SETTING_UNKNOWN_KEY: u32 = 1;
+/// The setting takes another kind of value.
+pub(crate) const SET_SETTING_WRONG_TYPE: u32 = 2;
+/// The value is of the right kind but not one the setting can take.
+pub(crate) const SET_SETTING_INVALID: u32 = 3;
+/// The file is not TOML, so it was not changed.
+pub(crate) const SET_SETTING_DAMAGED: u32 = 4;
+/// No data directory is set, or the file could not be written.
+pub(crate) const SET_SETTING_FAILED: u32 = 5;
+
+/// Locks `mutex`. A panic while it was held leaves its value whole, since every
+/// change to it is made by the settings file, which reads the file again.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The settings file in the data directory; none until the directory is set.
+#[derive(Debug, Default)]
+pub(crate) struct Settings {
+    file: Mutex<Option<SettingsFile>>,
+}
+
+impl Settings {
+    /// Reads the settings file in `data_dir`, writing one with every default
+    /// if there is none.
+    pub(crate) fn load(&self, data_dir: &Path) {
+        *lock(&self.file) = Some(SettingsFile::load(data_dir));
+    }
+
+    /// The settings now; every default with no data directory set.
+    pub(crate) fn values(&self) -> Values {
+        lock(&self.file)
+            .as_ref()
+            .map(|file| file.settings().clone())
+            .unwrap_or_default()
+    }
+
+    /// The search engine the web search row uses.
+    pub(crate) fn search_engine(&self) -> SearchEngine {
+        lock(&self.file)
+            .as_ref()
+            .map_or_else(SearchEngine::default, |file| file.settings().search_engine)
+    }
+
+    /// A copy of everything the interface reads; none with no data directory set.
+    pub(crate) fn snapshot(&self) -> Option<Snapshot> {
+        lock(&self.file).as_ref().map(Snapshot::of)
+    }
+
+    /// Changes the setting `key` to `value`, returning a `SET_SETTING_` code.
+    pub(crate) fn set(&self, key: &str, value: Value) -> u32 {
+        let mut file = lock(&self.file);
+        let Some(file) = file.as_mut() else {
+            return SET_SETTING_FAILED;
+        };
+        match file.set(key, value) {
+            Ok(()) => SET_SETTING_SAVED,
+            Err(SetError::UnknownKey) => SET_SETTING_UNKNOWN_KEY,
+            Err(SetError::WrongType) => SET_SETTING_WRONG_TYPE,
+            Err(SetError::Invalid(_)) => SET_SETTING_INVALID,
+            Err(SetError::Damaged) => SET_SETTING_DAMAGED,
+            Err(SetError::Io(_)) => SET_SETTING_FAILED,
+        }
+    }
+
+    /// Reads the file again; false with no data directory set.
+    pub(crate) fn reload(&self) -> bool {
+        lock(&self.file)
+            .as_mut()
+            .map(SettingsFile::reload)
+            .is_some()
+    }
+
+    /// Replaces the file with the defaults, keeping the old one beside it;
+    /// false with no data directory set or if it could not be written.
+    pub(crate) fn reset(&self) -> bool {
+        lock(&self.file)
+            .as_mut()
+            .is_some_and(|file| file.reset().is_ok())
+    }
+}
+
+/// Everything the interface reads about the settings at one moment, owning
+/// its text so that pointers into it stay valid until it is freed.
+#[derive(Debug)]
+pub(crate) struct Snapshot {
+    values: Vec<(&'static str, Value)>,
+    pub problems: Vec<Problem>,
+    pub damaged: bool,
+    pub path: String,
+}
+
+impl Snapshot {
+    fn of(file: &SettingsFile) -> Snapshot {
+        let settings = file.settings();
+        Snapshot {
+            values: KEYS
+                .iter()
+                .filter_map(|key| Some((*key, settings.get(key)?)))
+                .collect(),
+            problems: file.problems().to_vec(),
+            damaged: file.is_damaged(),
+            path: file.path().to_string_lossy().into_owned(),
+        }
+    }
+
+    /// The value of the setting `key`; none if it is not a setting or not set.
+    pub(crate) fn get(&self, key: &str) -> Option<&Value> {
+        self.values
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| value)
+    }
+}

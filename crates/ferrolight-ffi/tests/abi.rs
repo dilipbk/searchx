@@ -160,8 +160,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_eleven() {
-    assert_eq!(ferrolight_abi_version(), 11);
+fn reports_abi_version_twelve() {
+    assert_eq!(ferrolight_abi_version(), 12);
 }
 
 #[test]
@@ -876,6 +876,29 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_INDEX_FOLDER_STARTED 0u",
         "#define FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER 1u",
         "#define FERROLIGHT_INDEX_FOLDER_COULD_NOT_START 2u",
+        "FerrolightSettings *ferrolight_core_settings(const FerrolightCore *core);",
+        "void ferrolight_settings_free(FerrolightSettings *settings);",
+        "bool ferrolight_settings_bool(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, bool *out);",
+        "bool ferrolight_settings_number(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, uint32_t *out);",
+        "const uint8_t *ferrolight_settings_text(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, size_t *len);",
+        "size_t ferrolight_settings_list_count(const FerrolightSettings *settings, const uint8_t *key, size_t key_len);",
+        "const uint8_t *ferrolight_settings_list_item(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, size_t index, size_t *len);",
+        "size_t ferrolight_settings_problem_count(const FerrolightSettings *settings);",
+        "bool ferrolight_settings_problem(const FerrolightSettings *settings, size_t index, FerrolightSettingsProblem *out);",
+        "bool ferrolight_settings_damaged(const FerrolightSettings *settings);",
+        "const uint8_t *ferrolight_settings_path(const FerrolightSettings *settings, size_t *len);",
+        "uint32_t ferrolight_core_set_setting_bool(FerrolightCore *core, const uint8_t *key, size_t key_len, bool value);",
+        "uint32_t ferrolight_core_set_setting_number(FerrolightCore *core, const uint8_t *key, size_t key_len, uint32_t value);",
+        "uint32_t ferrolight_core_set_setting_text(FerrolightCore *core, const uint8_t *key, size_t key_len, const uint8_t *value, size_t value_len);",
+        "uint32_t ferrolight_core_set_setting_list(FerrolightCore *core, const uint8_t *key, size_t key_len, const FerrolightText *items, size_t count);",
+        "bool ferrolight_core_reload_settings(FerrolightCore *core);",
+        "bool ferrolight_core_reset_settings(FerrolightCore *core);",
+        "#define FERROLIGHT_SET_SETTING_SAVED 0u",
+        "#define FERROLIGHT_SET_SETTING_UNKNOWN_KEY 1u",
+        "#define FERROLIGHT_SET_SETTING_WRONG_TYPE 2u",
+        "#define FERROLIGHT_SET_SETTING_INVALID 3u",
+        "#define FERROLIGHT_SET_SETTING_DAMAGED 4u",
+        "#define FERROLIGHT_SET_SETTING_FAILED 5u",
         "#define FERROLIGHT_KIND_APP 0u",
         "#define FERROLIGHT_KIND_FILE 1u",
         "#define FERROLIGHT_KIND_FOLDER 2u",
@@ -913,7 +936,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 40, "every exported function was checked");
+    assert_eq!(exported, 57, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -929,6 +952,22 @@ fn header_fields(header: &str, name: &str) -> Vec<String> {
         .filter(|line| !line.is_empty() && !line.starts_with("/*") && !line.starts_with('*'))
         .map(str::to_string)
         .collect()
+}
+
+#[test]
+fn header_declares_the_settings_problem_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightSettingsProblem"),
+        [
+            "const uint8_t *key;",
+            "size_t key_len;",
+            "const uint8_t *message;",
+            "size_t message_len;",
+            "uint32_t line;",
+        ]
+    );
 }
 
 #[test]

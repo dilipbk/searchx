@@ -1,0 +1,53 @@
+//! The settings file written when there is none: every setting at its
+//! default, with a comment saying what it does and what it can be.
+
+use crate::hotkey::{default_hotkey, MODIFIERS};
+
+/// The text of a settings file listing every setting at its default.
+pub(crate) fn template() -> String {
+    let modifiers = MODIFIERS.join(", ");
+    let hotkey = default_hotkey();
+    format!(
+        r#"# Ferrolight settings
+#
+# Edit this file in any text editor, or use Ferrolight's settings window, which
+# changes only the line of the setting you change. A setting that is missing,
+# or set to something Ferrolight cannot use, has its default, as shown here.
+# Lines starting with # are comments.
+
+[general]
+# The keys that show and hide Ferrolight: modifier keys ({modifiers})
+# and one key (Space, A to Z, 0 to 9, or F1 to F20), joined with +.
+hotkey = "{hotkey}"
+# system, light or dark. system follows the computer's setting.
+theme = "system"
+# Start Ferrolight when you log in.
+start_at_login = false
+
+[files]
+# The folders whose files and folders Ferrolight finds by name. ~ is your
+# home folder; any other folder is ~/ followed by its path, or its full path.
+indexed_folders = ["~"]
+# Folders inside those to leave out, with everything in them.
+excluded_folders = []
+
+[clipboard]
+# Keep a history of what you copy, encrypted, on this computer only.
+# Ferrolight asks the first time it starts; until then this stays unset.
+# keep_history = true
+# How many days an entry is kept after it was last copied, from 1 to 365.
+# Pinned entries are kept until you unpin them.
+keep_days = 30
+
+[web]
+# The search engine for the "Search the web for" row: google, duckduckgo,
+# bing, brave, ecosia or kagi. Nothing is sent until you choose that row.
+search_engine = "google"
+
+[privacy]
+# Download public exchange rates once a day, for converting currencies. This
+# is the only time Ferrolight connects to the internet.
+download_exchange_rates = true
+"#
+    )
+}
