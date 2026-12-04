@@ -4,7 +4,8 @@ import FerrolightKit
 /// Builds the objects the app runs with, lists this Mac's real apps and
 /// settings pages, indexes a small folder tree made for the check (never the
 /// home folder), checks a few Queries, the Commands, the Instant Answers, the
-/// clipboard history, Scopes, Completion and Query History, without entering
+/// clipboard history, Scopes, Completion, Query History and the settings file,
+/// without entering
 /// the run loop, using the network, running a Command, or touching this Mac's
 /// pasteboard, keychain or data directory. Returns the exit status.
 @MainActor
@@ -87,12 +88,52 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkSettings(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
     // A runner may refuse a global hotkey, so this is reported, not checked.
     let status = controller.registerHotKey()
-    print("hotkey \(HotKey.optionSpace): \(status)")
+    print("hotkey \(controller.hotKeyCombination.symbols): \(status)")
 
     print("self-check ok")
     return 0
+}
+
+/// Reads a settings file written as a person would in a text editor, in a
+/// folder made for the check, and changes a setting through the core. Returns
+/// what went wrong, or nil.
+@MainActor
+func checkSettings(_ controller: AppController) -> String? {
+    let core = controller.core
+    let files = FileManager.default
+    let data = files.temporaryDirectory.appendingPathComponent(
+        "ferrolight-self-check-settings-\(UUID().uuidString)", isDirectory: true)
+    defer { try? files.removeItem(at: data) }
+    guard core.setDataDirectory(data.path), let defaults = core.settings() else {
+        return "the core refused \(data.path)"
+    }
+    guard defaults.hotkey == "Option+Space", defaults.theme == .system,
+        files.fileExists(atPath: defaults.path)
+    else { return "a new settings file should hold the defaults: \(defaults)" }
+
+    let edited = "[general]\nhotkey = \"cmd+shift+k\"\ntheme = \"dark\"\n\n[web]\nsearch_engine = \"kagi\"\n"
+    guard (try? edited.write(toFile: defaults.path, atomically: true, encoding: .utf8)) != nil,
+        core.reloadSettings(), let settings = core.settings()
+    else { return "could not edit \(defaults.path)" }
+    guard let combination = HotKeyCombination(settings.hotkey), combination.symbols == "⇧⌘K",
+        settings.theme == .dark, settings.searchEngine == "kagi", settings.problems.isEmpty
+    else { return "the edited settings should be read: \(settings)" }
+    print("settings.toml edited: hotkey \(settings.hotkey) (\(combination.symbols)), theme dark")
+
+    guard core.setSetting(SettingKey.theme, to: "purple") == .invalid,
+        core.setSetting(SettingKey.theme, to: "light") == .saved,
+        let saved = try? String(contentsOfFile: defaults.path, encoding: .utf8),
+        saved.contains("theme = \"light\""), saved.contains("search_engine = \"kagi\"")
+    else { return "changing the theme should keep the rest of the file" }
+    print("theme changed through the core to light; the rest of the file kept")
+    return nil
 }
 
 /// Lists this Mac's settings pages as the app does, and finds one through the

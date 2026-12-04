@@ -1,5 +1,86 @@
 import Carbon.HIToolbox
 
+/// The hotkey as the settings file writes it, such as "Option+Space": the key
+/// code and modifier flags Carbon registers, and the symbols menus show.
+public struct HotKeyCombination: Equatable, Sendable {
+    /// Carbon's virtual key code of the key.
+    public let keyCode: UInt32
+    /// Carbon's modifier flags, such as `optionKey`.
+    public let modifiers: UInt32
+    /// How menus write it, such as "⌥Space".
+    public let symbols: String
+
+    /// Option+Space, the hotkey before one is chosen.
+    public static let optionSpace = HotKeyCombination(
+        keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey), symbols: "⌥Space")
+
+    private init(keyCode: UInt32, modifiers: UInt32, symbols: String) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.symbols = symbols
+    }
+
+    /// The modifier keys in the order macOS shows them: name, Carbon flag, symbol.
+    private static let modifierKeys: [(name: String, flag: Int, symbol: String)] = [
+        ("control", controlKey, "⌃"), ("option", optionKey, "⌥"), ("shift", shiftKey, "⇧"),
+        ("command", cmdKey, "⌘"),
+    ]
+
+    /// The keys a hotkey can use, by the name the settings file writes.
+    private static let keyCodes: [String: Int] = {
+        var codes: [String: Int] = ["SPACE": kVK_Space]
+        let letters = [
+            kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G,
+            kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N,
+            kVK_ANSI_O, kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U,
+            kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X, kVK_ANSI_Y, kVK_ANSI_Z,
+        ]
+        for (letter, code) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letters) {
+            codes[String(letter)] = code
+        }
+        let digits = [
+            kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6,
+            kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
+        ]
+        for (digit, code) in zip("0123456789", digits) {
+            codes[String(digit)] = code
+        }
+        let functionKeys = [
+            kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+            kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19,
+            kVK_F20,
+        ]
+        for (index, code) in functionKeys.enumerated() {
+            codes["F\(index + 1)"] = code
+        }
+        return codes
+    }()
+
+    /// The combination `text` names, as the core writes the hotkey setting:
+    /// modifier keys and one key joined with +. Nil for text that names no key
+    /// a hotkey can use, or a key other than a function key with no modifier;
+    /// the core never gives such text, as it checks the setting first.
+    public init?(_ text: String) {
+        var parts = text.split(separator: "+", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        guard let key = parts.popLast()?.uppercased(), let code = Self.keyCodes[key] else {
+            return nil
+        }
+        var held = Set<String>()
+        for part in parts {
+            let name = part.lowercased()
+            guard Self.modifierKeys.contains(where: { $0.name == name }) else { return nil }
+            held.insert(name)
+        }
+        guard !held.isEmpty || key.hasPrefix("F") && key.count > 1 else { return nil }
+        let used = Self.modifierKeys.filter { held.contains($0.name) }
+        keyCode = UInt32(code)
+        modifiers = UInt32(used.reduce(0) { $0 | $1.flag })
+        symbols = used.map(\.symbol).joined() + (key == "SPACE" ? "Space" : key)
+    }
+}
+
 /// What happened when the hotkey was registered.
 public enum HotKeyStatus: Equatable, Sendable {
     case registered
@@ -8,15 +89,15 @@ public enum HotKeyStatus: Equatable, Sendable {
     /// Registration failed for another reason, with the system's error code.
     case failed(OSStatus)
 
-    /// One line for the menu-bar menu.
-    public var menuTitle: String {
+    /// One line for the menu-bar menu about `combination`.
+    public func menuTitle(for combination: HotKeyCombination) -> String {
         switch self {
         case .registered:
-            return "Hotkey: \(HotKey.optionSpace)"
+            return "Hotkey: \(combination.symbols)"
         case .takenByAnotherApp:
-            return "\(HotKey.optionSpace) is used by another app"
+            return "\(combination.symbols) is used by another app"
         case .failed(let code):
-            return "\(HotKey.optionSpace) could not be set up (error \(code))"
+            return "\(combination.symbols) could not be set up (error \(code))"
         }
     }
 }
@@ -24,23 +105,22 @@ public enum HotKeyStatus: Equatable, Sendable {
 /// A system-wide hotkey, registered with Carbon's RegisterEventHotKey, which
 /// works without the Accessibility permission.
 public final class HotKey {
-    /// How Option+Space is written in menus.
-    public static let optionSpace = "⌥Space"
-
     private let keyCode: UInt32
     private let modifiers: UInt32
     private let action: () -> Void
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
+    /// The keys that make up the hotkey.
+    public let combination: HotKeyCombination
+
     /// Option+Space by default; `action` runs on the main thread each time it is pressed.
     public init(
-        keyCode: UInt32 = UInt32(kVK_Space),
-        modifiers: UInt32 = UInt32(optionKey),
-        action: @escaping () -> Void
+        _ combination: HotKeyCombination = .optionSpace, action: @escaping () -> Void
     ) {
-        self.keyCode = keyCode
-        self.modifiers = modifiers
+        self.combination = combination
+        self.keyCode = combination.keyCode
+        self.modifiers = combination.modifiers
         self.action = action
     }
 
