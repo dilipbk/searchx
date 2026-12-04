@@ -234,7 +234,7 @@ fn each_tier_crosses_the_boundary_as_its_documented_code() {
     // A Loose match is shown only when nothing better matched, so it needs a
     // Query of its own.
     assert_eq!(
-        ranked(core, b"nvrthng")
+        ranked(core, b"evrthng shwn")
             .into_iter()
             .map(|(name, _, _, tier)| (name, tier))
             .collect::<Vec<_>>(),
