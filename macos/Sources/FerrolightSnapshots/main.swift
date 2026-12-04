@@ -102,10 +102,17 @@ let states: [SnapshotState] = [
     ("learned-picked", "notes", 0, .learned),
     ("learned-unpicked-selected", "notes", 1, .learned),
     // Suggestions: the Scopes "/f" could mean; a past Query ("saf") right
-    // after the first Result; and the settings pages a Scope lists.
+    // after the first Result; and the settings pages a Scope lists while it is
+    // still being typed.
     ("suggestions-scopes", "/f", 0, .learned),
     ("suggestions-past-query", "sa", 0, .learned),
     ("settings-pages", "/settings", 0, .learned),
+    // A Scope ended by a space is a chip before the field: with words after
+    // it, and with nothing after it, the field saying what it searches.
+    ("scope-chip", "/file notes", 0, .learned),
+    ("scope-chip-nothing-after", "/settings ", 0, .learned),
+    // Terminal was chosen for "term", so "ter" is completed in grey.
+    ("completion", "ter", 0, .learned),
 ]
 
 /// The settings pages the learned sample is given, as System Settings lists them.

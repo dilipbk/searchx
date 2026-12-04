@@ -4,7 +4,9 @@ import SwiftUI
 /// The contents of the search window: the Query field and the ranked Results
 /// under it. It shows the model's Results in the order the core gave them and
 /// decides nothing about them (ADR 0004), only how to draw them: an Instant
-/// Answer that fits is drawn in the field after the Query, the rest as rows.
+/// Answer that fits is drawn in the field after the Query, the rest as rows; a
+/// Scope the core chose is drawn as a chip before the field, which then holds
+/// only the words after it; and the Completion is drawn in grey after the Query.
 public struct SearchView: View {
     public static let width: CGFloat = 680
     static let fieldHeight: CGFloat = 56
@@ -18,6 +20,8 @@ public struct SearchView: View {
     static let fieldPadding: CGFloat = 18
     static let glassWidth: CGFloat = 24
     static let glassSpacing: CGFloat = 12
+    /// The space between a Scope's chip and the field after it.
+    static let chipSpacing: CGFloat = 8
     /// The width of the Query field: the window less the space at both ends,
     /// the magnifying glass and the space after it.
     static let fieldWidth: CGFloat = width - 2 * fieldPadding - glassWidth - glassSpacing
@@ -126,6 +130,13 @@ public struct SearchView: View {
         CGFloat(min(resultCount, visibleRows)) * rowHeight + 2 * listPadding
     }
 
+    /// What the empty search field says: what can be searched, which a Scope's
+    /// chip narrows ("Search files").
+    static func placeholder(chip: ChosenScope?) -> String {
+        guard let chip else { return "Search apps and files" }
+        return "Search " + chip.label.lowercased()
+    }
+
     /// Whether the window says that a typed Query found nothing.
     static func showsNoMatches(_ model: SearchModel) -> Bool {
         model.results.isEmpty && !model.query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -199,7 +210,14 @@ public struct SearchView: View {
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: Self.glassWidth)
-                QueryField(model: model, inlineAnswer: fieldAnswer(answer))
+                HStack(spacing: Self.chipSpacing) {
+                    if let chip = model.chip {
+                        ScopeChip(label: chip.label)
+                    }
+                    QueryField(
+                        model: model, inlineAnswer: fieldAnswer(answer),
+                        completion: answer == nil ? model.completion : "")
+                }
             }
             .padding(.horizontal, Self.fieldPadding)
             .frame(height: Self.fieldHeight)
@@ -299,6 +317,24 @@ public struct SearchView: View {
         guard model.selectedIndex != index else { return }
         pointerSelection = index
         model.select(at: index)
+    }
+}
+
+/// A Scope the Query is narrowed to, drawn before the search field: what it
+/// lists, in the accent colour on a tinted capsule. Backspace at the start of
+/// the field removes it.
+private struct ScopeChip: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(Color.accentColor)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color.accentColor.opacity(0.16)))
     }
 }
 
@@ -434,12 +470,27 @@ extension ResultRowView {
 }
 
 /// The editable Query field: an AppKit text field, so it takes the keyboard the
-/// way every Mac text field does, with the arrow keys, Return and Esc passed to
-/// the model.
+/// way every Mac text field does, with the arrow keys, Return, Esc, Tab and a
+/// Backspace at its start passed to the model. It holds the model's field text:
+/// the Query, or the words after a Scope shown as a chip.
 struct QueryField: NSViewRepresentable {
     @ObservedObject var model: SearchModel
     /// The Instant Answer drawn after the Query, if any.
     let inlineAnswer: QueryTextField.InlineAnswer?
+    /// The Completion drawn in grey after the Query; empty draws none.
+    let completion: String
+
+    /// The placeholder drawn while the field is empty, saying what is searched.
+    static func placeholder(_ text: String) -> NSAttributedString {
+        // A plain placeholderString draws almost as dark as typed text offscreen and
+        // on some systems; a fainter colour keeps it from reading as a Query.
+        NSAttributedString(
+            string: text,
+            attributes: [
+                .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: SearchView.fieldFont,
+            ])
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(model: model)
@@ -453,14 +504,8 @@ struct QueryField: NSViewRepresentable {
         field.focusRingType = .none
         field.font = SearchView.fieldFont
         field.textColor = .labelColor
-        // A plain placeholderString draws almost as dark as typed text offscreen and
-        // on some systems; a fainter colour keeps it from reading as a Query.
-        field.placeholderAttributedString = NSAttributedString(
-            string: "Search apps and files",
-            attributes: [
-                .foregroundColor: NSColor.tertiaryLabelColor,
-                .font: SearchView.fieldFont,
-            ])
+        field.placeholderAttributedString = Self.placeholder(
+            SearchView.placeholder(chip: model.chip))
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.cell?.wraps = false
@@ -470,18 +515,25 @@ struct QueryField: NSViewRepresentable {
         field.cell?.allowsUndo = true
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.stringValue = model.query
+        field.stringValue = model.fieldText
         field.delegate = context.coordinator
         field.inlineAnswer = inlineAnswer
+        field.completion = completion
         return field
     }
 
     func updateNSView(_ field: QueryTextField, context: Context) {
         context.coordinator.model = model
-        if field.stringValue != model.query {
-            field.stringValue = model.query
+        let placeholder = SearchView.placeholder(chip: model.chip)
+        if field.placeholderAttributedString?.string != placeholder {
+            field.placeholderAttributedString = Self.placeholder(placeholder)
+        }
+        let text = model.fieldText
+        if field.stringValue != text {
+            field.replaceText(with: text)
         }
         field.inlineAnswer = inlineAnswer
+        field.completion = completion
     }
 
     @MainActor
@@ -494,13 +546,23 @@ struct QueryField: NSViewRepresentable {
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
-            model.query = field.stringValue
+            model.edit(fieldText: field.stringValue)
         }
 
         func control(
             _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector
         ) -> Bool {
             switch selector {
+            // Backspace with the caret at the start removes a Scope's chip;
+            // anywhere else it deletes as usual.
+            case #selector(NSResponder.deleteBackward(_:)):
+                let atStart = textView.selectedRange() == NSRange(location: 0, length: 0)
+                return atStart && model.removeScope()
+            // Tab types the Completion; with none, it does nothing, so the
+            // field keeps the keyboard.
+            case #selector(NSResponder.insertTab(_:)),
+                #selector(NSResponder.insertBacktab(_:)):
+                model.acceptCompletion()
             case #selector(NSResponder.moveUp(_:)):
                 model.selectPrevious()
             case #selector(NSResponder.moveDown(_:)):
@@ -523,7 +585,8 @@ struct QueryField: NSViewRepresentable {
 /// The text field the Query is typed into; the panel finds it by its class to
 /// focus it. It draws an Instant Answer that fits after the Query, in grey and
 /// outside the Query's text ("120 + 15%  = 138"), with the answer's note small
-/// at its right when there is room.
+/// at its right when there is room; or else the Completion, in grey right
+/// after the Query ("ter" then "minal").
 public final class QueryTextField: NSTextField {
     /// An Instant Answer drawn after the Query, instead of as a row.
     struct InlineAnswer: Equatable {
@@ -545,9 +608,35 @@ public final class QueryTextField: NSTextField {
         }
     }
 
+    /// The Completion drawn after the Query when no answer is; empty draws none.
+    var completion: String = "" {
+        didSet {
+            if completion != oldValue || !completion.isEmpty { needsDisplay = true }
+        }
+    }
+
+    /// Puts `text` in the field in place of what it holds, with the caret after
+    /// it, as when a Scope becomes a chip or a Completion is typed. What the
+    /// field held cannot be brought back with Undo: it is no longer the Query.
+    func replaceText(with text: String) {
+        stringValue = text
+        guard let editor = currentEditor() else { return }
+        editor.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        editor.undoManager?.removeAllActions()
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard let answer = inlineAnswer, let font, let end = queryEnd(font: font) else { return }
+        guard let font, let end = queryEnd(font: font) else { return }
+        guard let answer = inlineAnswer else {
+            if !completion.isEmpty {
+                let shown = NSAttributedString(
+                    string: completion,
+                    attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+                drawLine(shown, from: end.x, baseline: end.baseline, font: font)
+            }
+            return
+        }
         let colour: NSColor = answer.isSelected ? .controlAccentColor : .secondaryLabelColor
         let shown = NSAttributedString(
             string: SearchView.answerSeparator + answer.text,

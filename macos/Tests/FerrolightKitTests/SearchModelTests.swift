@@ -859,4 +859,177 @@ extension SearchModelTests {
         XCTAssertEqual(opened.map(\.kind), [.settingsPage])
         XCTAssertEqual(model.results.map(\.name), ["Displays"])
     }
+
+    // Scopes shown as chips.
+
+    func testAScopeEndedByASpaceIsAChipAndTheFieldHoldsTheWordsAfterIt() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+
+        model.query = "/app saf"
+
+        XCTAssertEqual(model.chip, ChosenScope(label: "Apps", prefix: "/app "))
+        XCTAssertEqual(model.fieldText, "saf")
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+
+    func testAScopeStillBeingTypedOrAPathIsNoChip() throws {
+        let model = try makeModel(apps: ["Safari"])
+
+        for query in ["/ap", "/app", "/usr/local", "/Applications/Safari.app"] {
+            model.query = query
+            XCTAssertNil(model.chip, query)
+            XCTAssertEqual(model.fieldText, query)
+        }
+    }
+
+    func testTypingASpaceAfterAScopeMakesItAChipAndEmptiesTheField() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "/ap")
+
+        model.edit(fieldText: "/ap ")
+
+        XCTAssertEqual(model.chip?.label, "Apps")
+        XCTAssertEqual(model.fieldText, "")
+        XCTAssertEqual(model.query, "/ap ")
+    }
+
+    func testEditingTheFieldKeepsTheChip() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "/app "
+
+        model.edit(fieldText: "not")
+
+        XCTAssertEqual(model.query, "/app not")
+        XCTAssertEqual(model.chip?.label, "Apps")
+        XCTAssertEqual(model.results.map(\.name), ["Notes"])
+    }
+
+    func testBackspaceAtTheStartRemovesTheChipKeepingTheWords() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "/app saf"
+
+        XCTAssertTrue(model.removeScope())
+
+        XCTAssertEqual(model.query, "saf")
+        XCTAssertNil(model.chip)
+        XCTAssertEqual(model.fieldText, "saf")
+        XCTAssertFalse(model.removeScope())
+        XCTAssertEqual(model.query, "saf")
+    }
+
+    func testChoosingAScopeOfferedAsASuggestionMakesItAChip() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "/f"
+        XCTAssertEqual(model.selectedResult?.locator, "/file ")
+
+        model.openSelection()
+
+        XCTAssertEqual(model.chip?.label, "Files")
+        XCTAssertEqual(model.fieldText, "")
+        XCTAssertEqual(dismissals, 0)
+    }
+
+    // Completion.
+
+    func testTabTypesTheCompletionOfAQueryWhoseFirstResultWasChosenBefore() throws {
+        let model = try makeModel(apps: ["Terminal", "TextEdit"])
+        model.query = "ter"
+        XCTAssertEqual(model.completion, "")
+        XCTAssertFalse(model.acceptCompletion())
+        model.query = "term"
+        model.openSelection()
+
+        model.query = "ter"
+        XCTAssertEqual(model.completion, "minal")
+        XCTAssertTrue(model.acceptCompletion())
+
+        XCTAssertEqual(model.query, "terminal")
+        XCTAssertEqual(model.completion, "")
+        XCTAssertEqual(model.selectedResult?.name, "Terminal")
+    }
+
+    func testTheCompletionWithinAScopeFinishesTheWordsAfterTheChip() throws {
+        let model = try makeModel(apps: ["Terminal", "TextEdit"])
+        model.query = "/app term"
+        model.openSelection()
+
+        model.query = "/app ter"
+        XCTAssertEqual(model.completion, "minal")
+        model.acceptCompletion()
+
+        XCTAssertEqual(model.query, "/app terminal")
+        XCTAssertEqual(model.fieldText, "terminal")
+    }
+
+    // Reopening.
+
+    func testReopenedWithinAMinuteTheQueryIsKept() throws {
+        let model = try makeModel(apps: ["Safari"])
+        let hidden = Date()
+        model.query = "saf"
+        model.panelHidden(at: hidden)
+
+        model.panelShowing(at: hidden.addingTimeInterval(59))
+
+        XCTAssertEqual(model.query, "saf")
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+
+    func testReopenedAfterAMinuteThePanelStartsEmpty() throws {
+        let model = try makeModel(apps: ["Safari"])
+        let hidden = Date()
+        model.query = "saf"
+        model.panelHidden(at: hidden)
+
+        model.panelShowing(at: hidden.addingTimeInterval(61))
+
+        XCTAssertEqual(model.query, "")
+        XCTAssertEqual(model.results, [])
+    }
+
+    func testReopenedWithAScopeTheWholeQueryIsWrittenOutSoTypingReplacesIt() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        let hidden = Date()
+        model.query = "/app saf"
+        model.panelHidden(at: hidden)
+
+        model.panelShowing(at: hidden.addingTimeInterval(5))
+
+        XCTAssertNil(model.chip)
+        XCTAssertEqual(model.fieldText, "/app saf")
+        // Typing over the selected Query replaces all of it.
+        model.edit(fieldText: "n")
+        XCTAssertEqual(model.query, "n")
+        XCTAssertNil(model.chip)
+    }
+
+    func testReopenedWithAScopeAndEditedItBecomesAChipAgain() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        let hidden = Date()
+        model.query = "/app saf"
+        model.panelHidden(at: hidden)
+        model.panelShowing(at: hidden.addingTimeInterval(5))
+
+        model.edit(fieldText: "/app safa")
+
+        XCTAssertEqual(model.chip?.label, "Apps")
+        XCTAssertEqual(model.fieldText, "safa")
+    }
+
+    func testAHistoryShownFromTheMenuIsKeptHoweverLongThePanelWasHidden() throws {
+        let model = try makeModel(apps: ["Safari"])
+        let hidden = Date()
+        model.query = "saf"
+        model.panelHidden(at: hidden)
+
+        model.showClipboardHistory()
+        model.panelShowing(at: hidden.addingTimeInterval(3600))
+        XCTAssertEqual(model.query, "/clipboard ")
+        XCTAssertEqual(model.chip?.label, "Clipboard history")
+
+        model.panelHidden(at: hidden)
+        model.showCalculationHistory()
+        model.panelShowing(at: hidden.addingTimeInterval(3600))
+        XCTAssertEqual(model.query, "=")
+    }
 }
