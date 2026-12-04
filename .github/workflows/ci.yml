@@ -5,8 +5,12 @@ name: CI
 # (each job's `if` skips it); a pull request from a fork gets no push run here, so it still runs.
 # It can also be started by hand from the Actions tab, for any branch.
 # A change that touches only documentation runs nothing.
+# Pushing a version tag runs nothing here: the tagged commit already ran on `main`, and the
+# Release workflow builds and checks it again before publishing.
 on:
   push:
+    branches:
+      - "**"
     paths-ignore:
       - "docs/**"
       - "**/*.md"
