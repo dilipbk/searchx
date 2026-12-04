@@ -27,6 +27,11 @@ public enum Kind: Sendable, Hashable {
     /// A Command, such as Lock Screen, which the app performs when it is
     /// chosen. Its locator is the raw value of its `SystemCommand`.
     case command
+    /// The offer to search the web for a Query that finds nothing on this
+    /// device, last among the Results. Its name is the Query, its locator the
+    /// address that searches for it, its lead the words shown before the Query
+    /// and its note the search engine. Nothing is sent until it is chosen.
+    case webSearch
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -39,6 +44,7 @@ public enum Kind: Sendable, Hashable {
         case .settingsPage: return "Settings"
         case .suggestion: return "Suggestion"
         case .command: return "Command"
+        case .webSearch: return "Web"
         }
     }
 
@@ -52,6 +58,7 @@ public enum Kind: Sendable, Hashable {
         case .settingsPage: return UInt32(FERROLIGHT_KIND_SETTINGS)
         case .suggestion: return UInt32(FERROLIGHT_KIND_SUGGESTION)
         case .command: return UInt32(FERROLIGHT_KIND_COMMAND)
+        case .webSearch: return UInt32(FERROLIGHT_KIND_WEB_SEARCH)
         }
     }
 
@@ -65,6 +72,7 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_SETTINGS): self = .settingsPage
         case UInt32(FERROLIGHT_KIND_SUGGESTION): self = .suggestion
         case UInt32(FERROLIGHT_KIND_COMMAND): self = .command
+        case UInt32(FERROLIGHT_KIND_WEB_SEARCH): self = .webSearch
         default: return nil
         }
     }
@@ -74,7 +82,7 @@ public enum Kind: Sendable, Hashable {
     var isItem: Bool {
         switch self {
         case .app, .file, .folder, .settingsPage, .command: return true
-        case .answer, .clipboard, .suggestion: return false
+        case .answer, .clipboard, .suggestion, .webSearch: return false
         }
     }
 }
@@ -383,11 +391,13 @@ public struct SearchResult: Sendable, Hashable {
     /// An answer's text to copy when it is chosen; empty for an Item.
     public let copied: String
     /// A short note shown under an answer, such as the date of the exchange
-    /// rates or a time zone; nil for an Item and for an answer without one.
+    /// rates or a time zone, or under a web search, its search engine; nil for
+    /// an Item and for an answer without one.
     public let note: String?
     /// Text shown before the name in a quieter style: for a recalled calculation,
     /// its Query and an equals sign ("120 + 15% ="), the name being its answer;
-    /// nil for everything else.
+    /// for a web search, "Search the web for", the name being the Query; nil for
+    /// everything else.
     public let lead: String?
     /// A clipboard entry's id, time, source app, content and whether it is
     /// pinned; nil for every other Result, and for a clipboard notice.
@@ -406,7 +416,7 @@ public struct SearchResult: Sendable, Hashable {
         switch kind {
         case .answer: return !copied.isEmpty
         case .clipboard: return clipboard != nil
-        case .app, .file, .folder, .settingsPage, .suggestion, .command: return true
+        case .app, .file, .folder, .settingsPage, .suggestion, .command, .webSearch: return true
         }
     }
 
@@ -442,7 +452,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 9
+    public static let expectedABIVersion: UInt32 = 10
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {

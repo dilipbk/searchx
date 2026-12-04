@@ -62,12 +62,12 @@ public struct SearchView: View {
     /// with the home folder written as `~` (as in `~/Documents/Taxes`); for an
     /// answer, its note, such as the date of the exchange rates; for a clipboard
     /// entry, the app it was copied from and how long before `now` ("Mail · 5
-    /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; nil
-    /// for an app and a Command.
+    /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; for
+    /// the web search, its search engine; nil for an app and a Command.
     static func subtitle(for result: SearchResult, home: String, now: Date = Date()) -> String? {
         switch result.kind {
         case .app, .settingsPage, .command: return nil
-        case .answer, .suggestion: return result.note
+        case .answer, .suggestion, .webSearch: return result.note
         case .clipboard:
             guard let entry = result.clipboard else { return result.note }
             return clipboardSubtitle(entry, now: now)
@@ -192,6 +192,25 @@ public struct SearchView: View {
         return Array(results.enumerated().dropFirst(inField))
     }
 
+    /// The most rows that have a shortcut: Command-1 to Command-9.
+    static let rowsWithShortcuts = 9
+
+    /// The shortcut that opens the row at `position` among the rows listed,
+    /// counted from 0: "⌘1" to "⌘9" for the first nine, nil after them.
+    static func rowShortcut(position: Int) -> String? {
+        guard (0..<rowsWithShortcuts).contains(position) else { return nil }
+        return "⌘\(position + 1)"
+    }
+
+    /// The position in `results` of the Result on row `number`, counted from
+    /// 1 among the rows listed for `query` (an answer drawn in the field has
+    /// no row); nil when there is no such row or it has no shortcut.
+    static func resultIndex(ofRow number: Int, in results: [SearchResult], query: String) -> Int? {
+        let rows = listedRows(results, query: query)
+        guard (1...rowsWithShortcuts).contains(number), number <= rows.count else { return nil }
+        return rows[number - 1].offset
+    }
+
     /// The row, of `rowCount`, that a point `y` below the top of the first row
     /// is over; nil above the first row or below the last.
     static func row(atY y: CGFloat, rowCount: Int) -> Int? {
@@ -272,6 +291,10 @@ public struct SearchView: View {
                             result: result,
                             subtitle: question?.hint ?? Self.subtitle(for: result, home: home),
                             question: question?.question,
+                            // A notice that cannot be chosen has no shortcut either.
+                            shortcut: model.showsRowShortcuts && result.isChoosable
+                                ? Self.rowShortcut(position: index - (rows.first?.offset ?? 0))
+                                : nil,
                             icons: icons,
                             isSelected: index == model.selectedIndex && result.isChoosable
                         )
@@ -334,6 +357,8 @@ private struct ResultRowView: View {
     let subtitle: String?
     /// The question a Command asks before it runs, drawn in place of its name.
     let question: String?
+    /// The shortcut that opens the row, shown while Command is held.
+    let shortcut: String?
     let icons: IconProvider
     let isSelected: Bool
 
@@ -358,9 +383,15 @@ private struct ResultRowView: View {
                 }
             }
             Spacer(minLength: 12)
-            // Only on the selected row: the way to undo what was learned, where
+            // While Command is held, the shortcut that opens the row; otherwise,
+            // only on the selected row, the way to undo what was learned, where
             // learning visibly put the Result; not while a Command asks first.
-            if isSelected && result.isForgettable && question == nil {
+            if let shortcut {
+                Text(shortcut)
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                    .layoutPriority(1)
+            } else if isSelected && result.isForgettable && question == nil {
                 Text(SearchView.forgetHint)
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.8))
@@ -388,7 +419,8 @@ private struct ResultRowView: View {
     /// The row's first line. A live answer is what the person came for: large
     /// and bold. A recalled calculation is one of a list, at the size of any
     /// other row: its lead (the Query and an equals sign) quiet, its answer bold.
-    /// A notice that cannot be chosen is plain text at that size.
+    /// The web search reads the same way: "Search the web for" quiet, the Query
+    /// bold. A notice that cannot be chosen is plain text at that size.
     private var title: Text {
         let strong = isSelected ? Color.white : Color.primary
         if let question {
@@ -423,11 +455,9 @@ private struct ResultRowView: View {
         } else if result.kind == .clipboard {
             clipboardIcon
         } else if let command = SystemCommand(result) {
-            Image(systemName: command.symbol)
-                .resizable()
-                .scaledToFit()
-                .padding(4)
-                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            symbol(command.symbol)
+        } else if result.kind == .webSearch {
+            symbol(IconProvider.webSearchSymbolName)
         } else {
             // Asked for here, as the row is drawn, so only rows on screen fetch icons.
             Image(nsImage: icons.icon(for: result))
@@ -438,6 +468,16 @@ private struct ResultRowView: View {
 }
 
 extension ResultRowView {
+    /// The symbol `name` in place of an icon: white on the selected row, grey
+    /// on any other.
+    fileprivate func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .padding(4)
+            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+    }
+
     /// A clipboard entry's picture, a thumbnail of an image or its first file's
     /// icon, asked for as the row is drawn; otherwise a symbol for what it holds.
     @ViewBuilder fileprivate var clipboardIcon: some View {
@@ -448,11 +488,7 @@ extension ResultRowView {
                 .scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: entry.content == .image ? 4 : 0))
         } else {
-            Image(systemName: Self.clipboardSymbol(result.clipboard?.content))
-                .resizable()
-                .scaledToFit()
-                .padding(4)
-                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            symbol(Self.clipboardSymbol(result.clipboard?.content))
         }
     }
 }

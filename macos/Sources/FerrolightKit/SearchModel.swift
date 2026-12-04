@@ -47,6 +47,10 @@ public final class SearchModel: ObservableObject {
     /// run only if chosen again while still selected. Nil while none is asking.
     @Published public private(set) var confirming: SearchResult?
 
+    /// Whether each of the first nine rows shows its shortcut, Command-1 to
+    /// Command-9: while Command alone is held.
+    @Published public var showsRowShortcuts = false
+
     /// Called when the window should go away: after choosing a Result, or on Esc.
     public var onDismiss: () -> Void = {}
 
@@ -56,9 +60,10 @@ public final class SearchModel: ObservableObject {
     private let paste: (ClipboardPaste) -> Void
     private let run: (SystemCommand) -> Void
 
-    /// A model asking `core` for Results, calling `open` with an app, file or
-    /// folder chosen, `copy` with the text of an answer chosen, `paste` with a
-    /// clipboard entry chosen, and `run` with a Command chosen.
+    /// A model asking `core` for Results, calling `open` with an app, file,
+    /// folder, settings page or web search chosen, `copy` with the text of an
+    /// answer chosen, `paste` with a clipboard entry chosen, and `run` with a
+    /// Command chosen.
     public init(
         core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
         paste: @escaping (ClipboardPaste) -> Void = { _ in },
@@ -117,7 +122,8 @@ public final class SearchModel: ObservableObject {
     /// dismissed. On a Command, tells the core it was chosen, asks to be
     /// dismissed, then runs it; one that asks first (Restart, Shut Down and
     /// Empty Trash) only asks, and runs on the next Enter while it is still
-    /// selected. On a clipboard entry, asks to be dismissed
+    /// selected. On the web search, opens its address, learning nothing, and
+    /// asks to be dismissed. On a clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
     /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
@@ -152,6 +158,10 @@ public final class SearchModel: ObservableObject {
         case .suggestion:
             // Put in the field as if typed; the panel stays.
             query = result.locator
+        case .webSearch:
+            // Not an Item: there is nothing to learn from it.
+            open(result)
+            onDismiss()
         }
     }
 

@@ -729,11 +729,21 @@ public final class AppController: NSObject, NSMenuDelegate {
         updateClipboardMenu()
     }
 
-    /// Opens a Result: an app is launched, a file opens in its default app and a
-    /// folder opens in Finder. A path that is no longer there is only logged. An
-    /// answer, a clipboard entry or a Command is never opened: the search model
-    /// copies, pastes or runs it instead.
+    /// Opens a Result: an app is launched, a file opens in its default app, a
+    /// folder opens in Finder, a settings page in System Settings and a web
+    /// search in the default browser. A path that is no longer there is only
+    /// logged. An answer, a clipboard entry or a Command is never opened: the
+    /// search model copies, pastes or runs it instead.
     nonisolated private static func open(_ result: SearchResult) {
+        if result.kind == .webSearch {
+            // Opened in the default browser: the first time anything is sent.
+            guard let url = URL(string: result.locator) else {
+                NSLog("Ferrolight could not open the web search %@", result.locator)
+                return
+            }
+            NSWorkspace.shared.open(url)
+            return
+        }
         guard result.kind.isItem, result.kind != .command else { return }
         if result.kind == .settingsPage {
             guard let url = URL(string: result.locator) else {
@@ -759,7 +769,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
-        case .answer, .clipboard, .settingsPage, .suggestion, .command:
+        case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch:
             break
         }
     }

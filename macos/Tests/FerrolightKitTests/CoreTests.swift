@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 9)
+        XCTAssertEqual(Core.abiVersion, 10)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -615,6 +615,29 @@ extension CoreTests {
         XCTAssertFalse(core.search("/app s", limit: 50).contains { $0.kind == .command })
         XCTAssertEqual(Kind.command.label, "Command")
         XCTAssertTrue(first.isChoosable)
+    }
+
+    func testAQueryThatFindsNothingComesBackAsAnOfferToSearchTheWebForIt() throws {
+        let core = try coreWithSettingsPages()
+
+        let offered = core.search("rust tauri", limit: 50)
+
+        XCTAssertEqual(offered.count, 1)
+        let web = try XCTUnwrap(offered.first)
+        XCTAssertEqual(web.kind, .webSearch)
+        XCTAssertEqual(web.name, "rust tauri")
+        XCTAssertEqual(web.locator, "https://www.google.com/search?q=rust+tauri")
+        XCTAssertEqual(web.note, "Google")
+        XCTAssertEqual(web.lead, "Search the web for")
+        XCTAssertNil(web.tier)
+        XCTAssertTrue(web.isChoosable)
+        XCTAssertFalse(web.isForgettable)
+        XCTAssertFalse(web.kind.isItem)
+        XCTAssertEqual(Kind.webSearch.label, "Web")
+        // Not an Item: nothing is learned from it.
+        XCTAssertFalse(core.recordPick(query: "rust tauri", result: web))
+        XCTAssertFalse(core.search("disp", limit: 50).contains { $0.kind == .webSearch })
+        XCTAssertFalse(core.search("/settings rust", limit: 50).contains { $0.kind == .webSearch })
     }
 
     func testScopesThatFitEquallyAreOfferedAsSuggestions() throws {

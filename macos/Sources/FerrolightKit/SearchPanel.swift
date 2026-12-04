@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import SwiftUI
 
@@ -72,6 +73,8 @@ public final class SearchPanel: NSPanel {
     /// so typing replaces it; or, without `selectingQuery`, with the caret after
     /// it, so typing adds to it.
     public func show(selectingQuery: Bool = true) {
+        // Command may already be held, or let go while the panel was hidden.
+        model.showsRowShortcuts = Self.showsRowShortcuts(NSEvent.modifierFlags)
         placeOnPointerScreen()
         makeKeyAndOrderFront(nil)
         focusQueryField(selectingQuery: selectingQuery)
@@ -79,11 +82,13 @@ public final class SearchPanel: NSPanel {
     }
 
     /// Hides the panel. A Command asking before it runs stops asking, so it
-    /// is not still asking when the panel is shown again.
+    /// is not still asking when the panel is shown again, and the rows stop
+    /// showing their shortcuts.
     public func hide() {
         let wasVisible = isVisible
         orderOut(nil)
         model.cancelConfirmation()
+        model.showsRowShortcuts = false
         if wasVisible { onHide() }
     }
 
@@ -156,14 +161,48 @@ public final class SearchPanel: NSPanel {
         return modifiers == [.command, .shift] && key == "\u{7F}"
     }
 
+    /// The top row's digit keys, 1 to 9, and the keypad's.
+    private static let digitKeys: [Int: Int] = [
+        kVK_ANSI_1: 1, kVK_ANSI_2: 2, kVK_ANSI_3: 3, kVK_ANSI_4: 4, kVK_ANSI_5: 5,
+        kVK_ANSI_6: 6, kVK_ANSI_7: 7, kVK_ANSI_8: 8, kVK_ANSI_9: 9,
+        kVK_ANSI_Keypad1: 1, kVK_ANSI_Keypad2: 2, kVK_ANSI_Keypad3: 3, kVK_ANSI_Keypad4: 4,
+        kVK_ANSI_Keypad5: 5, kVK_ANSI_Keypad6: 6, kVK_ANSI_Keypad7: 7, kVK_ANSI_Keypad8: 8,
+        kVK_ANSI_Keypad9: 9,
+    ]
+
+    /// The row, 1 to 9, that a key equivalent opens: Command and a digit key.
+    /// The key is found by where it is, not by what it types, so Command-1 is
+    /// the same key on every keyboard layout, French included, where it types
+    /// "&". Nil for any other key.
+    static func rowNumber(for event: NSEvent) -> Int? {
+        guard event.type == .keyDown else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers == .command else { return nil }
+        return digitKeys[Int(event.keyCode)]
+    }
+
+    /// Whether the rows show their shortcuts with `modifiers` held: Command
+    /// alone, as Command and a digit opens a row.
+    static func showsRowShortcuts(_ modifiers: NSEvent.ModifierFlags) -> Bool {
+        modifiers.intersection([.command, .shift, .option, .control]) == .command
+    }
+
     // Ferrolight has no Edit menu, whose key equivalents would otherwise send
     // the text actions, so the panel sends them to the search field itself.
     // Command-C copies the field's selected text, never the selected Result.
     // Command-P and Command-Delete pin and delete a selected clipboard entry;
     // with anything else selected, Command-Delete deletes the Query back to its
     // start, as in any text field. Shift-Command-Delete forgets what was
-    // learned that put the selected Result where it is.
+    // learned that put the selected Result where it is. Command-1 to Command-9
+    // open the Result on that row, as a click on it does.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let row = Self.rowNumber(for: event),
+            let index = SearchView.resultIndex(
+                ofRow: row, in: model.results, query: model.query)
+        {
+            model.activate(at: index)
+            return true
+        }
         if Self.isForgetKey(event), model.forgetSelection() {
             return true
         }
@@ -220,9 +259,14 @@ public final class SearchPanel: NSPanel {
     // A click on the answer drawn in the search field copies it, as Return
     // does. It is taken here, before the field editor drawn over it would
     // place the caret. Any other click is handled as usual, then the search
-    // field keeps the keyboard.
+    // field keeps the keyboard. Holding Command alone shows the rows'
+    // shortcuts, whichever view has the keyboard.
     override public func sendEvent(_ event: NSEvent) {
         switch event.type {
+        case .flagsChanged:
+            let shows = Self.showsRowShortcuts(event.modifierFlags)
+            if model.showsRowShortcuts != shows { model.showsRowShortcuts = shows }
+            super.sendEvent(event)
         case .leftMouseDown:
             if queryField?.inlineAnswerContains(windowPoint: event.locationInWindow) == true {
                 isPressingInlineAnswer = true

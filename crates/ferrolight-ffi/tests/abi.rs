@@ -20,6 +20,7 @@ use crate::support::{eventually, TempFolder};
 const KIND_APP: u32 = 0;
 const KIND_FILE: u32 = 1;
 const KIND_FOLDER: u32 = 2;
+const KIND_WEB_SEARCH: u32 = 8;
 const INDEX_FOLDER_STARTED: u32 = 0;
 const INDEX_FOLDER_NOT_A_FOLDER: u32 = 1;
 const INDEX_FOLDER_COULD_NOT_START: u32 = 2;
@@ -122,6 +123,15 @@ fn ranked(core: *const FerrolightCore, query: &[u8]) -> Vec<Row> {
     rows
 }
 
+/// The Results found on this device: all but the offer to search the web,
+/// which a Query that finds nothing here ends with.
+fn found_here(core: *const FerrolightCore, query: &[u8]) -> Vec<Row> {
+    ranked(core, query)
+        .into_iter()
+        .filter(|(_, _, kind, _)| *kind != KIND_WEB_SEARCH)
+        .collect()
+}
+
 fn free(core: *mut FerrolightCore) {
     // SAFETY: freed once, and not used again.
     unsafe { ferrolight_core_free(core) };
@@ -150,8 +160,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_nine() {
-    assert_eq!(ferrolight_abi_version(), 9);
+fn reports_abi_version_ten() {
+    assert_eq!(ferrolight_abi_version(), 10);
 }
 
 #[test]
@@ -159,7 +169,10 @@ fn a_new_core_finds_nothing() {
     let core = ferrolight_core_new();
     assert!(!core.is_null());
 
-    assert_eq!(ranked(core, b"safari"), []);
+    assert_eq!(found_here(core, b"safari"), []);
+    let offered = ranked(core, b"safari");
+    assert_eq!(offered.len(), 1);
+    assert_eq!(offered[0].2, KIND_WEB_SEARCH);
 
     free(core);
 }
@@ -268,7 +281,7 @@ fn replacing_the_apps_forgets_the_old_ones() {
         &[(b"Notes", b"/Applications/Notes.app")]
     ));
 
-    assert_eq!(ranked(core, b"safari"), []);
+    assert_eq!(found_here(core, b"safari"), []);
     assert_eq!(
         ranked(core, b"notes"),
         [row(
@@ -345,7 +358,7 @@ fn an_unknown_kind_code_is_refused_and_changes_nothing() {
 
     assert!(!replaced);
     assert_eq!(ranked(core, b"safari").len(), 1);
-    assert_eq!(ranked(core, b"notes"), []);
+    assert_eq!(found_here(core, b"notes"), []);
     free(core);
 }
 
@@ -361,7 +374,7 @@ fn files_and_folders_are_not_given_to_the_core_as_items() {
         };
         assert!(!replaced, "Kind code {kind}");
     }
-    assert_eq!(ranked(core, b"notes"), []);
+    assert_eq!(found_here(core, b"notes"), []);
     free(core);
 }
 
@@ -754,7 +767,7 @@ fn a_null_list_of_zero_items_replaces_the_apps_with_none() {
     // SAFETY: a null list of length zero is a documented argument.
     assert!(unsafe { ferrolight_core_replace_items(core, KIND_APP, ptr::null(), 0) });
 
-    assert_eq!(ranked(core, b"safari"), []);
+    assert_eq!(found_here(core, b"safari"), []);
     free(core);
 }
 
@@ -775,7 +788,7 @@ fn invalid_utf8_in_names_and_queries_is_read_with_replacement_characters() {
             TIER_EXACT_NAME
         )]
     );
-    assert_eq!(ranked(core, b"\xFF\xFE").len(), 0);
+    assert_eq!(found_here(core, b"\xFF\xFE"), []);
     free(core);
 }
 
@@ -812,6 +825,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_KIND_SETTINGS 5u",
         "#define FERROLIGHT_KIND_SUGGESTION 6u",
         "#define FERROLIGHT_KIND_COMMAND 7u",
+        "#define FERROLIGHT_KIND_WEB_SEARCH 8u",
         "uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);",
         "uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);",
         "bool ferrolight_core_close_clipboard(FerrolightCore *core);",

@@ -18,6 +18,7 @@ mod answers;
 mod clipboard;
 mod history;
 mod scope;
+mod web;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ use crate::scope::{Chosen, Scope};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 9;
+pub const ABI_VERSION: u32 = 10;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -56,6 +57,8 @@ const KIND_SETTINGS: u32 = 5;
 const KIND_SUGGESTION: u32 = 6;
 /// The Kind code of a Command.
 const KIND_COMMAND: u32 = 7;
+/// The Kind code of the row that offers to search the web for the Query.
+const KIND_WEB_SEARCH: u32 = 8;
 
 /// The most past Queries offered as Suggestions, after the top Result.
 const SUGGESTIONS: usize = 2;
@@ -834,7 +837,13 @@ pub unsafe extern "C" fn ferrolight_core_search(
             }
             Chosen::None => {
                 let (rows, completion) = ordinary_rows(core, &query, limit);
-                (with_suggestions(core, &query, rows, limit), completion)
+                let found_nothing = rows.is_empty();
+                let mut rows = with_suggestions(core, &query, rows, limit);
+                // Last, after any past Queries, when nothing on this device matches.
+                if found_nothing && rows.len() < limit {
+                    rows.extend(web::web_search(&query).map(web_search_row));
+                }
+                (rows, completion)
             }
         };
         Box::into_raw(Box::new(FerrolightResults { rows, completion }))
@@ -911,6 +920,21 @@ fn item_row(result: SearchResult) -> Row {
             || (result.tier.is_none() && result.why.opened_before),
         name: result.name,
         locator: result.locator,
+        ..Row::default()
+    }
+}
+
+/// The row that offers to search the web for the Query: the Query, led by
+/// what choosing it does, with the search engine as its note and the address
+/// to open as its locator.
+fn web_search_row(search: web::WebSearch) -> Row {
+    Row {
+        name: search.query,
+        locator: search.address,
+        kind: KIND_WEB_SEARCH,
+        tier: TIER_NONE,
+        note: search.engine.to_string(),
+        lead: web::LEAD.to_string(),
         ..Row::default()
     }
 }

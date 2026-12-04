@@ -56,6 +56,11 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkWebSearch(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
     if let problem = checkAnswers(controller) {
         return fail(problem)
     }
@@ -113,6 +118,40 @@ func checkCommands(_ controller: AppController) -> String? {
     guard ran == [.restart] else { return "Return again on Restart should run it: \(ran)" }
     let question = SystemCommand.restart.confirmation?.question ?? ""
     print("Query \"restart\": Return asks \"\(question)\", Return again runs it")
+    return nil
+}
+
+/// Checks the offer to search the web through the app's own core: a Query
+/// that finds nothing on this device ends with it, searching Google for the
+/// Query, and Return hands it to be opened, through a model that records what
+/// it would open instead of opening a browser. Nothing is learned from it, and
+/// a Query that finds an app is not offered it. Returns what went wrong, or nil.
+@MainActor
+func checkWebSearch(_ controller: AppController) -> String? {
+    var opened: [SearchResult] = []
+    let recorder = SearchModel(
+        core: controller.core, open: { opened.append($0) }, copy: { _ in })
+    let query = "zqxwv jkqz"
+    let address = "https://www.google.com/search?q=zqxwv+jkqz"
+    recorder.query = query
+    guard let offer = recorder.results.last, offer.kind == .webSearch, offer.name == query,
+        offer.locator == address, offer.note == "Google"
+    else {
+        return "Query \"\(query)\" should end with a search of the web: \(recorder.results)"
+    }
+    recorder.select(at: recorder.results.count - 1)
+    recorder.openSelection()
+    guard opened.map(\.locator) == [address] else {
+        return "Return on the web search should open \(address): \(opened)"
+    }
+    guard !controller.core.recordPick(query: query, result: offer) else {
+        return "a web search was recorded as a Pick"
+    }
+    recorder.query = "saf"
+    guard !recorder.results.contains(where: { $0.kind == .webSearch }) else {
+        return "Query \"saf\" finds Safari, so it should not offer the web: \(recorder.results)"
+    }
+    print("Query \"\(query)\": last Result searches Google, opened with Return: \(address)")
     return nil
 }
 

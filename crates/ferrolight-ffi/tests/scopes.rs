@@ -26,6 +26,7 @@ const KIND_ANSWER: u32 = 3;
 const KIND_SETTINGS: u32 = 5;
 const KIND_SUGGESTION: u32 = 6;
 const KIND_COMMAND: u32 = 7;
+const KIND_WEB_SEARCH: u32 = 8;
 const TIER_NONE: u32 = u32::MAX;
 const INDEX_FOLDER_STARTED: u32 = 0;
 
@@ -244,7 +245,9 @@ fn replacing_the_commands_keeps_the_apps_and_settings_pages() {
     assert!(replace(core, KIND_COMMAND, &["Restart"]));
 
     assert_eq!(names(core, "restart"), ["Restart"]);
-    assert_eq!(names(core, "sleep"), Vec::<String>::new());
+    assert!(search(core, "sleep")
+        .iter()
+        .all(|shown| shown.kind != KIND_COMMAND));
     assert_eq!(names(core, "/settings"), ["Displays", "Sound", "Wi-Fi"]);
     assert_eq!(names(core, "saf"), ["Safari", "Safari Technology Preview"]);
     free(core);
@@ -479,7 +482,7 @@ fn suggestions_count_toward_the_limit_and_never_push_out_the_first_result() {
 }
 
 #[test]
-fn with_nothing_else_found_the_suggestions_are_the_results() {
+fn with_nothing_else_found_the_suggestions_come_before_the_web_search() {
     let core = sample_core();
     record(core, "zebra stripes", KIND_APP, &locator(KIND_APP, "Notes"));
 
@@ -488,7 +491,7 @@ fn with_nothing_else_found_the_suggestions_are_the_results() {
             .iter()
             .map(|shown| (shown.kind, shown.name.as_str()))
             .collect::<Vec<_>>(),
-        [(KIND_SUGGESTION, "zebra stripes")]
+        [(KIND_SUGGESTION, "zebra stripes"), (KIND_WEB_SEARCH, "zeb")]
     );
     free(core);
 }

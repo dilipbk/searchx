@@ -135,6 +135,14 @@ fn search(core: *const FerrolightCore, query: &str) -> Vec<Shown> {
     search_limited(core, query, 50)
 }
 
+/// The Instant Answers among the Results for `query`.
+fn answers(core: *const FerrolightCore, query: &str) -> Vec<Shown> {
+    search(core, query)
+        .into_iter()
+        .filter(|shown| shown.kind == KIND_ANSWER)
+        .collect()
+}
+
 fn replace_apps(core: *mut FerrolightCore, apps: &[(&str, &str)]) {
     let items: Vec<FerrolightItem> = apps
         .iter()
@@ -296,7 +304,7 @@ fn exchange_rates_handed_to_the_core_convert_currencies_and_are_not_due_again_th
     let data = TempFolder::new("rates-accepted");
     let core = ferrolight_core_new();
     assert!(set_data_directory(core, data.text()));
-    assert_eq!(search(core, "100 usd to eur"), []);
+    assert_eq!(answers(core, "100 usd to eur"), []);
 
     assert!(accept_exchange_rates(core, RATES_RESPONSE));
 
@@ -374,7 +382,7 @@ fn exchange_rates_are_refused_without_a_data_directory_to_keep_them_in() {
 
     assert!(!accept_exchange_rates(core, RATES_RESPONSE));
 
-    assert_eq!(search(core, "100 usd to eur"), []);
+    assert_eq!(answers(core, "100 usd to eur"), []);
     free(core);
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
 
 @testable import FerrolightKit
@@ -276,5 +277,152 @@ extension SearchPanelTests {
 
         XCTAssertEqual(copied, ["138"])
         XCTAssertEqual(dismissals, 1)
+    }
+}
+
+// Command-1 to Command-9 open the first nine rows; their shortcuts show on the
+// rows while Command alone is held.
+extension SearchPanelTests {
+    /// A key pressed with `modifiers`: the key at `keyCode`, typing `characters`.
+    private func key(_ keyCode: Int, _ characters: String, _ modifiers: NSEvent.ModifierFlags)
+        throws -> NSEvent
+    {
+        try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: 0, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false,
+                keyCode: UInt16(keyCode)))
+    }
+
+    /// The modifier keys held changing to `modifiers`.
+    private func modifiersChanged(to modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
+        try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .flagsChanged, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: UInt16(kVK_Command)))
+    }
+
+    func testCommandAndEachDigitKeyStandForThatRow() throws {
+        let digits = [
+            kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7,
+            kVK_ANSI_8, kVK_ANSI_9,
+        ]
+        let keypad = [
+            kVK_ANSI_Keypad1, kVK_ANSI_Keypad2, kVK_ANSI_Keypad3, kVK_ANSI_Keypad4,
+            kVK_ANSI_Keypad5, kVK_ANSI_Keypad6, kVK_ANSI_Keypad7, kVK_ANSI_Keypad8,
+            kVK_ANSI_Keypad9,
+        ]
+        for (offset, (digit, pad)) in zip(digits, keypad).enumerated() {
+            let number = offset + 1
+            XCTAssertEqual(
+                SearchPanel.rowNumber(for: try key(digit, "\(number)", .command)), number)
+            XCTAssertEqual(
+                SearchPanel.rowNumber(for: try key(pad, "\(number)", [.command, .numericPad])),
+                number)
+        }
+    }
+
+    func testTheDigitKeyIsFoundByWhereItIsSoItWorksOnEveryKeyboardLayout() throws {
+        // On a French keyboard the key of 1 types "&" unless Shift is held.
+        XCTAssertEqual(SearchPanel.rowNumber(for: try key(kVK_ANSI_1, "&", .command)), 1)
+        XCTAssertEqual(
+            SearchPanel.rowNumber(for: try key(kVK_ANSI_2, "2", [.command, .capsLock])), 2)
+    }
+
+    func testOtherKeysAndModifiersStandForNoRow() throws {
+        let others: [(Int, String, NSEvent.ModifierFlags)] = [
+            (kVK_ANSI_0, "0", .command),
+            (kVK_ANSI_1, "1", []),
+            (kVK_ANSI_1, "!", [.command, .shift]),
+            (kVK_ANSI_1, "1", [.command, .option]),
+            (kVK_ANSI_1, "1", [.command, .control]),
+            (kVK_ANSI_A, "a", .command),
+        ]
+        for (code, characters, modifiers) in others {
+            XCTAssertNil(
+                SearchPanel.rowNumber(for: try key(code, characters, modifiers)),
+                "\(characters) with \(modifiers.rawValue)")
+        }
+    }
+
+    func testCommandAndADigitOpensTheResultOnThatRowThenAsksToBeDismissed() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app,
+            items: ["Notes", "Notes Helper", "Notes Archive"].map {
+                Item(name: $0, locator: "/Applications/\($0).app")
+            })
+        var opened: [SearchResult] = []
+        var dismissals = 0
+        let model = SearchModel(core: core, open: { opened.append($0) }, copy: { _ in })
+        model.onDismiss = { dismissals += 1 }
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "notes"
+        let second = model.results[1]
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(kVK_ANSI_2, "2", .command)))
+
+        XCTAssertEqual(opened, [second])
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testCommandAndADigitPastTheLastRowOpensNothing() throws {
+        var opened: [SearchResult] = []
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
+        let model = SearchModel(core: core, open: { opened.append($0) }, copy: { _ in })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "saf"
+
+        _ = panel.performKeyEquivalent(with: try key(kVK_ANSI_5, "5", .command))
+
+        XCTAssertEqual(opened, [])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testCommandAndADigitAsksFirstForACommandThatDoesAndRunsItTheSecondTime() throws {
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.replaceItems(kind: .command, items: SystemCommand.items))
+        var ran: [SystemCommand] = []
+        let model = SearchModel(
+            core: core, open: { _ in }, copy: { _ in }, run: { ran.append($0) })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "re"
+        let row = try XCTUnwrap(model.results.firstIndex { $0.name == "Restart" }) + 1
+        let digit = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5][row - 1]
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(digit, "\(row)", .command)))
+        XCTAssertEqual(model.confirming?.name, "Restart")
+        XCTAssertEqual(ran, [])
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(digit, "\(row)", .command)))
+
+        XCTAssertEqual(ran, [.restart])
+    }
+
+    func testTheRowShortcutsShowOnlyWhileCommandAloneIsHeld() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        XCTAssertFalse(model.showsRowShortcuts)
+
+        panel.sendEvent(try modifiersChanged(to: .command))
+        XCTAssertTrue(model.showsRowShortcuts)
+        panel.sendEvent(try modifiersChanged(to: [.command, .shift]))
+        XCTAssertFalse(model.showsRowShortcuts)
+        panel.sendEvent(try modifiersChanged(to: [.command, .capsLock]))
+        XCTAssertTrue(model.showsRowShortcuts)
+        panel.sendEvent(try modifiersChanged(to: []))
+
+        XCTAssertFalse(model.showsRowShortcuts)
+    }
+
+    func testHidingThePanelHidesTheRowShortcuts() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        panel.sendEvent(try modifiersChanged(to: .command))
+
+        panel.hide()
+
+        XCTAssertFalse(model.showsRowShortcuts)
     }
 }

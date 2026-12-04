@@ -73,6 +73,13 @@ extern "C" {
  * by. It is ranked, chosen and learned about like an app, and no Scope lists
  * it.
  *
+ * FERROLIGHT_KIND_WEB_SEARCH marks the row that offers to search the web for
+ * the Query (see ferrolight_core_search). Its name is the Query, its lead the
+ * words shown before it ("Search the web for"), its note the search engine
+ * ("Google"), and its locator the address that searches for it, which the
+ * interface opens in the default browser when it is chosen. Nothing is sent
+ * before then. It points at no Item: it is never recorded as chosen.
+ *
  * FERROLIGHT_KIND_SUGGESTION marks a Suggestion: text for the interface to
  * put in the search field, in place of the Query, when it is chosen; its
  * locator is that text and its name what to show. It is either a past Query
@@ -89,6 +96,7 @@ extern "C" {
 #define FERROLIGHT_KIND_SETTINGS 5u
 #define FERROLIGHT_KIND_SUGGESTION 6u
 #define FERROLIGHT_KIND_COMMAND 7u
+#define FERROLIGHT_KIND_WEB_SEARCH 8u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
@@ -273,7 +281,14 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * Suggestions. Up to two past Queries from the Query History that start with
  * what was typed come right after the first Result, as Results of Kind
  * FERROLIGHT_KIND_SUGGESTION (the most used first, then the most recent); with
- * no other Result they are the only ones. They count toward `limit`.
+ * nothing else found they come first, before the offer to search the web
+ * below. They count toward `limit`.
+ *
+ * Searching the web. When a Query with something typed and no Scope finds no
+ * app, file, folder, settings page or Command and has no answer, the last
+ * Result, after any Suggestions, is one of Kind FERROLIGHT_KIND_WEB_SEARCH
+ * that offers to search the web for it with Google. It counts toward `limit`.
+ * A Scope asks only for what is on this device, so it never offers one.
  *
  * Completion. ferrolight_results_completion gives the text that would finish
  * the Query as the first Result's name, when that Result is an app, file,

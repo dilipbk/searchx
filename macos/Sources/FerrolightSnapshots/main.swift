@@ -58,24 +58,27 @@ enum Sample {
 }
 
 /// Each screen state, named for its file: a Query typed, the arrow presses after
-/// it, what is searched, and how many times Return is pressed then (a Command
-/// that asks before it runs asks after one press; it is never run here).
+/// it, what is searched, how many times Return is pressed then (a Command that
+/// asks before it runs asks after one press; it is never run here), and whether
+/// Command is held, so the rows show their shortcuts.
 struct SnapshotState {
     let name: String
     let query: String
     let downPresses: Int
     let sample: Sample
     let returnPresses: Int
+    let holdsCommand: Bool
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
-        returnPresses: Int = 0
+        returnPresses: Int = 0, holdsCommand: Bool = false
     ) {
         self.name = name
         self.query = query
         self.downPresses = downPresses
         self.sample = sample
         self.returnPresses = returnPresses
+        self.holdsCommand = holdsCommand
     }
 }
 
@@ -83,7 +86,8 @@ let states: [SnapshotState] = [
     SnapshotState("empty-query", "", 0, .apps),
     SnapshotState("query-saf", "saf", 0, .apps),
     SnapshotState("query-saf-second-selected", "saf", 1, .apps),
-    SnapshotState("no-matches", "zqxw", 0, .apps),
+    // A Scope says when it finds nothing; without one, the web is offered.
+    SnapshotState("no-matches", "/app zqxw", 0, .apps),
     SnapshotState("long-name", "micro", 0, .apps),
     SnapshotState("many-results", "a", 0, .apps),
     SnapshotState("files-query-notes", "notes", 0, .files),
@@ -131,6 +135,16 @@ let states: [SnapshotState] = [
     SnapshotState("commands-lock", "lock", 0, .commands),
     SnapshotState("commands-dark-mode", "dark", 0, .commands),
     SnapshotState("commands-restart-asking", "restart", 0, .commands, returnPresses: 1),
+    // A Query that finds nothing on this device: the offer to search the web.
+    SnapshotState("web-search", "rust tauri", 0, .apps),
+    SnapshotState(
+        "web-search-long", "how to undo a git rebase after pushing to a shared branch", 0,
+        .apps),
+    // Command held: the first nine rows show Command-1 to Command-9, Commands
+    // among the apps; and the rows under an answer drawn in the field.
+    SnapshotState("row-shortcuts", "s", 0, .commands, holdsCommand: true),
+    SnapshotState("row-shortcuts-second-selected", "s", 1, .commands, holdsCommand: true),
+    SnapshotState("row-shortcuts-under-answer", "120 + 15%", 0, .files, holdsCommand: true),
 ]
 
 /// The settings pages the learned sample is given, as System Settings lists them.
@@ -416,6 +430,7 @@ func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
     for _ in 0..<state.returnPresses { model.openSelection() }
+    model.showsRowShortcuts = state.holdsCommand
     return model
 }
 
