@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 /// The contents of the search window: the Query field and the ranked Results
@@ -234,6 +235,15 @@ public struct SearchView: View {
     /// The most rows that have a shortcut: Command-1 to Command-9.
     static let rowsWithShortcuts = 9
 
+    /// How a row's shortcut is drawn.
+    static var shortcutFont: NSFont { .monospacedDigitSystemFont(ofSize: 12, weight: .medium) }
+
+    /// The width of the column at the right of every row that holds its
+    /// shortcut while Command is held, as a menu holds its keys. A row without
+    /// one keeps the column empty, so the shortcuts line up, and so do the
+    /// Kind tags beside them, whatever their word.
+    static let shortcutColumnWidth: CGFloat = 22
+
     /// The shortcut that opens the row at `position` among the rows listed,
     /// counted from 0: "⌘1" to "⌘9" for the first nine, nil after them.
     static func rowShortcut(position: Int) -> String? {
@@ -340,6 +350,7 @@ public struct SearchView: View {
                             result: result,
                             subtitle: question?.hint ?? Self.subtitle(for: result, home: home),
                             question: question?.question,
+                            showsShortcuts: model.showsRowShortcuts,
                             // A notice that cannot be chosen has no shortcut either.
                             shortcut: model.showsRowShortcuts && result.isChoosable
                                 ? Self.rowShortcut(position: index - (rows.first?.offset ?? 0))
@@ -486,7 +497,11 @@ private struct ResultRowView: View {
     let subtitle: String?
     /// The question a Command asks before it runs, drawn in place of its name.
     let question: String?
-    /// The shortcut that opens the row, shown while Command is held.
+    /// Whether Command is held, so the row keeps a column at its right for
+    /// its shortcut.
+    let showsShortcuts: Bool
+    /// The shortcut that opens the row, shown while Command is held; nil
+    /// after the ninth row and for a notice that cannot be chosen.
     let shortcut: String?
     let icons: IconProvider
     let isSelected: Bool
@@ -512,15 +527,10 @@ private struct ResultRowView: View {
                 }
             }
             Spacer(minLength: 12)
-            // While Command is held, the shortcut that opens the row; otherwise,
-            // only on the selected row, the way to undo what was learned, where
-            // learning visibly put the Result; not while a Command asks first.
-            if let shortcut {
-                Text(shortcut)
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
-                    .layoutPriority(1)
-            } else if isSelected && result.isForgettable && question == nil {
+            // Only on the selected row, the way to undo what was learned, where
+            // learning visibly put the Result; not while a Command asks first,
+            // nor while Command is held and the shortcuts show.
+            if !showsShortcuts && isSelected && result.isForgettable && question == nil {
                 Text(SearchView.forgetHint)
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.8))
@@ -535,6 +545,15 @@ private struct ResultRowView: View {
                     Capsule().fill(isSelected ? Color.white.opacity(0.2) : Color.primary.opacity(0.09))
                 )
                 .layoutPriority(1)
+            // While Command is held, the shortcut that opens the row, at its
+            // right edge as in a menu, in a column every row keeps.
+            if showsShortcuts {
+                Text(shortcut ?? "")
+                    .font(Font(SearchView.shortcutFont as CTFont))
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                    .frame(width: SearchView.shortcutColumnWidth, alignment: .trailing)
+                    .layoutPriority(1)
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: SearchView.rowHeight)

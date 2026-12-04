@@ -229,6 +229,15 @@ final class SearchViewTests: XCTestCase {
         XCTAssertNil(SearchView.rowShortcut(position: -1))
     }
 
+    func testEveryShortcutFitsTheColumnEveryRowKeepsForIt() throws {
+        for position in 0..<SearchView.rowsWithShortcuts {
+            let shortcut = try XCTUnwrap(SearchView.rowShortcut(position: position))
+            XCTAssertLessThanOrEqual(
+                SearchView.textWidth(shortcut, font: SearchView.shortcutFont),
+                SearchView.shortcutColumnWidth, shortcut)
+        }
+    }
+
     func testARowNumberNamesTheResultOnThatRow() {
         let results = (1...12).map {
             SearchResult(
