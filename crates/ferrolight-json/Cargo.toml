@@ -1,0 +1,9 @@
+[package]
+name = "ferrolight-json"
+description = "The small JSON reader the Ferrolight core reads downloaded answers with."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false

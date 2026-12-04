@@ -113,6 +113,10 @@ jobs:
             value="$(plutil -extract "$key" raw macos/build/Ferrolight.app/Contents/Info.plist)"
             echo "$key: $value"
           done
+          # The bundle's version is the workspace's, which the core reports too.
+          version="$(plutil -extract CFBundleShortVersionString raw macos/build/Ferrolight.app/Contents/Info.plist)"
+          echo "version: $version"
+          grep -qx "version = \"$version\"" Cargo.toml
           archs="$(lipo -archs "$binary")"
           echo "architectures: $archs"
           [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]

@@ -543,8 +543,10 @@ bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *dat
 bool ferrolight_core_set_region(FerrolightCore *core, const uint8_t *region, size_t region_len);
 
 /*
- * The exchange rates are the only thing Ferrolight downloads. The core decides
- * when and reads what comes back; the app does the request:
+ * The exchange rates are downloaded once a day; the only other request is
+ * "Check for updates", made only when the person chooses it (see
+ * ferrolight_read_latest_release). The core decides when the rates are due and
+ * reads what comes back; the app does the request:
  *
  * 1. Now and then (at launch, then about once an hour), the app asks
  *    ferrolight_core_exchange_rates_due, which is false while the setting
@@ -584,6 +586,94 @@ bool ferrolight_core_exchange_rates_due(const FerrolightCore *core);
  * off the thread that draws the interface; searches meanwhile do not wait for it.
  */
 bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *response, size_t response_len);
+
+/*
+ * "Check for updates" (ADR 0006). The app asks GitHub only when the person
+ * chooses "Check for Updates…", never on its own; the core decides what the
+ * answer means:
+ *
+ * 1. The app sends a plain GET to ferrolight_latest_release_url, with no
+ *    account, no token, no cookies and nothing about the person, following
+ *    redirects (GitHub redirects a renamed repository's address).
+ * 2. It hands the HTTP status and body of whatever answered, even an error, to
+ *    ferrolight_read_latest_release with the running build's version, or
+ *    status 0 and no body when nothing answered (offline, timed out, no
+ *    secure connection).
+ * 3. It shows what ferrolight_release_check_outcome says, and opens a newer
+ *    release's page in the browser if the person asks. Nothing is downloaded
+ *    or installed.
+ */
+
+/* What ferrolight_release_check_outcome reports: nothing newer than this build is published. */
+#define FERROLIGHT_RELEASE_UP_TO_DATE 0u
+/* A newer release is published: its version and page are given. */
+#define FERROLIGHT_RELEASE_NEWER 1u
+/* The repository has published no release yet. */
+#define FERROLIGHT_RELEASE_NO_RELEASE_YET 2u
+/* Nothing answered: the Mac is offline or GitHub could not be reached. */
+#define FERROLIGHT_RELEASE_UNREACHABLE 3u
+/* GitHub's limit on checks from one address was reached. */
+#define FERROLIGHT_RELEASE_RATE_LIMITED 4u
+/* GitHub answered with an error instead of the release. */
+#define FERROLIGHT_RELEASE_REFUSED 5u
+/* GitHub's answer was not a release that can be read. */
+#define FERROLIGHT_RELEASE_UNREADABLE 6u
+
+/*
+ * Returns the address to ask for the latest release, as UTF-8 text that is
+ * never freed, and writes its length to `len` unless it is null. It is
+ * GitHub's REST API for the latest release of Ferrolight's repository.
+ */
+const uint8_t *ferrolight_latest_release_url(size_t *len);
+
+/*
+ * Returns the core's own version, which is the workspace's version in
+ * Cargo.toml, as UTF-8 text that is never freed, and writes its length to
+ * `len` unless it is null. An app with no version of its own (one run from
+ * its build folder rather than a bundle) reports this one.
+ */
+const uint8_t *ferrolight_version(size_t *len);
+
+/* What checking for updates found, owning its text; freed by ferrolight_release_check_free. */
+typedef struct FerrolightReleaseCheck FerrolightReleaseCheck;
+
+/*
+ * What checking for updates found, written by ferrolight_release_check_outcome.
+ * The text stays valid until its check is freed; empty text is a null pointer
+ * with length 0.
+ */
+typedef struct FerrolightReleaseOutcome {
+    /* A newer release's version, or, when up to date, the latest release's (empty for a draft or pre-release); empty otherwise. */
+    const uint8_t *version;
+    size_t version_len;
+    /* A newer release's page on GitHub (https://github.com/...), to open in the browser; empty otherwise. */
+    const uint8_t *page;
+    size_t page_len;
+    /* Why the check could not be made, in a sentence a person can act on; empty when it was made. */
+    const uint8_t *reason;
+    size_t reason_len;
+    /* A FERROLIGHT_RELEASE_ code. */
+    uint32_t outcome;
+} FerrolightReleaseOutcome;
+
+/*
+ * Decides what checking for updates found, from GitHub's answer to
+ * ferrolight_latest_release_url: its HTTP `status` (0 when nothing answered)
+ * and the `response_len` bytes of its body at `response`, for the running
+ * build, whose version is the `current_len` bytes at `current` (such as
+ * "0.2.0" or "v0.2.0"). A release is offered only if it is published, is not
+ * a pre-release and is newer than `current`; a `current` that cannot be read
+ * as a version is offered any release. 404 means no release yet; an answer that
+ * is not a release with a readable tag and a page on github.com is unreadable.
+ * Quick; needs no core. Returns null only if the core failed.
+ */
+FerrolightReleaseCheck *ferrolight_read_latest_release(uint32_t status, const uint8_t *response, size_t response_len, const uint8_t *current, size_t current_len);
+
+/* Writes what `check` found to `out`. Returns false, writing nothing, if either is null. */
+bool ferrolight_release_check_outcome(const FerrolightReleaseCheck *check, FerrolightReleaseOutcome *out);
+
+/* Frees a check; does nothing for null. */
+void ferrolight_release_check_free(FerrolightReleaseCheck *check);
 
 /*
  * The calculation history: each calculation whose answer the person copied,

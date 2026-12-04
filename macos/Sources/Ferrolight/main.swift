@@ -74,6 +74,10 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkUpdateCheck(controller) {
+        return fail(problem)
+    }
+
     if let problem = checkClipboard(controller) {
         return fail(problem)
     }
@@ -536,6 +540,83 @@ func checkAnswers(_ controller: AppController) -> String? {
     recorder.openSelection()
     guard copied == ["138"] else { return "Return on the notice should copy nothing: \(copied)" }
     print("calculation history cleared; Query \"=\": \(notice.name) (\(notice.note ?? "no note"))")
+    return nil
+}
+
+/// GitHub's answer about the latest release, shaped as the REST API sends it
+/// but cut down to the fields the core reads and a few it ignores, for a
+/// release tagged `tag`.
+func sampleRelease(tag: String, prerelease: Bool = false) -> Data {
+    Data(
+        #"""
+        {"url":"https://api.github.com/repos/dilipbk/searchx/releases/1",
+        "html_url":"https://github.com/dilipbk/searchx/releases/tag/\#(tag)",
+        "id":1,"tag_name":"\#(tag)","target_commitish":"main","name":"Ferrolight \#(tag)",
+        "draft":false,"prerelease":\#(prerelease),"created_at":"2026-12-01T09:12:44Z",
+        "published_at":"2026-12-01T09:31:02Z","assets":[{"name":"Ferrolight.app.zip",
+        "uploader":{"login":"dilipbk"},"size":7340032}],"body":"What\u2019s new"}
+        """#.utf8)
+}
+
+/// GitHub's answer, saved on 4 December 2026, while no release was published.
+let sampleNoRelease = Data(
+    #"{"message":"Not Found","documentation_url":"https://docs.github.com/rest/releases/releases#get-the-latest-release","status":"404"}"#
+        .utf8)
+
+/// Checks "Check for Updates…" through the app's own checker and core, handing
+/// saved answers from GitHub to the core through the same calls the app makes
+/// instead of using the network: it never ran on its own, the address is
+/// GitHub's over HTTPS, a newer release, the same release, a pre-release, no
+/// release yet and nothing answering are each decided by the core, and this
+/// build's own version is one the core can read. Returns what went wrong, or
+/// nil.
+@MainActor
+func checkUpdateCheck(_ controller: AppController) -> String? {
+    guard controller.updates.checker.state == .idle, !controller.updates.isVisible else {
+        return "the update check should not run until it is chosen"
+    }
+    guard let url = Core.latestReleaseURL, url.scheme == "https", url.host == "api.github.com"
+    else {
+        return "the latest-release URL should be GitHub's API over https: "
+            + String(describing: Core.latestReleaseURL)
+    }
+    print("latest release URL: \(url.absoluteString)")
+    let version = UpdateChecker.appVersion()
+    print("this build's version: \(version) (the core's: \(Core.version))")
+
+    let page = "https://github.com/dilipbk/searchx/releases/tag/v0.2.0"
+    let cases: [(String, Int, Data, String, UpdateOutcome)] = [
+        ("a newer release", 200, sampleRelease(tag: "v0.2.0"), "0.1.0",
+            .newer(version: "0.2.0", page: page)),
+        ("the same release", 200, sampleRelease(tag: "v0.2.0"), "0.2.0",
+            .upToDate(latest: "0.2.0")),
+        ("a pre-release", 200, sampleRelease(tag: "v0.3.0-beta.1", prerelease: true), "0.2.0",
+            .upToDate(latest: nil)),
+        ("no release yet", 404, sampleNoRelease, version, .noReleaseYet),
+        // This build's own version, as a release: the core reads it, so it is
+        // this very release, not an older one.
+        ("this build's version", 200, sampleRelease(tag: "v\(version)"), version,
+            .upToDate(latest: version)),
+    ]
+    for (what, status, body, current, expected) in cases {
+        var asked: [URL] = []
+        let checker = UpdateChecker(currentVersion: current) { url, done in
+            asked.append(url)
+            done(status, body)
+        }
+        guard checker.check(), asked == [url], checker.state == .finished(expected) else {
+            return "\(what) for \(current) should be \(expected): \(checker.state), asked \(asked)"
+        }
+        print("update check, \(what) for \(current): \(expected)")
+    }
+    let offline = UpdateChecker(currentVersion: version) { _, done in done(0, Data()) }
+    offline.check()
+    guard case .finished(.couldNotCheck(.unreachable, let reason)) = offline.state,
+        reason.contains("couldn't reach GitHub")
+    else {
+        return "nothing answering should be unreachable: \(offline.state)"
+    }
+    print("update check, nothing answering: \(reason)")
     return nil
 }
 

@@ -20,6 +20,7 @@ mod folders;
 mod history;
 mod scope;
 mod settings;
+mod updates;
 mod web;
 
 use std::io;
@@ -34,6 +35,7 @@ use ferrolight_clipboard::{
 };
 use ferrolight_core::{Core, IndexState, Item, Kind, Picked, SearchResult, Tier};
 use ferrolight_settings::Value;
+use ferrolight_updates::LATEST_RELEASE_URL;
 use zeroize::Zeroize;
 
 use crate::answers::{AnswerRow, Answers};
@@ -44,7 +46,7 @@ use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALI
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 15;
+pub const ABI_VERSION: u32 = 16;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -1917,6 +1919,148 @@ pub unsafe extern "C" fn ferrolight_core_accept_exchange_rates(
         // that is not being freed; its answers synchronise every other call.
         let core = unsafe { &*core };
         core.answers.accept_exchange_rates(response)
+    })
+}
+
+pub use crate::updates::FerrolightReleaseCheck;
+
+/// What checking for updates found, read by [`ferrolight_release_check_outcome`].
+/// The text stays valid until its check is freed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightReleaseOutcome {
+    /// A newer release's version, or, when up to date, the latest release's;
+    /// empty otherwise.
+    pub version: *const u8,
+    pub version_len: usize,
+    /// A newer release's page on GitHub, to open in the browser; empty otherwise.
+    pub page: *const u8,
+    pub page_len: usize,
+    /// Why the check could not be made, in a sentence a person can act on;
+    /// empty when it was made.
+    pub reason: *const u8,
+    pub reason_len: usize,
+    /// What was found, as a `FERROLIGHT_RELEASE_` code.
+    pub outcome: u32,
+}
+
+/// Returns the address the app asks for the latest release, as UTF-8 text that
+/// lives as long as the program, and writes its length to `len` unless it is null.
+///
+/// # Safety
+///
+/// `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_latest_release_url(len: *mut usize) -> *const u8 {
+    guard(ptr::null(), || {
+        if !len.is_null() {
+            // SAFETY: `len` is not null and, by this function's contract, valid
+            // for writing one length.
+            unsafe { len.write(LATEST_RELEASE_URL.len()) };
+        }
+        LATEST_RELEASE_URL.as_ptr()
+    })
+}
+
+/// Returns the core's own version, the workspace's, as UTF-8 text that lives as
+/// long as the program, and writes its length to `len` unless it is null.
+///
+/// # Safety
+///
+/// `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_version(len: *mut usize) -> *const u8 {
+    guard(ptr::null(), || {
+        const VERSION: &str = env!("CARGO_PKG_VERSION");
+        if !len.is_null() {
+            // SAFETY: `len` is not null and, by this function's contract, valid
+            // for writing one length.
+            unsafe { len.write(VERSION.len()) };
+        }
+        VERSION.as_ptr()
+    })
+}
+
+/// Decides what checking for updates found from GitHub's answer to the
+/// latest-release address: its HTTP `status` (0 when nothing answered) and the
+/// `response_len` bytes of its body at `response`, for the running build's
+/// version, `current_len` bytes at `current`. Returns a check to read with
+/// [`ferrolight_release_check_outcome`] and free with
+/// [`ferrolight_release_check_free`]; null only if the core failed.
+///
+/// # Safety
+///
+/// `response` and `current` are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_read_latest_release(
+    status: u32,
+    response: *const u8,
+    response_len: usize,
+    current: *const u8,
+    current_len: usize,
+) -> *mut FerrolightReleaseCheck {
+    guard(ptr::null_mut(), || {
+        // SAFETY: by this function's contract, `response` is null or valid for
+        // reads of `response_len` bytes.
+        let response = unsafe { bytes(response, response_len) };
+        // SAFETY: by this function's contract, `current` is null or valid for
+        // reads of `current_len` bytes. Bytes that are not UTF-8 leave a
+        // version that cannot be read.
+        let current = unsafe { text(current, current_len) };
+        Box::into_raw(Box::new(FerrolightReleaseCheck::new(
+            status, &response, &current,
+        )))
+    })
+}
+
+/// Writes what `check` found to `out`. Returns false, writing nothing, if
+/// either is null.
+///
+/// # Safety
+///
+/// `check` is null or a live check from [`ferrolight_read_latest_release`];
+/// `out` is null or valid for writing one outcome.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_release_check_outcome(
+    check: *const FerrolightReleaseCheck,
+    out: *mut FerrolightReleaseOutcome,
+) -> bool {
+    guard(false, || {
+        if check.is_null() || out.is_null() {
+            return false;
+        }
+        // SAFETY: `check` is not null and, by this function's contract, live.
+        let check = unsafe { &*check };
+        let outcome = FerrolightReleaseOutcome {
+            version: start_or_null(check.version.as_bytes()),
+            version_len: check.version.len(),
+            page: start_or_null(check.page.as_bytes()),
+            page_len: check.page.len(),
+            reason: start_or_null(check.reason.as_bytes()),
+            reason_len: check.reason.len(),
+            outcome: check.outcome,
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one outcome.
+        unsafe { out.write(outcome) };
+        true
+    })
+}
+
+/// Frees a check from [`ferrolight_read_latest_release`]; nothing for null.
+///
+/// # Safety
+///
+/// `check` is null or a live check, freed only once and not used after.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_release_check_free(check: *mut FerrolightReleaseCheck) {
+    guard((), || {
+        if !check.is_null() {
+            // SAFETY: `check` came from Box::into_raw in
+            // ferrolight_read_latest_release and, by this function's contract,
+            // is freed only once.
+            drop(unsafe { Box::from_raw(check) });
+        }
     })
 }
 

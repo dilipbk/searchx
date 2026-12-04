@@ -631,7 +631,7 @@ func run() throws {
         emptyClipboard: emptyClipboardCore(data: emptyClipboardData),
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore())
 
-    var failures = 0
+    var failures = renderUpdateCheck(to: directory)
     for state in states {
         for appearance in appearances {
             let file = directory.appendingPathComponent(

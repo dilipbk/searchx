@@ -5,7 +5,19 @@
 #
 # Run from anywhere on a Mac with Xcode installed:
 #   scripts/bundle-macos-app.sh
+#
+# The app's version (CFBundleShortVersionString and CFBundleVersion) is
+# FERROLIGHT_VERSION, three numbers such as 0.1.0. The release workflow sets it
+# from the tag; a local build without it is 0.0.0, older than every release,
+# the same as the workspace version in Cargo.toml that the core reports to a
+# build run with `swift run`. The tag is the only source of a release's version.
 set -euo pipefail
+
+version="${FERROLIGHT_VERSION:-0.0.0}"
+if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    echo "error: FERROLIGHT_VERSION must be three numbers such as 0.1.0, not '$version'" >&2
+    exit 1
+fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root/macos"
@@ -47,7 +59,7 @@ rm -rf "$slices"
 # Ferrolight may list a protected folder while indexing the home folder, and,
 # for NSAppleEventsUsageDescription, whether it may control Finder or System
 # Events, the first time a Command asks one of them to act.
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -65,9 +77,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.0.0</string>
+    <string>$version</string>
     <key>CFBundleVersion</key>
-    <string>0.0.0</string>
+    <string>$version</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -89,9 +101,11 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
 
-echo "Built $root/macos/$app ($(lipo -archs "$app/Contents/MacOS/Ferrolight"))"
+echo "Built $root/macos/$app $version ($(lipo -archs "$app/Contents/MacOS/Ferrolight"))"

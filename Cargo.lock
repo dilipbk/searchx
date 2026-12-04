@@ -202,6 +202,7 @@ name = "ferrolight-answers"
 version = "0.0.0"
 dependencies = [
  "fend-core",
+ "ferrolight-json",
  "jiff",
  "libc",
  "windows-sys",
@@ -236,15 +237,27 @@ dependencies = [
  "ferrolight-clipboard",
  "ferrolight-core",
  "ferrolight-settings",
+ "ferrolight-updates",
  "jiff",
  "zeroize",
 ]
+
+[[package]]
+name = "ferrolight-json"
+version = "0.0.0"
 
 [[package]]
 name = "ferrolight-settings"
 version = "0.0.0"
 dependencies = [
  "toml_edit",
+]
+
+[[package]]
+name = "ferrolight-updates"
+version = "0.0.0"
+dependencies = [
+ "ferrolight-json",
 ]
 
 [[package]]

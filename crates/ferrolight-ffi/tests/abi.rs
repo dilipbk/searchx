@@ -160,8 +160,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_fifteen() {
-    assert_eq!(ferrolight_abi_version(), 15);
+fn reports_abi_version_sixteen() {
+    assert_eq!(ferrolight_abi_version(), 16);
 }
 
 #[test]
@@ -843,6 +843,18 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days);",
         "bool ferrolight_core_erase_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);",
         "#define FERROLIGHT_KIND_CLIPBOARD 4u",
+        "const uint8_t *ferrolight_latest_release_url(size_t *len);",
+        "const uint8_t *ferrolight_version(size_t *len);",
+        "FerrolightReleaseCheck *ferrolight_read_latest_release(uint32_t status, const uint8_t *response, size_t response_len, const uint8_t *current, size_t current_len);",
+        "bool ferrolight_release_check_outcome(const FerrolightReleaseCheck *check, FerrolightReleaseOutcome *out);",
+        "void ferrolight_release_check_free(FerrolightReleaseCheck *check);",
+        "#define FERROLIGHT_RELEASE_UP_TO_DATE 0u",
+        "#define FERROLIGHT_RELEASE_NEWER 1u",
+        "#define FERROLIGHT_RELEASE_NO_RELEASE_YET 2u",
+        "#define FERROLIGHT_RELEASE_UNREACHABLE 3u",
+        "#define FERROLIGHT_RELEASE_RATE_LIMITED 4u",
+        "#define FERROLIGHT_RELEASE_REFUSED 5u",
+        "#define FERROLIGHT_RELEASE_UNREADABLE 6u",
         "#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u",
         "#define FERROLIGHT_OPEN_CLIPBOARD_WRONG_KEY 1u",
         "#define FERROLIGHT_OPEN_CLIPBOARD_DAMAGED 2u",
@@ -940,7 +952,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 61, "every exported function was checked");
+    assert_eq!(exported, 66, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -970,6 +982,24 @@ fn header_declares_the_settings_problem_fields_in_the_order_and_sizes_rust_lays_
             "const uint8_t *message;",
             "size_t message_len;",
             "uint32_t line;",
+        ]
+    );
+}
+
+#[test]
+fn header_declares_the_release_outcome_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightReleaseOutcome"),
+        [
+            "const uint8_t *version;",
+            "size_t version_len;",
+            "const uint8_t *page;",
+            "size_t page_len;",
+            "const uint8_t *reason;",
+            "size_t reason_len;",
+            "uint32_t outcome;",
         ]
     );
 }
