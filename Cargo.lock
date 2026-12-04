@@ -202,6 +202,7 @@ name = "ferrolight-answers"
 version = "0.0.0"
 dependencies = [
  "fend-core",
+ "ferrolight-json",
  "jiff",
  "libc",
  "windows-sys",
@@ -239,6 +240,10 @@ dependencies = [
  "jiff",
  "zeroize",
 ]
+
+[[package]]
+name = "ferrolight-json"
+version = "0.0.0"
 
 [[package]]
 name = "ferrolight-settings"
