@@ -10,11 +10,12 @@ public final class UpdateCheckWindow: NSObject, NSWindowDelegate {
     private let openPage: (URL) -> Void
     private var window: NSWindow?
 
+    /// Checks with `checker`, or one that asks GitHub, for this build's version.
     public init(
-        checker: UpdateChecker = UpdateChecker(),
+        checker: UpdateChecker? = nil,
         openPage: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
-        self.checker = checker
+        self.checker = checker ?? UpdateChecker()
         self.openPage = openPage
     }
 
