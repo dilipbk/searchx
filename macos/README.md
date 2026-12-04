@@ -29,10 +29,12 @@ Run `scripts/build-core-xcframework.sh` again after any change to the Rust code.
 
 ## Running it
 
-`open macos/build/Ferrolight.app` (or `swift run Ferrolight` from `macos/`). The app
-has no Dock icon and no window at launch: it lists the installed apps, puts a
-magnifying glass in the menu bar, starts indexing the home folder in the
-background and waits for Option+Space. Press Option+Space, type part of the name
+`open macos/build/Ferrolight.app` (or `swift run Ferrolight` from `macos/`). The
+first time, a "Set Up Ferrolight" window asks one question to a page (see
+[First-run setup](#first-run-setup)). After that the app has no Dock icon and no
+window at launch: it lists the installed apps, puts a magnifying glass in the
+menu bar, starts indexing the home folder in the background and waits for
+Option+Space, or the keys chosen in setup. Press Option+Space, type part of the name
 of an app, file or folder, move with the arrow keys and press Return to open it,
 or point at it and click. Esc, or clicking anywhere else, hides the panel. The
 usual text shortcuts work in the search field: Command-A, C, X, V, Z and
@@ -217,11 +219,34 @@ for") change the same file, keeping its comments and layout. Versions before
 the settings file kept these three choices elsewhere; the first launch moves
 them into the file.
 
+### First-run setup
+
+The first launch shows one window, one question to a page, with Back and
+Continue: the hotkey (Option+Space chosen; ⌘Space, or keys you press, instead,
+and the page says so if another app already holds them), how to turn off
+Spotlight's ⌘Space if ⌘Space was chosen (macOS lets no app do it, so the page
+opens Keyboard settings and ticks itself once Spotlight's shortcut is off),
+your files (Ferrolight reads file names on this Mac and sends them nowhere;
+"Allow Access" starts indexing, so macOS asks for Desktop, Documents and
+Downloads then, and each gets a tick, or "Open Privacy Settings" if refused),
+whether to keep a clipboard history and for how long, whether to start at
+login, and finally "Press ⌥Space to try it" with the keys chosen. Each answer
+is saved in settings.toml through the core as soon as it is given. Until the
+files page, nothing is indexed.
+
+The core records that setup was finished in a file of its own,
+`setup-finished`, in the data folder, not in settings.toml: folder access is
+granted per Mac, so a settings.toml copied to another Mac still leads to setup
+there. Quitting or closing the window midway leaves setup due, with what was
+answered already chosen; "Continue setup…" in the menu-bar menu opens it again.
+An install from before setup existed goes through it once, with its settings
+preselected. Delete `setup-finished` to go through setup again.
+
 ### Clipboard history
 
-After the first launch Ferrolight asks once: "Keep a history of what you
-copy?". Nothing is kept unless you choose "Keep history"; "Not now" is
-remembered, and the menu-bar item "Clipboard history" turns it on or off later.
+First-run setup asks whether to keep a history of what you copy, and for how
+long. Nothing is kept unless you choose "Keep clipboard history", and the
+menu-bar item "Clipboard history" turns it on or off later.
 Turning it off stops recording and keeps what is there for when it is turned
 on again.
 
@@ -378,7 +403,8 @@ press a global hotkey or watch a window come and go. A person checks that:
   path and its name (paste them into TextEdit).
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
-  line reads "⌥Space is used by another app"; the app keeps running.
+  line reads "⌥Space is used by another app"; the app keeps running. During
+  first-run setup the hotkey page says so instead, with no alert.
 - Settings file: with Ferrolight running, set `hotkey = "Command+Shift+K"` in
   settings.toml and save; ⇧⌘K now shows the panel, Option+Space no longer
   does, and the menu-bar line reads "Hotkey: ⇧⌘K". Set `theme = "dark"` while
@@ -398,6 +424,42 @@ press a global hotkey or watch a window come and go. A person checks that:
 - Upgrading from a build before the settings file, with exchange rates turned
   off and a clipboard history kept for 7 days: after the upgrade the menu shows
   the same, and settings.toml holds them.
+
+First-run setup (start as a first launch: quit Ferrolight, delete
+`~/Library/Application Support/io.github.dilipbk.ferrolight/` and run `tccutil
+reset All io.github.dilipbk.ferrolight`):
+
+- Launching shows "Set Up Ferrolight" in front of every other window, even
+  when another app is active; no macOS folder prompt appears yet, and the
+  menu-bar index line does not count files.
+- Hotkey page: ⌥Space is chosen. With another launcher holding Option+Space,
+  the page says "Another app already uses ⌥Space. Choose other keys." and
+  Continue is dimmed until other keys are chosen. "Other keys", then ⌃⌥K:
+  ⌃⌥K opens the panel at once.
+- Choosing ⌘Space adds the Spotlight page. "Open Keyboard Settings" opens
+  System Settings at Keyboard; following the three steps there (Keyboard
+  Shortcuts…, Spotlight, turn off Show Spotlight search) ticks the page
+  within a second or two, and ⌘Space then opens Ferrolight, not Spotlight.
+  Turning the switch back on un-ticks it. Check this reads the right switch:
+  `defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys` shows entry
+  64 with `enabled = 0` once it is off. "Skip for Now" goes on without it.
+- Files page: "Allow Access" brings macOS's prompts for Desktop, Documents and
+  Downloads (only then), and each row ticks as you answer. Refuse Downloads:
+  its row says "Not allowed" and "Open Privacy Settings" opens Privacy &
+  Security, Files and Folders; turning Ferrolight's Downloads on there ticks
+  the row without leaving the page. Files are found by name afterwards.
+- Clipboard page: Continue is dimmed until one choice is made; "Keep
+  clipboard history" shows "Keep entries for", 30 days chosen.
+- Start at login: "Start at login" adds Ferrolight to System Settings,
+  General, Login Items.
+- The last page says "Press ⌥Space to try it." with the keys chosen; Done
+  closes the window and the keys open the panel. The next launch shows no
+  setup, and settings.toml holds each answer.
+- Quit from the menu-bar item halfway through: the next launch shows setup
+  again, with what was answered already chosen. Closing the window halfway
+  instead: "Continue setup…" in the menu-bar menu opens it again.
+- Copy settings.toml from a Mac that finished setup into a fresh data folder:
+  setup appears, with those answers chosen.
 
 Text shortcuts in the search field, with the panel open over another app that
 has its own Edit menu (nothing should reach that app instead):
@@ -519,8 +581,9 @@ its folder permissions to the app's signature, and the bundle script signs ad
 hoc, so a rebuilt app may be asked again; `tccutil reset All
 io.github.dilipbk.ferrolight` clears earlier answers.
 
-- The first launch shows macOS's prompts for Desktop, Documents and Downloads,
-  each with Ferrolight's own sentence, and no prompt about accessing data from
+- The first launch shows no folder prompt until "Allow Access" on setup's
+  files page; then macOS's prompts for Desktop, Documents and Downloads, each
+  with Ferrolight's own sentence, and no prompt about accessing data from
   other apps. Note any other prompt (for example about iCloud Drive or other
   cloud storage).
 - While the home folder is first read, the menu-bar item counts up as it goes
@@ -548,10 +611,9 @@ delete io.github.dilipbk.ferrolight`, delete
 and the "Ferrolight clipboard history" item in Keychain Access, and `tccutil
 reset Accessibility io.github.dilipbk.ferrolight`):
 
-- The first launch asks "Keep a history of what you copy?" once, after the
-  launch, with "Keep history" and "Not now". "Not now" keeps nothing (copy
-  something, then `/clipboard` says "Clipboard history is off"), and the
-  question is not asked again at the next launch. "Clipboard history" in the
+- First-run setup asks "Keep a history of what you copy?"; no separate
+  pop-up appears. "Don't keep a history" keeps nothing (copy something, then
+  `/clipboard` says "Clipboard history is off"). "Clipboard history" in the
   menu turns it on; it then shows a checkmark.
 - With it on, Keychain Access shows "Ferrolight clipboard history" (where:
   `io.github.dilipbk.ferrolight`, account `clipboard-history-key`), and the

@@ -69,6 +69,12 @@ public final class AppController: NSObject, NSMenuDelegate {
     private var settingsWatcher: SettingsFileWatcher?
     /// The settings window, made the first time it is asked for.
     private var settingsWindow: SettingsWindow?
+    /// First-run setup's window, while setup is being gone through.
+    private var setupWindow: SetupWindow?
+    /// The menu item that opens setup again while it is due.
+    private var setupMenuItem: NSMenuItem?
+    /// Whether indexing the folders the settings name was started.
+    private var indexStarted = false
     private var pauseQueryHistoryMenuItem: NSMenuItem?
     private var watcher: FolderWatcher?
     private let scanQueue = DispatchQueue(label: "io.github.dilipbk.ferrolight.app-scan")
@@ -179,6 +185,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         hotKeyCombination = combination
         hotKeyStatus = status
         hotKeyMenuItem?.title = status.menuTitle(for: combination)
+        setupWindow?.model.hotKeyApplied(status)
         return status
     }
 
@@ -192,6 +199,10 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// changes, the app folders watched, the folders the settings name indexed
     /// in the background, and the exchange rates downloaded when due. The
     /// panel stays hidden until it is asked for, and finds apps at once.
+    ///
+    /// While the core says first-run setup is due, setup's window is shown
+    /// instead, and indexing waits for its files page, so that macOS asks for
+    /// Desktop, Documents and Downloads only once setup has said why.
     public func start() {
         loadApps()
         loadSettingsPagesInBackground()
@@ -199,6 +210,8 @@ public final class AppController: NSObject, NSMenuDelegate {
             NSLog("Ferrolight could not use %@ for its data", Self.dataDirectory.path)
         }
         SettingsMigration.migrate(from: .standard, to: core)
+        let setupDue = core.setupDue()
+        if setupDue { makeSetup() }
         followRegion()
         installStatusItem()
         applySettings()
@@ -206,8 +219,85 @@ public final class AppController: NSObject, NSMenuDelegate {
         watcher = FolderWatcher(folders: catalogue.folders) { [weak self] in
             MainActor.assumeIsolated { self?.rescanApps() }
         }
-        indexHomeFolder()
+        if setupDue {
+            setupWindow?.show()
+        } else {
+            indexHomeFolder()
+        }
         exchangeRates.start()
+    }
+
+    /// Makes first-run setup's window, over the settings the core keeps, with
+    /// macOS sensed for it.
+    private func makeSetup() {
+        guard let settings = SettingsModel(core: core, home: Self.homeFolder) else {
+            NSLog("Ferrolight cannot set up: its data folder could not be used")
+            return
+        }
+        settings.onChange = { [weak self] in self?.applySettings() }
+        settings.onRecordingHotKey = { [weak self] recording in
+            self?.hotKeyRecording(recording)
+        }
+        let senses = SetupModel.Senses(
+            spotlightHoldsCommandSpace: { SpotlightShortcut.holdsCommandSpaceNow() },
+            startIndexing: { [weak self] in self?.indexHomeFolder() },
+            checkAccess: { path, done in
+                // Reading a protected folder waits while macOS asks the person.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let allowed = (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil
+                    DispatchQueue.main.async { MainActor.assumeIsolated { done(allowed) } }
+                }
+            },
+            openKeyboardSettings: {
+                Self.openSystemSettings("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
+            },
+            openPrivacySettings: {
+                Self.openSystemSettings(
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+            },
+            finish: { [weak self] in self?.finishSetup() ?? false })
+        let model = SetupModel(
+            settings: settings,
+            folders: SetupModel.ProtectedFolder.asked(
+                home: Self.homeFolder, indexed: settings.settings.indexedFolders),
+            senses: senses)
+        if let hotKeyStatus { model.hotKeyApplied(hotKeyStatus) }
+        let window = SetupWindow(model: model)
+        window.onClose = { [weak self] in
+            // Let the window finish closing before it is let go.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.setupClosed() }
+            }
+        }
+        setupWindow = window
+    }
+
+    /// Shows first-run setup again while it is due, as from the menu-bar menu
+    /// after its window was closed midway.
+    @objc public func showSetup() {
+        guard core.setupDue() else { return }
+        if setupWindow == nil { makeSetup() }
+        setupWindow?.show()
+    }
+
+    /// Records through the core that setup was finished, and starts indexing
+    /// if Allow Access was never reached.
+    private func finishSetup() -> Bool {
+        let finished = core.finishSetup()
+        if !finished { NSLog("Ferrolight could not record that setup was finished") }
+        indexHomeFolder()
+        return finished
+    }
+
+    private func setupClosed() {
+        setupWindow = nil
+        setupMenuItem?.isHidden = !core.setupDue()
+    }
+
+    private static func openSystemSettings(_ address: String) {
+        if let url = URL(string: address) {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Applies what changed in the settings since they were last applied, or
@@ -227,7 +317,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             case .startAtLogin:
                 LoginItem.apply(wanted: settings.startsAtLogin, atLaunch: atLaunch)
             case .clipboardHistory:
-                applyClipboardHistory(atLaunch: atLaunch)
+                applyClipboardHistory()
             case .exchangeRatesTurnedOn:
                 exchangeRates.check()
             }
@@ -235,6 +325,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         exchangeRatesMenuItem?.state = settings.downloadsExchangeRates ? .on : .off
         updateClipboardMenu()
         settingsWindow?.model.refresh()
+        setupWindow?.model.settings.refresh()
         model.refresh()
     }
 
@@ -271,29 +362,21 @@ public final class AppController: NSObject, NSMenuDelegate {
         // The core checks the hotkey, giving Option+Space for one it cannot use.
         let combination = HotKeyCombination(text) ?? .optionSpace
         let status = registerHotKey(combination)
-        if status != .registered {
+        // During setup its hotkey page says what went wrong instead.
+        if status != .registered, setupWindow == nil {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { Self.alertHotKeyProblem(status, combination) }
             }
         }
     }
 
-    /// Opens the clipboard history if the person keeps one and closes it if
-    /// not; at launch, asks whether to keep one if they never answered.
-    private func applyClipboardHistory(atLaunch: Bool) {
-        switch keepsClipboardHistory {
-        case true?:
+    /// Opens the clipboard history if the person keeps one, and closes it if
+    /// not or if they have not answered setup's question yet.
+    private func applyClipboardHistory() {
+        if keepsClipboardHistory == true {
             openClipboardHistory()
-        case false?:
-            if clipboardIsOpen { closeClipboardHistory() }
-        case nil:
-            if atLaunch {
-                DispatchQueue.main.async { [weak self] in
-                    MainActor.assumeIsolated { self?.askAboutClipboardHistory() }
-                }
-            } else if clipboardIsOpen {
-                closeClipboardHistory()
-            }
+        } else if clipboardIsOpen {
+            closeClipboardHistory()
         }
     }
 
@@ -410,22 +493,6 @@ public final class AppController: NSObject, NSMenuDelegate {
     @objc public func showClipboardHistory() {
         model.showClipboardHistory()
         panel.show(selectingQuery: false)
-    }
-
-    /// The question asked once, after the first launch: clipboard history is
-    /// never on unless the person says so.
-    private func askAboutClipboardHistory() {
-        let alert = NSAlert()
-        alert.messageText = "Keep a history of what you copy?"
-        alert.informativeText =
-            "What you copy is kept encrypted on this Mac for \(Self.days(clipboardKeepDays)), and typing /clipboard in Ferrolight finds it again. Passwords that password managers mark as private are never kept."
-        alert.addButton(withTitle: "Keep history")
-        alert.addButton(withTitle: "Not now")
-        NSApp.activate()
-        let keeps = alert.runModal() == .alertFirstButtonReturn
-        change(SettingKey.keepClipboardHistory) {
-            $0.setSetting(SettingKey.keepClipboardHistory, to: keeps)
-        }
     }
 
     /// Turns the clipboard history on, opening it, or off, closing it and
@@ -658,6 +725,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// found meanwhile, and files as soon as it is loaded or, the first time, as
     /// each folder is read.
     private func indexHomeFolder() {
+        guard !indexStarted else { return }
+        indexStarted = true
         let core = self.core
         let home = Self.homeFolder
         let data = Self.dataDirectory
@@ -739,6 +808,7 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     public func menuWillOpen(_ menu: NSMenu) {
         menuIsOpen = true
+        setupMenuItem?.isHidden = !core.setupDue()
         followIndex()
         followIndexWhileOnScreen()
         updateClipboardMenu()
@@ -764,6 +834,12 @@ public final class AppController: NSObject, NSMenuDelegate {
             title: "Show Ferrolight", action: #selector(AppController.showPanel), keyEquivalent: "")
         show.target = self
         menu.addItem(show)
+        let setup = NSMenuItem(
+            title: "Continue setup…", action: #selector(AppController.showSetup), keyEquivalent: "")
+        setup.target = self
+        setup.isHidden = setupWindow == nil
+        menu.addItem(setup)
+        setupMenuItem = setup
         let history = NSMenuItem(
             title: "Show calculation history",
             action: #selector(AppController.showCalculationHistory), keyEquivalent: "")

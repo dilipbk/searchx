@@ -4,7 +4,8 @@ import FerrolightKit
 /// Builds the objects the app runs with, lists this Mac's real apps and
 /// settings pages, indexes a small folder tree made for the check (never the
 /// home folder), checks a few Queries, the Commands, the Instant Answers, the
-/// clipboard history, Scopes, Completion, Query History and the settings file,
+/// clipboard history, Scopes, Completion, Query History, the settings file and
+/// a walk through first-run setup,
 /// without entering
 /// the run loop, using the network, running a Command, or touching this Mac's
 /// pasteboard, keychain or data directory. Returns the exit status.
@@ -97,6 +98,10 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkSetup(controller) {
+        return fail(problem)
+    }
+
     // A runner may refuse a global hotkey, so this is reported, not checked.
     let status = controller.registerHotKey()
     print("hotkey \(controller.hotKeyCombination.symbols): \(status)")
@@ -152,6 +157,70 @@ func checkSettings(_ controller: AppController) -> String? {
         return "Control-Option-K should be the hotkey: \(window.settings.hotkey)"
     }
     print("settings window: K alone refused (\(refused)); ⌃⌥K recorded")
+    return nil
+}
+
+/// Walks through first-run setup in a data folder made for the check, as a
+/// person would, with macOS's answers stood in for: ⌘Space chosen, Spotlight
+/// turned off, folders allowed but one, the clipboard kept for a week and
+/// starting at login, then checks the core saved each answer and recorded
+/// setup as finished. Returns what went wrong, or nil.
+@MainActor
+func checkSetup(_ controller: AppController) -> String? {
+    let core = controller.core
+    let files = FileManager.default
+    let data = files.temporaryDirectory.appendingPathComponent(
+        "ferrolight-self-check-setup-\(UUID().uuidString)", isDirectory: true)
+    defer { try? files.removeItem(at: data) }
+    guard core.setDataDirectory(data.path), core.setupDue(),
+        let settings = SettingsModel(core: core, home: "/Users/you")
+    else { return "setup should be due in a new data folder" }
+
+    var spotlightOn = true
+    var indexingStarted = false
+    let folders = ["Desktop", "Documents", "Downloads"].map {
+        SetupModel.ProtectedFolder(name: $0, path: "/Users/you/\($0)")
+    }
+    let setup = SetupModel(
+        settings: settings, folders: folders,
+        senses: SetupModel.Senses(
+            spotlightHoldsCommandSpace: { spotlightOn },
+            startIndexing: { indexingStarted = true },
+            checkAccess: { path, done in done(!path.hasSuffix("Downloads")) },
+            openKeyboardSettings: {}, openPrivacySettings: {},
+            finish: { core.finishSetup() }))
+
+    setup.chooseHotKey(.commandSpace)
+    setup.hotKeyApplied(.registered)
+    setup.goForward()
+    guard setup.page == .spotlight, setup.spotlightHoldsCommandSpace else {
+        return "choosing ⌘Space should lead to the Spotlight page: \(setup.page)"
+    }
+    spotlightOn = false
+    setup.checkSpotlight()
+    setup.goForward()
+    guard setup.page == .files, !indexingStarted, !setup.canContinue else {
+        return "indexing should wait for Allow Access on the files page"
+    }
+    setup.allowAccess()
+    guard indexingStarted, setup.anyDenied, setup.access(folders[0]) == .allowed else {
+        return "Allow Access should start indexing and tick each folder"
+    }
+    setup.goForward()
+    guard setup.page == .clipboard, !setup.canContinue else {
+        return "the clipboard question should be answered before going on"
+    }
+    setup.setKeepsClipboardHistory(true)
+    setup.setClipboardKeepDays(7)
+    setup.goForward()
+    setup.setStartsAtLogin(true)
+    guard core.setupDue() else { return "setup should be due until its last page" }
+    setup.goForward()
+    guard setup.page == .done, setup.isFinished, !core.setupDue(),
+        let saved = core.settings(), saved.hotkey == "Command+Space",
+        saved.keepsClipboardHistory == true, saved.clipboardKeepDays == 7, saved.startsAtLogin
+    else { return "setup should save every answer and be finished: \(String(describing: core.settings()))" }
+    print("setup: ⌘Space, Spotlight off, Downloads denied, clipboard 7 days, start at login; \(setup.tryItText)")
     return nil
 }
 

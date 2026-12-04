@@ -6,7 +6,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use ferrolight_settings::{
-    Problem, SearchEngine, SetError, Settings as Values, SettingsFile, Value, KEYS,
+    finish_setup, setup_due, Problem, SearchEngine, SetError, Settings as Values, SettingsFile,
+    Value, KEYS,
 };
 
 /// What `ferrolight_core_set_setting_*` returns: the setting is changed and saved.
@@ -99,6 +100,24 @@ impl Settings {
             .as_mut()
             .map(SettingsFile::reload)
             .is_some()
+    }
+
+    /// Whether first-run setup is still due in the data directory; false with
+    /// none set.
+    pub(crate) fn setup_due(&self) -> bool {
+        lock(&self.file)
+            .as_ref()
+            .and_then(|file| file.path().parent())
+            .is_some_and(setup_due)
+    }
+
+    /// Records in the data directory that first-run setup was finished; false
+    /// with none set or if the record could not be written.
+    pub(crate) fn finish_setup(&self) -> bool {
+        lock(&self.file)
+            .as_ref()
+            .and_then(|file| file.path().parent())
+            .is_some_and(|directory| finish_setup(directory).is_ok())
     }
 
     /// Replaces the file with the defaults, keeping the old one beside it;
