@@ -348,6 +348,20 @@ bool ferrolight_results_get(const FerrolightResults *results, size_t index, Ferr
  */
 const uint8_t *ferrolight_results_completion(const FerrolightResults *results, size_t *len);
 
+/*
+ * The Scope the Query the Results were found for is narrowed to (see
+ * ferrolight_core_search), for the interface to show as chosen: its label,
+ * such as "Files" or "Clipboard history", valid for as long as the program
+ * runs. Writes the label's length to `len` and, to `words_start`, the byte
+ * offset in the Query where the words after the Scope start (after the
+ * spaces that end it), unless either is null. A Scope is named only once a
+ * space ends the letters that name it, so one still being typed (`/fi`) is
+ * not. Returns null, writing 0 to both, when the Query names no Scope,
+ * several Scopes fit it equally, the Scope is still being typed, or
+ * `results` is null.
+ */
+const uint8_t *ferrolight_results_scope(const FerrolightResults *results, size_t *len, size_t *words_start);
+
 /* Frees Results and their text. Null is ignored. */
 void ferrolight_results_free(FerrolightResults *results);
 

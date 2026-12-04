@@ -1,11 +1,12 @@
 import AppKit
 import FerrolightKit
 
-/// Builds the objects the app runs with, lists this Mac's real apps, indexes a
-/// small folder tree made for the check (never the home folder), checks a few
-/// Queries, the Commands, the Instant Answers and the clipboard history,
-/// without entering the run loop, using the network, running a Command, or
-/// touching this Mac's pasteboard or keychain. Returns the exit status.
+/// Builds the objects the app runs with, lists this Mac's real apps and
+/// settings pages, indexes a small folder tree made for the check (never the
+/// home folder), checks a few Queries, the Commands, the Instant Answers, the
+/// clipboard history, Scopes, Completion and Query History, without entering
+/// the run loop, using the network, running a Command, or touching this Mac's
+/// pasteboard, keychain or data directory. Returns the exit status.
 @MainActor
 func selfCheck() -> Int32 {
     func fail(_ message: String) -> Int32 {
@@ -51,6 +52,11 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkSettingsPages(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
     if let problem = checkCommands(controller) {
         return fail(problem)
     }
@@ -76,6 +82,11 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkHelpWhileTyping(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
     // A runner may refuse a global hotkey, so this is reported, not checked.
     let status = controller.registerHotKey()
     print("hotkey \(HotKey.optionSpace): \(status)")
@@ -84,26 +95,111 @@ func selfCheck() -> Int32 {
     return 0
 }
 
-/// Checks the Commands through the app's own core: each is found first by its
-/// name, as a Command, and this Mac has what performs it; and Restart asks
-/// before it runs, through a model that records the Command it would run
-/// instead of running it. Returns what went wrong, or nil.
+/// Lists this Mac's settings pages as the app does, and finds one through the
+/// settings Scope, shown as a chip. Returns what went wrong, or nil.
+@MainActor
+func checkSettingsPages(_ controller: AppController) -> String? {
+    let count = controller.loadSettingsPages()
+    let names = controller.settings.pages().map(\.name)
+    print("settings pages found: \(count): \(names.joined(separator: ", "))")
+    guard count > 0 else {
+        let folder = SettingsCatalogue.systemExtensionsFolder
+        let points = controller.settings.extensionPoints(in: folder)
+        return "no settings pages found; extensions in \(folder.path) by extension point: "
+            + "\(points)"
+    }
+    let model = controller.model
+    model.query = "/settings keyboard"
+    guard let first = model.results.first, first.kind == .settingsPage, first.name == "Keyboard",
+        first.locator.hasPrefix(SettingsCatalogue.urlPrefix)
+    else {
+        return "Query \"/settings keyboard\" should have the Keyboard page first: \(model.results)"
+    }
+    guard model.chip?.label == "Settings pages", model.fieldText == "keyboard" else {
+        return "\"/settings \" should be a chip before \"keyboard\": "
+            + "\(String(describing: model.chip)), \"\(model.fieldText)\""
+    }
+    print(
+        "Query \"/settings keyboard\": chip \(model.chip?.label ?? ""),"
+            + " first Result \(first.name) (\(first.locator))")
+    guard model.removeScope(), model.query == "keyboard", model.chip == nil else {
+        return "Backspace should leave \"keyboard\" without a chip: \"\(model.query)\""
+    }
+    print("Scope removed: Query \"\(model.query)\"")
+    return nil
+}
+
+/// Checks Completion and Query History through the app's own core and a
+/// model that opens nothing, with what is learned kept in a temporary folder:
+/// Terminal chosen for "term" completes "ter", Tab types the rest, and "te"
+/// suggests "term" until the history is cleared. Returns what went wrong, or nil.
+@MainActor
+func checkHelpWhileTyping(_ controller: AppController) -> String? {
+    let core = controller.core
+    let files = FileManager.default
+    let data = files.temporaryDirectory.appendingPathComponent(
+        "ferrolight-self-check-typing-\(UUID().uuidString)", isDirectory: true)
+    defer { try? files.removeItem(at: data) }
+    guard core.setDataDirectory(data.path) else { return "the core refused \(data.path)" }
+
+    var opened: [String] = []
+    let model = SearchModel(core: core, open: { opened.append($0.name) }, copy: { _ in })
+    model.query = "term"
+    model.openSelection()
+    guard opened == ["Terminal"] else { return "Return on \"term\" should open Terminal: \(opened)" }
+
+    model.query = "ter"
+    guard model.results.first?.name == "Terminal", model.completion == "minal" else {
+        return "Query \"ter\" should be completed \"minal\": \"\(model.completion)\""
+    }
+    guard model.acceptCompletion(), model.query == "terminal",
+        model.results.first?.name == "Terminal"
+    else { return "Tab should type \"terminal\": \"\(model.query)\"" }
+    print("Query \"ter\": Completion \"minal\"; Tab: Query \"\(model.query)\"")
+
+    model.query = "te"
+    guard model.results.contains(where: { $0.kind == .suggestion && $0.name == "term" }) else {
+        return "Query \"te\" should suggest \"term\": \(model.results)"
+    }
+    core.queryHistoryIsPaused = true
+    guard core.queryHistoryIsPaused, core.clearQueryHistory() else {
+        return "the query history should pause and clear"
+    }
+    core.queryHistoryIsPaused = false
+    model.query = "te"
+    guard !model.results.contains(where: { $0.kind == .suggestion }) else {
+        return "a cleared query history should suggest nothing: \(model.results)"
+    }
+    print("Query \"te\": suggests \"term\" until the query history is cleared")
+    return nil
+}
+
+/// Checks the Commands through the app's own core: each is found by its name,
+/// as a Command, in the best Tier, and this Mac has what performs it; and
+/// Restart asks before it runs, through a model that records the Command it
+/// would run instead of running it. Returns what went wrong, or nil.
 @MainActor
 func checkCommands(_ controller: AppController) -> String? {
     let model = controller.model
     for command in SystemCommand.allCases {
         model.query = command.name
-        guard let first = model.results.first, first.kind == .command,
-            first.name == command.name, first.locator == command.rawValue
+        // A settings page of the same name ("Lock Screen") matches as well and
+        // comes first until the Command is chosen, as the core ranks them
+        // (ferrolight-core tests/commands.rs), so the Command need not be first.
+        guard let first = model.results.first,
+            let found = model.results.first(where: { $0.kind == .command }),
+            found.name == command.name, found.locator == command.rawValue,
+            found.tier == first.tier
         else {
-            return "Query \"\(command.name)\" should find the Command first: \(model.results)"
+            return "Query \"\(command.name)\" should find the Command in the best Tier: "
+                + "\(model.results)"
         }
         guard CommandRunner.isAvailable(command) else {
             return "this Mac has nothing that performs \(command.name)"
         }
     }
     let names = SystemCommand.allCases.map(\.name).joined(separator: ", ")
-    print("Commands found first by name, each with what performs it: \(names)")
+    print("Commands found by name in the best Tier, each with what performs it: \(names)")
 
     var ran: [SystemCommand] = []
     let recorder = SearchModel(

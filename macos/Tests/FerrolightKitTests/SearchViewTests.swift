@@ -24,6 +24,19 @@ final class SearchViewTests: XCTestCase {
         name: "Budget 120 + 15%.pdf", locator: "/Users/me/Budget 120 + 15%.pdf", kind: .file,
         tier: .substring)
 
+    // What the empty field says.
+
+    func testTheEmptyFieldSaysWhatIsSearchedNarrowedByAScopesChip() {
+        XCTAssertEqual(SearchView.placeholder(chip: nil), "Search apps and files")
+        XCTAssertEqual(
+            SearchView.placeholder(chip: ChosenScope(label: "Files", prefix: "/file ")),
+            "Search files")
+        XCTAssertEqual(
+            SearchView.placeholder(
+                chip: ChosenScope(label: "Clipboard history", prefix: "/c ")),
+            "Search clipboard history")
+    }
+
     // Whether an answer fits after the Query, measured in the field's font.
 
     func testAShortAnswerFitsAfterTheQuery() {

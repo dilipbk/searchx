@@ -38,7 +38,7 @@ use crate::scope::{Chosen, Scope};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 10;
+pub const ABI_VERSION: u32 = 11;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -108,6 +108,10 @@ pub struct FerrolightResults {
     /// The text that would finish the Query as the top Result's name
     /// (Completion); empty when there is none.
     completion: String,
+    /// The Scope the Query is narrowed to, once a space ends the letters that
+    /// name it: its label and the byte offset in the Query where the words
+    /// after it start.
+    scope: Option<(&'static str, usize)>,
 }
 
 #[derive(Default)]
@@ -806,7 +810,9 @@ pub unsafe extern "C" fn ferrolight_core_search(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &*core };
-        let (rows, completion) = match scope::choose(&query) {
+        let chosen = scope::choose(&query);
+        let scope = named_scope(&query, &chosen);
+        let (rows, completion) = match chosen {
             Chosen::One {
                 scope: Scope::Clipboard,
                 words,
@@ -846,8 +852,27 @@ pub unsafe extern "C" fn ferrolight_core_search(
                 (rows, completion)
             }
         };
-        Box::into_raw(Box::new(FerrolightResults { rows, completion }))
+        Box::into_raw(Box::new(FerrolightResults {
+            rows,
+            completion,
+            scope,
+        }))
     })
+}
+
+/// The label of the Scope `query` is narrowed to, as `chosen` from it, and the
+/// byte offset in `query` where the words after the Scope start; none until a
+/// space ends the letters that name it, so a Scope still being typed is not
+/// yet shown as chosen.
+fn named_scope(query: &str, chosen: &Chosen<'_>) -> Option<(&'static str, usize)> {
+    let Chosen::One { scope, words } = chosen else {
+        return None;
+    };
+    // The words are the end of the Query.
+    let start = query.len() - words.len();
+    query[..start]
+        .ends_with(char::is_whitespace)
+        .then(|| (scope::named(*scope).label, start))
 }
 
 /// The Results of a Query narrowed to no Scope: its Instant Answer or the
@@ -1056,6 +1081,42 @@ pub unsafe extern "C" fn ferrolight_results_completion(
             unsafe { len.write(completion.len()) };
         }
         start_or_null(completion.as_bytes())
+    })
+}
+
+/// Returns the label of the Scope the Query the Results were found for is
+/// narrowed to ("Files", "Clipboard history"), valid for as long as the
+/// program runs, once a space ends the letters that name the Scope; writes its
+/// length to `len` and, to `words_start`, the byte offset in the Query where
+/// the words after the Scope start, unless either is null. Null, writing 0 to
+/// both, when the Query names no Scope, several Scopes fit it equally, the
+/// Scope is still being typed (no space after it yet) or `results` is null.
+///
+/// # Safety
+///
+/// `results` is null or came from [`ferrolight_core_search`] and has not been
+/// freed. `len` and `words_start` are each null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_results_scope(
+    results: *const FerrolightResults,
+    len: *mut usize,
+    words_start: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, `results` is null or live.
+        let scope = unsafe { results.as_ref() }.and_then(|results| results.scope);
+        let (label, start) = scope.unwrap_or(("", 0));
+        if !len.is_null() {
+            // SAFETY: `len` is not null and, by this function's contract, valid
+            // for writing one length.
+            unsafe { len.write(label.len()) };
+        }
+        if !words_start.is_null() {
+            // SAFETY: `words_start` is not null and, by this function's
+            // contract, valid for writing one length.
+            unsafe { words_start.write(start) };
+        }
+        start_or_null(label.as_bytes())
     })
 }
 

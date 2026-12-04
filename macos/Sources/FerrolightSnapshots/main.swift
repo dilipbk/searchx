@@ -137,10 +137,17 @@ let states: [SnapshotState] = [
     SnapshotState("learned-picked", "notes", 0, .learned),
     SnapshotState("learned-unpicked-selected", "notes", 1, .learned),
     // Suggestions: the Scopes "/f" could mean; a past Query ("saf") right
-    // after the first Result; and the settings pages a Scope lists.
+    // after the first Result; and the settings pages a Scope lists while it is
+    // still being typed.
     SnapshotState("suggestions-scopes", "/f", 0, .learned),
     SnapshotState("suggestions-past-query", "sa", 0, .learned),
     SnapshotState("settings-pages", "/settings", 0, .learned),
+    // A Scope ended by a space is a chip before the field: with words after
+    // it, and with nothing after it, the field saying what it searches.
+    SnapshotState("scope-chip", "/file notes", 0, .learned),
+    SnapshotState("scope-chip-nothing-after", "/settings ", 0, .learned),
+    // Terminal was chosen for "term", so "ter" is completed in grey.
+    SnapshotState("completion", "ter", 0, .learned),
     // Commands, each with its symbol: one found by the start of its name, one
     // by a later word; and Restart after Return, asking before it runs.
     SnapshotState("commands-lock", "lock", 0, .commands),

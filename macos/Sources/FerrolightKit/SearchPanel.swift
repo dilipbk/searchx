@@ -17,6 +17,9 @@ public final class SearchPanel: NSPanel {
     /// Whether a click began on the answer drawn in the search field.
     private var isPressingInlineAnswer = false
 
+    /// Called each time the panel is about to be shown, before it is ordered
+    /// front and its Query selected.
+    public var onWillShow: () -> Void = {}
     /// Called each time the panel is shown, after it is ordered front.
     public var onShow: () -> Void = {}
     /// Called each time the panel is hidden.
@@ -77,6 +80,7 @@ public final class SearchPanel: NSPanel {
     /// so typing replaces it; or, without `selectingQuery`, with the caret after
     /// it, so typing adds to it.
     public func show(selectingQuery: Bool = true) {
+        onWillShow()
         // Command may already be held, or let go while the panel was hidden.
         model.showsRowShortcuts = Self.showsRowShortcuts(NSEvent.modifierFlags)
         placeOnPointerScreen()
@@ -275,9 +279,9 @@ public final class SearchPanel: NSPanel {
             performed = undoOrRedo(action, in: editor)
         }
         // Undoing changes the field's text without telling the field's
-        // delegate, so the model is given the Query the field now holds.
-        if performed, model.query != editor.string {
-            model.query = editor.string
+        // delegate, so the model is given the text the field now holds.
+        if performed, model.fieldText != editor.string {
+            model.edit(fieldText: editor.string)
         }
         return performed
     }
@@ -363,8 +367,8 @@ public final class SearchPanel: NSPanel {
         guard let field = queryField else { return }
         // The Query may have been set while the panel was hidden, as "Show
         // calculation history" does, before SwiftUI put it in the field.
-        if field.stringValue != model.query {
-            field.stringValue = model.query
+        if field.stringValue != model.fieldText {
+            field.stringValue = model.fieldText
         }
         makeFirstResponder(field)
         if selectingQuery {

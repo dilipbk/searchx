@@ -13,8 +13,8 @@ use ferrolight_ffi::{
     ferrolight_core_record_calculation, ferrolight_core_record_pick, ferrolight_core_replace_items,
     ferrolight_core_search, ferrolight_core_set_data_directory,
     ferrolight_core_set_query_history_paused, ferrolight_results_completion,
-    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCore,
-    FerrolightItem, FerrolightResult,
+    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get,
+    ferrolight_results_scope, FerrolightCore, FerrolightItem, FerrolightResult,
 };
 
 use crate::support::{eventually, TempFolder};
@@ -596,6 +596,98 @@ fn there_is_no_completion_after_an_answer_or_for_a_name_the_query_does_not_start
     // SAFETY: null is a documented argument, and `len` a valid place to write.
     assert!(unsafe { ferrolight_results_completion(ptr::null(), &mut len) }.is_null());
     assert_eq!(len, 0);
+    free(core);
+}
+
+// The Scope a Query is narrowed to, for the interface to show as a chip.
+
+/// The label of the Scope the Results of `query` name, and the byte offset in
+/// `query` where the words after it start; nil when they name none.
+fn chip(core: *const FerrolightCore, query: &str) -> Option<(String, usize)> {
+    // SAFETY: `query` outlives the call.
+    let results = unsafe { ferrolight_core_search(core, query.as_ptr(), query.len(), 50) };
+    assert!(!results.is_null());
+    let mut len = usize::MAX;
+    let mut words_start = usize::MAX;
+    // SAFETY: `results` is alive, and `len` and `words_start` are valid places to write.
+    let label = unsafe { ferrolight_results_scope(results, &mut len, &mut words_start) };
+    let named = if label.is_null() {
+        assert_eq!((len, words_start), (0, 0));
+        None
+    } else {
+        Some((text(label, len), words_start))
+    };
+    // SAFETY: freed once, and not used again.
+    unsafe { ferrolight_results_free(results) };
+    named
+}
+
+#[test]
+fn a_scope_ended_by_a_space_is_named_with_where_its_words_start() {
+    let core = sample_core();
+    assert_eq!(chip(core, "/file report"), Some(("Files".to_string(), 6)));
+    assert_eq!(chip(core, "/file "), Some(("Files".to_string(), 6)));
+    // An alias, any case, a beginning only one Scope has, or letters in order.
+    assert_eq!(chip(core, "/DIR taxes"), Some(("Folders".to_string(), 5)));
+    assert_eq!(chip(core, "/fo taxes"), Some(("Folders".to_string(), 4)));
+    assert_eq!(
+        chip(core, "/stgs dis"),
+        Some(("Settings pages".to_string(), 6))
+    );
+    assert_eq!(
+        chip(core, "/c invoice"),
+        Some(("Clipboard history".to_string(), 3))
+    );
+    // Spaces before the Scope and between it and its words are its own.
+    assert_eq!(chip(core, "  /app  saf"), Some(("Apps".to_string(), 8)));
+    // The words start after the spaces even when nothing follows them.
+    assert_eq!(chip(core, "/doc   "), Some(("Documents".to_string(), 7)));
+    free(core);
+}
+
+#[test]
+fn a_scope_still_being_typed_is_not_named_until_a_space_ends_it() {
+    let core = sample_core();
+    assert_eq!(chip(core, "/fi"), None);
+    assert_eq!(chip(core, "/file"), None);
+    // Its Items are listed all the same.
+    assert_eq!(
+        search(core, "/settings")
+            .into_iter()
+            .map(|shown| shown.kind)
+            .collect::<Vec<_>>(),
+        vec![KIND_SETTINGS; 3]
+    );
+    free(core);
+}
+
+#[test]
+fn an_ordinary_query_a_path_or_scopes_that_fit_equally_name_none() {
+    let core = sample_core();
+    for query in [
+        "",
+        "   ",
+        "safari",
+        "/",
+        "/ notes",
+        "/usr/local",
+        "/usr local",
+        "/f ",
+        "/d taxes",
+    ] {
+        assert_eq!(chip(core, query), None, "{query:?}");
+    }
+
+    let mut len = usize::MAX;
+    let mut words_start = usize::MAX;
+    // SAFETY: null is a documented argument, and both out-pointers valid places to write.
+    assert!(unsafe { ferrolight_results_scope(ptr::null(), &mut len, &mut words_start) }.is_null());
+    assert_eq!((len, words_start), (0, 0));
+    // SAFETY: null out-pointers are documented arguments.
+    assert!(
+        unsafe { ferrolight_results_scope(ptr::null(), ptr::null_mut(), ptr::null_mut()) }
+            .is_null()
+    );
     free(core);
 }
 

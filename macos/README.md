@@ -147,6 +147,45 @@ asking. What is learned is kept only on this Mac, in `learned.txt` in the same
 folder as the index: at most 1,000 things and 1,000 Picks, fading out after
 about 100 days unused.
 
+### Scopes, Completion and Suggestions
+
+Type a slash and a Scope's name to search one kind of thing: `/app`, `/file`,
+`/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings` or `/clipboard`,
+or one of their aliases (`/apps`, `/files`, `/folders`, `/dir`, `/docs`,
+`/documents`, `/images`, `/photos`, `/pictures`, `/videos`, `/movies`, `/music`,
+`/prefs`, `/clip`, `/cb`). A
+beginning only one Scope has (`/se`) works too, and so do letters in order in
+only one Scope's name (`/stgs`); a beginning several share (`/f`) offers each
+of them as a row, and Return on one types it. Once a space ends the Scope, it
+becomes a chip before the search field, such as "Files", and the field holds
+only the words after it, which filter what the Scope lists; with nothing after
+it, the field says "Search files" and the Scope lists everything in it.
+Backspace at the start of the field removes the chip and keeps the words.
+Anything else after a slash, such as `/usr/local`, is searched as typed.
+
+`/settings` lists the pages of System Settings and the panes other apps add to
+it, by the names System Settings shows, in the Mac's language. They are read at
+launch from `/System/Library/ExtensionKit/Extensions`, `/Library/PreferencePanes`
+and `~/Library/PreferencePanes`, are found without the Scope too, and are
+learned about like apps. Return opens the page.
+
+When the first row was chosen before and its name starts with what was typed,
+the rest of its name is drawn in grey after the Query ("ter" then "minal"): the
+Completion. Tab types it. There is none once a space ends what was typed, and
+none when an Instant Answer is first.
+
+Each Query something is chosen for (an app, file, folder or settings page
+opened, or an answer copied) is kept in the Query History, `queries.txt` in the
+same folder as the index, at most 500. Up to two past Queries that start with
+what was typed are offered right after the first row; Return on one puts it in
+the field, and Shift-Command-Delete forgets it. "Pause query history" in the
+menu-bar menu keeps nothing new while it is checked, and "Clear query history"
+forgets them all.
+
+Shown again within a minute, the panel still holds the last Query, selected so
+that typing replaces it; a Scope is then written out in the field instead of
+shown as a chip, so typing replaces it too. Shown later, the panel starts empty.
+
 ### Clipboard history
 
 After the first launch Ferrolight asks once: "Keep a history of what you
@@ -182,9 +221,8 @@ Type `/clipboard` to list the history: pinned entries first, then the others,
 newest first, at most 50. Words after a space filter it (`/clipboard invoice`);
 the source app's name is searched too. You need not remember the exact name of
 a Scope: `/clip` and `/cb` are aliases, any beginning of a name or alias that
-only one Scope starts with works (`/c`, `/cl` while the clipboard is the only
-Scope), and so do letters that appear in order in only one Scope's name
-(`/clpbrd`). Anything else after a slash, such as `/usr/local`, is searched as
+only one Scope starts with works (`/c`, `/cl`), and so do letters that appear
+in order in only one Scope's name (`/clpbrd`). Anything else after a slash, such as `/usr/local`, is searched as
 typed. "Show clipboard history" in the menu-bar menu opens the panel with
 `/clipboard ` typed. Each row shows what was copied on one line (an image as
 "Image 1200 × 800" with a small thumbnail; files by their names with the first
@@ -224,9 +262,14 @@ image and a file are kept and a concealed and a transient copy refused,
 `/clipboard` lists the four newest first, `/c invoice` filters them, pinning
 lists an entry first, deleting removes one, none of the copied words can be
 read in the files on disk, and opening with another key erases the history and
-starts over; then it indexes a small temporary folder tree
-(never the home folder) and checks what is found in it, saves that index, and
-reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to
+starts over; it lists this Mac's settings pages, prints their names, and checks
+that `/settings keyboard` shows "Settings pages" as a chip with the Keyboard
+page first and that Backspace leaves "keyboard"; then it indexes a small
+temporary folder tree (never the home folder) and checks what is found in it,
+and saves that index; with what is learned kept in a temporary folder, it opens
+Terminal for "term" and checks that "ter" is completed "minal", that Tab types
+"terminal", and that "te" suggests "term" until the query history is cleared;
+last, it reports whether Option+Space could be registered. Set `FERROLIGHT_TIMING=1` to
 print the milliseconds from each hotkey press to the panel being ordered front.
 
 ## Check on a real Mac
@@ -239,16 +282,18 @@ press a global hotkey or watch a window come and go. A person checks that:
 - The up and down arrows move the selection, and the list scrolls to keep it in view.
 - Return opens the selected app and hides the panel.
 - Esc hides the panel, and so does clicking another window or app.
-- Showing the panel again selects the previous Query, so typing replaces it.
+- Showing the panel again within a minute selects the previous Query, so typing
+  replaces it; after more than a minute the panel starts empty.
 - The panel appears over a full-screen app, and on the screen the pointer is on.
 - Apps show their own icons and the names Finder shows, in the system language.
 - Installing or removing an app changes the list within a few seconds.
 - There is no Dock icon and no app switcher entry.
 - The menu-bar item shows "Show Ferrolight", "Show calculation history",
   "Show clipboard history", the hotkey line, the file index line, "Download
-  exchange rates", "Clear calculation history", "Forget what Ferrolight
-  learned…", "Clipboard history", "Pause clipboard history", "Keep for",
-  "Clear clipboard history" and "Quit Ferrolight", and each works.
+  exchange rates", "Clear calculation history", "Pause query history", "Clear
+  query history", "Forget what Ferrolight learned…", "Clipboard history",
+  "Pause clipboard history", "Keep for", "Clear clipboard history" and "Quit
+  Ferrolight", and each works.
 - Learning: type "no", choose something other than the first row with the
   arrows and Return; show the panel again, type "no": it is first, and shows
   "⇧⌘⌫ Forget" while selected (other rows do not). Shift-Command-Delete puts it
@@ -358,6 +403,36 @@ Instant Answers:
   relaunch; `=` then shows one row, "No calculations yet", with "Press Return
   on an answer to keep it here" under it, which is never highlighted, and
   Return or a click on it does nothing.
+
+Scopes, Completion and Suggestions:
+
+- `/file ` (with the space) turns into a "Files" chip before an empty field
+  that says "Search files"; typing then filters files only. The caret stays in
+  the field, after the chip. Backspace in the empty field removes the chip;
+  typing `/file notes` and pressing Backspace with the caret before "notes"
+  (Command-Left Arrow) leaves "notes" without the chip.
+- `/app`, `/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings` and
+  `/clipboard`, each with a space, show their own chips; `/dir `, `/se ` and
+  `/stgs ` too. `/f` offers Files and Folders as rows; Return on one makes it
+  the chip and keeps the panel open. `/usr/local` makes no chip.
+- `/settings` lists the pages System Settings shows, in the Mac's language
+  (compare with System Settings' sidebar, and note any missing or extra);
+  Return on one, such as Keyboard or Displays, opens System Settings at that
+  page. Typing "displays" without the Scope also finds it. A pane another app
+  installed (in `/Library/PreferencePanes`), if there is one, is listed and
+  opens.
+- Open Terminal with "term", then show the panel and type "ter": "minal" is
+  drawn in grey after it, lined up with the typed text, and Tab types it (the
+  caret moves to the end). Tab with no grey text does nothing, and focus stays
+  in the field.
+- After that, typing "te" shows "term" as a row right after the first; Return
+  on it puts "term" in the field. Shift-Command-Delete on it forgets it. "Pause
+  query history" shows a checkmark, and Queries chosen while it is checked are
+  not offered; "Clear query history" removes every such row.
+- With `/file notes` typed, hide the panel and show it again within a minute:
+  the whole Query, `/file notes`, is in the field, selected, with no chip;
+  typing replaces all of it. Hide it for more than a minute: the panel starts
+  empty.
 
 Files and folders (start with no saved index: quit Ferrolight and delete
 `~/Library/Application Support/io.github.dilipbk.ferrolight/` first). macOS keys

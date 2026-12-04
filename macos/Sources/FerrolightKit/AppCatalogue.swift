@@ -127,9 +127,17 @@ public struct AppCatalogue: Sendable {
     /// The localised Info.plist keys for the preferred language, from either an
     /// `InfoPlist.loctable` or a `<language>.lproj/InfoPlist.strings`.
     private func localisedInfo(in resources: URL) -> [String: Any] {
+        Self.localisedInfo(in: resources, languages: languages)
+    }
+
+    /// The localised Info.plist keys in the bundle resources at `resources` for
+    /// the first of `languages` they are written in, from either an
+    /// `InfoPlist.loctable` or a `<language>.lproj/InfoPlist.strings`; none if
+    /// they are in none of them.
+    static func localisedInfo(in resources: URL, languages: [String]) -> [String: Any] {
         let table = resources.appendingPathComponent("InfoPlist.loctable")
         if let byLanguage = NSDictionary(contentsOf: table) as? [String: [String: Any]],
-            let language = preferredLanguage(among: Array(byLanguage.keys)),
+            let language = preferredLanguage(among: Array(byLanguage.keys), languages: languages),
             let strings = byLanguage[language]
         {
             return strings
@@ -138,12 +146,16 @@ public struct AppCatalogue: Sendable {
         let available = names.filter { $0.hasSuffix(".lproj") }.map {
             String($0.dropLast(".lproj".count))
         }
-        guard let language = preferredLanguage(among: available) else { return [:] }
+        guard let language = preferredLanguage(among: available, languages: languages) else {
+            return [:]
+        }
         let strings = resources.appendingPathComponent("\(language).lproj/InfoPlist.strings")
         return NSDictionary(contentsOf: strings) as? [String: Any] ?? [:]
     }
 
-    private func preferredLanguage(among available: [String]) -> String? {
+    private static func preferredLanguage(among available: [String], languages: [String])
+        -> String?
+    {
         guard !available.isEmpty else { return nil }
         return Bundle.preferredLocalizations(from: available, forPreferences: languages).first
     }

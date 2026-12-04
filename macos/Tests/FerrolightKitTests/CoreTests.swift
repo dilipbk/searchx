@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 10)
+        XCTAssertEqual(Core.abiVersion, 11)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -676,6 +676,31 @@ extension CoreTests {
 
         XCTAssertEqual(core.lookUp("saf", limit: 50).completion, "ari")
         XCTAssertEqual(core.lookUp("saf ", limit: 50).completion, "")
+    }
+
+    func testTheScopeAQueryIsNarrowedToComesWithTheResultsOnceASpaceEndsIt() throws {
+        let core = try coreWithSettingsPages()
+
+        XCTAssertEqual(
+            core.lookUp("/file report", limit: 50).scope,
+            ChosenScope(label: "Files", prefix: "/file "))
+        XCTAssertEqual(
+            core.lookUp("  /stg  disp", limit: 50).scope,
+            ChosenScope(label: "Settings pages", prefix: "  /stg  "))
+        // Words in any script start where the core says, between characters.
+        XCTAssertEqual(
+            core.lookUp("/app café", limit: 50).scope, ChosenScope(label: "Apps", prefix: "/app "))
+        XCTAssertEqual(
+            core.lookUp("/clipboard ", limit: 50).scope,
+            ChosenScope(label: "Clipboard history", prefix: "/clipboard "))
+    }
+
+    func testAScopeStillBeingTypedAPathOrSeveralScopesComeWithNone() throws {
+        let core = try coreWithSettingsPages()
+
+        for query in ["/fi", "/file", "/usr/local", "/f ", "safari", ""] {
+            XCTAssertNil(core.lookUp(query, limit: 50).scope, query)
+        }
     }
 
     func testTheQueryHistoryCanBePausedAndCleared() throws {
