@@ -1,0 +1,192 @@
+name: Release
+
+# Publishes a Ferrolight preview on GitHub Releases when a tag such as v0.1.0 is pushed:
+# builds the universal app, signs it ad hoc, checks it, zips it, writes its SHA-256
+# checksum and creates the release with the notes from macos/release/notes-template.md.
+#
+# Everything else is a dry run, which builds and checks the same files and uploads them
+# as the "release-dry-run" artifact, publishing nothing:
+# - starting the workflow by hand ("Run workflow" in the Actions tab), with a version;
+# - pushing a branch that changes this workflow, the release notes or the build scripts.
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - "**"
+    paths:
+      - ".github/workflows/release.yml"
+      - "macos/release/**"
+      - "scripts/**"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, three numbers such as 0.1.0 (nothing is published)"
+        required: true
+        default: "0.0.1"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$REF_TYPE" == tag ]]; then
+            if [[ ! "$REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::A release tag is v and three numbers, such as v0.1.0, not $REF_NAME"
+              exit 1
+            fi
+            # Only what is on main is released.
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+              echo "::error::$REF_NAME is not on main"
+              exit 1
+            }
+            version="${REF_NAME#v}"
+            publish=true
+          else
+            # 0.0.1 rather than local builds' 0.0.0, so the Info.plist check shows the
+            # version really reached the app.
+            version="${INPUT_VERSION:-0.0.1}"
+            publish=false
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Version $version; publish: $publish"
+      - name: Show versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      # No build cache: a release is built from scratch.
+      - name: Build the core as an xcframework
+        run: scripts/build-core-xcframework.sh
+      - name: Bundle the app, signed ad hoc
+        env:
+          FERROLIGHT_VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/bundle-macos-app.sh
+      - name: Zip the app and write its checksum
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          zip="Ferrolight-$VERSION-macOS.zip"
+          ditto -c -k --keepParent macos/build/Ferrolight.app "$out/$zip"
+          (cd "$out" && shasum -a 256 "$zip" > "$zip.sha256")
+          cat "$out/$zip.sha256"
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+      # Checks the app as people get it: unzipped from the zip that is published.
+      - name: Check the zipped app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          OUT: ${{ steps.package.outputs.dir }}
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          (cd "$OUT" && shasum -a 256 -c "$ZIP.sha256")
+          check="$RUNNER_TEMP/check"
+          rm -rf "$check"
+          mkdir -p "$check"
+          ditto -x -k "$OUT/$ZIP" "$check"
+          [[ "$(ls "$check")" == Ferrolight.app ]] || { echo "::error::The zip holds $(ls "$check"), not Ferrolight.app"; exit 1; }
+          app="$check/Ferrolight.app"
+          plist="$app/Contents/Info.plist"
+          binary="$app/Contents/MacOS/Ferrolight"
+
+          codesign --verify --strict --deep --verbose=2 "$app"
+          details="$(codesign -dv "$app" 2>&1)"
+          echo "$details"
+          grep -qx 'Identifier=io.github.dilipbk.ferrolight' <<<"$details"
+          grep -qx 'Signature=adhoc' <<<"$details"
+
+          archs="$(lipo -archs "$binary")"
+          echo "architectures: $archs"
+          [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
+
+          identifier="$(plutil -extract CFBundleIdentifier raw "$plist")"
+          short="$(plutil -extract CFBundleShortVersionString raw "$plist")"
+          build="$(plutil -extract CFBundleVersion raw "$plist")"
+          echo "identifier $identifier, version $short ($build)"
+          [[ "$identifier" == io.github.dilipbk.ferrolight ]]
+          [[ "$short" == "$VERSION" && "$build" == "$VERSION" ]] || {
+            echo "::error::Info.plist says $short ($build), the release is $VERSION"
+            exit 1
+          }
+
+          "$binary" --self-check
+          # The runner is Apple silicon; run the Intel half too when Rosetta is there.
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 "$binary" --self-check
+          else
+            echo "::notice::Rosetta is not installed; the x86_64 slice was not run"
+          fi
+      - name: Write the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          OUT: ${{ steps.package.outputs.dir }}
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          min_macos="$(plutil -extract LSMinimumSystemVersion raw macos/build/Ferrolight.app/Contents/Info.plist)"
+          sha256="$(cut -d ' ' -f 1 "$OUT/$ZIP.sha256")"
+          scripts/render-release-notes.sh "$VERSION" "$ZIP" "$sha256" "$min_macos" > "$OUT/notes.md"
+          cat "$OUT/notes.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.version.outputs.publish == 'true' && 'release' || 'release-dry-run' }}
+          path: ${{ steps.package.outputs.dir }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # An ordinary release, not marked pre-release, so /releases/latest returns it
+      # ("Check for updates" reads that).
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd release
+          zip="Ferrolight-$VERSION-macOS.zip"
+          shasum -a 256 -c "$zip.sha256"
+          gh release create "$TAG" "$zip" "$zip.sha256" \
+            --verify-tag \
+            --latest \
+            --title "Ferrolight $VERSION (preview)" \
+            --notes-file notes.md

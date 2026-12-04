@@ -20,7 +20,7 @@ Each piece is usable when it lands.
 5. **Scopes**, **Completion** and **Suggestion**.
 6. Clipboard history.
 7. **Commands**, secondary actions, the web fallback row.
-8. Settings and first-run setup, then the signed release.
+8. Settings and first-run setup, then an unsigned preview release. The signed release follows once the Apple developer account is in place.
 
 ## v1: instant and exact
 
@@ -117,7 +117,7 @@ Each piece is usable when it lands.
   - The window is visible within 50 ms of the hotkey, and **Results** update within one screen frame (16 ms) of a keystroke. These are measured on real machines first and become merge gates once they can be automated reliably.
 - Memory and idle targets, measured and published with the speed numbers but not blocking a merge at first: under 150 MB of memory with a 500,000-file index, and no processor use while hidden.
 - No automatic update check in v1: "check for updates" is an action you run yourself, against GitHub Releases.
-- The first public macOS release is signed and notarised, so it opens without a warning.
+- macOS releases are published on GitHub Releases. Previews (0.x) are ad hoc signed, not signed by Apple: macOS warns the first time each is opened, and the release notes explain how to open it. The first release signed and notarised under the project's Apple developer account is 1.0, and it opens without a warning ([#39](https://github.com/dilipbk/searchx/issues/39)). See [`RELEASING.md`](RELEASING.md).
 - Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file.
 - You can delete any single entry from **Query History**, **Picks** or clipboard history, clear all of it, and pause remembering. All of it is kept only on the device.
 
