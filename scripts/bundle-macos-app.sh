@@ -28,6 +28,14 @@ fi
 app="build/Ferrolight.app"
 rm -rf "$app"
 
+# The app's version is the workspace's, in Cargo.toml: the same version the core
+# reports, which is what a build run with `swift run` shows, having no bundle.
+version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")"
+if [[ -z "$version" ]]; then
+    echo "error: no version under [workspace.package] in Cargo.toml" >&2
+    exit 1
+fi
+
 # Build each architecture in its own scratch folder and copy its binary out at once:
 # newer SwiftPM build systems put every triple's release build in the same folder,
 # so a later build would otherwise overwrite the earlier one.
@@ -99,6 +107,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
 codesign --force --sign - --timestamp=none "$app"

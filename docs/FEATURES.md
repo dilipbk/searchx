@@ -111,7 +111,7 @@ Each piece is usable when it lands.
 
 ### Trust and performance *(added)*
 - No account and no telemetry; everything stays on the device.
-- The only network request is a daily download of public exchange rates for currency conversion. It sends nothing about you and can be switched off.
+- There are only two network requests: a daily download of public exchange rates for currency conversion, which can be switched off, and "check for updates", which asks GitHub Releases for the newest version only when you choose it. Neither sends anything about you.
 - Published speed targets with a repeatable benchmark:
   - The search core answers a **Query** over one million file names in under 10 ms. A change that breaks this cannot be merged.
   - The window is visible within 50 ms of the hotkey, and **Results** update within one screen frame (16 ms) of a keystroke. These are measured on real machines first and become merge gates once they can be automated reliably.

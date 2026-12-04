@@ -9,6 +9,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ferrolight-json = { path = "../ferrolight-json" }
 # The calculation engine. MIT, no dependencies of its own.
 fend-core = "1.5.9"
 # Time zones and dates. Unlicense OR MIT. Only the bundled copy of the time-zone

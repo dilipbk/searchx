@@ -24,4 +24,4 @@ A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the 
 - Dual-licensed MIT OR Apache-2.0. No GPL or AGPL dependencies: check a dependency's licence before adding it.
 - Instant Answers are built on `fend-core` behind one internal boundary, with our own rewrite step in front for what it gets wrong or lacks ("120 + 15%", natural-language phrases).
 - This design covers v1 only. Each Next feature (file preview, AI Answers, the Windows interface) gets its own design session right before it is built.
-- No telemetry and no account. The only network request allowed in v1 is the daily download of public exchange rates.
+- No telemetry and no account. Only two network requests are allowed in v1: the daily download of public exchange rates, and the check for a newer release on GitHub Releases, made only when the person chooses "Check for updates" (ADR 0006).

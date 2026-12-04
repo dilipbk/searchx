@@ -5,7 +5,9 @@ members = [
     "crates/ferrolight-clipboard",
     "crates/ferrolight-core",
     "crates/ferrolight-ffi",
+    "crates/ferrolight-json",
     "crates/ferrolight-settings",
+    "crates/ferrolight-updates",
 ]
 # A standalone research benchmark with its own workspace; not part of the product.
 exclude = ["docs/research/notes/bench"]

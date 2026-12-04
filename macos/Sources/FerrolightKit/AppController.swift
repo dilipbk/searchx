@@ -15,6 +15,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     public let model: SearchModel
     public let panel: SearchPanel
     public let exchangeRates: ExchangeRateRefresher
+    /// "Check for Updates…": asks GitHub only when chosen (ADR 0006).
+    public let updates: UpdateCheckWindow
     /// The clipboard history kept in the data directory, with its key in the
     /// login keychain.
     public let clipboardHistory: ClipboardHistory
@@ -132,6 +134,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         // download off; asked here too, as it is the only network request.
         exchangeRates = ExchangeRateRefresher(
             core: core, isAllowed: { core.settings()?.downloadsExchangeRates ?? false })
+        updates = UpdateCheckWindow()
         clipboardHistory = ClipboardHistory(
             core: core, directory: Self.dataDirectory, keys: keys)
         panel = SearchPanel(
@@ -911,6 +914,13 @@ public final class AppController: NSObject, NSMenuDelegate {
         settingsItem.toolTip =
             "The hotkey, appearance, folders, clipboard history, web search and privacy. Every setting is also in settings.toml."
         menu.addItem(settingsItem)
+        let updatesItem = NSMenuItem(
+            title: "Check for Updates…",
+            action: #selector(UpdateCheckWindow.checkForUpdates(_:)), keyEquivalent: "")
+        updatesItem.target = updates
+        updatesItem.toolTip =
+            "Ask GitHub whether a newer version of Ferrolight has been released. Ferrolight only asks when you choose this, and sends nothing about you."
+        menu.addItem(updatesItem)
         let quitItem = NSMenuItem(
             title: "Quit Ferrolight", action: #selector(AppController.quit), keyEquivalent: "q")
         quitItem.target = self
