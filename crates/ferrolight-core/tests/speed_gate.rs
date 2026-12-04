@@ -394,7 +394,7 @@ fn add_apps(core: &Core, generator: &mut Generator) {
     }
 }
 
-const QUERIES: [(&str, &str); 10] = [
+const QUERIES: [(&str, &str); 11] = [
     ("one character", "a"),
     ("two characters", "re"),
     ("four characters", "repo"),
@@ -404,6 +404,7 @@ const QUERIES: [(&str, &str); 10] = [
     ("non-ASCII", "नमस्ते"),
     ("accented", "resume"),
     ("loose", "qrtrly"),
+    ("sentence", "how is the weather in the sydney today"),
     ("no match", "zqxjvw"),
 ];
 
@@ -485,7 +486,7 @@ fn time_table(core: &Core, heading: &str, queries: &[Timed]) -> Vec<String> {
         }
     }
     println!(
-        "{heading:<16} {:<18} {:>8} {:>10} {:>10}",
+        "{heading:<16} {:<40} {:>8} {:>10} {:>10}",
         "text", "Results", "median", "worst"
     );
     let mut slow = Vec::new();
@@ -493,7 +494,7 @@ fn time_table(core: &Core, heading: &str, queries: &[Timed]) -> Vec<String> {
         let worst = *durations[n].iter().max().unwrap();
         let median = median(&mut durations[n]);
         let found = found[n];
-        println!("{label:<16} {query:<18} {found:>8} {median:>10.2?} {worst:>10.2?}");
+        println!("{label:<16} {query:<40} {found:>8} {median:>10.2?} {worst:>10.2?}");
         if median >= BUDGET {
             slow.push(format!("{label} ({query:?}): {median:.2?}"));
         }

@@ -158,7 +158,9 @@ pub enum Tier {
     Initials,
     /// Every Query word appears inside the name.
     Substring,
-    /// The characters of every Query word appear in the name in order.
+    /// Every Query word, in any order, abbreviates part of the name: it starts
+    /// where a word of the name starts, and each next letter comes at most three
+    /// letters after the one before it or starts a later word.
     ///
     /// Shown only when nothing better matched: if any Item matches the Query in a
     /// better Tier, no Loose Result is returned at all.
@@ -1143,7 +1145,7 @@ fn word_tier(names: &Names, index: usize, query: &FoldedQuery, worst: Tier) -> O
         Some(Tier::Substring)
     } else if worst < Tier::Loose {
         None
-    } else if query.is_in_order_in(name()) {
+    } else if query.abbreviates(name(), word_starts()) {
         Some(Tier::Loose)
     } else {
         None

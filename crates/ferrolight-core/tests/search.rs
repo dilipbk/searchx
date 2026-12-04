@@ -120,9 +120,9 @@ fn initials_count_every_word_of_the_name_however_many_there_are() {
         ranked(&core, "abcdef"),
         [hit("Alpha Beta Charlie Delta Echo Foxtrot", Tier::Initials)]
     );
-    // The sixth letter is not the sixth initial, but it does come later in the name.
+    // The seventh letter is not an initial, but it comes right after the sixth.
     assert_eq!(
-        ranked(&core, "abcdex"),
+        ranked(&core, "abcdefx"),
         [hit("Alpha Beta Charlie Delta Echo Foxtrot", Tier::Loose)]
     );
 }
@@ -158,13 +158,98 @@ fn a_query_inside_a_word_is_a_substring_match() {
 }
 
 #[test]
-fn a_query_whose_characters_appear_in_order_is_a_loose_match() {
+fn a_query_whose_letters_start_words_or_follow_closely_is_a_loose_match() {
     let core = core_with_apps(&["Visual Studio Code", "Safari"]);
 
     assert_eq!(
         ranked(&core, "vsdc"),
         [hit("Visual Studio Code", Tier::Loose)]
     );
+}
+
+#[test]
+fn a_loose_word_starts_where_a_word_of_the_name_starts() {
+    let core = core_with_apps(&["Quarterly Taxes", "SqlServerTransactionLogs.yaml"]);
+
+    assert_eq!(
+        ranked(&core, "qrtrly"),
+        [hit("Quarterly Taxes", Tier::Loose)]
+    );
+    assert_eq!(ranked(&core, "uartrly"), []);
+}
+
+#[test]
+fn a_loose_word_skips_at_most_three_letters_unless_it_reaches_the_start_of_a_word() {
+    let core = core_with_apps(&["Configuration Manager"]);
+
+    assert_eq!(
+        ranked(&core, "cfg"),
+        [hit("Configuration Manager", Tier::Loose)]
+    );
+    assert_eq!(
+        ranked(&core, "cfgmngr"),
+        [hit("Configuration Manager", Tier::Loose)]
+    );
+    // The g is four letters after the c, and not at the start of a word.
+    assert_eq!(ranked(&core, "cgm"), []);
+}
+
+#[test]
+fn a_loose_match_works_on_folded_names_beyond_ascii() {
+    let core = core_with_apps(&["Écran Partagé", "नमस्ते दुनिया"]);
+
+    assert_eq!(
+        ranked(&core, "ecrn prtg"),
+        [hit("Écran Partagé", Tier::Loose)]
+    );
+    assert_eq!(ranked(&core, "crn"), []);
+    assert_eq!(ranked(&core, "नस्त दनय"), [hit("नमस्ते दुनिया", Tier::Loose)]);
+    assert_eq!(ranked(&core, "मत"), []);
+}
+
+#[test]
+fn a_loose_word_that_starts_with_punctuation_may_start_anywhere() {
+    let core = core_with_apps(&[".gitignore"]);
+
+    assert_eq!(ranked(&core, ".gtgnr"), [hit(".gitignore", Tier::Loose)]);
+}
+
+#[test]
+fn long_abbreviated_queries_are_loose_matches_in_any_word_order() {
+    let core = core_with_apps(&[
+        "Northwind QBR Presentation v12.key",
+        "Meeting Notes - Offsite 2025.docx",
+        "Sydney Trip Itinerary March.pdf",
+    ]);
+
+    for (query, name) in [
+        (
+            "nrthwnd qbr presentation v12",
+            "Northwind QBR Presentation v12.key",
+        ),
+        (
+            "mtg notes offsite 2025",
+            "Meeting Notes - Offsite 2025.docx",
+        ),
+        ("offste mtg", "Meeting Notes - Offsite 2025.docx"),
+        ("sydny trip itinry march", "Sydney Trip Itinerary March.pdf"),
+    ] {
+        assert_eq!(ranked(&core, query), [hit(name, Tier::Loose)], "{query}");
+    }
+}
+
+#[test]
+fn a_sentence_is_not_a_loose_match_of_a_long_name_that_merely_holds_its_letters() {
+    let core = core_with_apps(&[
+        "AutoAssetDescriptors_Entry_com.apple.MobileAsset.UAF.Siri.\
+         HomeWorkflowSafetyTranslationEntityHistoryDynamicSystemTodayData_\
+         generic_1.33.81916.13.205203_0.state",
+        "AutoAssetLocker_Entry_com.apple.MobileAsset.UAF.Siri.\
+         HomeWorkflowSafetyTranslationEntityHistoryDynamicSystemTodayData_\
+         generic_1.33.81916.13.205203_0.state",
+    ]);
+
+    assert_eq!(ranked(&core, "how is the weather in the sydney today"), []);
 }
 
 #[test]
@@ -210,7 +295,7 @@ fn loose_matches_are_shown_in_ranked_order_when_nothing_better_matched() {
 #[test]
 fn a_limit_larger_than_the_better_matches_is_not_filled_up_with_loose_ones() {
     let core = core_with_apps(&[
-        "Messages Archive Folder",
+        "Sales Forecast",
         "Microsoft Remote Desktop Connection Assistant for Enterprise Deployment",
         "Safari Technology Preview",
         "Safari",
@@ -253,7 +338,7 @@ fn many_loose_matches_and(better: Option<(usize, &str)>) -> Core {
     for position in 0..200_000 {
         let name = match better {
             Some((at, name)) if at == position => name,
-            _ => "Messages Archive Folder",
+            _ => "Sales Forecast",
         };
         core.add(Item {
             kind: Kind::App,
@@ -288,7 +373,7 @@ fn a_large_core_with_only_loose_matches_still_shows_them() {
 
     assert_eq!(
         ranked(&core, "saf"),
-        vec![hit("Messages Archive Folder", Tier::Loose); 50]
+        vec![hit("Sales Forecast", Tier::Loose); 50]
     );
 }
 
@@ -413,7 +498,7 @@ fn a_whole_query_that_starts_the_name_is_a_name_prefix_even_with_several_words()
 }
 
 #[test]
-fn query_words_in_any_order_whose_characters_appear_in_order_are_a_loose_match() {
+fn query_words_in_any_order_are_a_loose_match() {
     let core = core_with_apps(&["Visual Studio Code", "Safari"]);
 
     assert_eq!(

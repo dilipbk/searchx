@@ -108,8 +108,47 @@ impl FoldedQuery {
             .all(|finder| finder.find(name.as_bytes()).is_some())
     }
 
+    /// Every Query word, in any order, abbreviates part of the name: its first
+    /// letter starts a word of the name, and each next letter comes at most
+    /// [`LOOSE_GAP`] letters after the one before it or starts a later word.
+    ///
+    /// A word whose first letter is not a letter or digit, such as ".gtgnr", may
+    /// start anywhere, since no word of the name starts with one.
+    pub fn abbreviates(&self, name: &str, word_starts: &[u16]) -> bool {
+        // Most names a scan tests lack the letters in order, which is quick to see.
+        if !self.is_in_order_in(name) {
+            return false;
+        }
+        let (mut reach, mut next) = (Vec::new(), Vec::new());
+        if self.ascii {
+            // An ASCII byte never occurs inside a multi-byte character, so bytes are safe here.
+            self.words.iter().all(|word| {
+                let word = word.as_bytes();
+                let anywhere = !word[0].is_ascii_alphanumeric();
+                let name = name.as_bytes();
+                abbreviates_word(word, name, word_starts, anywhere, &mut reach, &mut next)
+            })
+        } else {
+            let mut starts = word_starts.iter().peekable();
+            let mut char_starts = Vec::with_capacity(word_starts.len());
+            let mut chars = Vec::with_capacity(name.len());
+            for (at, (byte, c)) in name.char_indices().enumerate() {
+                if starts.next_if(|&&start| start as usize == byte).is_some() {
+                    // A character is at least one byte, so its index fits where its offset did.
+                    char_starts.push(at as u16);
+                }
+                chars.push(c);
+            }
+            self.words.iter().all(|word| {
+                let word: Vec<char> = word.chars().collect();
+                let anywhere = !word[0].is_alphanumeric();
+                abbreviates_word(&word, &chars, &char_starts, anywhere, &mut reach, &mut next)
+            })
+        }
+    }
+
     /// The characters of every Query word appear in the name in order.
-    pub fn is_in_order_in(&self, name: &str) -> bool {
+    fn is_in_order_in(&self, name: &str) -> bool {
         self.words.iter().all(|word| {
             if self.ascii {
                 // An ASCII byte never occurs inside a multi-byte character, so bytes are safe here.
@@ -127,4 +166,68 @@ impl FoldedQuery {
             }
         })
     }
+}
+
+/// The most letters a Loose match may skip between two letters of a Query word,
+/// unless the next letter starts a word of the name.
+pub(crate) const LOOSE_GAP: usize = 3;
+
+/// Whether `word` abbreviates part of `name`, as [`FoldedQuery::abbreviates`]
+/// describes, where `starts` are the indices in `name` at which its words start.
+///
+/// Every place each letter of the word can be matched at is followed at once,
+/// in order, so no choice made early on is ever undone. `reach` and `next` are
+/// scratch space, kept by the caller so they are allocated only once per name.
+fn abbreviates_word<T: Copy + PartialEq>(
+    word: &[T],
+    name: &[T],
+    starts: &[u16],
+    anywhere: bool,
+    reach: &mut Vec<usize>,
+    next: &mut Vec<usize>,
+) -> bool {
+    let first_letter = word[0];
+    reach.clear();
+    if anywhere {
+        reach.extend((0..name.len()).filter(|&at| name[at] == first_letter));
+    } else {
+        reach.extend(
+            starts
+                .iter()
+                .map(|&start| start as usize)
+                .filter(|&at| name[at] == first_letter),
+        );
+    }
+    for &letter in &word[1..] {
+        let Some(&first) = reach.first() else {
+            return false;
+        };
+        next.clear();
+        // The earliest place reached that the next letter may still be close to.
+        let mut near = 0;
+        for at in first + 1..name.len() {
+            while near < reach.len() && reach[near] + LOOSE_GAP + 1 < at {
+                near += 1;
+            }
+            if near == reach.len() {
+                // Too far from every place reached: only the starts of words are left.
+                let from = starts.partition_point(|&start| (start as usize) < at);
+                next.extend(
+                    starts[from..]
+                        .iter()
+                        .map(|&start| start as usize)
+                        .filter(|&start| name[start] == letter),
+                );
+                break;
+            }
+            if name[at] == letter
+                && (reach[near] < at
+                    || u16::try_from(at).is_ok_and(|at| starts.binary_search(&at).is_ok()))
+            {
+                next.push(at);
+            }
+        }
+        std::mem::swap(reach, next);
+    }
+    !reach.is_empty()
 }
