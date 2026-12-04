@@ -237,6 +237,7 @@ dependencies = [
  "ferrolight-clipboard",
  "ferrolight-core",
  "ferrolight-settings",
+ "ferrolight-updates",
  "jiff",
  "zeroize",
 ]
