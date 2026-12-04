@@ -201,6 +201,12 @@ impl Clipboard {
         self.read().as_ref().is_some_and(ClipboardStore::is_paused)
     }
 
+    /// How many days unpinned entries are kept now.
+    #[cfg(test)]
+    pub fn retention_days(&self) -> u32 {
+        self.retention_days.load(Ordering::Relaxed)
+    }
+
     /// Keeps unpinned entries for `days` after they were last copied, in the
     /// history open now, which forgets older ones at once, and in any opened
     /// later. False, changing nothing, for zero days.

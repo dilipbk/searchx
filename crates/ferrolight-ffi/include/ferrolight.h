@@ -495,8 +495,10 @@ bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexSta
  * Keeps the exchange rates, the calculation history, what is learned and the
  * Query History in the folder at `data_dir` (UTF-8, `data_dir_len` bytes),
  * created when first written, and loads what is saved there now, in place of
- * anything learned or recorded so far. Returns false, changing nothing, if
- * `core` is null or `data_dir` is empty or not UTF-8. Reads four small files,
+ * anything learned or recorded so far. Also reads the settings file there
+ * (see "Settings" below), writing one that gives every setting its default
+ * if there is none, and applies it. Returns false, changing nothing, if
+ * `core` is null or `data_dir` is empty or not UTF-8. Reads five small files,
  * so it is quick; it is separate from the file index's data directory, which
  * ferrolight_core_index_folder is given.
  */
@@ -523,8 +525,9 @@ bool ferrolight_core_set_region(FerrolightCore *core, const uint8_t *region, siz
  * The exchange rates are the only thing Ferrolight downloads. The core decides
  * when and reads what comes back; the app does the request:
  *
- * 1. Now and then (at launch, then about once an hour), and only while the
- *    person allows the download, the app asks ferrolight_core_exchange_rates_due.
+ * 1. Now and then (at launch, then about once an hour), the app asks
+ *    ferrolight_core_exchange_rates_due, which is false while the setting
+ *    privacy.download_exchange_rates is off.
  * 2. If it says yes, the app sends a plain GET to ferrolight_exchange_rates_url,
  *    with no cookies, no identifiers and nothing about the person.
  * 3. On a 200 response, it hands the body to
@@ -543,9 +546,10 @@ const uint8_t *ferrolight_exchange_rates_url(size_t *len);
 
 /*
  * Whether the app should download the exchange rates now: a data directory is
- * set and it holds none, or the ones it holds were downloaded more than 24 hours
- * before now by the system clock (or more than 24 hours after it, so a clock
- * that was wrong is not waited out). False if `core` is null. Quick.
+ * set, the settings allow the download, and it holds none, or the ones it holds
+ * were downloaded more than 24 hours before now by the system clock (or more
+ * than 24 hours after it, so a clock that was wrong is not waited out). False
+ * if `core` is null. Quick.
  */
 bool ferrolight_core_exchange_rates_due(const FerrolightCore *core);
 
@@ -829,6 +833,162 @@ bool ferrolight_core_clipboard_paused(const FerrolightCore *core);
  * if `core` is null or `days` is 0; true otherwise, also with no history open.
  */
 bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days);
+
+/*
+ * Settings. Every setting lives in one plain-text TOML file, settings.toml,
+ * in the data directory (ADR 0005), which a person can also edit in a text
+ * editor. The settings window reads the settings from the core and changes
+ * them through it; it never writes the file itself. Changing a setting
+ * changes only its value in the file, keeping comments, layout and lines the
+ * core does not know.
+ *
+ * Each setting is named by a dotted key (UTF-8, never NUL-terminated):
+ *
+ *   general.hotkey                   text: modifier keys and one key joined
+ *                                    with +, such as "Option+Space"
+ *   general.theme                    text: "system", "light" or "dark"
+ *   general.start_at_login           true or false
+ *   files.indexed_folders            list of folders, each "~", "~/..." or a
+ *                                    full path
+ *   files.excluded_folders           list of folders, as above
+ *   clipboard.keep_history           true or false; not set until the person
+ *                                    has been asked
+ *   clipboard.keep_days              number, 1 to 365
+ *   web.search_engine                text: "google", "duckduckgo", "bing",
+ *                                    "brave", "ecosia" or "kagi"
+ *   privacy.download_exchange_rates  true or false
+ *
+ * The core applies the search engine (the web search row's note and address),
+ * the exchange-rate setting (ferrolight_core_exchange_rates_due is false while
+ * it is off) and clipboard.keep_days (as ferrolight_core_set_clipboard_retention
+ * would) itself, as soon as they change. The interface applies the others.
+ *
+ * A value the core cannot use, such as a theme it does not know, gives that
+ * setting its default and is reported as a problem with its line; every other
+ * setting still applies. A file that is not TOML at all gives every setting its
+ * default, is reported as damaged, and is never written over: fix it in a text
+ * editor and reload, or reset it.
+ */
+
+/* The settings at one moment, owning their text. Opaque. */
+typedef struct FerrolightSettings FerrolightSettings;
+
+/*
+ * Something in the settings file that could not be used. The text stays valid
+ * until its settings are freed.
+ */
+typedef struct FerrolightSettingsProblem {
+    /* The dotted key of the setting, or a table's name; empty for the whole file. */
+    const uint8_t *key;
+    size_t key_len;
+    /* What is wrong, in a sentence a person can act on. */
+    const uint8_t *message;
+    size_t message_len;
+    /* The line it is on, counting from 1; 0 when not known. */
+    uint32_t line;
+} FerrolightSettingsProblem;
+
+/*
+ * The settings as they are now; they do not change when a setting does, so
+ * read them again after changing one. Returns null if `core` is null or no
+ * data directory is set; otherwise free them with ferrolight_settings_free.
+ * Quick: copies what was read when the file was last loaded or changed.
+ */
+FerrolightSettings *ferrolight_core_settings(const FerrolightCore *core);
+
+/* Frees settings and their text. Null is ignored. */
+void ferrolight_settings_free(FerrolightSettings *settings);
+
+/*
+ * Writes the true-or-false setting `key` to `out` and returns true. Returns
+ * false, writing nothing, if `settings` or `out` is null, `key` is not a
+ * setting, the setting is not true-or-false, or it is not set
+ * (clipboard.keep_history before the person has been asked).
+ */
+bool ferrolight_settings_bool(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, bool *out);
+
+/* Writes the number setting `key` to `out` and returns true; false, as ferrolight_settings_bool. */
+bool ferrolight_settings_number(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, uint32_t *out);
+
+/*
+ * The text setting `key`, such as the hotkey or one of a setting's choices as
+ * written in the file, valid until `settings` is freed. Writes its length to
+ * `len` if `len` is not null. Returns null, writing 0, if `settings` is null,
+ * `key` is not a setting or the setting is not text.
+ */
+const uint8_t *ferrolight_settings_text(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, size_t *len);
+
+/* How many items the list setting `key` holds; 0 if it is not a list setting. */
+size_t ferrolight_settings_list_count(const FerrolightSettings *settings, const uint8_t *key, size_t key_len);
+
+/*
+ * Item `index` of the list setting `key`, valid until `settings` is freed,
+ * with its length written to `len` if `len` is not null. Returns null, writing
+ * 0, if there is no such item.
+ */
+const uint8_t *ferrolight_settings_list_item(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, size_t index, size_t *len);
+
+/* How many problems the settings file had when it was last read; 0 if `settings` is null. */
+size_t ferrolight_settings_problem_count(const FerrolightSettings *settings);
+
+/*
+ * Writes problem `index` to `out` and returns true, in the order of the file's
+ * lines. Returns false, writing nothing, if `settings` or `out` is null or
+ * there is no such problem.
+ */
+bool ferrolight_settings_problem(const FerrolightSettings *settings, size_t index, FerrolightSettingsProblem *out);
+
+/*
+ * Whether the settings file is not TOML at all, so every setting has its
+ * default and none can be changed until it is fixed or reset. False if
+ * `settings` is null.
+ */
+bool ferrolight_settings_damaged(const FerrolightSettings *settings);
+
+/*
+ * Where the settings file is, for opening it in a text editor, valid until
+ * `settings` is freed, with its length written to `len` if `len` is not null.
+ * Returns null, writing 0, if `settings` is null.
+ */
+const uint8_t *ferrolight_settings_path(const FerrolightSettings *settings, size_t *len);
+
+/* What ferrolight_core_set_setting_* returns: the setting is changed and saved, and applied. */
+#define FERROLIGHT_SET_SETTING_SAVED 0u
+/* The key is not a setting. Nothing was changed. */
+#define FERROLIGHT_SET_SETTING_UNKNOWN_KEY 1u
+/* The setting takes another kind of value. Nothing was changed. */
+#define FERROLIGHT_SET_SETTING_WRONG_TYPE 2u
+/* The value is not one the setting can take, or text that is not UTF-8. Nothing was changed. */
+#define FERROLIGHT_SET_SETTING_INVALID 3u
+/* The file is not TOML, so it was not changed: fix it, or reset it. */
+#define FERROLIGHT_SET_SETTING_DAMAGED 4u
+/* A null core, no data directory set, a null list, or the file could not be written. */
+#define FERROLIGHT_SET_SETTING_FAILED 5u
+
+/*
+ * Changes setting `key` to `value` and saves it, reading the file again first
+ * so that an edit made in a text editor since is kept. Text is written one
+ * way: a choice in lower case, a hotkey with its modifiers in a fixed order.
+ * Returns a FERROLIGHT_SET_SETTING_ code. Writes one small file.
+ */
+uint32_t ferrolight_core_set_setting_bool(FerrolightCore *core, const uint8_t *key, size_t key_len, bool value);
+uint32_t ferrolight_core_set_setting_number(FerrolightCore *core, const uint8_t *key, size_t key_len, uint32_t value);
+uint32_t ferrolight_core_set_setting_text(FerrolightCore *core, const uint8_t *key, size_t key_len, const uint8_t *value, size_t value_len);
+/* `items` is null only when `count` is 0; each item is UTF-8. */
+uint32_t ferrolight_core_set_setting_list(FerrolightCore *core, const uint8_t *key, size_t key_len, const FerrolightText *items, size_t count);
+
+/*
+ * Reads the settings file again, such as after it was edited in a text editor,
+ * and applies it. Returns false if `core` is null or no data directory is set.
+ */
+bool ferrolight_core_reload_settings(FerrolightCore *core);
+
+/*
+ * Replaces the settings file with one giving every setting its default, keeping
+ * the old file beside it as settings.toml.old, and applies it. Returns false if
+ * `core` is null, no data directory is set, or the file could not be written.
+ */
+bool ferrolight_core_reset_settings(FerrolightCore *core);
 
 #ifdef __cplusplus
 }

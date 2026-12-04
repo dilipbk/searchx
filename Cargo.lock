@@ -235,6 +235,7 @@ dependencies = [
  "ferrolight-answers",
  "ferrolight-clipboard",
  "ferrolight-core",
+ "ferrolight-settings",
  "jiff",
  "zeroize",
 ]

@@ -16,6 +16,7 @@ crate-type = ["staticlib", "lib"]
 ferrolight-answers = { path = "../ferrolight-answers" }
 ferrolight-clipboard = { path = "../ferrolight-clipboard" }
 ferrolight-core = { path = "../ferrolight-core" }
+ferrolight-settings = { path = "../ferrolight-settings" }
 # Dates and times. Unlicense OR MIT. Enabled here only to read the system's time
 # zone, so an Instant Answer's "now" is the person's own time; ferrolight-answers
 # keeps its bundled copy of the time-zone database for every other zone.
