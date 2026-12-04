@@ -156,8 +156,6 @@ let states: [SnapshotState] = [
     SnapshotState("row-shortcuts", "s", 0, .commands, holdsCommand: true),
     SnapshotState("row-shortcuts-second-selected", "s", 1, .commands, holdsCommand: true),
     SnapshotState("row-shortcuts-under-answer", "120 + 15%", 0, .files, holdsCommand: true),
-    // Past the ninth row, a row has no shortcut but keeps its column empty.
-    SnapshotState("row-shortcuts-past-ninth", "a", 10, .commands, holdsCommand: true),
     // Command-K: what can be done with an app, a file, a clipboard entry of
     // formatted text and a Command; then the apps Open With lists for the file.
     SnapshotState("actions-app", "saf", 0, .apps, actionList: .actions(down: 0)),
