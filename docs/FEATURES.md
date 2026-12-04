@@ -22,13 +22,27 @@ Each piece is usable when it lands.
 7. **Commands**, secondary actions, the web fallback row.
 8. Settings and first-run setup, then an unsigned preview release. The signed release follows once the Apple developer account is in place.
 
+## Build order for v1 on Windows
+
+Planned to start once the Mac's keystroke target is met ([#45](https://github.com/dilipbk/searchx/issues/45)) and 0.2.0 is out. Windows 11 22H2 or later, on x64 and ARM64, unpackaged and unsigned at first ([ADR 0007](adr/0007-windows-interface-unpackaged-and-unsigned-at-first.md)). The same features as on macOS, in the same order; each piece is usable when it lands.
+
+1. Hotkey, window, and finding and opening apps ([#50](https://github.com/dilipbk/searchx/issues/50)).
+2. File and folder index for the user folder ([#51](https://github.com/dilipbk/searchx/issues/51)).
+3. **Picks**, **Frecency**, **Affinity**, and forgetting what was learned ([#52](https://github.com/dilipbk/searchx/issues/52)).
+4. **Instant Answers** ([#53](https://github.com/dilipbk/searchx/issues/53)).
+5. **Scopes**, **Completion** and **Suggestion** ([#54](https://github.com/dilipbk/searchx/issues/54)).
+6. Clipboard history ([#55](https://github.com/dilipbk/searchx/issues/55)).
+7. **Commands**, secondary actions, the web fallback row ([#56](https://github.com/dilipbk/searchx/issues/56)).
+8. Settings and first-run setup, the Windows builds in the releases, and measured numbers ([#57](https://github.com/dilipbk/searchx/issues/57)).
+
 ## v1: instant and exact
 
 ### Summoning
-- Ferrolight lives in the menu bar with no Dock icon. First run asks whether to start at login.
+- Ferrolight lives in the menu bar with no Dock icon; on Windows, in the notification area, with no taskbar button and no Alt+Tab entry. First run asks whether to start at login.
 - With nothing typed, it shows your top **Items** by **Frecency**. Reopened within a minute, the last **Query** is still there, selected so that typing replaces it.
 - Global hotkey opens Ferrolight on the screen you are working on; Esc or clicking away hides it.
 - Default hotkey is Option+Space on macOS and Alt+Space on Windows. First run detects a clash with another app and asks you to choose, and offers a guided step for taking over Cmd+Space from Spotlight.
+- On Windows, Alt+Space is often already taken, by Copilot or PowerToys Run. First run then says so and offers Win+Alt+Space, or failing that Alt+Shift+Space, or keys you press. The hotkey is always registered with the operating system, never caught with a keyboard hook, so Ferrolight never takes keys another app holds, nor the Windows key ([ADR 0008](adr/0008-hotkey-registered-never-hooked.md)).
 - The window is kept ready in the background so it appears without a visible delay.
 - Fully keyboard-driven: arrows to move, Enter to open, Tab to accept a **Completion**, a modifier plus a number to open the nth **Result**. *(added)*
 - The usual text shortcuts work in the search field: select all, copy, cut, paste, undo and redo.
@@ -37,10 +51,11 @@ Each piece is usable when it lands.
 ### Finding apps
 - Every installed app is findable by name, by initials ("vsc" for Visual Studio Code) and by well-known alternate names.
 - System settings pages are findable, and listed on their own with the `/settings` **Scope**. They rank, and are learned about, like apps.
+- On Windows, apps are the ones Start shows, desktop and Store apps alike, and settings pages are Windows Settings pages.
 
 ### Finding files and folders
 - Ferrolight keeps its own index of file and folder names, so results do not depend on the operating system's search.
-- Default coverage is the home folder, with no administrator prompt.
+- Default coverage is the home folder, with no administrator prompt. On Windows that is the user folder (`C:\Users\<name>`): the contents of `AppData` are skipped, as a dot-folder's are, and files Windows marks Hidden or System (`NTUSER.DAT`, `desktop.ini`) are left out.
 - The index stays current as files are created, renamed, moved and deleted.
 - The contents of dependency, build and cache folders (`node_modules`, `target`, `.git`, `Library/Caches`) are skipped by default.
 - Dotfiles such as `.zshrc` are indexed but shown only when the **Query** starts with a dot. A folder whose name starts with a dot (`.config`, `.cache`) is indexed the same way, but its contents are skipped by default.
@@ -94,13 +109,13 @@ Each piece is usable when it lands.
 - First run asks whether to keep clipboard history; it is never silently on. History is kept for 30 days by default.
 - Text, images and copied files are kept and searchable.
 - Entries marked as sensitive by password managers are never stored. *(added)*
-- Choosing an entry pastes it straight into the app you were in. Enter pastes plain text; a modifier keeps the original formatting. On macOS this asks for the Accessibility permission the first time; if you decline, the entry is copied for you to paste. *(added)*
+- Choosing an entry pastes it straight into the app you were in. Enter pastes plain text; a modifier keeps the original formatting. On macOS this asks for the Accessibility permission the first time; if you decline, the entry is copied for you to paste. Windows asks nothing, but does not let other apps type into an app running as administrator; there the entry is copied for you to paste. *(added)*
 - Pin entries, pause recording, and choose how long history is kept. *(added)*
-- History is encrypted on disk, with the key kept in the operating system's keychain. This protects it in backups and from other accounts on the machine, not from malware running as you. *(added)*
+- History is encrypted on disk, with the key kept by the operating system: in the Keychain on macOS, protected with DPAPI on Windows. This protects it in backups and from other accounts on the machine, not from malware running as you. *(added)*
 
 ### Acting on a Result *(added)*
 - Every **Result** has secondary actions: reveal in folder, copy path, copy name, open with another app.
-- Run as administrator on Windows.
+- Run as administrator on Windows (Ctrl+Shift+Enter).
 
 ### Commands *(added)*
 - System **Commands**: lock, sleep, restart, shut down, empty trash, toggle dark mode.
@@ -118,6 +133,7 @@ Each piece is usable when it lands.
 - Memory and idle targets, measured and published with the speed numbers but not blocking a merge at first: under 150 MB of memory with a 500,000-file index, and no processor use while hidden.
 - No automatic update check in v1: "check for updates" is an action you run yourself, against GitHub Releases.
 - macOS releases are published on GitHub Releases. Previews (0.x) are ad hoc signed, not signed by Apple: macOS warns the first time each is opened, and the release notes explain how to open it. The first release signed and notarised under the project's Apple developer account is 1.0, and it opens without a warning ([#39](https://github.com/dilipbk/searchx/issues/39)). See [`RELEASING.md`](RELEASING.md).
+- Windows builds join the same releases, as zips for x64 and ARM64, once the Windows interface has every v1 feature. They are unsigned at first: SmartScreen warns until you choose "Run anyway", and Smart App Control blocks them ([ADR 0007](adr/0007-windows-interface-unpackaged-and-unsigned-at-first.md)).
 - Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file.
 - You can delete any single entry from **Query History**, **Picks** or clipboard history, clear all of it, and pause remembering. All of it is kept only on the device.
 
