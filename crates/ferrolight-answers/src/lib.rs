@@ -23,9 +23,10 @@
 //!   write them read as their codes (`currencies`), then a gate that lets through
 //!   only a Query with an operator, a function or a conversion, then a rewrite
 //!   step that fixes what the engine reads differently from a person, then the
-//!   engine, `fend-core`, behind its own module (`engine`) with a time budget,
-//!   then one rule for writing numbers (`display`).
+//!   engine, `fend-core`, behind its own module (`engine`) with a budget of work
+//!   (`budget`), then one rule for writing numbers (`display`).
 
+mod budget;
 mod cache;
 mod calculation;
 mod currencies;
@@ -75,8 +76,10 @@ pub struct InstantAnswer {
 /// calculation, a conversion, a time-zone or a date question.
 ///
 /// Cheap enough to call on every keystroke: a calculation that would take more
-/// than about 50 ms is given up and gets no answer. A Query still being typed
-/// (`12 * 3 +`) is answered by its longest complete beginning.
+/// than about 50 ms of work is given up and gets no answer. Work is the CPU time
+/// the calling thread uses, so a pause that stops the thread costs no answer. A
+/// Query still being typed (`12 * 3 +`) is answered by its longest complete
+/// beginning.
 pub fn answer(query: &str, context: &Context) -> Option<InstantAnswer> {
     time_zones::answer(query, &context.now)
         .or_else(|| dates::answer(query, context.now.date()))

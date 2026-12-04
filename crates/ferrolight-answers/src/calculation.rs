@@ -2,20 +2,23 @@
 //! gate, then the rewrite step, then the engine, then the display rule.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jiff::civil::Date;
 use jiff::ToSpan;
 
+use crate::budget::Budget;
 use crate::display::Style;
 use crate::engine::Part;
 use crate::tokens::{self, Kind, Token};
 use crate::{currencies, display, engine, gate, rewrite, ExchangeRates, InstantAnswer};
 
-/// How long the engine may work on one Query before it is given up. `answer`
-/// runs on every keystroke; anything slower is not an Instant Answer. Measured
-/// on a monotonic clock, which tells elapsed time only: the date and time an
-/// answer may depend on comes from the context.
+/// How much work the engine may do on one Query before it is given up. `answer`
+/// runs on every keystroke; anything slower is not an Instant Answer. Work is
+/// the CPU time the thread uses, not the time that passes, so a pause that stops
+/// the thread, such as the process being descheduled, cannot cost an answer.
+/// Neither clock it is measured on gives the date and time an answer may depend
+/// on: that comes from the context.
 const BUDGET: Duration = Duration::from_millis(50);
 
 /// The answer to a calculation, or, while it is still being typed, to its
@@ -26,23 +29,23 @@ pub(crate) fn answer(
     rates: Option<&ExchangeRates>,
     region: Option<&str>,
 ) -> Option<InstantAnswer> {
-    let deadline = Instant::now() + BUDGET;
+    let budget = Budget::start(BUDGET);
     let tokens = tokens::tokens(query);
-    if let Some(answer) = evaluate(&tokens, rates, region, deadline) {
+    if let Some(answer) = evaluate(&tokens, rates, region, &budget) {
         return Some(answer);
     }
     let complete = complete_beginning(&tokens);
     if complete.len() == tokens.len() {
         return None;
     }
-    evaluate(complete, rates, region, deadline)
+    evaluate(complete, rates, region, &budget)
 }
 
 fn evaluate(
     tokens: &[Token],
     rates: Option<&ExchangeRates>,
     region: Option<&str>,
-    deadline: Instant,
+    budget: &Budget,
 ) -> Option<InstantAnswer> {
     let tokens = currencies::read(tokens, region);
     let query: String = tokens.iter().map(|token| token.text).collect();
@@ -51,8 +54,7 @@ fn evaluate(
         return None;
     }
     let expression = rewrite::rewrite(tokens, rates);
-    let evaluation =
-        engine::evaluate(&expression.text, rates, expression.base.is_some(), deadline)?;
+    let evaluation = engine::evaluate(&expression.text, rates, expression.base.is_some(), budget)?;
     let (style, note) = match (!evaluation.currencies.is_empty(), rates) {
         (false, _) => (
             expression.base.map_or(

@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
+use crate::budget::Budget;
 use crate::ExchangeRates;
 
 /// Significant figures asked of the engine, more than an answer shows, so that
@@ -22,12 +22,10 @@ pub(crate) enum Part {
     Text(String),
 }
 
-/// Tells the engine to stop once the deadline has passed.
-struct Deadline(Instant);
-
-impl fend_core::Interrupt for Deadline {
+/// Tells the engine to stop once the budget of work is spent.
+impl fend_core::Interrupt for Budget {
     fn should_interrupt(&self) -> bool {
-        Instant::now() >= self.0
+        self.is_spent()
     }
 }
 
@@ -64,7 +62,7 @@ pub(crate) struct Evaluation {
 }
 
 /// Evaluates an expression already prepared by the rewrite step, giving up with
-/// nothing once `deadline` has passed. Currencies are converted only with the
+/// nothing once `budget` is spent. Currencies are converted only with the
 /// rates given. A decimal answer is rounded to [`PRECISION`]; an answer written in
 /// another base (`in_another_base`) is not, because fend counts significant
 /// figures in the base it writes and would round away a long binary, octal or
@@ -73,7 +71,7 @@ pub(crate) fn evaluate(
     expression: &str,
     rates: Option<&ExchangeRates>,
     in_another_base: bool,
-    deadline: Instant,
+    budget: &Budget,
 ) -> Option<Evaluation> {
     let mut context = fend_core::Context::new();
     let asked = Arc::new(Mutex::new(BTreeSet::new()));
@@ -88,8 +86,7 @@ pub(crate) fn evaluate(
     } else {
         format!("({expression}) to {PRECISION}")
     };
-    let result =
-        fend_core::evaluate_with_interrupt(&input, &mut context, &Deadline(deadline)).ok()?;
+    let result = fend_core::evaluate_with_interrupt(&input, &mut context, budget).ok()?;
     let mut parts = Vec::new();
     let mut exact = true;
     for span in result.get_main_result_spans() {

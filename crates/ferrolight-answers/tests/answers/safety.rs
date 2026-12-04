@@ -27,7 +27,7 @@ fn gives_up_on_a_calculation_that_would_take_too_long() {
     for query in ["9^9^9^9", "1000000!", "10^10^10", "2^1000000"] {
         let (answer, took) = ask_within(query, Duration::from_secs(5));
         assert_eq!(answer, None, "for {query:?}");
-        // The budget is about 50 ms; allow for a slow, busy machine.
+        // The budget is about 50 ms of work; allow for a slow, busy machine.
         assert!(took < Duration::from_secs(1), "{query:?} took {took:?}");
     }
 }

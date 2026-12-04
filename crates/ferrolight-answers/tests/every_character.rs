@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use ferrolight_answers::{answer, Context, ExchangeRates};
 use jiff::civil::date;
 
-/// Far beyond the engine's own budget of about 50 ms: a Query this slow hangs.
+/// Far beyond the engine's own budget of about 50 ms of work: a Query this slow hangs.
 const HANG: Duration = Duration::from_secs(1);
 
 const RANDOM_QUERIES: usize = 5_000;
