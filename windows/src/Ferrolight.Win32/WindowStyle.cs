@@ -31,6 +31,17 @@ public static class WindowStyle
         return new PixelRect(origin.X, origin.Y, client.right - client.left, client.bottom - client.top);
     }
 
+    /// <summary>
+    /// Whether the window is the one seen at the centre of <paramref name="area"/>:
+    /// false when another window, such as the Start menu, covers it there.
+    /// </summary>
+    public static bool IsSeenAt(nint hwnd, PixelRect area)
+    {
+        var centre = new System.Drawing.Point(area.X + area.Width / 2, area.Y + area.Height / 2);
+        var seen = PInvoke.GetAncestor(PInvoke.WindowFromPoint(centre), GET_ANCESTOR_FLAGS.GA_ROOT);
+        return seen == (HWND)hwnd;
+    }
+
     public static bool IsToolWindow(nint hwnd) =>
         ((WINDOW_EX_STYLE)PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)).HasFlag(WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);
 

@@ -36,7 +36,7 @@ internal static class Snapshots
         new("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
         new("Visual Studio Code", @"C:\Users\person\AppData\Local\Programs\Microsoft VS Code\Code.exe"),
         new("Weather", "Microsoft.BingWeather_8wekyb3d8bbwe!App"),
-        new("Windows Media Player Legacy Edition with Visualizations and Plug-ins", @"C:\Program Files\Windows Media Player\wmplayer.exe"),
+        new("Windows Media Player Legacy Edition with Visualizations, Plug-ins and Enhancements for Home and Pro", @"C:\Program Files\Windows Media Player\wmplayer.exe"),
     ];
 
     /// <summary>Each screen state: its name, and how to put the model in it.</summary>
@@ -91,7 +91,10 @@ internal static class Snapshots
             await Task.Delay(1000);
             // The panel as seen: its client area, without the window's invisible borders.
             var area = panel.ClientArea;
-            passed &= await KeepAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), area.Width, area.Height, scale, lines);
+            var file = $"window-composited-{themeName}.png";
+            var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
+            passed &= await KeepAsync(folder, file, ScreenCapture.Capture(area), area.Width, area.Height, scale, lines,
+                covered ? "is not of the panel: another window covers it on screen" : null);
         }
         catch (Exception exception)
         {
@@ -104,9 +107,9 @@ internal static class Snapshots
     }
 
     /// <summary>Checks one picture and, whatever it shows, writes it, so a failed one can be looked at too.</summary>
-    private static async Task<bool> KeepAsync(string folder, string file, byte[] bgra, int width, int height, double scale, List<string> lines)
+    private static async Task<bool> KeepAsync(string folder, string file, byte[] bgra, int width, int height, double scale, List<string> lines, string? knownProblem = null)
     {
-        var problem = SnapshotCheck.Problem(bgra, width, height,
+        var problem = knownProblem ?? SnapshotCheck.Problem(bgra, width, height,
             minimumWidth: (int)(PanelLayout.Width * scale * 0.9), minimumHeight: (int)(PanelLayout.FieldHeight * scale * 0.9));
         await File.WriteAllBytesAsync(Path.Combine(folder, file), await PngAsync(bgra, width, height, scale));
         lines.Add(problem is null ? $"ok    {file} ({width}×{height})" : $"FAIL  {file} {problem}");

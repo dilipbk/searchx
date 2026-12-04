@@ -219,6 +219,8 @@ jobs:
             # First-run screens take the foreground on the ARM64 image (actions/runner-images#14069).
             reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f | Out-Null
             Stop-Process -Name WWAHost -ErrorAction SilentlyContinue
+            # The Start menu has been found open over the panel there; restarting its process closes it.
+            Stop-Process -Name StartMenuExperienceHost -ErrorAction SilentlyContinue
           }
       - name: Self-check
         run: |
