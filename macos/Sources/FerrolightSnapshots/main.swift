@@ -57,10 +57,19 @@ enum Sample {
     case commands
 }
 
+/// The list Command-K opens, as a screen state shows it: what can be done with
+/// the selected Result, or the apps Open With lists, with the arrow presses
+/// made in it.
+enum ActionListStep {
+    case actions(down: Int)
+    case openWith(down: Int)
+}
+
 /// Each screen state, named for its file: a Query typed, the arrow presses after
 /// it, what is searched, how many times Return is pressed then (a Command that
-/// asks before it runs asks after one press; it is never run here), and whether
-/// Command is held, so the rows show their shortcuts.
+/// asks before it runs asks after one press; it is never run here), whether
+/// Command is held, so the rows show their shortcuts, and the list Command-K
+/// opens, if it is open.
 struct SnapshotState {
     let name: String
     let query: String
@@ -68,10 +77,11 @@ struct SnapshotState {
     let sample: Sample
     let returnPresses: Int
     let holdsCommand: Bool
+    let actionList: ActionListStep?
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
-        returnPresses: Int = 0, holdsCommand: Bool = false
+        returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil
     ) {
         self.name = name
         self.query = query
@@ -79,6 +89,7 @@ struct SnapshotState {
         self.sample = sample
         self.returnPresses = returnPresses
         self.holdsCommand = holdsCommand
+        self.actionList = actionList
     }
 }
 
@@ -145,6 +156,24 @@ let states: [SnapshotState] = [
     SnapshotState("row-shortcuts", "s", 0, .commands, holdsCommand: true),
     SnapshotState("row-shortcuts-second-selected", "s", 1, .commands, holdsCommand: true),
     SnapshotState("row-shortcuts-under-answer", "120 + 15%", 0, .files, holdsCommand: true),
+    // Command-K: what can be done with an app, a file, a clipboard entry of
+    // formatted text and a Command; then the apps Open With lists for the file.
+    SnapshotState("actions-app", "saf", 0, .apps, actionList: .actions(down: 0)),
+    SnapshotState("actions-file", "notes", 2, .files, actionList: .actions(down: 0)),
+    SnapshotState("actions-file-reveal-selected", "notes", 2, .files, actionList: .actions(down: 1)),
+    SnapshotState("actions-open-with", "notes", 2, .files, actionList: .openWith(down: 1)),
+    SnapshotState(
+        "actions-clipboard-rich-text", "/clipboard ", 3, .clipboard, actionList: .actions(down: 0)),
+    SnapshotState("actions-command", "restart", 0, .commands, actionList: .actions(down: 0)),
+]
+
+/// The apps Open With lists for every sample file and folder, the first the
+/// default; their icons are the placeholder's.
+let sampleOpenWithApps = [
+    OpenWithApp(name: "TextEdit", path: "/System/Applications/TextEdit.app", isDefault: true),
+    OpenWithApp(name: "Preview", path: "/System/Applications/Preview.app", isDefault: false),
+    OpenWithApp(
+        name: "Visual Studio Code", path: "/Applications/Visual Studio Code.app", isDefault: false),
 ]
 
 /// The settings pages the learned sample is given, as System Settings lists them.
@@ -426,11 +455,22 @@ struct SampleCores {
 @MainActor
 func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
     let model = SearchModel(
-        core: cores.core(for: state.sample), open: { _ in }, copy: { _ in }, run: { _ in })
+        core: cores.core(for: state.sample), open: { _ in }, copy: { _ in }, run: { _ in },
+        appsToOpen: { _ in sampleOpenWithApps })
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
     for _ in 0..<state.returnPresses { model.openSelection() }
     model.showsRowShortcuts = state.holdsCommand
+    switch state.actionList {
+    case .actions(let down)?:
+        model.toggleActions()
+        for _ in 0..<down { model.selectNext() }
+    case .openWith(let down)?:
+        model.perform(.openWith)
+        for _ in 0..<down { model.selectNext() }
+    case nil:
+        break
+    }
     return model
 }
 

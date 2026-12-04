@@ -155,6 +155,34 @@ func checkWebSearch(_ controller: AppController) -> String? {
     return nil
 }
 
+/// Checks the list Command-K opens for the file at `path`, selected: every
+/// action a file has, and Open With listing the apps this Mac offers for it,
+/// the default first if it has one. Nothing is revealed, copied or opened.
+/// Returns what went wrong, or nil.
+@MainActor
+func checkActions(_ controller: AppController, on path: String) -> String? {
+    let model = controller.model
+    defer { model.closeActions() }
+    guard model.selectedResult?.locator == path, model.toggleActions(),
+        let list = model.actionList, list.result.locator == path
+    else {
+        return "Command-K on \(path) should list what can be done with it: "
+            + "\(String(describing: model.actionList))"
+    }
+    let expected: [ResultAction] = [.choose, .revealInFinder, .copyPath, .copyName, .openWith]
+    guard list.actions == expected else {
+        return "Command-K on \(path) should list \(expected): \(list.actions)"
+    }
+    let defaults = list.apps.filter(\.isDefault)
+    guard defaults.count <= 1, defaults.isEmpty || list.apps.first?.isDefault == true else {
+        return "Open With should list the default app first, once: \(list.apps)"
+    }
+    let titles = list.actions.map { $0.title(for: list.result) }.joined(separator: ", ")
+    let apps = list.apps.map { $0.isDefault ? "\($0.name) (default)" : $0.name }
+    print("Command-K on the receipt: \(titles); Open With: \(apps.joined(separator: ", "))")
+    return nil
+}
+
 /// A response from the exchange-rate source, saved on 3 December 2026 and cut
 /// down to a few of its rows, a crypto asset and gold among them (both are left
 /// out by the core).
@@ -506,6 +534,10 @@ func checkFileIndex(_ controller: AppController) -> String? {
             + "\(controller.model.results)"
     }
     print("Query \"ferrolight receipt\": first Result \(first.kind.label) \(first.locator)")
+
+    if let problem = checkActions(controller, on: receipt) {
+        return problem
+    }
 
     guard found("taxes", at: taxes)?.kind == .folder else {
         return "Query \"taxes\" should find the folder \(taxes)"

@@ -238,6 +238,31 @@ final class SearchViewTests: XCTestCase {
         XCTAssertNil(SearchView.resultIndex(ofRow: 2, in: results, query: "120 + 15%"))
     }
 
+    // The list Command-K opens.
+
+    func testTheListIsHeadedByTheResultItIsAbout() {
+        let report = SearchResult(
+            name: "report.pdf", locator: "/Users/ana/report.pdf", kind: .file, tier: .exactName)
+        let preview = OpenWithApp(
+            name: "Preview", path: "/System/Applications/Preview.app", isDefault: true)
+        var list = ActionList(
+            result: report, actions: ResultAction.actions(for: report), apps: [preview])
+
+        XCTAssertEqual(SearchView.title(of: list), "report.pdf")
+        list.isOpenWith = true
+        XCTAssertEqual(SearchView.title(of: list), "Open “report.pdf” With")
+    }
+
+    func testTheWindowFitsTheListUnderItsHeading() {
+        XCTAssertEqual(
+            SearchView.height(actionEntries: 4),
+            SearchView.fieldHeight + SearchView.separatorHeight + SearchView.listHeadingHeight
+                + SearchView.listHeight(resultCount: 4))
+        XCTAssertEqual(
+            SearchView.height(actionEntries: 20),
+            SearchView.height(actionEntries: SearchView.visibleRows))
+    }
+
     func testTimeAgoIsWordedByMinutesHoursAndDays() {
         let cases: [(TimeInterval, String)] = [
             (-30, "just now"), (0, "just now"), (59, "just now"), (60, "1 min ago"),

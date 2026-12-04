@@ -1,0 +1,159 @@
+import Foundation
+
+/// Something that can be done with a Result, as Command-K lists it: what
+/// Return does, and the secondary actions besides it. Which of them a Result
+/// has follows from its Kind alone; the Results themselves, and their order,
+/// are the core's (ADR 0004).
+public enum ResultAction: Hashable, Sendable {
+    /// What Return does: open, run, copy, paste or search.
+    case choose
+    /// Shows an app, file or folder selected in a Finder window.
+    case revealInFinder
+    /// Copies an app's, file's or folder's full path.
+    case copyPath
+    /// Copies an app's, file's or folder's name.
+    case copyName
+    /// Lists the apps that can open a file or folder, to open it with one.
+    case openWith
+    /// Pastes a clipboard entry of formatted text with its formatting.
+    case pasteWithFormatting
+    /// Pins a clipboard entry, or unpins it.
+    case togglePin
+    /// Deletes a clipboard entry.
+    case delete
+
+    /// What can be done with `result`, what Return does first: for an app,
+    /// also revealing it and copying its path or name; for a file or folder,
+    /// opening it with another app too; for a clipboard entry, pasting formatted
+    /// text with its formatting, pinning and deleting. Every other Result lists
+    /// only what Return does, and a notice that cannot be chosen lists nothing.
+    public static func actions(for result: SearchResult) -> [ResultAction] {
+        guard result.isChoosable else { return [] }
+        switch result.kind {
+        case .app:
+            return [.choose, .revealInFinder, .copyPath, .copyName]
+        case .file, .folder:
+            return [.choose, .revealInFinder, .copyPath, .copyName, .openWith]
+        case .clipboard:
+            var actions: [ResultAction] = [.choose]
+            if result.clipboard?.content == .richText { actions.append(.pasteWithFormatting) }
+            actions += [.togglePin, .delete]
+            return actions
+        case .settingsPage, .command, .answer, .suggestion, .webSearch:
+            return [.choose]
+        }
+    }
+
+    /// How the action is worded in the list for `result`.
+    public func title(for result: SearchResult) -> String {
+        switch self {
+        case .choose: return Self.chooseTitle(for: result)
+        case .revealInFinder: return "Reveal in Finder"
+        case .copyPath: return "Copy Path"
+        case .copyName: return "Copy Name"
+        case .openWith: return "Open With…"
+        case .pasteWithFormatting: return "Paste with Formatting"
+        case .togglePin: return result.clipboard?.isPinned == true ? "Unpin" : "Pin"
+        case .delete: return "Delete"
+        }
+    }
+
+    /// How what Return does is worded for `result`.
+    private static func chooseTitle(for result: SearchResult) -> String {
+        switch result.kind {
+        case .app, .file, .folder: return "Open"
+        case .settingsPage: return "Open in System Settings"
+        case .command: return "Run"
+        case .answer: return "Copy Answer"
+        case .clipboard: return "Paste"
+        case .suggestion: return "Use Suggestion"
+        case .webSearch: return "Search the Web"
+        }
+    }
+
+    /// The keys that do it at once, shown beside it; nil for Open With, which
+    /// is reached from the list.
+    public var shortcut: String? {
+        switch self {
+        case .choose: return "↩"
+        case .revealInFinder: return "⌘↩"
+        case .copyPath: return "⌥⌘C"
+        case .copyName: return "⇧⌘C"
+        case .openWith: return nil
+        case .pasteWithFormatting: return "⌥↩"
+        case .togglePin: return "⌘P"
+        case .delete: return "⌘⌫"
+        }
+    }
+
+    /// The symbol beside it in the list.
+    var symbol: String {
+        switch self {
+        case .choose: return "return"
+        case .revealInFinder: return "folder"
+        case .copyPath: return "doc.on.doc"
+        case .copyName: return "textformat"
+        case .openWith: return "square.grid.2x2"
+        case .pasteWithFormatting: return "doc.richtext"
+        case .togglePin: return "pin"
+        case .delete: return "trash"
+        }
+    }
+}
+
+/// An app that can open a file or folder, as macOS lists them for Open With.
+public struct OpenWithApp: Hashable, Sendable {
+    /// Its name, as Finder shows it.
+    public let name: String
+    /// Its full path.
+    public let path: String
+    /// Whether macOS opens the file or folder with it by default.
+    public let isDefault: Bool
+
+    public init(name: String, path: String, isDefault: Bool) {
+        self.name = name
+        self.path = path
+        self.isDefault = isDefault
+    }
+
+    /// `apps` as Open With lists them: the default app first, then the
+    /// others by name as Finder sorts them, each app once.
+    public static func ordered(_ apps: [OpenWithApp]) -> [OpenWithApp] {
+        var seen = Set<String>()
+        let unique = apps.filter { seen.insert($0.path).inserted }
+        return unique.sorted { first, second in
+            if first.isDefault != second.isDefault { return first.isDefault }
+            return first.name.localizedStandardCompare(second.name) == .orderedAscending
+        }
+    }
+}
+
+/// The list Command-K shows in place of the Results: what can be done with
+/// one Result, or, once Open With is chosen, the apps that can open it.
+public struct ActionList: Equatable, Sendable {
+    /// The Result it is about.
+    public let result: SearchResult
+    /// What can be done with it, what Return does first.
+    public let actions: [ResultAction]
+    /// The apps Open With lists, the default first; empty unless `actions`
+    /// has Open With.
+    public let apps: [OpenWithApp]
+    /// Whether it lists `apps` instead of `actions`.
+    public internal(set) var isOpenWith: Bool
+    /// The position of the selected entry among those listed.
+    public internal(set) var selectedIndex: Int
+
+    init(
+        result: SearchResult, actions: [ResultAction], apps: [OpenWithApp],
+        isOpenWith: Bool = false, selectedIndex: Int = 0
+    ) {
+        self.result = result
+        self.actions = actions
+        self.apps = apps
+        self.isOpenWith = isOpenWith
+        self.selectedIndex = selectedIndex
+    }
+
+    /// How many entries it lists.
+    public var count: Int { isOpenWith ? apps.count : actions.count }
+}

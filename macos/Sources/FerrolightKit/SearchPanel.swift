@@ -13,6 +13,7 @@ import SwiftUI
 public final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var resultChanges: AnyCancellable?
+    private var actionListChanges: AnyCancellable?
     /// Whether a click began on the answer drawn in the search field.
     private var isPressingInlineAnswer = false
 
@@ -52,15 +53,18 @@ public final class SearchPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         contentView = hosting
 
+        // Each is published before the change lands; the Query is already set.
         resultChanges = model.$results.sink { [weak self] results in
             guard let self else { return }
-            // Published before the change lands; the Query is already set.
-            let query = self.model.query
-            let showsNoMatches =
-                results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
-            // An answer drawn in the field takes no row.
-            let rows = SearchView.listedRows(results, query: query).count
-            self.fitHeight(SearchView.height(resultCount: rows, showsNoMatches: showsNoMatches))
+            self.fitHeight(
+                SearchView.height(
+                    results: results, query: self.model.query, actionList: self.model.actionList))
+        }
+        actionListChanges = model.$actionList.sink { [weak self] list in
+            guard let self else { return }
+            self.fitHeight(
+                SearchView.height(
+                    results: self.model.results, query: self.model.query, actionList: list))
         }
     }
 
@@ -82,12 +86,13 @@ public final class SearchPanel: NSPanel {
     }
 
     /// Hides the panel. A Command asking before it runs stops asking, so it
-    /// is not still asking when the panel is shown again, and the rows stop
-    /// showing their shortcuts.
+    /// is not still asking when the panel is shown again, the list Command-K
+    /// opened closes, and the rows stop showing their shortcuts.
     public func hide() {
         let wasVisible = isVisible
         orderOut(nil)
         model.cancelConfirmation()
+        model.closeActions()
         model.showsRowShortcuts = false
         if wasVisible { onHide() }
     }
@@ -187,6 +192,38 @@ public final class SearchPanel: NSPanel {
         modifiers.intersection([.command, .shift, .option, .control]) == .command
     }
 
+    /// What a key equivalent does with the selected Result.
+    enum ActionKey: Equatable {
+        /// Command-K: opens the list of what can be done with it, or closes it.
+        case list
+        /// A key that does one of those at once.
+        case action(ResultAction)
+    }
+
+    /// What a key equivalent does with the selected Result: Command-K opens
+    /// the list of actions, Command-Return reveals it in Finder,
+    /// Option-Command-C copies its path and Shift-Command-C its name. Nil for
+    /// any other key.
+    static func actionKey(for event: NSEvent) -> ActionKey? {
+        guard event.type == .keyDown else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        let code = Int(event.keyCode)
+        if modifiers == .command {
+            if code == kVK_Return || code == kVK_ANSI_KeypadEnter {
+                return .action(.revealInFinder)
+            }
+            return key == "k" ? .list : nil
+        }
+        if modifiers == [.command, .option] {
+            return key == "c" ? .action(.copyPath) : nil
+        }
+        if modifiers == [.command, .shift] {
+            return key == "c" ? .action(.copyName) : nil
+        }
+        return nil
+    }
+
     // Ferrolight has no Edit menu, whose key equivalents would otherwise send
     // the text actions, so the panel sends them to the search field itself.
     // Command-C copies the field's selected text, never the selected Result.
@@ -194,14 +231,24 @@ public final class SearchPanel: NSPanel {
     // with anything else selected, Command-Delete deletes the Query back to its
     // start, as in any text field. Shift-Command-Delete forgets what was
     // learned that put the selected Result where it is. Command-1 to Command-9
-    // open the Result on that row, as a click on it does.
+    // open the Result on that row, as a click on it does, while the Results are
+    // shown. Command-K lists what can be done with the selected Result, and
+    // Command-Return, Option-Command-C and Shift-Command-C do some of it at once.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if let row = Self.rowNumber(for: event),
+        if model.actionList == nil, let row = Self.rowNumber(for: event),
             let index = SearchView.resultIndex(
                 ofRow: row, in: model.results, query: model.query)
         {
             model.activate(at: index)
             return true
+        }
+        switch Self.actionKey(for: event) {
+        case .list?:
+            if model.toggleActions() { return true }
+        case .action(let action)?:
+            if model.perform(action) { return true }
+        case nil:
+            break
         }
         if Self.isForgetKey(event), model.forgetSelection() {
             return true

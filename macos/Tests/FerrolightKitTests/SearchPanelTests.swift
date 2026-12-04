@@ -426,3 +426,86 @@ extension SearchPanelTests {
         XCTAssertFalse(model.showsRowShortcuts)
     }
 }
+
+// Command-K opens the list of what can be done with the selected Result;
+// Command-Return, Option-Command-C and Shift-Command-C do some of it at once.
+extension SearchPanelTests {
+    func testTheActionKeysStandForTheListAndForWhatTheyDoAtOnce() throws {
+        let keys: [(Int, String, NSEvent.ModifierFlags, SearchPanel.ActionKey?)] = [
+            (kVK_ANSI_K, "k", .command, .list),
+            (kVK_Return, "\r", .command, .action(.revealInFinder)),
+            (kVK_ANSI_KeypadEnter, "\u{3}", [.command, .numericPad], .action(.revealInFinder)),
+            (kVK_ANSI_C, "c", [.command, .option], .action(.copyPath)),
+            (kVK_ANSI_C, "C", [.command, .shift], .action(.copyName)),
+            (kVK_ANSI_C, "c", .command, nil),
+            (kVK_ANSI_K, "k", [], nil),
+            (kVK_ANSI_K, "k", [.command, .shift], nil),
+            (kVK_Return, "\r", [], nil),
+            (kVK_Return, "\r", [.command, .shift], nil),
+            (kVK_Return, "\r", [.command, .option], nil),
+        ]
+        for (code, characters, modifiers, expected) in keys {
+            XCTAssertEqual(
+                SearchPanel.actionKey(for: try key(code, characters, modifiers)), expected,
+                "\(code) with \(modifiers.rawValue)")
+        }
+    }
+
+    func testCommandKOpensTheListInPlaceOfTheResultsAndClosesItAgain() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        model.query = "saf"
+        let withResults = panel.frame.height
+        let commandK = try key(kVK_ANSI_K, "k", .command)
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
+        XCTAssertEqual(model.actionList?.actions.count, 4)
+        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 4))
+        XCTAssertGreaterThan(panel.frame.height, withResults)
+        XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
+
+        XCTAssertNil(model.actionList)
+        XCTAssertEqual(panel.frame.height, withResults)
+    }
+
+    func testCommandReturnRevealsTheSelectedResultInFinder() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
+        var revealed: [String] = []
+        let model = SearchModel(
+            core: core, open: { _ in }, copy: { _ in },
+            reveal: { revealed.append($0.locator) })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "saf"
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(kVK_Return, "\r", .command)))
+
+        XCTAssertEqual(revealed, ["/Applications/Safari.app"])
+    }
+
+    func testCommandAndADigitDoNothingWhileTheListIsOpen() throws {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(
+            kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
+        var opened: [SearchResult] = []
+        let model = SearchModel(core: core, open: { opened.append($0) }, copy: { _ in })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "saf"
+        model.toggleActions()
+
+        _ = panel.performKeyEquivalent(with: try key(kVK_ANSI_1, "1", .command))
+
+        XCTAssertEqual(opened, [])
+        XCTAssertNotNil(model.actionList)
+    }
+
+    func testHidingThePanelClosesTheList() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        model.query = "saf"
+        model.toggleActions()
+
+        panel.hide()
+
+        XCTAssertNil(model.actionList)
+    }
+}
