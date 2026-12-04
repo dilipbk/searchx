@@ -87,7 +87,8 @@ final class SetupModelTests: XCTestCase {
         XCTAssertEqual(setup.hotKeySymbols, "⌘Space")
         XCTAssertEqual(
             setup.pages, [.hotkey, .spotlight, .files, .clipboard, .startAtLogin, .done])
-        XCTAssertTrue(try file().contains("hotkey = \"Command+Space\""), try file())
+        let saved = try file()
+        XCTAssertTrue(saved.contains("hotkey = \"Command+Space\""), saved)
         XCTAssertEqual(changes, 1)
     }
 
@@ -132,7 +133,8 @@ final class SetupModelTests: XCTestCase {
         XCTAssertEqual(setup.hotKeyChoice, .other)
         XCTAssertEqual(setup.hotKeySymbols, "⌃⌥K")
         XCTAssertTrue(setup.canContinue)
-        XCTAssertTrue(try file().contains("hotkey = \"Control+Option+K\""), try file())
+        let saved = try file()
+        XCTAssertTrue(saved.contains("hotkey = \"Control+Option+K\""), saved)
     }
 
     func testAHotkeyThatCouldNotBeSetUpIsExplained() throws {
@@ -246,7 +248,8 @@ final class SetupModelTests: XCTestCase {
 
         setup.setKeepsClipboardHistory(false)
         XCTAssertTrue(setup.canContinue)
-        XCTAssertTrue(try file().contains("keep_history = false"), try file())
+        let saved = try file()
+        XCTAssertTrue(saved.contains("keep_history = false"), saved)
     }
 
     func testKeepingClipboardHistorySavesHowLong() throws {
@@ -258,7 +261,8 @@ final class SetupModelTests: XCTestCase {
 
         XCTAssertEqual(setup.settings.settings.keepsClipboardHistory, true)
         XCTAssertEqual(setup.settings.settings.clipboardKeepDays, 7)
-        XCTAssertTrue(try file().contains("keep_days = 7"), try file())
+        let saved = try file()
+        XCTAssertTrue(saved.contains("keep_days = 7"), saved)
     }
 
     // MARK: Start at login
@@ -270,7 +274,8 @@ final class SetupModelTests: XCTestCase {
         setup.setStartsAtLogin(true)
 
         XCTAssertTrue(setup.settings.settings.startsAtLogin)
-        XCTAssertTrue(try file().contains("start_at_login = true"), try file())
+        let saved = try file()
+        XCTAssertTrue(saved.contains("start_at_login = true"), saved)
     }
 
     // MARK: Done

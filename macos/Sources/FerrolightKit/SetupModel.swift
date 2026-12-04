@@ -358,9 +358,9 @@ public enum SpotlightShortcut {
     /// Spotlight on ⌘Space: true with no entry for it, as macOS starts, and
     /// false once it is turned off or moved to other keys.
     public static func holdsCommandSpace(_ hotKeys: [String: Any]?) -> Bool {
-        guard let entry = hotKeys?[entry] as? [String: Any] else { return true }
-        if let enabled = entry["enabled"] as? NSNumber, !enabled.boolValue { return false }
-        guard let value = entry["value"] as? [String: Any],
+        guard let shortcut = hotKeys?[Self.entry] as? [String: Any] else { return true }
+        if let enabled = shortcut["enabled"] as? NSNumber, !enabled.boolValue { return false }
+        guard let value = shortcut["value"] as? [String: Any],
             let parameters = (value["parameters"] as? [Any])?.compactMap({
                 ($0 as? NSNumber)?.intValue
             }),
