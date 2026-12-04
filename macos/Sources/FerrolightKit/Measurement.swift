@@ -114,6 +114,79 @@ public struct LatencySummary: Equatable, Sendable {
     }
 }
 
+/// One timed keystroke and its parts: the core's search for the Query typed,
+/// the icons the list asked for as it was drawn, and the rest (updating and
+/// drawing the list).
+public struct KeystrokeTiming: Equatable, Sendable {
+    public let totalMilliseconds: Double
+    public let searchMilliseconds: Double
+    public let iconMilliseconds: Double
+    public let iconsAsked: Int
+
+    public init(totalMilliseconds: Double, searchMilliseconds: Double, iconMilliseconds: Double, iconsAsked: Int) {
+        self.totalMilliseconds = totalMilliseconds
+        self.searchMilliseconds = searchMilliseconds
+        self.iconMilliseconds = iconMilliseconds
+        self.iconsAsked = iconsAsked
+    }
+
+    /// What the search and the icons leave of the whole; never below nothing.
+    public var restMilliseconds: Double {
+        max(totalMilliseconds - searchMilliseconds - iconMilliseconds, 0)
+    }
+}
+
+/// Where the keystrokes' time went: the median of each part, and the average
+/// of each over the slowest 1 in 20 keys, which are the ones a missed 95th
+/// percentile is about.
+public struct KeystrokeSplit: Equatable, Sendable {
+    public struct Part: Equatable, Sendable {
+        public let search: Double
+        public let icons: Double
+        public let iconsAsked: Double
+        public let rest: Double
+    }
+
+    public let median: Part
+    public let slowest: Part
+    public let slowCount: Int
+
+    /// Nil without keys.
+    public init?(_ keys: [KeystrokeTiming]) {
+        guard !keys.isEmpty else { return nil }
+        func middle(_ numbers: [Double]) -> Double {
+            numbers.sorted()[numbers.count / 2]
+        }
+        median = Part(
+            search: middle(keys.map(\.searchMilliseconds)),
+            icons: middle(keys.map(\.iconMilliseconds)),
+            iconsAsked: middle(keys.map { Double($0.iconsAsked) }),
+            rest: middle(keys.map(\.restMilliseconds)))
+        slowCount = max(Int((Double(keys.count) / 20).rounded(.up)), 1)
+        let slow = keys.sorted { $0.totalMilliseconds > $1.totalMilliseconds }.prefix(slowCount)
+        func average(_ part: (KeystrokeTiming) -> Double) -> Double {
+            slow.map(part).reduce(0, +) / Double(slow.count)
+        }
+        slowest = Part(
+            search: average(\.searchMilliseconds),
+            icons: average(\.iconMilliseconds),
+            iconsAsked: average { Double($0.iconsAsked) },
+            rest: average(\.restMilliseconds))
+    }
+
+    /// The split as `measure:` values named `name.median_search_ms` and so on.
+    public func values(named name: String) -> [String: String] {
+        var values = ["\(name).slow_count": String(slowCount)]
+        for (prefix, part) in [("median", median), ("slow", slowest)] {
+            values["\(name).\(prefix)_search_ms"] = String(format: "%.3f", part.search)
+            values["\(name).\(prefix)_icons_ms"] = String(format: "%.3f", part.icons)
+            values["\(name).\(prefix)_icons_asked"] = String(format: "%.1f", part.iconsAsked)
+            values["\(name).\(prefix)_rest_ms"] = String(format: "%.3f", part.rest)
+        }
+        return values
+    }
+}
+
 /// What this process is using at one moment.
 public struct ProcessUsage: Equatable, Sendable {
     /// The memory Activity Monitor shows in its Memory column: the physical
@@ -470,6 +543,9 @@ public struct PerformanceReport {
             }
             lines.append(line + ".")
         }
+        if let split = keystrokeSplit {
+            lines.append(split)
+        }
         if let hz = values["app.display_hz"] {
             lines.append("Display refresh: \(hz) Hz.")
         }
@@ -488,6 +564,25 @@ public struct PerformanceReport {
             lines.append(String(format: "Search core's index (speed gate): %.0f bytes a file.", bytes))
         }
         return lines
+    }
+
+    /// Where a keystroke's time went, as one line; nil if it was not measured.
+    private var keystrokeSplit: String? {
+        let name = "app.keystroke_split"
+        func part(_ prefix: String) -> String? {
+            guard let search = number("\(name).\(prefix)_search_ms"),
+                let icons = number("\(name).\(prefix)_icons_ms"),
+                let asked = number("\(name).\(prefix)_icons_asked"),
+                let rest = number("\(name).\(prefix)_rest_ms")
+            else { return nil }
+            return String(
+                format: "search %.1f ms, icons %.1f ms (%.0f asked for), the rest %.1f ms", search, icons, asked, rest)
+        }
+        guard let median = part("median"), let slow = part("slow"), let count = values["\(name).slow_count"] else {
+            return nil
+        }
+        return "Where a keystroke's time went, median of each part: \(median);"
+            + " on average over the slowest 1 in 20 keys (\(count)): \(slow)."
     }
 
     /// The report as Markdown, ready to paste into docs/PERFORMANCE.md.

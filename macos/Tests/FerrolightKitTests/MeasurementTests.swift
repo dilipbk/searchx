@@ -1,3 +1,4 @@
+import AppKit
 import Carbon.HIToolbox
 import Foundation
 import XCTest
@@ -390,5 +391,99 @@ final class MeasureProgressTests: XCTestCase {
         XCTAssertEqual(
             MeasureProgress.idle(reading: 2, seconds: 20, watchingClipboard: true, from: start, in: utc),
             "idle reading 2 of 2, hidden and watching the clipboard: 20 s, until 15:20:20")
+    }
+}
+
+/// Where a keystroke's time goes, so a missed keystroke target says what to fix.
+final class KeystrokeSplitTests: XCTestCase {
+    private func key(_ total: Double, search: Double, icons: Double, asked: Int) -> KeystrokeTiming {
+        KeystrokeTiming(totalMilliseconds: total, searchMilliseconds: search, iconMilliseconds: icons, iconsAsked: asked)
+    }
+
+    func testIsNothingWithoutKeys() {
+        XCTAssertNil(KeystrokeSplit([]))
+    }
+
+    func testTheRestIsWhatSearchAndIconsLeaveOver() {
+        XCTAssertEqual(key(10, search: 2, icons: 3, asked: 4).restMilliseconds, 5)
+        // Never below nothing, should the parts be timed a little apart from the whole.
+        XCTAssertEqual(key(4, search: 2, icons: 3, asked: 4).restMilliseconds, 0)
+    }
+
+    func testTakesTheMedianOfEachPart() throws {
+        let split = try XCTUnwrap(KeystrokeSplit([
+            key(10, search: 1, icons: 2, asked: 3),
+            key(12, search: 2, icons: 4, asked: 9),
+            key(30, search: 3, icons: 20, asked: 9),
+        ]))
+        // Rests of 7, 6 and 7: each part is its own median, not a share of the whole.
+        XCTAssertEqual(split.median, KeystrokeSplit.Part(search: 2, icons: 4, iconsAsked: 9, rest: 7))
+    }
+
+    func testAveragesTheSlowestTwentiethOfKeysAndAtLeastOne() throws {
+        var keys = (1...38).map { _ in key(10, search: 1, icons: 2, asked: 3) }
+        keys.append(key(40, search: 2, icons: 30, asked: 9))
+        keys.append(key(20, search: 4, icons: 10, asked: 7))
+        let split = try XCTUnwrap(KeystrokeSplit(keys))
+        XCTAssertEqual(split.slowCount, 2)
+        XCTAssertEqual(split.slowest, KeystrokeSplit.Part(search: 3, icons: 20, iconsAsked: 8, rest: 7))
+
+        let one = try XCTUnwrap(KeystrokeSplit([key(10, search: 1, icons: 2, asked: 3), key(20, search: 2, icons: 4, asked: 5)]))
+        XCTAssertEqual(one.slowCount, 1)
+        XCTAssertEqual(one.slowest, KeystrokeSplit.Part(search: 2, icons: 4, iconsAsked: 5, rest: 14))
+    }
+
+    func testWritesItselfAsMeasureValuesTheReportShows() throws {
+        let split = try XCTUnwrap(KeystrokeSplit([
+            key(10, search: 1, icons: 2, asked: 3),
+            key(20, search: 2, icons: 12, asked: 9),
+        ]))
+        let values = split.values(named: "app.keystroke_split")
+        XCTAssertEqual(values["app.keystroke_split.median_search_ms"], "2.000")
+        XCTAssertEqual(values["app.keystroke_split.slow_count"], "1")
+        XCTAssertEqual(values["app.keystroke_split.slow_icons_asked"], "9.0")
+
+        let markdown = PerformanceReport(values: values).markdown()
+        XCTAssertTrue(
+            markdown.contains(
+                "- Where a keystroke's time went, median of each part: search 2.0 ms, icons 12.0 ms (9 asked for), the rest 7.0 ms;"
+                    + " on average over the slowest 1 in 20 keys (1): search 2.0 ms, icons 12.0 ms (9 asked for), the rest 6.0 ms."),
+            markdown)
+    }
+}
+
+/// The icons the measurement times: the same icons, each call timed.
+final class TimedIconsTests: XCTestCase {
+    func testGivesTheSameIconsAndTimesEachCall() {
+        let picture = NSImage(size: NSSize(width: 4, height: 4))
+        var asked: [String] = []
+        let icons = IconProvider({ _, locator in
+            asked.append(locator)
+            return picture
+        })
+        var timed: [Double] = []
+        let timedIcons = icons.timed { timed.append($0) }
+        let result = SearchResult(name: "a.pdf", locator: "/tmp/a.pdf", kind: .file, tier: .exactName)
+
+        XCTAssertTrue(timedIcons.icon(for: result) === picture)
+        XCTAssertTrue(timedIcons.icon(for: result) === picture)
+
+        XCTAssertEqual(asked, ["/tmp/a.pdf", "/tmp/a.pdf"])
+        XCTAssertEqual(timed.count, 2)
+        XCTAssertTrue(timed.allSatisfy { $0 >= 0 && $0 < 1 })
+    }
+}
+
+final class IconTimingTests: XCTestCase {
+    func testAddsUpWhatWasRecordedSinceItWasLastTaken() {
+        let timing = IconTiming()
+        timing.record(0.002)
+        timing.record(0.003)
+        let first = timing.take()
+        XCTAssertEqual(first.milliseconds, 5, accuracy: 1e-9)
+        XCTAssertEqual(first.asked, 2)
+        let second = timing.take()
+        XCTAssertEqual(second.milliseconds, 0)
+        XCTAssertEqual(second.asked, 0)
     }
 }

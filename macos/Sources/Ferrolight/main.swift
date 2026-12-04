@@ -916,11 +916,14 @@ MainActor.assumeIsolated {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        guard let controller = AppController() else {
+        // The icons Finder shows, as a normal launch uses, each one timed.
+        let iconTiming = IconTiming()
+        guard let controller = AppController(icons: IconProvider.workspace.timed(iconTiming.record)) else {
             print("measure failed: could not create the core")
             exit(1)
         }
-        let measurement = PerformanceMeasurement(controller: controller, options: options)
+        let measurement = PerformanceMeasurement(
+            controller: controller, options: options, iconTiming: iconTiming)
         Task { @MainActor in
             exit(await measurement.run())
         }
