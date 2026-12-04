@@ -68,7 +68,8 @@ public struct IconProvider {
     /// Where System Settings is, whose icon every settings page takes.
     static let systemSettingsApp = "/System/Applications/System Settings.app"
 
-    /// The symbol beside a Suggestion: a past Query or a Scope to type.
+    /// The symbol for a Suggestion: a past Query or a Scope to type. The search
+    /// window draws its own, coloured for the row, and asks for none.
     static var suggestionSymbol: NSImage {
         NSImage(
             systemSymbolName: "arrow.uturn.backward.circle", accessibilityDescription: "Suggestion")

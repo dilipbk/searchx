@@ -342,6 +342,9 @@ private struct ResultRowView: View {
     /// The symbol beside an answer, as on a calculator's key.
     static let answerSymbol = "equal.circle.fill"
 
+    /// The symbol beside a Suggestion: a past Query, or a Scope, to type again.
+    static let suggestionSymbol = "arrow.uturn.backward.circle"
+
     /// The symbol beside a clipboard entry with no picture of its own, by what
     /// it holds, or beside a notice about the clipboard history.
     static func clipboardSymbol(_ content: ClipboardContentKind?) -> String {
@@ -440,6 +443,14 @@ private struct ResultRowView: View {
                 .foregroundStyle(isSelected ? Color.white : Color.accentColor)
         } else if result.kind == .clipboard {
             clipboardIcon
+        } else if result.kind == .suggestion {
+            // Drawn here rather than as an image, so it turns white with the
+            // text beside it when the row is selected.
+            Image(systemName: Self.suggestionSymbol)
+                .resizable()
+                .scaledToFit()
+                .padding(1)
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
         } else {
             // Asked for here, as the row is drawn, so only rows on screen fetch icons.
             Image(nsImage: icons.icon(for: result))
