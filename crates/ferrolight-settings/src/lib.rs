@@ -1,0 +1,451 @@
+//! Ferrolight's settings: one plain-text TOML file, `settings.toml`, in the
+//! app's data folder, that a person can read, edit in any text editor and copy
+//! to another machine (ADR 0005).
+//!
+//! Changing a setting changes only its value in the file, so comments, blank
+//! lines, the order of settings and lines Ferrolight does not know are kept. A
+//! value Ferrolight cannot use falls back to its default and is reported as a
+//! [`Problem`]; a file that is not TOML at all is never written over.
+//!
+//! Terms such as Query and Scope are defined in `CONTEXT.md` at the
+//! repository root.
+
+#![forbid(unsafe_code)]
+
+mod hotkey;
+mod keys;
+mod template;
+
+use std::error::Error;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use toml_edit::{Document, DocumentMut};
+
+pub use crate::keys::KEYS;
+
+/// The settings file's name in the data folder.
+const FILE_NAME: &str = "settings.toml";
+/// The name a new version is written under before it replaces the file.
+const TEMPORARY_NAME: &str = "settings.toml.tmp";
+/// The name the file is kept under when it is reset.
+const OLD_NAME: &str = "settings.toml.old";
+
+/// The value of every setting, each its default unless the file sets it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// `general.hotkey`: the keys that show and hide Ferrolight, written one
+    /// way, such as `Option+Space` on macOS and `Alt+Space` elsewhere.
+    pub hotkey: String,
+    /// `general.theme`: light, dark, or as the operating system is set.
+    pub theme: Theme,
+    /// `general.start_at_login`: whether Ferrolight starts when the person logs in.
+    pub start_at_login: bool,
+    /// `files.indexed_folders`: the folders whose files and folders are found
+    /// by name, each `~`, starting with `~/`, or a full path.
+    pub indexed_folders: Vec<String>,
+    /// `files.excluded_folders`: folders inside those left out, with
+    /// everything in them.
+    pub excluded_folders: Vec<String>,
+    /// `clipboard.keep_history`: whether a clipboard history is kept; `None`
+    /// until the person has been asked.
+    pub keep_clipboard_history: Option<bool>,
+    /// `clipboard.keep_days`: how many days an unpinned clipboard entry is
+    /// kept after it was last copied, from 1 to 365.
+    pub clipboard_keep_days: u32,
+    /// `web.search_engine`: the search engine the "search the web for" row uses.
+    pub search_engine: SearchEngine,
+    /// `privacy.download_exchange_rates`: whether public exchange rates are
+    /// downloaded once a day, the only time Ferrolight connects to the internet.
+    pub download_exchange_rates: bool,
+}
+
+impl Default for Settings {
+    /// What Ferrolight did before it had settings.
+    fn default() -> Self {
+        Settings {
+            hotkey: hotkey::default_hotkey(),
+            theme: Theme::System,
+            start_at_login: false,
+            indexed_folders: vec!["~".to_string()],
+            excluded_folders: Vec::new(),
+            keep_clipboard_history: None,
+            clipboard_keep_days: 30,
+            search_engine: SearchEngine::Google,
+            download_exchange_rates: true,
+        }
+    }
+}
+
+impl Settings {
+    /// The value of the setting with dotted key `key`, such as
+    /// `"web.search_engine"`; `None` for a key that is not one of [`KEYS`],
+    /// and for `clipboard.keep_history` before the person has been asked.
+    /// Choices are given as written in the file, such as `"duckduckgo"`.
+    pub fn get(&self, key: &str) -> Option<Value> {
+        Some(match key {
+            "general.hotkey" => Value::Text(self.hotkey.clone()),
+            "general.theme" => Value::Text(self.theme.key().to_string()),
+            "general.start_at_login" => Value::Bool(self.start_at_login),
+            "files.indexed_folders" => Value::List(self.indexed_folders.clone()),
+            "files.excluded_folders" => Value::List(self.excluded_folders.clone()),
+            "clipboard.keep_history" => Value::Bool(self.keep_clipboard_history?),
+            "clipboard.keep_days" => Value::Number(self.clipboard_keep_days),
+            "web.search_engine" => Value::Text(self.search_engine.key().to_string()),
+            "privacy.download_exchange_rates" => Value::Bool(self.download_exchange_rates),
+            _ => return None,
+        })
+    }
+
+    /// Sets the setting `key` to `value`, which [`keys::check`] has already
+    /// checked and written one way.
+    fn assign(&mut self, key: &str, value: Value) {
+        match (key, value) {
+            ("general.hotkey", Value::Text(text)) => self.hotkey = text,
+            ("general.theme", Value::Text(text)) => {
+                self.theme = Theme::from_key(&text).unwrap_or_default();
+            }
+            ("general.start_at_login", Value::Bool(on)) => self.start_at_login = on,
+            ("files.indexed_folders", Value::List(folders)) => self.indexed_folders = folders,
+            ("files.excluded_folders", Value::List(folders)) => self.excluded_folders = folders,
+            ("clipboard.keep_history", Value::Bool(on)) => self.keep_clipboard_history = Some(on),
+            ("clipboard.keep_days", Value::Number(days)) => self.clipboard_keep_days = days,
+            ("web.search_engine", Value::Text(text)) => {
+                self.search_engine = SearchEngine::from_key(&text).unwrap_or_default();
+            }
+            ("privacy.download_exchange_rates", Value::Bool(on)) => {
+                self.download_exchange_rates = on;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Light or dark, or as the operating system is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    /// As the operating system is set, changing when it changes.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    /// Every theme, in the order the settings file lists them.
+    pub const ALL: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+
+    /// How the theme is written in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+
+    /// The theme written as `key` in the settings file.
+    pub fn from_key(key: &str) -> Option<Theme> {
+        Theme::ALL.into_iter().find(|theme| theme.key() == key)
+    }
+}
+
+/// A search engine the "search the web for" row can open a Query in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchEngine {
+    #[default]
+    Google,
+    DuckDuckGo,
+    Bing,
+    Brave,
+    Ecosia,
+    Kagi,
+}
+
+impl SearchEngine {
+    /// Every search engine, in the order the settings file lists them.
+    pub const ALL: [SearchEngine; 6] = [
+        SearchEngine::Google,
+        SearchEngine::DuckDuckGo,
+        SearchEngine::Bing,
+        SearchEngine::Brave,
+        SearchEngine::Ecosia,
+        SearchEngine::Kagi,
+    ];
+
+    /// How the search engine is written in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            SearchEngine::Google => "google",
+            SearchEngine::DuckDuckGo => "duckduckgo",
+            SearchEngine::Bing => "bing",
+            SearchEngine::Brave => "brave",
+            SearchEngine::Ecosia => "ecosia",
+            SearchEngine::Kagi => "kagi",
+        }
+    }
+
+    /// The search engine written as `key` in the settings file.
+    pub fn from_key(key: &str) -> Option<SearchEngine> {
+        SearchEngine::ALL
+            .into_iter()
+            .find(|engine| engine.key() == key)
+    }
+
+    /// Its name as shown to a person.
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchEngine::Google => "Google",
+            SearchEngine::DuckDuckGo => "DuckDuckGo",
+            SearchEngine::Bing => "Bing",
+            SearchEngine::Brave => "Brave Search",
+            SearchEngine::Ecosia => "Ecosia",
+            SearchEngine::Kagi => "Kagi",
+        }
+    }
+
+    /// The address that searches for a Query once the Query, encoded as a
+    /// form value, is added to its end.
+    pub fn address(self) -> &'static str {
+        match self {
+            SearchEngine::Google => "https://www.google.com/search?q=",
+            SearchEngine::DuckDuckGo => "https://duckduckgo.com/?q=",
+            SearchEngine::Bing => "https://www.bing.com/search?q=",
+            SearchEngine::Brave => "https://search.brave.com/search?q=",
+            SearchEngine::Ecosia => "https://www.ecosia.org/search?q=",
+            SearchEngine::Kagi => "https://kagi.com/search?q=",
+        }
+    }
+}
+
+/// The value of one setting, as given to [`SettingsFile::set`] and returned
+/// by [`Settings::get`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    /// `true` or `false`.
+    Bool(bool),
+    /// A whole number.
+    Number(u32),
+    /// Text, such as a hotkey or one of a setting's choices.
+    Text(String),
+    /// A list of text, such as folders.
+    List(Vec<String>),
+}
+
+/// Something in the settings file that Ferrolight could not use. The rest of
+/// the file still applies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// The line it is on, counting from 1, when known.
+    pub line: Option<usize>,
+    /// The dotted key of the setting, such as `"general.theme"`, or the name
+    /// of a table; empty when the problem is with the whole file.
+    pub key: String,
+    /// What is wrong, in a sentence a person can act on.
+    pub message: String,
+}
+
+/// Why [`SettingsFile::set`] did not change a setting. Nothing was written.
+#[derive(Debug)]
+pub enum SetError {
+    /// The key is not one of [`KEYS`].
+    UnknownKey,
+    /// The setting takes another kind of value, such as `true` or `false`
+    /// where text was given.
+    WrongType,
+    /// The value is of the right kind but not one the setting can take, for
+    /// the reason given.
+    Invalid(String),
+    /// The file is not TOML, so changing it could lose what the person wrote.
+    /// It can be fixed in a text editor, or reset.
+    Damaged,
+    /// The file could not be read or written.
+    Io(io::Error),
+}
+
+impl fmt::Display for SetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SetError::UnknownKey => f.write_str("not a setting Ferrolight knows"),
+            SetError::WrongType => f.write_str("the setting takes another kind of value"),
+            SetError::Invalid(reason) => f.write_str(reason),
+            SetError::Damaged => f.write_str("the settings file is not valid TOML"),
+            SetError::Io(error) => write!(f, "the settings file could not be saved: {error}"),
+        }
+    }
+}
+
+impl Error for SetError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            SetError::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for SetError {
+    fn from(error: io::Error) -> Self {
+        SetError::Io(error)
+    }
+}
+
+/// The settings file in one data folder, and the settings read from it.
+#[derive(Debug)]
+pub struct SettingsFile {
+    path: PathBuf,
+    settings: Settings,
+    problems: Vec<Problem>,
+    damaged: bool,
+}
+
+impl SettingsFile {
+    /// Reads the settings file in `directory`. With no file there, every
+    /// setting has its default and a commented file listing them is written,
+    /// if it can be. Never fails: whatever cannot be read is reported in
+    /// [`problems`](Self::problems) and has its default.
+    pub fn load(directory: &Path) -> SettingsFile {
+        let mut file = SettingsFile {
+            path: directory.join(FILE_NAME),
+            settings: Settings::default(),
+            problems: Vec::new(),
+            damaged: false,
+        };
+        file.reload();
+        file
+    }
+
+    /// Where the settings file is, for opening it in a text editor.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The settings as last read or written.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// What could not be used when the file was last read, in the order of
+    /// the file's lines.
+    pub fn problems(&self) -> &[Problem] {
+        &self.problems
+    }
+
+    /// Whether the file could not be read as TOML, in which case every
+    /// setting has its default and the file is not changed until it is fixed
+    /// or [`reset`](Self::reset).
+    pub fn is_damaged(&self) -> bool {
+        self.damaged
+    }
+
+    /// Reads the file again, such as after it was edited in a text editor.
+    pub fn reload(&mut self) {
+        match fs::read_to_string(&self.path) {
+            Ok(text) => self.read(&text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let text = template::template();
+                // Written so there is a file to open; the defaults apply either way.
+                let _ = self.write(&text);
+                self.read(&text);
+            }
+            Err(error) => self.unreadable(
+                None,
+                format!("The settings file could not be read: {error}."),
+            ),
+        }
+    }
+
+    /// Changes the setting with dotted key `key` to `value`, changing only
+    /// that value in the file. The file is read again first, so changes made
+    /// in a text editor since are kept.
+    pub fn set(&mut self, key: &str, value: Value) -> Result<(), SetError> {
+        let value = keys::check(key, value)?;
+        let text = match fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => template::template(),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                self.reload();
+                return Err(SetError::Damaged);
+            }
+            Err(error) => return Err(SetError::Io(error)),
+        };
+        let Ok(mut document) = text.parse::<DocumentMut>() else {
+            self.read(&text);
+            return Err(SetError::Damaged);
+        };
+        keys::write(&mut document, key, &value);
+        let text = document.to_string();
+        self.write(&text)?;
+        self.read(&text);
+        Ok(())
+    }
+
+    /// Replaces the file with one listing every setting at its default,
+    /// keeping the old file beside it as `settings.toml.old`.
+    pub fn reset(&mut self) -> io::Result<()> {
+        let old = self.path.with_file_name(OLD_NAME);
+        match fs::rename(&self.path, old) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let text = template::template();
+        self.write(&text)?;
+        self.read(&text);
+        Ok(())
+    }
+
+    /// Takes the settings from `text`, the file's contents.
+    fn read(&mut self, text: &str) {
+        match Document::parse(text) {
+            Ok(document) => {
+                let (settings, problems) = keys::read(&document);
+                self.settings = settings;
+                self.problems = problems;
+                self.damaged = false;
+            }
+            Err(error) => {
+                let line = error.span().map(|span| line_of(text, span.start));
+                let message = format!(
+                    "The settings file is not valid TOML, so every setting has its default: {}",
+                    error.message().trim_end()
+                );
+                self.unreadable(line, message);
+            }
+        }
+    }
+
+    /// Every setting at its default, because the file cannot be used at all.
+    fn unreadable(&mut self, line: Option<usize>, message: String) {
+        self.settings = Settings::default();
+        self.problems = vec![Problem {
+            line,
+            key: String::new(),
+            message,
+        }];
+        self.damaged = true;
+    }
+
+    /// Writes `text` beside the file and renames it over the file, so the
+    /// file is always one whole version or the other.
+    fn write(&self, text: &str) -> io::Result<()> {
+        if let Some(directory) = self.path.parent() {
+            fs::create_dir_all(directory)?;
+        }
+        let temporary = self.path.with_file_name(TEMPORARY_NAME);
+        fs::write(&temporary, text)?;
+        fs::rename(&temporary, &self.path)
+    }
+}
+
+/// The line, counting from 1, that byte `offset` of `text` is on.
+pub(crate) fn line_of(text: &str, offset: usize) -> usize {
+    let offset = offset.min(text.len());
+    text.as_bytes()[..offset]
+        .iter()
+        .filter(|&&byte| byte == b'\n')
+        .count()
+        + 1
+}
