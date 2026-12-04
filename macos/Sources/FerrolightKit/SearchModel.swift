@@ -23,7 +23,11 @@ public struct ClipboardPaste: Sendable, Hashable {
 /// Answer first because the core put it there, and clipboard entries filtered
 /// and ordered by the core too. With nothing typed, the core lists the apps,
 /// files and folders opened most. Opening one tells the core it was chosen for
-/// the Query, and the core learns from that how to rank them next time.
+/// the Query, and the core learns from that how to rank them next time. A
+/// Command is run, and learned about, the same way; one that cannot be undone
+/// asks first, in its own row, and runs only when chosen again. Command-K
+/// lists, in place of the Results, what else can be done with the selected
+/// one, such as revealing it in Finder or opening it with another app.
 @MainActor
 public final class SearchModel: ObservableObject {
     /// The most Results asked of the core for one Query.
@@ -37,7 +41,22 @@ public final class SearchModel: ObservableObject {
     @Published public private(set) var results: [SearchResult] = []
 
     /// The position of the selected Result in `results`; nil when there are none.
-    @Published public private(set) var selectedIndex: Int?
+    @Published public private(set) var selectedIndex: Int? {
+        didSet { keepConfirmationOnlyWhileSelected() }
+    }
+
+    /// The Command asking before it runs, such as Restart: chosen once, it is
+    /// run only if chosen again while still selected. Nil while none is asking.
+    @Published public private(set) var confirming: SearchResult?
+
+    /// Whether each of the first nine rows shows its shortcut, Command-1 to
+    /// Command-9: while Command alone is held.
+    @Published public var showsRowShortcuts = false
+
+    /// The list Command-K opens in place of the Results, of what can be done
+    /// with the selected Result; nil while the Results are shown. The arrows,
+    /// Return and Esc work in it while it is open.
+    @Published public private(set) var actionList: ActionList?
 
     /// Called when the window should go away: after choosing a Result, or on Esc.
     public var onDismiss: () -> Void = {}
@@ -46,18 +65,34 @@ public final class SearchModel: ObservableObject {
     private let open: (SearchResult) -> Void
     private let copy: (String) -> Void
     private let paste: (ClipboardPaste) -> Void
+    private let run: (SystemCommand) -> Void
+    private let reveal: (SearchResult) -> Void
+    private let appsToOpen: (SearchResult) -> [OpenWithApp]
+    private let openWith: (SearchResult, OpenWithApp) -> Void
 
-    /// A model asking `core` for Results, calling `open` with an app, file or
-    /// folder chosen, `copy` with the text of an answer chosen, and `paste`
-    /// with a clipboard entry chosen.
+    /// A model asking `core` for Results, calling `open` with an app, file,
+    /// folder, settings page or web search chosen, `copy` with the text of an
+    /// answer chosen or a path or name to copy, `paste` with a clipboard entry
+    /// chosen, `run` with a Command chosen, `reveal` with an app, file or
+    /// folder to show in Finder, `appsToOpen` for the apps macOS offers to
+    /// open a file or folder with, and `openWith` with one to open and the app
+    /// chosen for it.
     public init(
         core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
-        paste: @escaping (ClipboardPaste) -> Void = { _ in }
+        paste: @escaping (ClipboardPaste) -> Void = { _ in },
+        run: @escaping (SystemCommand) -> Void = { _ in },
+        reveal: @escaping (SearchResult) -> Void = { _ in },
+        appsToOpen: @escaping (SearchResult) -> [OpenWithApp] = { _ in [] },
+        openWith: @escaping (SearchResult, OpenWithApp) -> Void = { _, _ in }
     ) {
         self.core = core
         self.open = open
         self.copy = copy
         self.paste = paste
+        self.run = run
+        self.reveal = reveal
+        self.appsToOpen = appsToOpen
+        self.openWith = openWith
     }
 
     public var selectedResult: SearchResult? {
@@ -77,14 +112,24 @@ public final class SearchModel: ObservableObject {
         selectedIndex = kept ?? (found.isEmpty ? nil : 0)
     }
 
-    /// The down arrow: selects the next Result, staying on the last.
+    /// The down arrow: selects the next Result, staying on the last; or, while
+    /// the list Command-K opened is shown, its next entry.
     public func selectNext() {
+        if let list = actionList {
+            selectEntry(at: list.selectedIndex + 1)
+            return
+        }
         guard let index = selectedIndex else { return }
         selectedIndex = min(index + 1, results.count - 1)
     }
 
-    /// The up arrow: selects the previous Result, staying on the first.
+    /// The up arrow: selects the previous Result, staying on the first; or,
+    /// while the list Command-K opened is shown, its previous entry.
     public func selectPrevious() {
+        if let list = actionList {
+            selectEntry(at: list.selectedIndex - 1)
+            return
+        }
         guard let index = selectedIndex else { return }
         selectedIndex = max(index - 1, 0)
     }
@@ -103,13 +148,22 @@ public final class SearchModel: ObservableObject {
     /// Enter: opens the selected app, file or folder, after telling the core it
     /// was chosen for the Query, or copies the selected answer's text and has
     /// the core record the calculation, so `=` recalls it; then asks to be
-    /// dismissed. On a clipboard entry, asks to be dismissed
+    /// dismissed. On a Command, tells the core it was chosen, asks to be
+    /// dismissed, then runs it; one that asks first (Restart, Shut Down and
+    /// Empty Trash) only asks, and runs on the next Enter while it is still
+    /// selected. On the web search, opens its address, learning nothing, and
+    /// asks to be dismissed. On a clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
     /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
     /// selected, nor for a notice that cannot be chosen, such as the one `=`
-    /// shows while no calculation is kept.
+    /// shows while no calculation is kept. While the list Command-K opened is
+    /// shown, chooses its selected entry instead.
     public func openSelection(keepingFormatting: Bool = false) {
+        if let list = actionList {
+            chooseEntry(at: list.selectedIndex)
+            return
+        }
         guard let result = selectedResult, result.isChoosable else { return }
         switch result.kind {
         case .answer:
@@ -124,9 +178,24 @@ public final class SearchModel: ObservableObject {
             core.recordPick(query: query, result: result)
             open(result)
             onDismiss()
+        case .command:
+            guard let command = SystemCommand(result) else { return }
+            if command.confirmation != nil, confirming?.isSame(as: result) != true {
+                confirming = result
+                return
+            }
+            confirming = nil
+            core.recordPick(query: query, result: result)
+            // Gone first, so the Command acts on the app the person was in.
+            onDismiss()
+            run(command)
         case .suggestion:
             // Put in the field as if typed; the panel stays.
             query = result.locator
+        case .webSearch:
+            // Not an Item: there is nothing to learn from it.
+            open(result)
+            onDismiss()
         }
     }
 
@@ -140,6 +209,7 @@ public final class SearchModel: ObservableObject {
     public func forgetSelection() -> Bool {
         guard let index = selectedIndex, let result = selectedResult, result.isForgettable
         else { return false }
+        actionList = nil
         core.forget(query: query, result: result)
         let found = core.search(query, limit: Self.resultLimit)
         results = found
@@ -166,6 +236,7 @@ public final class SearchModel: ObservableObject {
     @discardableResult
     public func togglePinOfSelection() -> Bool {
         guard let entry = selectedResult?.clipboard else { return false }
+        actionList = nil
         core.pinClipboardEntry(entry.entryID, pinned: !entry.isPinned)
         refresh()
         return true
@@ -178,6 +249,7 @@ public final class SearchModel: ObservableObject {
     @discardableResult
     public func deleteSelection() -> Bool {
         guard let index = selectedIndex, let entry = selectedResult?.clipboard else { return false }
+        actionList = nil
         core.deleteClipboardEntry(entry.entryID)
         results = core.search(query, limit: Self.resultLimit)
         selectedIndex = results.isEmpty ? nil : min(index, results.count - 1)
@@ -193,9 +265,32 @@ public final class SearchModel: ObservableObject {
         openSelection()
     }
 
-    /// Esc: asks to be dismissed without opening anything.
+    /// Esc: while the list Command-K opened shows the apps Open With offers,
+    /// goes back to what can be done, Open With selected; while it shows that,
+    /// closes it. While a Command is asking before it runs, stops it asking and
+    /// keeps the panel; otherwise asks to be dismissed without opening anything.
     public func cancel() {
+        if var list = actionList {
+            if list.isOpenWith {
+                list.isOpenWith = false
+                list.selectedIndex = list.actions.firstIndex(of: .openWith) ?? 0
+                actionList = list
+            } else {
+                actionList = nil
+            }
+            return
+        }
+        if confirming != nil {
+            confirming = nil
+            return
+        }
         onDismiss()
+    }
+
+    /// Stops a Command asking before it runs, leaving the Query and the
+    /// selection as they are; as when the panel is hidden.
+    public func cancelConfirmation() {
+        confirming = nil
     }
 
     /// The Query for which the core lists the Calculation History.
@@ -220,7 +315,141 @@ public final class SearchModel: ObservableObject {
     }
 
     private func search() {
+        // Typing stops a Command asking, even if it stays selected, and goes
+        // back to the Results.
+        confirming = nil
+        actionList = nil
         results = core.search(query, limit: Self.resultLimit)
         selectedIndex = results.isEmpty ? nil : 0
+    }
+
+    /// Command-K: opens the list of what can be done with the selected Result,
+    /// in place of the Results, its first entry, what Return does, selected; or
+    /// closes the list if it is open. Open With is listed only when macOS
+    /// offers an app to open the file or folder with. A Command asking before
+    /// it runs stops asking. Returns false, doing nothing, when nothing that can
+    /// be chosen is selected.
+    @discardableResult
+    public func toggleActions() -> Bool {
+        if actionList != nil {
+            actionList = nil
+            return true
+        }
+        guard let list = makeActionList() else { return false }
+        confirming = nil
+        actionList = list
+        return true
+    }
+
+    /// Closes the list Command-K opened, if it is open, showing the Results as
+    /// they were; as when the panel is hidden.
+    public func closeActions() {
+        actionList = nil
+    }
+
+    /// The pointer moved onto the entry at `index` of the list Command-K
+    /// opened: selects it. A position before the first or past the last
+    /// selects the first or the last.
+    public func selectEntry(at index: Int) {
+        guard var list = actionList, list.count > 0 else { return }
+        let clamped = min(max(index, 0), list.count - 1)
+        guard clamped != list.selectedIndex else { return }
+        list.selectedIndex = clamped
+        actionList = list
+    }
+
+    /// A click on the entry at `index` of the list Command-K opened, or Return
+    /// on the one selected: does that action with its Result, or opens the
+    /// Result with that app. Does nothing for a position outside the list.
+    public func chooseEntry(at index: Int) {
+        guard let list = actionList, (0..<list.count).contains(index) else { return }
+        if list.isOpenWith {
+            let app = list.apps[index]
+            actionList = nil
+            core.recordPick(query: query, result: list.result)
+            openWith(list.result, app)
+            onDismiss()
+        } else {
+            carryOut(list.actions[index], from: list)
+        }
+    }
+
+    /// Does `action` with the selected Result at once, as Command-Return,
+    /// Option-Command-C and Shift-Command-C do; with the list Command-K opened
+    /// shown, with the Result it is about. Open With shows the apps that can
+    /// open it. Returns false, doing nothing, when the Result has no such
+    /// action.
+    @discardableResult
+    public func perform(_ action: ResultAction) -> Bool {
+        guard let list = actionList ?? makeActionList(), list.actions.contains(action) else {
+            return false
+        }
+        confirming = nil
+        carryOut(action, from: list)
+        return true
+    }
+
+    /// The list of what can be done with the selected Result, with the apps
+    /// that can open it if it can be opened with another app; nil when nothing
+    /// that can be chosen is selected.
+    private func makeActionList() -> ActionList? {
+        guard let result = selectedResult else { return nil }
+        var actions = ResultAction.actions(for: result)
+        guard !actions.isEmpty else { return nil }
+        var apps: [OpenWithApp] = []
+        if actions.contains(.openWith) {
+            apps = OpenWithApp.ordered(appsToOpen(result))
+            if apps.isEmpty { actions.removeAll { $0 == .openWith } }
+        }
+        return ActionList(result: result, actions: actions, apps: apps)
+    }
+
+    /// Does `action` with the Result `list` is about, which is the selected
+    /// one. Revealing, copying a path or a name, and opening with another app
+    /// each tell the core the Item was chosen for the Query, then ask to be
+    /// dismissed. Open With shows the apps `list` holds in place of the actions.
+    private func carryOut(_ action: ResultAction, from list: ActionList) {
+        let result = list.result
+        // The Results were asked for again under the list, and it is gone.
+        guard selectedResult?.isSame(as: result) == true else {
+            actionList = nil
+            return
+        }
+        switch action {
+        case .choose:
+            actionList = nil
+            openSelection()
+        case .revealInFinder:
+            actionList = nil
+            core.recordPick(query: query, result: result)
+            reveal(result)
+            onDismiss()
+        case .copyPath, .copyName:
+            actionList = nil
+            core.recordPick(query: query, result: result)
+            copy(action == .copyPath ? result.locator : result.name)
+            onDismiss()
+        case .openWith:
+            var apps = list
+            apps.isOpenWith = true
+            apps.selectedIndex = 0
+            actionList = apps
+        case .pasteWithFormatting:
+            actionList = nil
+            openSelection(keepingFormatting: true)
+        case .togglePin:
+            togglePinOfSelection()
+        case .delete:
+            deleteSelection()
+        }
+    }
+
+    /// A Command asks only while it is the selected Result: moving to another
+    /// Result stops it asking.
+    private func keepConfirmationOnlyWhileSelected() {
+        guard let asking = confirming else { return }
+        if selectedResult?.isSame(as: asking) != true {
+            confirming = nil
+        }
     }
 }

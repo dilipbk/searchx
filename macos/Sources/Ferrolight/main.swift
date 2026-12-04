@@ -3,9 +3,9 @@ import FerrolightKit
 
 /// Builds the objects the app runs with, lists this Mac's real apps, indexes a
 /// small folder tree made for the check (never the home folder), checks a few
-/// Queries, the Instant Answers and the clipboard history, without entering the
-/// run loop, using the network, or touching this Mac's pasteboard or keychain.
-/// Returns the exit status.
+/// Queries, the Commands, the Instant Answers and the clipboard history,
+/// without entering the run loop, using the network, running a Command, or
+/// touching this Mac's pasteboard or keychain. Returns the exit status.
 @MainActor
 func selfCheck() -> Int32 {
     func fail(_ message: String) -> Int32 {
@@ -51,6 +51,16 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkCommands(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
+    if let problem = checkWebSearch(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
     if let problem = checkAnswers(controller) {
         return fail(problem)
     }
@@ -72,6 +82,105 @@ func selfCheck() -> Int32 {
 
     print("self-check ok")
     return 0
+}
+
+/// Checks the Commands through the app's own core: each is found first by its
+/// name, as a Command, and this Mac has what performs it; and Restart asks
+/// before it runs, through a model that records the Command it would run
+/// instead of running it. Returns what went wrong, or nil.
+@MainActor
+func checkCommands(_ controller: AppController) -> String? {
+    let model = controller.model
+    for command in SystemCommand.allCases {
+        model.query = command.name
+        guard let first = model.results.first, first.kind == .command,
+            first.name == command.name, first.locator == command.rawValue
+        else {
+            return "Query \"\(command.name)\" should find the Command first: \(model.results)"
+        }
+        guard CommandRunner.isAvailable(command) else {
+            return "this Mac has nothing that performs \(command.name)"
+        }
+    }
+    let names = SystemCommand.allCases.map(\.name).joined(separator: ", ")
+    print("Commands found first by name, each with what performs it: \(names)")
+
+    var ran: [SystemCommand] = []
+    let recorder = SearchModel(
+        core: controller.core, open: { _ in }, copy: { _ in }, run: { ran.append($0) })
+    recorder.query = "restart"
+    recorder.openSelection()
+    guard ran.isEmpty, recorder.confirming?.name == "Restart" else {
+        return "Return on Restart should ask first: ran \(ran), asking "
+            + "\(String(describing: recorder.confirming))"
+    }
+    recorder.openSelection()
+    guard ran == [.restart] else { return "Return again on Restart should run it: \(ran)" }
+    let question = SystemCommand.restart.confirmation?.question ?? ""
+    print("Query \"restart\": Return asks \"\(question)\", Return again runs it")
+    return nil
+}
+
+/// Checks the offer to search the web through the app's own core: a Query
+/// that finds nothing on this device ends with it, searching Google for the
+/// Query, and Return hands it to be opened, through a model that records what
+/// it would open instead of opening a browser. Nothing is learned from it, and
+/// a Query that finds an app is not offered it. Returns what went wrong, or nil.
+@MainActor
+func checkWebSearch(_ controller: AppController) -> String? {
+    var opened: [SearchResult] = []
+    let recorder = SearchModel(
+        core: controller.core, open: { opened.append($0) }, copy: { _ in })
+    let query = "zqxwv jkqz"
+    let address = "https://www.google.com/search?q=zqxwv+jkqz"
+    recorder.query = query
+    guard let offer = recorder.results.last, offer.kind == .webSearch, offer.name == query,
+        offer.locator == address, offer.note == "Google"
+    else {
+        return "Query \"\(query)\" should end with a search of the web: \(recorder.results)"
+    }
+    recorder.select(at: recorder.results.count - 1)
+    recorder.openSelection()
+    guard opened.map(\.locator) == [address] else {
+        return "Return on the web search should open \(address): \(opened)"
+    }
+    guard !controller.core.recordPick(query: query, result: offer) else {
+        return "a web search was recorded as a Pick"
+    }
+    recorder.query = "saf"
+    guard !recorder.results.contains(where: { $0.kind == .webSearch }) else {
+        return "Query \"saf\" finds Safari, so it should not offer the web: \(recorder.results)"
+    }
+    print("Query \"\(query)\": last Result searches Google, opened with Return: \(address)")
+    return nil
+}
+
+/// Checks the list Command-K opens for the file at `path`, selected: every
+/// action a file has, and Open With listing the apps this Mac offers for it,
+/// the default first if it has one. Nothing is revealed, copied or opened.
+/// Returns what went wrong, or nil.
+@MainActor
+func checkActions(_ controller: AppController, on path: String) -> String? {
+    let model = controller.model
+    defer { model.closeActions() }
+    guard model.selectedResult?.locator == path, model.toggleActions(),
+        let list = model.actionList, list.result.locator == path
+    else {
+        return "Command-K on \(path) should list what can be done with it: "
+            + "\(String(describing: model.actionList))"
+    }
+    let expected: [ResultAction] = [.choose, .revealInFinder, .copyPath, .copyName, .openWith]
+    guard list.actions == expected else {
+        return "Command-K on \(path) should list \(expected): \(list.actions)"
+    }
+    let defaults = list.apps.filter(\.isDefault)
+    guard defaults.count <= 1, defaults.isEmpty || list.apps.first?.isDefault == true else {
+        return "Open With should list the default app first, once: \(list.apps)"
+    }
+    let titles = list.actions.map { $0.title(for: list.result) }.joined(separator: ", ")
+    let apps = list.apps.map { $0.isDefault ? "\($0.name) (default)" : $0.name }
+    print("Command-K on the receipt: \(titles); Open With: \(apps.joined(separator: ", "))")
+    return nil
 }
 
 /// A response from the exchange-rate source, saved on 3 December 2026 and cut
@@ -425,6 +534,10 @@ func checkFileIndex(_ controller: AppController) -> String? {
             + "\(controller.model.results)"
     }
     print("Query \"ferrolight receipt\": first Result \(first.kind.label) \(first.locator)")
+
+    if let problem = checkActions(controller, on: receipt) {
+        return problem
+    }
 
     guard found("taxes", at: taxes)?.kind == .folder else {
         return "Query \"taxes\" should find the folder \(taxes)"

@@ -66,6 +66,20 @@ extern "C" {
  * ferrolight_core_replace_items); its locator is what the interface opens it
  * by. It is ranked, chosen and learned about like an app.
  *
+ * FERROLIGHT_KIND_COMMAND marks a Command: an action the interface performs
+ * when it is chosen, such as locking the screen. The interface lists the
+ * Commands it can perform and gives them to the core like the apps (see
+ * ferrolight_core_replace_items); its locator is what the interface knows it
+ * by. It is ranked, chosen and learned about like an app, and no Scope lists
+ * it.
+ *
+ * FERROLIGHT_KIND_WEB_SEARCH marks the row that offers to search the web for
+ * the Query (see ferrolight_core_search). Its name is the Query, its lead the
+ * words shown before it ("Search the web for"), its note the search engine
+ * ("Google"), and its locator the address that searches for it, which the
+ * interface opens in the default browser when it is chosen. Nothing is sent
+ * before then. It points at no Item: it is never recorded as chosen.
+ *
  * FERROLIGHT_KIND_SUGGESTION marks a Suggestion: text for the interface to
  * put in the search field, in place of the Query, when it is chosen; its
  * locator is that text and its name what to show. It is either a past Query
@@ -81,6 +95,8 @@ extern "C" {
 #define FERROLIGHT_KIND_CLIPBOARD 4u
 #define FERROLIGHT_KIND_SETTINGS 5u
 #define FERROLIGHT_KIND_SUGGESTION 6u
+#define FERROLIGHT_KIND_COMMAND 7u
+#define FERROLIGHT_KIND_WEB_SEARCH 8u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
@@ -188,8 +204,8 @@ typedef struct FerrolightResult {
     /* Whether a clipboard entry is pinned; false for every other Result. */
     bool pinned;
     /*
-     * Whether what was learned put an app, file, folder or settings page where
-     * it is, so the interface can offer to forget it (see
+     * Whether what was learned put an app, file, folder, settings page or
+     * Command where it is, so the interface can offer to forget it (see
      * ferrolight_core_forget): it was chosen for this very Query, so it is
      * first, or it is listed with nothing typed (or nothing after a Scope)
      * because it was opened before. Also true for a past Query offered as a
@@ -232,10 +248,10 @@ void ferrolight_core_free(FerrolightCore *core);
 /*
  * Replaces every Item of the Kind with code `kind` by the `count` Items at
  * `items`; Items of other Kinds are kept. Returns false, changing nothing, if
- * `core` is null, the Kind code is neither FERROLIGHT_KIND_APP nor
- * FERROLIGHT_KIND_SETTINGS or `items` is null while `count` is not zero: only
- * apps and settings pages are given to the core this way, and files and
- * folders come from ferrolight_core_index_folder.
+ * `core` is null, the Kind code is not FERROLIGHT_KIND_APP,
+ * FERROLIGHT_KIND_SETTINGS or FERROLIGHT_KIND_COMMAND, or `items` is null while
+ * `count` is not zero: only apps, settings pages and Commands are given to the
+ * core this way, and files and folders come from ferrolight_core_index_folder.
  */
 bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const FerrolightItem *items, size_t count);
 
@@ -265,12 +281,20 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * Suggestions. Up to two past Queries from the Query History that start with
  * what was typed come right after the first Result, as Results of Kind
  * FERROLIGHT_KIND_SUGGESTION (the most used first, then the most recent); with
- * no other Result they are the only ones. They count toward `limit`.
+ * nothing else found they come first, before the offer to search the web
+ * below. They count toward `limit`.
+ *
+ * Searching the web. When a Query with something typed and no Scope finds no
+ * app, file, folder, settings page or Command and has no answer, the last
+ * Result, after any Suggestions, is one of Kind FERROLIGHT_KIND_WEB_SEARCH
+ * that offers to search the web for it with Google. It counts toward `limit`.
+ * A Scope asks only for what is on this device, so it never offers one.
  *
  * Completion. ferrolight_results_completion gives the text that would finish
  * the Query as the first Result's name, when that Result is an app, file,
- * folder or settings page chosen before and its name starts with what was
- * typed (within a Scope, with the words after it); none after a space.
+ * folder, settings page or Command chosen before and its name starts with
+ * what was typed (within a Scope, with the words after it); none after a
+ * space.
  *
  * Scopes. A Query that starts, after any spaces, with `/` and letters up to the
  * first space (or its end) may be narrowed to a Scope; the words after that
@@ -295,7 +319,8 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * but the clipboard, Results are ranked as without a Scope, among the Items
  * of the Scope alone, with no answers; with nothing after the Scope, its Items
  * are listed: the ones opened most first, then apps and settings pages
- * alphabetically, files and folders the most recently changed first.
+ * alphabetically, files and folders the most recently changed first. No Scope
+ * lists Commands.
  *
  * The clipboard Scope returns the clipboard entries whose text, file paths or
  * source app's name hold every filtering word (ignoring case and accents)
@@ -340,16 +365,16 @@ void ferrolight_results_free(FerrolightResults *results);
  */
 
 /*
- * Records that the app, file, folder or settings page of Kind code `kind`
- * (FERROLIGHT_KIND_APP, _FILE, _FOLDER or _SETTINGS) at the locator of
- * `locator_len` bytes at `locator`, as a Result gave it, was chosen now for
- * the Query of `query_len` bytes at `query`: call it when the person opens a
- * Result, with the Query they had typed. It counts toward the Item's
+ * Records that the app, file, folder, settings page or Command of Kind code
+ * `kind` (FERROLIGHT_KIND_APP, _FILE, _FOLDER, _SETTINGS or _COMMAND) at the
+ * locator of `locator_len` bytes at `locator`, as a Result gave it, was chosen
+ * now for the Query of `query_len` bytes at `query`: call it when the person
+ * opens a Result, with the Query they had typed. It counts toward the Item's
  * Frecency, and is a Pick for the Query unless the Query is empty or blank;
  * the Query is recorded in the Query History too. The Query is folded as for
  * a search, so the Pick counts for it however it is written. Returns true once
  * recorded and saved; false, recording nothing, if `core` is null, the Kind
- * code is not one of those four or the locator is empty; false too if what is
+ * code is not one of those five or the locator is empty; false too if what is
  * learned could not be saved, though it is still used until the core is freed.
  */
 bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
@@ -358,7 +383,7 @@ bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, siz
  * Forgets what put the Result of Kind code `kind` at `locator` where it is
  * among the Results for the Query of `query_len` bytes at `query`: call it for
  * a Result whose `forgettable` is true, with the Query it was found for. For an
- * app, file, folder or settings page and a Query, it forgets the Item's Pick
+ * app, file, folder, settings page or Command and a Query, it forgets the Item's Pick
  * for that Query, so it goes back to where it matches; the Frecency the Pick
  * added stays. With nothing typed (an empty or blank Query, or a Scope with
  * nothing after it), it forgets everything learned about the Item, its

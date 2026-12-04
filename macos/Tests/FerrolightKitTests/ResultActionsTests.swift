@@ -1,0 +1,133 @@
+import XCTest
+
+@testable import FerrolightKit
+
+/// What can be done with each Result besides what Return does, how each is
+/// worded, and the keys shown beside it; and how Open With orders the apps
+/// macOS offers.
+final class ResultActionsTests: XCTestCase {
+    private func result(
+        _ kind: Kind, name: String = "Report.pdf", locator: String = "/Users/ana/Report.pdf",
+        copied: String = "", clipboard: ClipboardDetails? = nil
+    ) -> SearchResult {
+        SearchResult(
+            name: name, locator: locator, kind: kind, tier: nil, copied: copied,
+            clipboard: clipboard)
+    }
+
+    private func entry(_ content: ClipboardContentKind, pinned: Bool = false) -> SearchResult {
+        result(
+            .clipboard, name: "Invoice 2291", locator: "",
+            clipboard: ClipboardDetails(
+                entryID: 7, copiedAt: Date(), sourceApp: "Mail", content: content,
+                isPinned: pinned))
+    }
+
+    func testAFileOrFolderCanBeOpenedRevealedCopiedAndOpenedWithAnotherApp() {
+        for kind in [Kind.file, .folder] {
+            XCTAssertEqual(
+                ResultAction.actions(for: result(kind)),
+                [.choose, .revealInFinder, .copyPath, .copyName, .openWith], "\(kind)")
+        }
+    }
+
+    func testAnAppCanBeOpenedRevealedAndCopiedButNotOpenedWithAnotherApp() {
+        let safari = result(.app, name: "Safari", locator: "/Applications/Safari.app")
+
+        XCTAssertEqual(
+            ResultAction.actions(for: safari), [.choose, .revealInFinder, .copyPath, .copyName])
+    }
+
+    func testAClipboardEntryCanBePastedPinnedAndDeletedAndRichTextPastedWithItsFormatting() {
+        XCTAssertEqual(ResultAction.actions(for: entry(.text)), [.choose, .togglePin, .delete])
+        XCTAssertEqual(
+            ResultAction.actions(for: entry(.richText)),
+            [.choose, .pasteWithFormatting, .togglePin, .delete])
+        XCTAssertEqual(ResultAction.actions(for: entry(.image)), [.choose, .togglePin, .delete])
+    }
+
+    func testEveryOtherResultListsOnlyWhatReturnDoes() {
+        let others = [
+            result(.settingsPage, name: "Displays", locator: "x-apple.systempreferences:Displays"),
+            result(.command, name: "Restart", locator: "restart"),
+            result(.answer, name: "138", locator: "120 + 15%", copied: "138"),
+            result(.suggestion, name: "/file", locator: "/file "),
+            result(.webSearch, name: "rust", locator: "https://www.google.com/search?q=rust"),
+        ]
+        for other in others {
+            XCTAssertEqual(ResultAction.actions(for: other), [.choose], "\(other.kind)")
+        }
+    }
+
+    func testANoticeThatCannotBeChosenHasNoActions() {
+        let noCalculations = result(.answer, name: "No calculations yet", locator: "=")
+        let historyOff = result(.clipboard, name: "Clipboard history is off", locator: "")
+
+        XCTAssertEqual(ResultAction.actions(for: noCalculations), [])
+        XCTAssertEqual(ResultAction.actions(for: historyOff), [])
+    }
+
+    func testWhatReturnDoesIsWordedForEachKind() {
+        let worded: [(SearchResult, String)] = [
+            (result(.app, name: "Safari", locator: "/Applications/Safari.app"), "Open"),
+            (result(.file), "Open"),
+            (result(.folder, name: "Taxes", locator: "/Users/ana/Taxes"), "Open"),
+            (
+                result(.settingsPage, name: "Displays", locator: "x-apple.systempreferences:D"),
+                "Open in System Settings"
+            ),
+            (result(.command, name: "Restart", locator: "restart"), "Run"),
+            (result(.answer, name: "138", locator: "120 + 15%", copied: "138"), "Copy Answer"),
+            (entry(.text), "Paste"),
+            (result(.suggestion, name: "/file", locator: "/file "), "Use Suggestion"),
+            (result(.webSearch, name: "rust", locator: "https://www.google.com/"), "Search the Web"),
+        ]
+        for (result, title) in worded {
+            XCTAssertEqual(ResultAction.choose.title(for: result), title, "\(result.kind)")
+        }
+    }
+
+    func testEachSecondaryActionIsWordedTheSameForEveryResult() {
+        let file = result(.file)
+
+        XCTAssertEqual(ResultAction.revealInFinder.title(for: file), "Reveal in Finder")
+        XCTAssertEqual(ResultAction.copyPath.title(for: file), "Copy Path")
+        XCTAssertEqual(ResultAction.copyName.title(for: file), "Copy Name")
+        XCTAssertEqual(ResultAction.openWith.title(for: file), "Open With…")
+        XCTAssertEqual(
+            ResultAction.pasteWithFormatting.title(for: entry(.richText)), "Paste with Formatting")
+        XCTAssertEqual(ResultAction.delete.title(for: entry(.text)), "Delete")
+    }
+
+    func testPinIsWordedUnpinForAPinnedEntry() {
+        XCTAssertEqual(ResultAction.togglePin.title(for: entry(.text)), "Pin")
+        XCTAssertEqual(ResultAction.togglePin.title(for: entry(.text, pinned: true)), "Unpin")
+    }
+
+    func testEachActionShowsTheKeysThatDoItAtOnceAndOpenWithNone() {
+        let shortcuts: [(ResultAction, String?)] = [
+            (.choose, "↩"), (.revealInFinder, "⌘↩"), (.copyPath, "⌥⌘C"), (.copyName, "⇧⌘C"),
+            (.openWith, nil), (.pasteWithFormatting, "⌥↩"), (.togglePin, "⌘P"),
+            (.delete, "⌘⌫"),
+        ]
+        for (action, shortcut) in shortcuts {
+            XCTAssertEqual(action.shortcut, shortcut, "\(action)")
+        }
+    }
+
+    func testOpenWithListsTheDefaultAppFirstThenTheOthersByNameEachOnce() {
+        let textEdit = OpenWithApp(
+            name: "TextEdit", path: "/System/Applications/TextEdit.app", isDefault: true)
+        let preview = OpenWithApp(
+            name: "Preview", path: "/System/Applications/Preview.app", isDefault: false)
+        let code = OpenWithApp(
+            name: "Visual Studio Code", path: "/Applications/Visual Studio Code.app",
+            isDefault: false)
+        let books = OpenWithApp(
+            name: "books", path: "/System/Applications/Books.app", isDefault: false)
+
+        XCTAssertEqual(
+            OpenWithApp.ordered([code, preview, textEdit, books, preview]),
+            [textEdit, books, preview, code])
+    }
+}

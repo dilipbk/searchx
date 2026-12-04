@@ -11,6 +11,9 @@ public struct SearchView: View {
     static let rowHeight: CGFloat = 44
     static let visibleRows = 8
     static let listPadding: CGFloat = 6
+    /// The height of the line naming the Result the list Command-K opened is
+    /// about, above its entries.
+    static let listHeadingHeight: CGFloat = 30
     static let separatorHeight: CGFloat = 1
     static let cornerRadius: CGFloat = 14
     /// The space at both ends of the field's row, the magnifying glass's width
@@ -62,12 +65,12 @@ public struct SearchView: View {
     /// with the home folder written as `~` (as in `~/Documents/Taxes`); for an
     /// answer, its note, such as the date of the exchange rates; for a clipboard
     /// entry, the app it was copied from and how long before `now` ("Mail · 5
-    /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; nil
-    /// for an app.
+    /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; for
+    /// the web search, its search engine; nil for an app and a Command.
     static func subtitle(for result: SearchResult, home: String, now: Date = Date()) -> String? {
         switch result.kind {
-        case .app, .settingsPage: return nil
-        case .answer, .suggestion: return result.note
+        case .app, .settingsPage, .command: return nil
+        case .answer, .suggestion, .webSearch: return result.note
         case .clipboard:
             guard let entry = result.clipboard else { return result.note }
             return clipboardSubtitle(entry, now: now)
@@ -85,6 +88,16 @@ public struct SearchView: View {
     /// Shown at the right of the selected row when what was learned put it
     /// there: the key that forgets it.
     static let forgetHint = "⇧⌘⌫ Forget"
+
+    /// What the row of `result` asks while it is the Command `confirming`, which
+    /// asks before it runs: its question in place of its name, and under it what
+    /// Return and Esc do now. Nil for every other row.
+    static func question(
+        for result: SearchResult, confirming: SearchResult?
+    ) -> SystemCommand.Confirmation? {
+        guard let confirming, result.isSame(as: confirming) else { return nil }
+        return SystemCommand(result)?.confirmation
+    }
 
     /// The line under a clipboard entry: "Pinned" if it is, the app it was
     /// copied from if known, and how long before `now` it was copied, joined by
@@ -124,6 +137,31 @@ public struct SearchView: View {
 
     static func listHeight(resultCount: Int) -> CGFloat {
         CGFloat(min(resultCount, visibleRows)) * rowHeight + 2 * listPadding
+    }
+
+    /// The height of the window showing the list Command-K opened, of
+    /// `actionEntries` entries, under its heading.
+    static func height(actionEntries: Int) -> CGFloat {
+        fieldHeight + separatorHeight + listHeadingHeight + listHeight(resultCount: actionEntries)
+    }
+
+    /// The height of the window showing `results` for `query`, or `actionList`
+    /// in their place while it is open.
+    static func height(results: [SearchResult], query: String, actionList: ActionList?)
+        -> CGFloat
+    {
+        if let actionList { return height(actionEntries: actionList.count) }
+        let showsNoMatches =
+            results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
+        // An answer drawn in the field takes no row.
+        let rows = listedRows(results, query: query).count
+        return height(resultCount: rows, showsNoMatches: showsNoMatches)
+    }
+
+    /// The line above the list Command-K opened: the name of the Result it is
+    /// about, or, while it lists the apps, what choosing one does.
+    static func title(of list: ActionList) -> String {
+        list.isOpenWith ? "Open “\(list.result.name)” With" : list.result.name
     }
 
     /// Whether the window says that a typed Query found nothing.
@@ -182,6 +220,25 @@ public struct SearchView: View {
         return Array(results.enumerated().dropFirst(inField))
     }
 
+    /// The most rows that have a shortcut: Command-1 to Command-9.
+    static let rowsWithShortcuts = 9
+
+    /// The shortcut that opens the row at `position` among the rows listed,
+    /// counted from 0: "⌘1" to "⌘9" for the first nine, nil after them.
+    static func rowShortcut(position: Int) -> String? {
+        guard (0..<rowsWithShortcuts).contains(position) else { return nil }
+        return "⌘\(position + 1)"
+    }
+
+    /// The position in `results` of the Result on row `number`, counted from
+    /// 1 among the rows listed for `query` (an answer drawn in the field has
+    /// no row); nil when there is no such row or it has no shortcut.
+    static func resultIndex(ofRow number: Int, in results: [SearchResult], query: String) -> Int? {
+        let rows = listedRows(results, query: query)
+        guard (1...rowsWithShortcuts).contains(number), number <= rows.count else { return nil }
+        return rows[number - 1].offset
+    }
+
     /// The row, of `rowCount`, that a point `y` below the top of the first row
     /// is over; nil above the first row or below the last.
     static func row(atY y: CGFloat, rowCount: Int) -> Int? {
@@ -204,7 +261,10 @@ public struct SearchView: View {
             .padding(.horizontal, Self.fieldPadding)
             .frame(height: Self.fieldHeight)
 
-            if !rows.isEmpty {
+            if let actionList = model.actionList {
+                separator
+                actionListView(actionList)
+            } else if !rows.isEmpty {
                 separator
                 resultList(rows)
             } else if Self.showsNoMatches(model) {
@@ -220,7 +280,7 @@ public struct SearchView: View {
         .frame(
             width: Self.width,
             height: Self.height(
-                resultCount: rows.count, showsNoMatches: Self.showsNoMatches(model)),
+                results: model.results, query: model.query, actionList: model.actionList),
             alignment: .top
         )
         .background(Color(nsColor: .windowBackgroundColor))
@@ -256,10 +316,16 @@ public struct SearchView: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.offset) { index, result in
+                        let question = Self.question(for: result, confirming: model.confirming)
                         // A notice that cannot be chosen is never drawn as chosen.
                         ResultRowView(
                             result: result,
-                            subtitle: Self.subtitle(for: result, home: home),
+                            subtitle: question?.hint ?? Self.subtitle(for: result, home: home),
+                            question: question?.question,
+                            // A notice that cannot be chosen has no shortcut either.
+                            shortcut: model.showsRowShortcuts && result.isChoosable
+                                ? Self.rowShortcut(position: index - (rows.first?.offset ?? 0))
+                                : nil,
                             icons: icons,
                             isSelected: index == model.selectedIndex && result.isChoosable
                         )
@@ -294,6 +360,65 @@ public struct SearchView: View {
         }
     }
 
+    /// The list Command-K opened, in place of the Results: a line naming the
+    /// Result it is about, then what can be done with it, or the apps that can
+    /// open it, each with its own row.
+    private func actionListView(_ list: ActionList) -> some View {
+        VStack(spacing: 0) {
+            Text(Self.title(of: list))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, Self.fieldPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Self.listHeadingHeight, alignment: .bottom)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(0..<list.count, id: \.self) { index in
+                            actionRow(list, at: index)
+                                .id(index)
+                        }
+                    }
+                    .overlay {
+                        RowPointer(
+                            rowCount: list.count,
+                            moved: { model.selectEntry(at: $0) },
+                            clicked: { model.chooseEntry(at: $0) })
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, Self.listPadding)
+                }
+                .scrollIndicators(.never)
+                .frame(height: Self.listHeight(resultCount: list.count))
+                .onChange(of: list.selectedIndex) { _, selected in
+                    proxy.scrollTo(selected)
+                }
+            }
+        }
+    }
+
+    /// The row of the entry at `index` of `list`: an action with its keys, or
+    /// an app that can open the Result, with its icon.
+    private func actionRow(_ list: ActionList, at index: Int) -> ActionRowView {
+        let isSelected = index == list.selectedIndex
+        if list.isOpenWith {
+            let app = list.apps[index]
+            let asResult = SearchResult(name: app.name, locator: app.path, kind: .app, tier: nil)
+            return ActionRowView(
+                title: app.name, icon: .picture(icons.icon(for: asResult)),
+                detail: app.isDefault ? .tag("Default") : nil, isSelected: isSelected)
+        }
+        let action = list.actions[index]
+        // Open With, which has no keys, lists more.
+        var detail = ActionRowView.Detail.more
+        if let keys = action.shortcut { detail = .keys(keys) }
+        return ActionRowView(
+            title: action.title(for: list.result), icon: .symbol(action.symbol), detail: detail,
+            isSelected: isSelected)
+    }
+
     /// The pointer moved onto the row of the Result at `index`.
     private func pointerMoved(to index: Int) {
         guard model.selectedIndex != index else { return }
@@ -320,6 +445,10 @@ private struct ResultRowView: View {
 
     let result: SearchResult
     let subtitle: String?
+    /// The question a Command asks before it runs, drawn in place of its name.
+    let question: String?
+    /// The shortcut that opens the row, shown while Command is held.
+    let shortcut: String?
     let icons: IconProvider
     let isSelected: Bool
 
@@ -344,9 +473,15 @@ private struct ResultRowView: View {
                 }
             }
             Spacer(minLength: 12)
-            // Only on the selected row: the way to undo what was learned, where
-            // learning visibly put the Result.
-            if isSelected && result.isForgettable {
+            // While Command is held, the shortcut that opens the row; otherwise,
+            // only on the selected row, the way to undo what was learned, where
+            // learning visibly put the Result; not while a Command asks first.
+            if let shortcut {
+                Text(shortcut)
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                    .layoutPriority(1)
+            } else if isSelected && result.isForgettable && question == nil {
                 Text(SearchView.forgetHint)
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.8))
@@ -374,9 +509,14 @@ private struct ResultRowView: View {
     /// The row's first line. A live answer is what the person came for: large
     /// and bold. A recalled calculation is one of a list, at the size of any
     /// other row: its lead (the Query and an equals sign) quiet, its answer bold.
-    /// A notice that cannot be chosen is plain text at that size.
+    /// The web search reads the same way: "Search the web for" quiet, the Query
+    /// bold. A notice that cannot be chosen is plain text at that size.
     private var title: Text {
         let strong = isSelected ? Color.white : Color.primary
+        if let question {
+            return Text(question).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(strong)
+        }
         if !result.isChoosable {
             return Text(result.name).font(.system(size: 15, weight: .medium))
                 .foregroundStyle(strong)
@@ -404,6 +544,10 @@ private struct ResultRowView: View {
                 .foregroundStyle(isSelected ? Color.white : Color.accentColor)
         } else if result.kind == .clipboard {
             clipboardIcon
+        } else if let command = SystemCommand(result) {
+            symbol(command.symbol)
+        } else if result.kind == .webSearch {
+            symbol(IconProvider.webSearchSymbolName)
         } else {
             // Asked for here, as the row is drawn, so only rows on screen fetch icons.
             Image(nsImage: icons.icon(for: result))
@@ -414,6 +558,16 @@ private struct ResultRowView: View {
 }
 
 extension ResultRowView {
+    /// The symbol `name` in place of an icon: white on the selected row, grey
+    /// on any other.
+    fileprivate func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .padding(4)
+            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+    }
+
     /// A clipboard entry's picture, a thumbnail of an image or its first file's
     /// icon, asked for as the row is drawn; otherwise a symbol for what it holds.
     @ViewBuilder fileprivate var clipboardIcon: some View {
@@ -424,11 +578,97 @@ extension ResultRowView {
                 .scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: entry.content == .image ? 4 : 0))
         } else {
-            Image(systemName: Self.clipboardSymbol(result.clipboard?.content))
+            symbol(Self.clipboardSymbol(result.clipboard?.content))
+        }
+    }
+}
+
+/// One entry of the list Command-K opens: an action, or an app to open the
+/// Result with.
+private struct ActionRowView: View {
+    enum Icon {
+        /// A symbol, drawn white when selected and grey otherwise.
+        case symbol(String)
+        /// An app's icon.
+        case picture(NSImage)
+    }
+
+    /// What is shown at the right of the row.
+    enum Detail {
+        /// The keys that do the action at once, such as "⌘↩".
+        case keys(String)
+        /// A chevron: choosing the entry lists more, as Open With does.
+        case more
+        /// A word in a tag, such as "Default" beside the default app.
+        case tag(String)
+    }
+
+    let title: String
+    let icon: Icon
+    let detail: Detail?
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            iconView
+                .frame(width: 22, height: 22)
+                .frame(width: 28, height: 28)
+            Text(title)
+                .font(.system(size: 14))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+            Spacer(minLength: 12)
+            detailView
+        }
+        .padding(.horizontal, 10)
+        .frame(height: SearchView.rowHeight)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isSelected ? Color.accentColor : Color.clear)
+        )
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var iconView: some View {
+        switch icon {
+        case .symbol(let name):
+            Image(systemName: name)
                 .resizable()
                 .scaledToFit()
-                .padding(4)
+                .padding(2)
                 .foregroundStyle(isSelected ? Color.white : Color.secondary)
+        case .picture(let image):
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+        }
+    }
+
+    @ViewBuilder private var detailView: some View {
+        let quiet = isSelected ? Color.white.opacity(0.85) : Color.secondary
+        switch detail {
+        case .keys(let keys)?:
+            Text(keys)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(quiet)
+                .layoutPriority(1)
+        case .more?:
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(quiet)
+        case .tag(let word)?:
+            Text(word)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule().fill(
+                        isSelected ? Color.white.opacity(0.2) : Color.primary.opacity(0.09)))
+                .layoutPriority(1)
+        case nil:
+            EmptyView()
         }
     }
 }

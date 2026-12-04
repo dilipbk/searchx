@@ -105,10 +105,11 @@ jobs:
       - name: Check the app is universal and runs
         run: |
           binary=macos/build/Ferrolight.app/Contents/MacOS/Ferrolight
-          # The sentences macOS shows when it asks for access to a protected folder.
+          # The sentences macOS shows when it asks for access to a protected folder,
+          # or to control another app.
           for key in NSDesktopFolderUsageDescription NSDocumentsFolderUsageDescription \
               NSDownloadsFolderUsageDescription NSRemovableVolumesUsageDescription \
-              NSNetworkVolumesUsageDescription; do
+              NSNetworkVolumesUsageDescription NSAppleEventsUsageDescription; do
             value="$(plutil -extract "$key" raw macos/build/Ferrolight.app/Contents/Info.plist)"
             echo "$key: $value"
           done

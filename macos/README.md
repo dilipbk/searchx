@@ -57,6 +57,36 @@ most two decimal places, without trailing zeros ("1/3" is 0.33, "100 f to c" is
 without the thousands separators. Return, or a click on the answer, copies it as
 plain text and hides the panel, and keeps the calculation.
 
+Commands do something on the Mac: Lock Screen, Sleep, Restart, Shut Down,
+Empty Trash and Toggle Dark Mode. Type part of the name ("lock", "dark") and
+press Return; the panel hides first, so the Command acts on the app you were
+in. Restart, Shut Down and Empty Trash ask first, in their own row ("Restart
+now?"): Return again does it, and Esc, typing or moving to another row stops
+asking. Commands are ranked and learned about like apps. The first Empty Trash
+and the first Toggle Dark Mode ask once whether Ferrolight may control Finder or
+System Events.
+
+When what you type finds no app, file, folder, settings page or Command and has
+no answer, the last row offers to search the web for it with Google ("Search
+the web for rust tauri"). Return opens that search in your default browser.
+Nothing leaves the Mac until you choose that row, and a Scope (`/file`, `/app`
+and the others) never offers it.
+
+Command-1 to Command-9 open the first nine rows, as a click does. Hold Command
+alone to see each row's number at its right.
+
+Command-K lists, in place of the rows, what can be done with the selected one,
+each with the keys that do it at once: for an app, file or folder, Open (Return),
+Reveal in Finder (Command-Return), Copy Path (Option-Command-C) and Copy Name
+(Shift-Command-C); for a file or folder also Open With…, which lists the apps
+macOS offers for it, the default first, to open it with one. A clipboard entry
+lists Paste, Paste with Formatting for formatted text, Pin or Unpin
+(Command-P) and Delete (Command-Delete); anything else lists what Return does.
+The arrows, Return and a click work in the list; Esc goes back from the apps to
+the list, and from the list to the rows, as Command-K again or typing does.
+Revealing, copying and opening with another app count as choosing the thing,
+as opening it does.
+
 Type `=` alone, or choose "Show calculation history" in the menu-bar menu, to
 see the calculations whose answers you copied, newest first (at most 100);
 Return copies one again. With none kept yet, `=` shows a single row, "No
@@ -87,7 +117,8 @@ keeps its own date; the note under an answer names the older of the two rates
 it used and credits Frankfurter ("Exchange rates from 3 Dec 2026 · Frankfurter"),
 and names a rate more than a week older than the newest ("Rate for NPR from 25
 Nov 2026, older than the others · Frankfurter"). Crypto assets and precious
-metals are not converted. This is the only network request Ferrolight makes; it
+metals are not converted. This is the only network request Ferrolight makes
+itself (choosing to search the web hands the search to your browser); it
 sends nothing about you (no cookies, no identifiers, a generic User-Agent), and
 Frankfurter says it logs no personal data or IP addresses. Turn off "Download
 exchange rates" in the menu to stop it; currencies are then converted only with
@@ -225,6 +256,21 @@ press a global hotkey or watch a window come and go. A person checks that:
   Shift-Command-Delete on one takes it off the list. After quitting and
   reopening, all of this is still there; "Forget what Ferrolight learned…"
   asks, then the order is as on the first day.
+- Commands: Lock Screen locks at once, Sleep sleeps, Toggle Dark Mode switches
+  the appearance; Restart, Shut Down and Empty Trash each ask "… now?" in their
+  row, Esc stops asking, and Return again does it. The first Empty Trash and
+  Toggle Dark Mode ask once to control Finder and System Events.
+- A Query that finds nothing ("rust tauri") ends with "Search the web for rust
+  tauri", "Google" under it; Return opens Google's results for it in the
+  default browser. `/file rust tauri` offers no such row.
+- Holding Command shows ⌘1 to ⌘9 at the right of the first nine rows, and
+  letting go hides them; Command-3 opens the third row.
+- Command-K on a file lists Open, Reveal in Finder, Copy Path, Copy Name and
+  Open With…, each with its keys; Open With… lists the apps Finder's Open With
+  menu lists, the default first and tagged, and Return opens the file with the
+  one selected. Esc goes back, then back to the rows. Command-Return reveals the
+  selected file in Finder; Option-Command-C and Shift-Command-C copy its full
+  path and its name (paste them into TextEdit).
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
   line reads "⌥Space is used by another app"; the app keeps running.

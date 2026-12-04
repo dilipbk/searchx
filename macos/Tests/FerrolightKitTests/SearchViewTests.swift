@@ -172,6 +172,97 @@ final class SearchViewTests: XCTestCase {
         XCTAssertNil(SearchView.inlineAnswer(in: [notice], query: "/clipboard"))
     }
 
+    // A Command, and one asking before it runs.
+
+    func testACommandHasNoLineUnderItsName() {
+        let lock = SearchResult(
+            name: "Lock Screen", locator: "lock-screen", kind: .command, tier: .namePrefix)
+
+        XCTAssertNil(SearchView.subtitle(for: lock, home: "/Users/ana"))
+        XCTAssertNil(SearchView.question(for: lock, confirming: nil))
+    }
+
+    func testOnlyTheCommandAskingBeforeItRunsSaysItsQuestionAndWhatReturnWillDo() {
+        let restart = SearchResult(
+            name: "Restart", locator: "restart", kind: .command, tier: .exactName)
+        let sleep = SearchResult(name: "Sleep", locator: "sleep", kind: .command, tier: .namePrefix)
+
+        XCTAssertEqual(
+            SearchView.question(for: restart, confirming: restart),
+            SystemCommand.restart.confirmation)
+        XCTAssertNil(SearchView.question(for: sleep, confirming: restart))
+        XCTAssertNil(SearchView.question(for: restart, confirming: nil))
+    }
+
+    // The offer to search the web.
+
+    func testTheWebSearchSaysUnderTheQueryWhichSearchEngineItUses() {
+        let web = SearchResult(
+            name: "rust tauri", locator: "https://www.google.com/search?q=rust+tauri",
+            kind: .webSearch, tier: nil, note: "Google", lead: "Search the web for")
+
+        XCTAssertEqual(SearchView.subtitle(for: web, home: "/Users/ana"), "Google")
+        XCTAssertNil(SearchView.inlineAnswer(in: [web], query: "rust tauri"))
+        XCTAssertNil(SearchView.question(for: web, confirming: nil))
+    }
+
+    // The shortcuts shown on the rows while Command is held.
+
+    func testTheFirstNineRowsAreNumberedFromCommandOneToCommandNine() {
+        XCTAssertEqual(SearchView.rowShortcut(position: 0), "⌘1")
+        XCTAssertEqual(SearchView.rowShortcut(position: 4), "⌘5")
+        XCTAssertEqual(SearchView.rowShortcut(position: 8), "⌘9")
+        XCTAssertNil(SearchView.rowShortcut(position: 9))
+        XCTAssertNil(SearchView.rowShortcut(position: -1))
+    }
+
+    func testARowNumberNamesTheResultOnThatRow() {
+        let results = (1...12).map {
+            SearchResult(
+                name: "App \($0)", locator: "/Applications/App \($0).app", kind: .app,
+                tier: .wordPrefix)
+        }
+
+        XCTAssertEqual(SearchView.resultIndex(ofRow: 1, in: results, query: "app"), 0)
+        XCTAssertEqual(SearchView.resultIndex(ofRow: 9, in: results, query: "app"), 8)
+        XCTAssertNil(SearchView.resultIndex(ofRow: 10, in: results, query: "app"))
+        XCTAssertNil(SearchView.resultIndex(ofRow: 0, in: results, query: "app"))
+        XCTAssertNil(SearchView.resultIndex(ofRow: 3, in: Array(results.prefix(2)), query: "app"))
+        XCTAssertNil(SearchView.resultIndex(ofRow: 1, in: [], query: "app"))
+    }
+
+    func testRowsAreNumberedFromTheFirstRowUnderAnAnswerDrawnInTheField() {
+        let results = [answer("138", to: "120 + 15%"), budget]
+
+        XCTAssertEqual(SearchView.resultIndex(ofRow: 1, in: results, query: "120 + 15%"), 1)
+        XCTAssertNil(SearchView.resultIndex(ofRow: 2, in: results, query: "120 + 15%"))
+    }
+
+    // The list Command-K opens.
+
+    func testTheListIsHeadedByTheResultItIsAbout() {
+        let report = SearchResult(
+            name: "report.pdf", locator: "/Users/ana/report.pdf", kind: .file, tier: .exactName)
+        let preview = OpenWithApp(
+            name: "Preview", path: "/System/Applications/Preview.app", isDefault: true)
+        var list = ActionList(
+            result: report, actions: ResultAction.actions(for: report), apps: [preview])
+
+        XCTAssertEqual(SearchView.title(of: list), "report.pdf")
+        list.isOpenWith = true
+        XCTAssertEqual(SearchView.title(of: list), "Open “report.pdf” With")
+    }
+
+    func testTheWindowFitsTheListUnderItsHeading() {
+        XCTAssertEqual(
+            SearchView.height(actionEntries: 4),
+            SearchView.fieldHeight + SearchView.separatorHeight + SearchView.listHeadingHeight
+                + SearchView.listHeight(resultCount: 4))
+        XCTAssertEqual(
+            SearchView.height(actionEntries: 20),
+            SearchView.height(actionEntries: SearchView.visibleRows))
+    }
+
     func testTimeAgoIsWordedByMinutesHoursAndDays() {
         let cases: [(TimeInterval, String)] = [
             (-30, "just now"), (0, "just now"), (59, "just now"), (60, "1 min ago"),
