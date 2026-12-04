@@ -153,9 +153,9 @@ extension SearchPanelTests {
     func testOtherCommandKeysAreLeftToTheRestOfTheApp() throws {
         let (panel, model) = try makePanel(apps: ["Safari"])
         let editor = try editQuery("saf", in: panel, model: model)
-        let commandK = try keyDown("k", [.command])
+        let commandJ = try keyDown("j", [.command])
 
-        XCTAssertFalse(panel.performKeyEquivalent(with: commandK))
+        XCTAssertFalse(panel.performKeyEquivalent(with: commandJ))
 
         XCTAssertEqual(editor.string, "saf")
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 3, length: 0))

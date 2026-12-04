@@ -55,7 +55,8 @@ final class SearchModelActionTests: XCTestCase {
     private func modelWithReport() throws -> (SearchModel, String) {
         let tree = try TempFolder("model-actions")
         folders.append(tree)
-        let report = try tree.file("Reports/report.pdf")
+        // In a folder whose name does not match "report", so the file is first.
+        let report = try tree.file("Documents/report.pdf")
         let model = try makeModel(indexing: tree)
         model.query = "report"
         XCTAssertEqual(model.selectedResult?.locator, report)

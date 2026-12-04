@@ -141,7 +141,7 @@ final class SearchModelTests: XCTestCase {
 
     func testEnterWithNoResultsOpensNothingAndStaysOpen() throws {
         let model = try makeModel(apps: ["Safari"])
-        model.query = "zqx"
+        model.query = "/app zqx"
 
         model.openSelection()
 

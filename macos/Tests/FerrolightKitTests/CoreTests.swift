@@ -72,7 +72,8 @@ final class CoreTests: XCTestCase {
 
         core.replaceItems(kind: .app, items: [Item(name: "Notes", locator: "/Applications/Notes.app")])
 
-        XCTAssertEqual(core.search("safari", limit: 50), [])
+        // Nothing on this Mac is found; only the web is offered.
+        XCTAssertEqual(core.search("safari", limit: 50).map(\.kind), [.webSearch])
         XCTAssertEqual(core.search("notes", limit: 50).map(\.locator), ["/Applications/Notes.app"])
     }
 
@@ -282,7 +283,7 @@ extension CoreTests {
         XCTAssertFalse(core.acceptExchangeRates(Data()))
 
         XCTAssertTrue(core.exchangeRatesAreDue())
-        XCTAssertEqual(core.search("100 usd to eur", limit: 50), [])
+        XCTAssertFalse(core.search("100 usd to eur", limit: 50).contains { $0.kind == .answer })
     }
 
     func testARecordedCalculationIsRecalledByEqualsAndForgottenWhenCleared() throws {
