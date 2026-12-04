@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-Checks the core's DLL built by scripts/build-core-windows.ps1: it exports exactly
-the functions crates/ferrolight-ffi/include/ferrolight.h declares, and needs no
+Checks the core's DLL built by scripts/build-core-windows.ps1: it exports the
+functions crates/ferrolight-ffi/include/ferrolight.h declares, nothing else but
+the one named below that a dependency exports on ARM64, and needs no
 C runtime DLL, so it runs on a Windows PC that has never installed one.
 
 .DESCRIPTION
@@ -55,7 +56,12 @@ if ($missing) {
     Write-Host "::error::Declared in the header but not exported: $($missing -join ', ')"
     $failed = $true
 }
-$extra = $exported | Where-Object { $declared -notcontains $_ }
+# Exported by a dependency, not by the boundary, and never called by the app:
+# on AArch64 the blake3 crate builds its NEON code in C, and that C calls back
+# into blake3's Rust compression function, which blake3 therefore declares
+# #[no_mangle] extern "C" (its ffi_neon.rs); a DLL exports every such function.
+$fromDependencies = @('blake3_compress_in_place_portable')
+$extra = $exported | Where-Object { $declared -notcontains $_ -and $fromDependencies -notcontains $_ }
 if ($extra) {
     Write-Host "::error::Exported but not declared in the header: $($extra -join ', ')"
     $failed = $true
@@ -69,4 +75,4 @@ if ($runtime) {
 if ($failed) {
     exit 1
 }
-Write-Host 'The DLL exports exactly the header''s functions and needs no C runtime DLL.'
+Write-Host 'The DLL exports the header''s functions, and nothing else but what is listed above, and needs no C runtime DLL.'
