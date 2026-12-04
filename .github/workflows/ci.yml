@@ -69,10 +69,12 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: cargo test --release -p ferrolight-core --test crawl -- --ignored --nocapture
 
-  # The core as the Windows app loads it: a DLL, called through C# declarations
-  # generated from the C header, tested under the JIT and compiled ahead of time.
-  windows-core:
-    name: Windows core (${{ matrix.arch }})
+  # The Windows app and the core under it: the core as a DLL, called through C#
+  # declarations generated from the C header; the tests, under the JIT and
+  # compiled ahead of time; then the app published as it ships, checked by its
+  # own self-check, and each screen state rendered to a picture.
+  windows:
+    name: Windows (${{ matrix.arch }})
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -142,6 +144,81 @@ jobs:
         with:
           name: ferrolight-core-win-${{ matrix.arch }}
           path: windows/native/win-${{ matrix.arch }}/
+          if-no-files-found: error
+      - name: Publish the app
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish src/Ferrolight.App -c Release -r win-${{ matrix.arch }} -o "$env:RUNNER_TEMP/app"
+      - name: Check the published app
+        run: |
+          $app = "$env:RUNNER_TEMP/app"
+          Get-ChildItem $app -Recurse -Include *.exe, *.dll, *.pri, *.xbf | Measure-Object -Property Length -Sum | Select-Object Count, Sum
+          foreach ($file in 'Ferrolight.exe', 'ferrolight_ffi.dll') {
+            if (-not (Test-Path "$app/$file")) { throw "$file is missing from the published app" }
+          }
+          # The compiled XAML and its resources: without them the app exits at start without a word.
+          $pri = @(Get-ChildItem $app -Recurse -Filter *.pri)
+          $xbf = @(Get-ChildItem $app -Recurse -Filter *.xbf)
+          Write-Host ".pri: $($pri.Name -join ', ')"
+          Write-Host ".xbf: $($xbf.Name -join ', ')"
+          if ($pri.Count -eq 0) { throw 'no .pri file in the published app' }
+          if ($xbf.Count -eq 0) { throw 'no .xbf file in the published app' }
+          # Compiled ahead of time: no managed copy of the app beside the exe.
+          if (Test-Path "$app/Ferrolight.dll") { throw 'the app is not compiled ahead of time' }
+          $size = (Get-ChildItem $app -Recurse | Measure-Object -Property Length -Sum).Sum
+          Write-Host ("Published app: {0:N1} MB" -f ($size / 1MB))
+      - name: Prepare the desktop for the app
+        run: |
+          if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) {
+            Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          } else {
+            Write-Host '::notice::Set-DisplayResolution is not on this image; the display keeps its size'
+          }
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host "Display: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+          if ('${{ matrix.arch }}' -eq 'arm64') {
+            # First-run screens take the foreground on the ARM64 image (actions/runner-images#14069).
+            reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f | Out-Null
+            Stop-Process -Name WWAHost -ErrorAction SilentlyContinue
+          }
+      - name: Self-check
+        run: |
+          $report = "$env:RUNNER_TEMP/self-check.txt"
+          $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
+          $null = $process.Handle
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'the self-check did not finish in two minutes' }
+          if (Test-Path $report) { Get-Content $report } else { Write-Host 'no report was written' }
+          if ($process.ExitCode -ne 0) { throw "the self-check failed (exit code $($process.ExitCode))" }
+      - name: Render screenshots
+        # On ARM64 they are tried, but the runner cannot always bring a window to the front (#50).
+        continue-on-error: ${{ matrix.arch == 'arm64' }}
+        run: |
+          $folder = "$env:RUNNER_TEMP/screenshots"
+          $failed = $false
+          foreach ($theme in 'light', 'dark') {
+            $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--snapshots', $folder, '--theme', $theme -PassThru
+            $null = $process.Handle
+            if (-not $process.WaitForExit(180000)) { $process.Kill(); Write-Host "the $theme snapshots did not finish"; $failed = $true; continue }
+            $report = "$folder/snapshots-$theme.txt"
+            if (Test-Path $report) { Get-Content $report } else { Write-Host "no $theme report was written" }
+            if ($process.ExitCode -ne 0) { $failed = $true }
+          }
+          if ($failed) { throw 'some screenshots failed' }
+      - name: Upload screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-screenshots-${{ matrix.arch }}
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: warn
+      - name: Zip the app
+        run: Compress-Archive -Path "$env:RUNNER_TEMP/app/*" -DestinationPath "$env:RUNNER_TEMP/Ferrolight-Windows-${{ matrix.arch }}.zip"
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ferrolight-Windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/Ferrolight-Windows-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   macos-app:

@@ -2,6 +2,8 @@
   <Folder Name="/src/">
     <Project Path="src/Ferrolight.Core/Ferrolight.Core.csproj" />
     <Project Path="src/Ferrolight.Shell/Ferrolight.Shell.csproj" />
+    <Project Path="src/Ferrolight.Win32/Ferrolight.Win32.csproj" />
+    <Project Path="src/Ferrolight.App/Ferrolight.App.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ferrolight.Core.Tests/Ferrolight.Core.Tests.csproj" />
