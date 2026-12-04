@@ -60,6 +60,28 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertGreaterThan(panel.frame.height, empty)
     }
 
+    func testRunsEachResizeThroughItsResizingSoTheMeasurementCanTimeIt() throws {
+        let (panel, model) = try makePanel(apps: ["App 1", "App 2", "App 3"])
+        var resizes = 0
+        panel.resizing = { resize in
+            resizes += 1
+            resize()
+        }
+        let empty = panel.frame.height
+
+        model.query = "app"
+        XCTAssertEqual(resizes, 1)
+        XCTAssertGreaterThan(panel.frame.height, empty)
+
+        // The same three rows: the height is unchanged, so nothing is resized.
+        model.query = "ap"
+        XCTAssertEqual(resizes, 1)
+
+        model.query = ""
+        XCTAssertEqual(resizes, 2)
+        XCTAssertEqual(panel.frame.height, empty)
+    }
+
     func testTakesNoRowForAnInstantAnswerDrawnInTheField() throws {
         let (panel, model) = try makePanel(apps: ["App 1"])
 

@@ -24,6 +24,9 @@ public final class SearchPanel: NSPanel {
     public var onShow: () -> Void = {}
     /// Called each time the panel is hidden.
     public var onHide: () -> Void = {}
+    /// Runs each change to the panel's height. `--measure` replaces it to time
+    /// them; otherwise it just runs the change.
+    var resizing: (_ resize: () -> Void) -> Void = { $0() }
 
     /// Creates a hidden panel showing `model`, with icons from `icons` and paths
     /// inside `home` written from `~`.
@@ -340,11 +343,13 @@ public final class SearchPanel: NSPanel {
 
     private func fitHeight(_ height: CGFloat) {
         guard frame.height != height else { return }
-        let top = frame.maxY
-        setFrame(
-            NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
-            display: isVisible)
-        invalidateShadow()
+        resizing {
+            let top = frame.maxY
+            setFrame(
+                NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
+                display: isVisible)
+            invalidateShadow()
+        }
     }
 
     private func placeOnPointerScreen() {
