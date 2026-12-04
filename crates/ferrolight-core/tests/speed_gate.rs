@@ -448,35 +448,48 @@ fn learn(core: &Core, files: &[PathBuf]) -> (usize, usize) {
     (apps.len(), files.len())
 }
 
+/// The Queries timed within a Scope: a word, and nothing typed, which lists
+/// the Scope's Items and so reads every name.
+const SCOPED: [(&str, &str, Scope); 4] = [
+    ("documents", "report", Scope::FileType(FileType::Document)),
+    ("folders", "notes", Scope::Folders),
+    ("images, none", "", Scope::FileType(FileType::Image)),
+    ("files, none", "", Scope::Files),
+];
+
+/// A Query to time: its label, its text and the Scope it is typed in, if any.
+type Timed<'a> = (&'a str, &'a str, Option<Scope>);
+
 /// Runs every Query in turn, untimed, for at least [`WARM_UP`].
-fn warm_up(core: &Core) {
+fn warm_up(core: &Core, queries: &[Timed]) {
     let started = Instant::now();
     while started.elapsed() < WARM_UP {
-        for (_, query) in QUERIES {
-            core.search(query, LIMIT);
+        for &(_, query, scope) in queries {
+            core.search_in(query, scope, LIMIT);
         }
     }
 }
 
-/// Times every Query, prints a table, and returns the ones over budget.
-fn time_queries(core: &Core) -> Vec<String> {
-    warm_up(core);
-    let mut durations = vec![Vec::with_capacity(RUNS); QUERIES.len()];
-    let mut found = [0; QUERIES.len()];
+/// Times every Query in `queries`, prints a table headed `heading`, and
+/// returns the ones over budget.
+fn time_table(core: &Core, heading: &str, queries: &[Timed]) -> Vec<String> {
+    warm_up(core, queries);
+    let mut durations = vec![Vec::with_capacity(RUNS); queries.len()];
+    let mut found = vec![0; queries.len()];
     for _ in 0..RUNS {
-        for (n, (_, query)) in QUERIES.iter().enumerate() {
+        for (n, &(_, query, scope)) in queries.iter().enumerate() {
             let started = Instant::now();
-            let results = core.search(query, LIMIT);
+            let results = core.search_in(query, scope, LIMIT);
             durations[n].push(started.elapsed());
             found[n] = results.len();
         }
     }
     println!(
-        "{:<16} {:<18} {:>8} {:>10} {:>10}",
-        "Query", "text", "Results", "median", "worst"
+        "{heading:<16} {:<18} {:>8} {:>10} {:>10}",
+        "text", "Results", "median", "worst"
     );
     let mut slow = Vec::new();
-    for (n, (label, query)) in QUERIES.into_iter().enumerate() {
+    for (n, &(label, query, _)) in queries.iter().enumerate() {
         let worst = *durations[n].iter().max().unwrap();
         let median = median(&mut durations[n]);
         let found = found[n];
@@ -488,39 +501,22 @@ fn time_queries(core: &Core) -> Vec<String> {
     slow
 }
 
-/// The Queries timed within a Scope: a word, and nothing typed, which lists
-/// the Scope's Items and so reads every name.
-const SCOPED: [(&str, &str, Scope); 4] = [
-    ("documents", "report", Scope::FileType(FileType::Document)),
-    ("folders", "notes", Scope::Folders),
-    ("images, none", "", Scope::FileType(FileType::Image)),
-    ("files, none", "", Scope::Files),
-];
+/// Times every Query in [`QUERIES`], with no Scope.
+fn time_queries(core: &Core) -> Vec<String> {
+    time_table(
+        core,
+        "Query",
+        &QUERIES.map(|(label, query)| (label, query, None)),
+    )
+}
 
-/// Times every Query in [`SCOPED`], prints a table, and returns the ones over budget.
+/// Times every Query in [`SCOPED`].
 fn time_scoped_queries(core: &Core) -> Vec<String> {
-    println!(
-        "{:<16} {:<18} {:>8} {:>10} {:>10}",
-        "Scope", "text", "Results", "median", "worst"
-    );
-    let mut slow = Vec::new();
-    for (label, query, scope) in SCOPED {
-        let mut durations = Vec::with_capacity(RUNS);
-        let mut found = 0;
-        for _ in 0..RUNS {
-            let started = Instant::now();
-            let results = core.search_in(query, Some(scope), LIMIT);
-            durations.push(started.elapsed());
-            found = results.len();
-        }
-        let worst = *durations.iter().max().unwrap();
-        let median = median(durations);
-        println!("{label:<16} {query:<18} {found:>8} {median:>10.2?} {worst:>10.2?}");
-        if median >= BUDGET {
-            slow.push(format!("{label} ({query:?}): {median:.2?}"));
-        }
-    }
-    slow
+    time_table(
+        core,
+        "Scope",
+        &SCOPED.map(|(label, query, scope)| (label, query, Some(scope))),
+    )
 }
 
 fn live_bytes() -> isize {
