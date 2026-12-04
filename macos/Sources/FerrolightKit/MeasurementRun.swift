@@ -1,0 +1,419 @@
+import AppKit
+import Carbon.HIToolbox
+import QuartzCore
+
+/// `Ferrolight --measure`: the app's own speed, memory and idle numbers, taken
+/// inside the real app with the real panel, search model and core, over a
+/// folder tree made for it. Started only by that argument (scripts/measure-macos.sh
+/// passes it); a normal launch never builds one.
+///
+/// It needs no permission. Instead of pressing the hotkey and typing, which
+/// would need the Accessibility permission to post key presses, it does what
+/// the hotkey's handler does (toggles the panel) and hands key presses to the
+/// panel as the window server would, then times how long until the new frame
+/// is ready and until the screen next refreshes with it.
+///
+/// It reads and writes only inside the workspace it is given, never the home
+/// folder's index, settings or data, the keychain or the pasteboard's contents.
+/// It makes no network request: it does not start the exchange-rate download,
+/// the menu-bar item, the hotkey, or the app-folder and settings-file watchers.
+@MainActor
+public final class PerformanceMeasurement: NSObject {
+    /// What is typed into the panel, one per run, in turn: Queries that find
+    /// files in the tree, and two that find apps.
+    public static let queries = [
+        "report", "quarterly", "invoice 1", "saf", "budget plan", "notes", "term", "photo",
+    ]
+
+    /// How a key press is handed to the panel.
+    enum Typing: String {
+        /// As key-down and key-up events, as the window server sends them.
+        case keyEvents = "as key events handed to the panel"
+        /// Straight into the search field's editor, used when this Mac's
+        /// keyboard layout turns the events into other characters.
+        case fieldEditor = "straight into the search field's editor (this keyboard layout turned key events into other characters)"
+    }
+
+    struct Failure: Error, CustomStringConvertible {
+        let description: String
+        init(_ description: String) { self.description = description }
+    }
+
+    private let controller: AppController
+    private let options: MeasureOptions
+    private var values: [String: String] = [:]
+    private var typing = Typing.keyEvents
+    private var displayLink: CADisplayLink?
+    /// Waiting for the first screen refresh after a moment, by number.
+    private var refreshWaiters: [Int: (after: CFTimeInterval, continuation: CheckedContinuation<CFTimeInterval?, Never>)] = [:]
+    private var nextWaiter = 0
+    /// When macOS last said the panel became visible.
+    private var macOSShowedPanelAt: CFTimeInterval?
+    private var occlusionObserver: NSObjectProtocol?
+
+    public init(controller: AppController, options: MeasureOptions) {
+        self.controller = controller
+        self.options = options
+    }
+
+    private var panel: SearchPanel { controller.panel }
+
+    /// The US key code for `character`, nil for one the Queries never use.
+    static func keyCode(for character: Character) -> UInt16? {
+        let codes: [Character: Int] = [
+            "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E,
+            "f": kVK_ANSI_F, "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J,
+            "k": kVK_ANSI_K, "l": kVK_ANSI_L, "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O,
+            "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R, "s": kVK_ANSI_S, "t": kVK_ANSI_T,
+            "u": kVK_ANSI_U, "v": kVK_ANSI_V, "w": kVK_ANSI_W, "x": kVK_ANSI_X, "y": kVK_ANSI_Y,
+            "z": kVK_ANSI_Z, "0": kVK_ANSI_0, "1": kVK_ANSI_1, "2": kVK_ANSI_2, "3": kVK_ANSI_3,
+            "4": kVK_ANSI_4, "5": kVK_ANSI_5, "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8,
+            "9": kVK_ANSI_9, " ": kVK_Space,
+        ]
+        return codes[character].map { UInt16($0) }
+    }
+
+    /// Writes the tree `options` asks for into its workspace; returns the exit status.
+    public static func writeTree(_ options: MeasureOptions) -> Int32 {
+        let started = CACurrentMediaTime()
+        do {
+            let folders = SyntheticTree.defaultFolders(forFiles: options.files)
+            try SyntheticTree.write(at: options.tree, files: options.files, folders: folders)
+            print(
+                String(
+                    format: "wrote %d files in %d folders at %@ in %.1f s", options.files, folders,
+                    options.tree, CACurrentMediaTime() - started))
+            return 0
+        } catch {
+            print("measure failed: \(error)")
+            return 1
+        }
+    }
+
+    /// Takes every measurement, prints the values and the report, writes the
+    /// report if asked; returns the exit status.
+    public func run() async -> Int32 {
+        do {
+            try await measure()
+        } catch {
+            print("measure failed: \(error)")
+            return 1
+        }
+        for path in options.includes {
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+                print("measure failed: could not read \(path)")
+                return 1
+            }
+            values.merge(PerformanceReport.measureLines(in: text)) { mine, _ in mine }
+        }
+        for key in values.keys.sorted() {
+            print("measure: \(key)=\(values[key] ?? "")")
+        }
+        let markdown = PerformanceReport(values: values).markdown()
+        print("")
+        print(markdown)
+        if let report = options.report {
+            do {
+                try markdown.write(toFile: report, atomically: true, encoding: .utf8)
+            } catch {
+                print("measure failed: could not write \(report): \(error)")
+                return 1
+            }
+        }
+        return 0
+    }
+
+    private func measure() async throws {
+        // Let the app finish launching before anything is shown.
+        try await pause(0.5)
+        try indexSettings()
+        controller.loadApps()
+        controller.loadSettingsPages()
+        try await index()
+        try await pause(2)
+        try await showAndType()
+        try await idle()
+    }
+
+    private func pause(_ seconds: Double) async throws {
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// Points the core at the workspace's data folder, and its settings at the
+    /// tree, as a person would by choosing the folders to index.
+    private func indexSettings() throws {
+        let core = controller.core
+        guard FileManager.default.fileExists(atPath: options.tree) else {
+            throw Failure("\(options.tree) is missing; write it first with --measure --write-tree")
+        }
+        do {
+            try FileManager.default.createDirectory(atPath: options.data, withIntermediateDirectories: true)
+        } catch {
+            throw Failure("could not create \(options.data): \(error)")
+        }
+        guard core.setDataDirectory(options.data) else {
+            throw Failure("the core would not use \(options.data) for its data")
+        }
+        let change = core.setSetting(SettingKey.indexedFolders, to: [options.tree])
+        guard change == .saved else {
+            throw Failure("could not set \(SettingKey.indexedFolders): \(change)")
+        }
+    }
+
+    /// Indexes the tree from scratch, as the app does at first launch, and
+    /// waits until the whole of it has been read.
+    private func index() async throws {
+        let core = controller.core
+        let tree = options.tree
+        let data = options.data
+        let started = CACurrentMediaTime()
+        // `~` stands for the tree too, so nothing can name the real home folder.
+        let outcome = await Task.detached { core.indexFolders(home: tree, dataDirectory: data) }.value
+        guard outcome == .started else { throw Failure("indexing \(tree) did not start: \(outcome)") }
+        let deadline = started + 30 * 60
+        while core.indexStatus().state != .watching {
+            guard CACurrentMediaTime() < deadline else {
+                throw Failure("the index was not done after 30 minutes: \(core.indexStatus())")
+            }
+            try await pause(0.05)
+        }
+        let seconds = CACurrentMediaTime() - started
+        let status = core.indexStatus()
+        guard status.files == options.files else {
+            throw Failure("the index holds \(status.files) files, not the \(options.files) written")
+        }
+        values["app.index_files"] = String(status.files)
+        values["app.index_folders"] = String(status.folders)
+        values["app.index_seconds"] = String(format: "%.2f", seconds)
+        print(String(format: "indexed %d files and %d folders in %.1f s", status.files, status.folders, seconds))
+    }
+
+    /// Shows the panel `runs` times as the hotkey does, each time typing one
+    /// of `queries` into it a key at a time, then hides it.
+    private func showAndType() async throws {
+        guard let content = panel.contentView else { throw Failure("the panel has no contents") }
+        let link = content.displayLink(target: self, selector: #selector(displayRefreshed(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            let now = CACurrentMediaTime()
+            MainActor.assumeIsolated {
+                guard let self, self.panel.occlusionState.contains(.visible) else { return }
+                if self.macOSShowedPanelAt == nil { self.macOSShowedPanelAt = now }
+            }
+        }
+        defer {
+            link.invalidate()
+            displayLink = nil
+            if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+            occlusionObserver = nil
+        }
+
+        var hotkeyFrame: [Double] = []
+        var hotkeyScreen: [Double] = []
+        var hotkeyMacOS: [Double] = []
+        var keyFrame: [Double] = []
+        var keyScreen: [Double] = []
+        let milliseconds = { (from: CFTimeInterval, to: CFTimeInterval) in (to - from) * 1000 }
+
+        for run in 0..<options.runs {
+            // The hotkey: what its handler does, timed from the handler.
+            macOSShowedPanelAt = nil
+            guard !panel.isVisible else { throw Failure("the panel was already showing") }
+            let pressed = CACurrentMediaTime()
+            panel.toggle()
+            guard panel.isVisible else { throw Failure("the panel did not show") }
+            let frame = await frameReady()
+            hotkeyFrame.append(milliseconds(pressed, frame))
+            if let screen = await nextRefresh(after: frame) {
+                hotkeyScreen.append(milliseconds(pressed, screen))
+            }
+            let deadline = CACurrentMediaTime() + 1
+            while macOSShowedPanelAt == nil, CACurrentMediaTime() < deadline {
+                try await pause(0.001)
+            }
+            if let shown = macOSShowedPanelAt { hotkeyMacOS.append(milliseconds(pressed, shown)) }
+            try await pause(0.15)
+
+            // The Query, a key at a time.
+            let query = Self.queries[run % Self.queries.count]
+            var typed = ""
+            for character in query {
+                guard panel.isVisible else {
+                    throw Failure("the panel was hidden while typing: something else took the keyboard. Leave the Mac alone while it measures.")
+                }
+                typed.append(character)
+                let started = CACurrentMediaTime()
+                guard try type(character, expecting: typed) else {
+                    // The layout typed something else; this key is not timed.
+                    try await pause(0.1)
+                    continue
+                }
+                let frame = await frameReady()
+                keyFrame.append(milliseconds(started, frame))
+                if let screen = await nextRefresh(after: frame) {
+                    keyScreen.append(milliseconds(started, screen))
+                }
+                try await pause(0.08)
+            }
+            try await pause(0.2)
+            panel.hide()
+            try await pause(0.3)
+        }
+
+        guard let frame = LatencySummary(hotkeyFrame), let keys = LatencySummary(keyFrame) else {
+            throw Failure("nothing was timed")
+        }
+        values.merge(frame.values(named: "app.hotkey_frame_ms")) { $1 }
+        values.merge(keys.values(named: "app.keystroke_frame_ms")) { $1 }
+        // On a Mac with no display refreshing (a virtual machine, a closed
+        // lid) these are left out and the report says they were not measured.
+        if let screen = LatencySummary(hotkeyScreen) {
+            values.merge(screen.values(named: "app.hotkey_screen_ms")) { $1 }
+        } else {
+            print("note: the display never refreshed; the times to the screen were not measured")
+        }
+        if let screen = LatencySummary(keyScreen) {
+            values.merge(screen.values(named: "app.keystroke_screen_ms")) { $1 }
+        }
+        if let macOS = LatencySummary(hotkeyMacOS) {
+            values.merge(macOS.values(named: "app.hotkey_macos_ms")) { $1 }
+        }
+        values["app.runs"] = String(options.runs)
+        values["app.typing"] = typing.rawValue
+        let screen = panel.screen ?? NSScreen.main
+        if let hz = screen?.maximumFramesPerSecond, hz > 0 {
+            values["app.display_hz"] = String(hz)
+        }
+    }
+
+    /// Hands `character` to the panel as a key press; true if the search field
+    /// then holds `expected`. If this Mac's keyboard layout turned the first
+    /// key event into something else, switches to typing straight into the
+    /// field's editor, puts `expected` there, and returns false.
+    private func type(_ character: Character, expecting expected: String) throws -> Bool {
+        let text = String(character)
+        if typing == .keyEvents, let code = Self.keyCode(for: character) {
+            for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                guard
+                    let event = NSEvent.keyEvent(
+                        with: kind, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: panel.windowNumber, context: nil, characters: text,
+                        charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
+                else { throw Failure("could not make a key event for \(text)") }
+                panel.sendEvent(event)
+            }
+            if controller.model.fieldText == expected { return true }
+            print("note: a key event for \"\(text)\" left \"\(controller.model.fieldText)\" in the field; typing into its editor instead")
+            typing = .fieldEditor
+            guard let editor = editor() else { throw Failure("the search field has no editor") }
+            editor.selectAll(nil)
+            editor.insertText(expected, replacementRange: editor.selectedRange())
+            return false
+        }
+        guard let editor = editor() else { throw Failure("the search field has no editor") }
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        guard controller.model.fieldText == expected else {
+            throw Failure("typing \"\(text)\" left \"\(controller.model.fieldText)\" in the search field, not \"\(expected)\"")
+        }
+        return true
+    }
+
+    private func editor() -> NSTextView? {
+        panel.queryField?.currentEditor() as? NSTextView
+    }
+
+    /// When the frame with everything changed so far has been handed to
+    /// macOS: run after Core Animation commits the changes made in this turn
+    /// of the run loop, SwiftUI's among them.
+    private func frameReady() async -> CFTimeInterval {
+        await withCheckedContinuation { continuation in
+            let observer = CFRunLoopObserverCreateWithHandler(
+                nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
+            ) { _, _ in
+                continuation.resume(returning: CACurrentMediaTime())
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+    }
+
+    /// When the screen shows the frame handed over at `after`: the target time
+    /// of the first display refresh that starts after it. Nil if the display
+    /// does not refresh within a second.
+    private func nextRefresh(after: CFTimeInterval) async -> CFTimeInterval? {
+        let id = nextWaiter
+        nextWaiter += 1
+        return await withCheckedContinuation { continuation in
+            refreshWaiters[id] = (after, continuation)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.refreshWaiters.removeValue(forKey: id)?.continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    @objc private func displayRefreshed(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        let target = link.targetTimestamp
+        for (id, waiter) in refreshWaiters where waiter.after <= now {
+            refreshWaiters.removeValue(forKey: id)
+            waiter.continuation.resume(returning: target)
+        }
+    }
+
+    /// The memory in use, and the processor time used while hidden: once as
+    /// the app is by default, and once watching the pasteboard as it does when
+    /// a clipboard history is kept (reading only its change count, never what
+    /// was copied).
+    private func idle() async throws {
+        try await pause(5)
+        var peak = try reading()
+        let quiet = try await idleReading()
+        values["app.idle_processor_ms"] = String(format: "%.1f", quiet.processorMilliseconds)
+        values["app.idle_wakeups"] = String(quiet.wakeups)
+
+        let watcher = ClipboardWatcher(
+            pasteboard: ChangeCountOnly(), frontmostApp: { ClipboardSourceApp() }, record: { _ in })
+        watcher.start()
+        try await pause(2)
+        let watching = try await idleReading()
+        watcher.stop()
+        values["app.idle_clipboard_processor_ms"] = String(format: "%.1f", watching.processorMilliseconds)
+        values["app.idle_clipboard_wakeups"] = String(watching.wakeups)
+        values["app.idle_seconds"] = String(options.idleSeconds)
+
+        let after = try reading()
+        if after.footprintBytes > peak.footprintBytes { peak = after }
+        values["app.memory_footprint_mb"] = String(format: "%.1f", Double(peak.footprintBytes) / 1_048_576)
+        values["app.memory_resident_mb"] = String(format: "%.1f", Double(peak.residentBytes) / 1_048_576)
+    }
+
+    private func reading() throws -> ProcessUsage {
+        guard let usage = ProcessUsage.current() else { throw Failure("macOS would not say what the app uses") }
+        return usage
+    }
+
+    /// The processor time and wakeups over `idleSeconds` of doing nothing.
+    private func idleReading() async throws -> (processorMilliseconds: Double, wakeups: UInt64) {
+        let before = try reading()
+        try await pause(Double(options.idleSeconds))
+        let after = try reading()
+        return (
+            (after.processorSeconds - before.processorSeconds) * 1000,
+            after.wakeups >= before.wakeups ? after.wakeups - before.wakeups : 0
+        )
+    }
+}
+
+/// The pasteboard as the clipboard history watches it, with only its change
+/// count: whatever is copied during the measurement is never read.
+private struct ChangeCountOnly: PasteboardReading {
+    var changeCount: Int { NSPasteboard.general.changeCount }
+    var types: [String] { [] }
+    func data(forType type: String) -> [Data] { [] }
+    var isAccessDenied: Bool { false }
+}

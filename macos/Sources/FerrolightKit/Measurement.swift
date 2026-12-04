@@ -1,0 +1,494 @@
+import Darwin
+import Foundation
+
+// The parts of `--measure` that need no window: what it was asked to do, the
+// summaries of what it times, the readings of this process, the folder tree it
+// indexes, and the report it writes. See docs/PERFORMANCE.md and
+// scripts/measure-macos.sh, which runs it.
+
+/// What `Ferrolight --measure` was asked to do. Everything it writes is inside
+/// `workspace`, which scripts/measure-macos.sh makes in the temporary folder
+/// and removes afterwards; it never reads or writes the home folder's index,
+/// settings or data.
+public struct MeasureOptions: Equatable, Sendable {
+    /// Why the arguments could not be used.
+    public enum Problem: Error, Equatable, CustomStringConvertible {
+        case noWorkspace
+        case missingValue(String)
+        case notANumber(String, String)
+        case unknown(String)
+
+        public var description: String {
+            switch self {
+            case .noWorkspace: return "--workspace FOLDER is needed"
+            case .missingValue(let option): return "\(option) needs a value"
+            case .notANumber(let option, let value):
+                return "\(option) needs a whole number above 0, not \(value)"
+            case .unknown(let option): return "unknown option \(option)"
+            }
+        }
+    }
+
+    /// The folder holding the tree indexed (`home`) and the data folder (`data`).
+    public var workspace: String
+    /// How many files the tree has.
+    public var files = 500_000
+    /// How many times the panel is shown, each time with a Query typed into it.
+    public var runs = 30
+    /// How long each idle reading lasts.
+    public var idleSeconds = 180
+    /// Files of `measure: key=value` lines to put in the report with the app's own.
+    public var includes: [String] = []
+    /// Where the Markdown report is written; nil prints it only.
+    public var report: String?
+    /// Whether only to write the tree, which the script does in a process of
+    /// its own so that writing it leaves nothing in the measured app's memory.
+    public var writesTreeOnly = false
+
+    /// The folder tree indexed.
+    public var tree: String { workspace + "/home" }
+    /// The data folder, holding the settings file and the saved index.
+    public var data: String { workspace + "/data" }
+
+    /// Reads the arguments that follow `--measure`.
+    public init(arguments: [String]) throws {
+        var workspace: String?
+        var remaining = arguments[...]
+        func value(_ option: String) throws -> String {
+            guard let value = remaining.popFirst() else { throw Problem.missingValue(option) }
+            return value
+        }
+        func number(_ option: String) throws -> Int {
+            let text = try value(option)
+            guard let number = Int(text), number > 0 else {
+                throw Problem.notANumber(option, text)
+            }
+            return number
+        }
+        self.workspace = ""
+        while let option = remaining.popFirst() {
+            switch option {
+            case "--workspace": workspace = try value(option)
+            case "--files": files = try number(option)
+            case "--runs": runs = try number(option)
+            case "--idle": idleSeconds = try number(option)
+            case "--include": includes.append(try value(option))
+            case "--report": report = try value(option)
+            case "--write-tree": writesTreeOnly = true
+            default: throw Problem.unknown(option)
+            }
+        }
+        guard let workspace, !workspace.isEmpty else { throw Problem.noWorkspace }
+        self.workspace = workspace
+    }
+}
+
+/// The median, 95th percentile and worst of some timings, in milliseconds.
+public struct LatencySummary: Equatable, Sendable {
+    public let count: Int
+    /// The middle timing; the upper middle of an even count, as the speed gate takes it.
+    public let median: Double
+    /// The timing 95 in 100 are at or under, by nearest rank.
+    public let p95: Double
+    public let worst: Double
+
+    /// Nil without samples.
+    public init?(_ samples: [Double]) {
+        guard !samples.isEmpty else { return nil }
+        let sorted = samples.sorted()
+        count = sorted.count
+        median = sorted[sorted.count / 2]
+        let rank = Int((0.95 * Double(sorted.count)).rounded(.up))
+        p95 = sorted[max(rank, 1) - 1]
+        worst = sorted[sorted.count - 1]
+    }
+
+    /// The summary as `measure:` values named `name.count`, `name.median` and so on.
+    public func values(named name: String) -> [String: String] {
+        [
+            "\(name).count": String(count),
+            "\(name).median": String(format: "%.3f", median),
+            "\(name).p95": String(format: "%.3f", p95),
+            "\(name).worst": String(format: "%.3f", worst),
+        ]
+    }
+}
+
+/// What this process is using at one moment.
+public struct ProcessUsage: Equatable, Sendable {
+    /// The memory Activity Monitor shows in its Memory column: the physical
+    /// footprint, counting compressed and swapped memory the app owns.
+    public let footprintBytes: UInt64
+    /// The memory in RAM now, shared pages included.
+    public let residentBytes: UInt64
+    /// Processor time used since the process started, by every thread, in
+    /// user and system mode.
+    public let processorSeconds: Double
+    /// How many times the process woke a processor from idle, since it started.
+    public let wakeups: UInt64
+
+    /// Nil if macOS would not say.
+    public static func current() -> ProcessUsage? {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let memory = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard memory == KERN_SUCCESS else { return nil }
+
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return nil }
+        func seconds(_ time: timeval) -> Double {
+            Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000
+        }
+
+        var resources = rusage_info_v4()
+        let read = withUnsafeMutablePointer(to: &resources) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+            }
+        }
+        guard read == 0 else { return nil }
+
+        return ProcessUsage(
+            footprintBytes: info.phys_footprint, residentBytes: info.resident_size,
+            processorSeconds: seconds(usage.ru_utime) + seconds(usage.ru_stime),
+            wakeups: resources.ri_pkg_idle_wkups + resources.ri_interrupt_wkups)
+    }
+}
+
+/// The folder tree the measurement indexes: empty files with names like a
+/// person's ("quarterly report 18342.pdf"), spread over folders nested inside
+/// one another. The same arguments always write the same tree.
+public enum SyntheticTree {
+    public enum Problem: Error, Equatable, CustomStringConvertible {
+        /// The folder has something in it already; nothing was written.
+        case notEmpty(String)
+        case couldNotWrite(String)
+
+        public var description: String {
+            switch self {
+            case .notEmpty(let path): return "\(path) is not empty; the tree is written only into an empty folder"
+            case .couldNotWrite(let path): return "could not write \(path)"
+            }
+        }
+    }
+
+    static let words = [
+        "quarterly", "report", "invoice", "budget", "notes", "meeting", "draft", "photo", "plan",
+        "design", "summary", "project", "client", "review", "receipt", "contract", "backup",
+        "export", "data", "roadmap",
+    ]
+    static let folderWords = [
+        "Documents", "Downloads", "Desktop", "Pictures", "Projects", "work", "personal",
+        "archive", "clients", "2024", "2025", "drafts", "shared",
+    ]
+    static let extensions = ["pdf", "docx", "xlsx", "txt", "md", "png", "jpeg", "csv", "zip", "swift"]
+    /// The Queries the measurement types that find apps, not files.
+    static let appQueries = ["saf", "term"]
+
+    /// One folder for every ten files, as in a typical home folder.
+    public static func defaultFolders(forFiles files: Int) -> Int {
+        max(files / 10, 1)
+    }
+
+    /// SplitMix64 of `value`: the same number always gives the same result.
+    static func mix(_ value: UInt64) -> UInt64 {
+        var z = value &+ 0x9E37_79B9_7F4A_7C15
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+
+    /// Writes `files` empty files spread over `folders` folders at `root`,
+    /// which must be missing or empty. Returns how many of each were written.
+    @discardableResult
+    public static func write(at root: String, files: Int, folders: Int) throws -> (files: Int, folders: Int) {
+        let manager = FileManager.default
+        if let inside = try? manager.contentsOfDirectory(atPath: root), !inside.isEmpty {
+            throw Problem.notEmpty(root)
+        }
+        do {
+            try manager.createDirectory(atPath: root, withIntermediateDirectories: true)
+        } catch {
+            throw Problem.couldNotWrite(root)
+        }
+        // Each folder is inside the root or a random earlier folder, so depths vary.
+        var paths: [String] = []
+        paths.reserveCapacity(folders)
+        for n in 0..<folders {
+            let hash = mix(UInt64(n) &+ 0xF0_1DE5)
+            let parent = n < 12 ? root : paths[Int(hash % UInt64(n))]
+            let word = folderWords[Int((hash >> 20) % UInt64(folderWords.count))]
+            let path = "\(parent)/\(word) \(n)"
+            guard mkdir(path, 0o755) == 0 else { throw Problem.couldNotWrite(path) }
+            paths.append(path)
+        }
+        // File n goes in folder n % folders; each folder's files are written on
+        // whichever processor is free.
+        let failed = UnsafeMutablePointer<Int>.allocate(capacity: 1)
+        failed.initialize(to: -1)
+        defer { failed.deallocate() }
+        let lock = NSLock()
+        let folderPaths = paths
+        DispatchQueue.concurrentPerform(iterations: folders) { folder in
+            for n in stride(from: folder, to: files, by: folders) {
+                let path = "\(folderPaths[folder])/\(fileName(n))"
+                let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+                if descriptor < 0 {
+                    lock.lock()
+                    failed.pointee = n
+                    lock.unlock()
+                    return
+                }
+                close(descriptor)
+            }
+        }
+        if failed.pointee >= 0 {
+            throw Problem.couldNotWrite(fileName(failed.pointee))
+        }
+        return (files, folders)
+    }
+
+    /// The name of file `n`: "quarterly report 18342.pdf". The number keeps every name unique.
+    static func fileName(_ n: Int) -> String {
+        let hash = mix(UInt64(n))
+        let first = words[Int(hash % UInt64(words.count))]
+        let second = words[Int((hash >> 16) % UInt64(words.count))]
+        let ext = extensions[Int((hash >> 32) % UInt64(extensions.count))]
+        return "\(first) \(second) \(n).\(ext)"
+    }
+}
+
+/// The report scripts/measure-macos.sh writes: the Mac, the commit, and each
+/// number beside its target in docs/FEATURES.md, as a Markdown table. It is
+/// built from `measure: key=value` values, the app's own and those the script
+/// gathers (the Mac, the commit, and the search core's tests).
+public struct PerformanceReport {
+    /// Whether a number meets its target.
+    public enum Met: Equatable, Sendable {
+        case yes, no
+        /// The run was not one the target is about, such as a smaller index.
+        case notApplicable
+        case notMeasured
+        /// Shown for context, with no target of its own.
+        case notATarget
+
+        var text: String {
+            switch self {
+            case .yes: return "yes"
+            case .no: return "**no**"
+            case .notApplicable: return "n/a"
+            case .notMeasured: return "not measured"
+            case .notATarget: return "—"
+            }
+        }
+    }
+
+    public struct Row: Equatable, Sendable {
+        public let what: String
+        public let target: String
+        public let result: String
+        public let met: Met
+    }
+
+    public static let searchCore = "Search core: a Query over 1,000,000 file names"
+    public static let hotkey = "Hotkey to window visible"
+    public static let keystroke = "Keystroke to Results updated (frame ready)"
+    public static let keystrokeOnScreen = "Keystroke to Results on screen (at the next refresh)"
+    public static let memory = "Memory with a 500,000-file index"
+    public static let idle = "Processor use while hidden"
+    public static let idleWithClipboard = "Processor use while hidden, clipboard history on"
+    /// Every row, in order.
+    public static let measures = [
+        searchCore, hotkey, keystroke, keystrokeOnScreen, memory, idle, idleWithClipboard,
+    ]
+
+    /// The idle targets' bound: under one thousandth of one processor core is
+    /// taken as no processor use.
+    static let idleShare = 0.001
+
+    public let values: [String: String]
+
+    public init(values: [String: String]) {
+        self.values = values
+    }
+
+    /// The `measure: key=value` lines in `text`, wherever they are; other lines are left out.
+    public static func measureLines(in text: String) -> [String: String] {
+        var values: [String: String] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("measure: ") else { continue }
+            let pair = trimmed.dropFirst("measure: ".count)
+            guard let equals = pair.firstIndex(of: "=") else { continue }
+            let key = pair[..<equals].trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty else { continue }
+            values[key] = String(pair[pair.index(after: equals)...])
+        }
+        return values
+    }
+
+    private func number(_ key: String) -> Double? {
+        values[key].flatMap(Double.init)
+    }
+
+    /// "500,000": thousands grouped with commas, whatever this Mac's region.
+    static func grouped(_ number: Int) -> String {
+        let digits = String(number.magnitude)
+        var out = ""
+        for (n, digit) in digits.enumerated() {
+            if n > 0, (digits.count - n) % 3 == 0 { out.append(",") }
+            out.append(digit)
+        }
+        return number < 0 ? "-" + out : out
+    }
+
+    private func latencyRow(_ what: String, key: String, target: Double?) -> Row {
+        let targetText = target.map { "within \(Int($0)) ms" } ?? "none; shown for context"
+        guard let median = number(key + ".median"), let p95 = number(key + ".p95"),
+            let worst = number(key + ".worst")
+        else {
+            return Row(what: what, target: targetText, result: "not measured", met: .notMeasured)
+        }
+        let count = values[key + ".count"].map { " (\($0) times)" } ?? ""
+        let result = String(format: "median %.1f ms, 95%% %.1f ms, worst %.1f ms", median, p95, worst) + count
+        guard let target else {
+            return Row(what: what, target: targetText, result: result, met: .notATarget)
+        }
+        return Row(what: what, target: targetText, result: result, met: p95 <= target ? .yes : .no)
+    }
+
+    private func idleRow(_ what: String, key: String) -> Row {
+        let target = "none (under 0.1% of one core)"
+        guard let seconds = number("app.idle_seconds"), seconds > 0,
+            let milliseconds = number(key + "_processor_ms")
+        else {
+            return Row(what: what, target: target, result: "not measured", met: .notMeasured)
+        }
+        let share = milliseconds / (seconds * 1000)
+        var result = String(
+            format: "%.3f%% of one core (%.0f ms in %.0f s)", share * 100, milliseconds, seconds)
+        if let wakeups = number(key + "_wakeups") {
+            result += String(format: ", %.2f wakeups a second", wakeups / seconds)
+        }
+        return Row(what: what, target: target, result: result, met: share < Self.idleShare ? .yes : .no)
+    }
+
+    /// One row for each of `measures`.
+    public var rows: [Row] {
+        var rows: [Row] = []
+
+        let coreTarget = "under 10 ms"
+        if let median = number("speed_gate.slowest_median_ms") {
+            var result = String(format: "slowest Query's median %.2f ms", median)
+            if let run = number("speed_gate.slowest_run_ms") {
+                result += String(format: ", slowest single run %.2f ms", run)
+            }
+            rows.append(Row(what: Self.searchCore, target: coreTarget, result: result, met: median < 10 ? .yes : .no))
+        } else {
+            rows.append(Row(what: Self.searchCore, target: coreTarget, result: "not measured", met: .notMeasured))
+        }
+
+        rows.append(latencyRow(Self.hotkey, key: "app.hotkey_screen_ms", target: 50))
+        rows.append(latencyRow(Self.keystroke, key: "app.keystroke_frame_ms", target: 16))
+        rows.append(latencyRow(Self.keystrokeOnScreen, key: "app.keystroke_screen_ms", target: nil))
+
+        let memoryTarget = "under 150 MB"
+        if let megabytes = number("app.memory_footprint_mb"), let files = number("app.index_files") {
+            let result = String(format: "%.1f MB with ", megabytes) + Self.grouped(Int(files)) + " files"
+            let met: Met = files < 500_000 ? .notApplicable : (megabytes < 150 ? .yes : .no)
+            rows.append(Row(what: Self.memory, target: memoryTarget, result: result, met: met))
+        } else {
+            rows.append(Row(what: Self.memory, target: memoryTarget, result: "not measured", met: .notMeasured))
+        }
+
+        rows.append(idleRow(Self.idle, key: "app.idle"))
+        rows.append(idleRow(Self.idleWithClipboard, key: "app.idle_clipboard"))
+        return rows
+    }
+
+    /// The Mac on one line: "MacBook Air (Mac14,2), Apple M2, 16 GB, macOS 15.1 (24B83)".
+    var mac: String {
+        var parts: [String] = []
+        let model = values["machine.model_name"] ?? "Unknown Mac"
+        parts.append(values["machine.model_id"].map { "\(model) (\($0))" } ?? model)
+        if let chip = values["machine.chip"] { parts.append(chip) }
+        if let memory = values["machine.memory"] { parts.append(memory) }
+        if let macos = values["machine.macos"] { parts.append("macOS \(macos)") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Lines about how the numbers were got, under the table.
+    private var details: [String] {
+        var lines: [String] = []
+        if let files = number("app.index_files"), let seconds = number("app.index_seconds") {
+            let folders = number("app.index_folders").map { " and " + Self.grouped(Int($0)) + " folders" } ?? ""
+            lines.append(
+                "Index: " + Self.grouped(Int(files)) + " files\(folders) read from scratch in "
+                    + String(format: "%.1f s", seconds) + ".")
+        }
+        if let resident = number("app.memory_resident_mb") {
+            lines.append(String(format: "Memory in RAM (resident, shared pages included): %.1f MB.", resident))
+        }
+        if let frame = number("app.hotkey_frame_ms.median") {
+            var line = String(format: "Hotkey to window's first frame ready: median %.1f ms", frame)
+            if let macos = number("app.hotkey_macos_ms.median") {
+                line += String(format: "; to macOS reporting the window visible: median %.1f ms", macos)
+            }
+            lines.append(line + ".")
+        }
+        if let hz = values["app.display_hz"] {
+            lines.append("Display refresh: \(hz) Hz.")
+        }
+        if let typing = values["app.typing"] {
+            lines.append("Typing: \(typing).")
+        }
+        if let first = number("crawl.first_index_s") {
+            var line = String(format: "Reading a real tree of %@ files (crawl test): %.1f s from scratch",
+                Self.grouped(Int(number("crawl.files") ?? 0)), first)
+            if let warm = number("crawl.warm_index_s") { line += String(format: ", %.1f s again with the tree cached", warm) }
+            if let load = number("crawl.load_s") { line += String(format: ", %.2f s to load the saved index", load) }
+            if let bytes = number("crawl.bytes_per_file") { line += String(format: "; %.0f bytes a file", bytes) }
+            lines.append(line + ".")
+        }
+        if let bytes = number("speed_gate.bytes_per_file") {
+            lines.append(String(format: "Search core's index (speed gate): %.0f bytes a file.", bytes))
+        }
+        return lines
+    }
+
+    /// The report as Markdown, ready to paste into docs/PERFORMANCE.md.
+    public func markdown() -> String {
+        var lines: [String] = []
+        lines.append("### \(values["machine.model_name"] ?? "Mac"), \(values["run.date"] ?? "")")
+        lines.append("")
+        lines.append("- Mac: \(mac)")
+        var commit = values["run.commit"] ?? "unknown"
+        if values["run.dirty"] == "true" { commit += ", with uncommitted changes" }
+        lines.append("- Ferrolight: commit \(commit)")
+        var how = "- Measured with `scripts/measure-macos.sh`"
+        if let runs = values["app.runs"] { how += ": the panel shown \(runs) times" }
+        if let idle = values["app.idle_seconds"] { how += ", \(idle) s for each idle reading" }
+        lines.append(how)
+        if values["run.mode"] == "quick" {
+            lines.append(
+                "- Quick run (a smaller tree and fewer runs), made to check the measurement works; not for publishing.")
+        }
+        lines.append("")
+        lines.append("| What | Target | Result | Met |")
+        lines.append("| --- | --- | --- | --- |")
+        for row in rows {
+            lines.append("| \(row.what) | \(row.target) | \(row.result) | \(row.met.text) |")
+        }
+        let details = self.details
+        if !details.isEmpty {
+            lines.append("")
+            lines.append(contentsOf: details.map { "- \($0)" })
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
