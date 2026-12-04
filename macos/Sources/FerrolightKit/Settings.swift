@@ -279,6 +279,21 @@ extension Core {
     public func resetSettings() -> Bool {
         ferrolight_core_reset_settings(handle)
     }
+
+    /// Whether first-run setup is still to be gone through on this Mac: the
+    /// core keeps that beside settings.toml, never in it, so a settings file
+    /// copied from another Mac still leads to setup here. False without a
+    /// data directory.
+    public func setupDue() -> Bool {
+        ferrolight_core_setup_due(handle)
+    }
+
+    /// Records that first-run setup was finished on this Mac. False without a
+    /// data directory, or if the record could not be written. Writes one small file.
+    @discardableResult
+    public func finishSetup() -> Bool {
+        ferrolight_core_finish_setup(handle)
+    }
 }
 
 /// Moves the values the app kept in UserDefaults before settings.toml into

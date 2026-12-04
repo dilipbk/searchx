@@ -44,7 +44,7 @@ use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALI
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 15;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -1782,6 +1782,48 @@ pub unsafe extern "C" fn ferrolight_core_reset_settings(core: *mut FerrolightCor
         let reset = core.settings.reset();
         apply_settings(core);
         reset
+    })
+}
+
+/// Whether first-run setup is still to be gone through on this computer: true
+/// until [`ferrolight_core_finish_setup`] has recorded it in the data
+/// directory. The record is kept beside the settings file, never in it, so a
+/// settings file copied from another computer still leads to setup there.
+/// False if `core` is null or has no data directory.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_setup_due(core: *const FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its settings synchronise every other call.
+        let core = unsafe { &*core };
+        core.settings.setup_due()
+    })
+}
+
+/// Records in the data directory that first-run setup was finished, so
+/// [`ferrolight_core_setup_due`] is false from now on. False if `core` is
+/// null, has no data directory, or the record could not be written.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_finish_setup(core: *mut FerrolightCore) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its settings synchronise every other call.
+        let core = unsafe { &*core };
+        core.settings.finish_setup()
     })
 }
 

@@ -232,7 +232,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 8. Check it before making any other call. */
+/* The version of this boundary: 15. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -1021,6 +1021,23 @@ bool ferrolight_core_reload_settings(FerrolightCore *core);
  * `core` is null, no data directory is set, or the file could not be written.
  */
 bool ferrolight_core_reset_settings(FerrolightCore *core);
+
+/*
+ * Whether first-run setup is still to be gone through on this computer: true
+ * until ferrolight_core_finish_setup has recorded it in the data directory.
+ * The record is kept beside settings.toml, never in it, so a settings file
+ * copied from another computer still leads to setup; resetting the settings
+ * does not bring setup back. False if `core` is null or no data directory is set.
+ */
+bool ferrolight_core_setup_due(const FerrolightCore *core);
+
+/*
+ * Records in the data directory that first-run setup was finished, so
+ * ferrolight_core_setup_due is false from now on. Returns false if `core` is
+ * null, no data directory is set, or the record could not be written. Writes
+ * one small file.
+ */
+bool ferrolight_core_finish_setup(FerrolightCore *core);
 
 #ifdef __cplusplus
 }

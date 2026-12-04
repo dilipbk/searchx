@@ -14,6 +14,7 @@
 
 mod hotkey;
 mod keys;
+mod setup;
 mod template;
 
 use std::error::Error;
@@ -25,6 +26,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Document, DocumentMut};
 
 pub use crate::keys::KEYS;
+pub use crate::setup::{finish_setup, setup_due};
 
 /// The settings file's name in the data folder.
 const FILE_NAME: &str = "settings.toml";

@@ -656,6 +656,7 @@ func run() throws {
         }
     }
     failures += renderSettings(to: directory, scratch: scratch)
+    failures += renderSetup(to: directory, scratch: scratch)
     if failures > 0 { throw SnapshotError.render("\(failures) snapshots failed") }
 }
 
@@ -757,6 +758,120 @@ func settingsModel(for state: SettingsState, scratch: URL) throws -> SettingsMod
     let model = SettingsModel(settings: settings, store: store, home: "/Users/you")
     state.act(model)
     return model
+}
+
+/// A screen state of first-run setup: the settings file it starts from, what
+/// macOS answers, and what is done before it is drawn.
+struct SetupState {
+    let name: String
+    var file: String? = nil
+    /// Whether Spotlight still holds ⌘Space.
+    var spotlightOn = true
+    /// Each folder's answer by name; a folder not named is still being asked.
+    var allowed: [String: Bool] = ["Desktop": true, "Documents": true, "Downloads": true]
+    var act: @MainActor (SetupModel) -> Void = { _ in }
+}
+
+let setupStates: [SetupState] = [
+    SetupState(name: "hotkey"),
+    SetupState(name: "hotkey-recording") { setup in
+        setup.startRecordingHotKey()
+    },
+    SetupState(name: "hotkey-taken") { setup in
+        setup.hotKeyApplied(.takenByAnotherApp)
+    },
+    SetupState(name: "hotkey-command-space") { setup in
+        setup.chooseHotKey(.commandSpace)
+        setup.hotKeyApplied(.registered)
+    },
+    SetupState(name: "spotlight-on") { setup in
+        setup.chooseHotKey(.commandSpace)
+        setup.open(.spotlight)
+    },
+    SetupState(name: "spotlight-off", spotlightOn: false) { setup in
+        setup.chooseHotKey(.commandSpace)
+        setup.open(.spotlight)
+    },
+    SetupState(name: "files") { setup in
+        setup.open(.files)
+    },
+    SetupState(name: "files-asking", allowed: ["Desktop": true]) { setup in
+        setup.open(.files)
+        setup.allowAccess()
+    },
+    SetupState(name: "files-allowed") { setup in
+        setup.open(.files)
+        setup.allowAccess()
+    },
+    SetupState(
+        name: "files-denied", allowed: ["Desktop": true, "Documents": true, "Downloads": false]
+    ) { setup in
+        setup.open(.files)
+        setup.allowAccess()
+    },
+    SetupState(name: "clipboard") { setup in
+        setup.open(.clipboard)
+    },
+    SetupState(name: "clipboard-keep") { setup in
+        setup.open(.clipboard)
+        setup.setKeepsClipboardHistory(true)
+        setup.setClipboardKeepDays(7)
+    },
+    SetupState(name: "start-at-login") { setup in
+        setup.open(.startAtLogin)
+        setup.setStartsAtLogin(true)
+    },
+    SetupState(name: "done") { setup in
+        setup.open(.done)
+    },
+    SetupState(name: "done-command-space") { setup in
+        setup.chooseHotKey(.commandSpace)
+        setup.open(.done)
+    },
+]
+
+/// Renders each setup state over a real core in a folder of its own; returns
+/// how many failed.
+@MainActor
+func renderSetup(to directory: URL, scratch: URL) -> Int {
+    var failures = 0
+    for state in setupStates {
+        for appearance in appearances {
+            let file = directory.appendingPathComponent(
+                "setup-\(state.name)-\(appearance.name).png")
+            do {
+                let settings = try settingsModel(
+                    for: SettingsState(name: "setup-\(state.name)", file: state.file),
+                    scratch: scratch)
+                let folders = ["Desktop", "Documents", "Downloads"].map {
+                    SetupModel.ProtectedFolder(name: $0, path: "/Users/you/\($0)")
+                }
+                let allowed = state.allowed
+                let senses = SetupModel.Senses(
+                    spotlightHoldsCommandSpace: { state.spotlightOn },
+                    startIndexing: {},
+                    checkAccess: { path, done in
+                        let name = (path as NSString).lastPathComponent
+                        if let answer = allowed[name] { done(answer) }
+                    },
+                    openKeyboardSettings: {}, openPrivacySettings: {}, finish: { true })
+                let setup = SetupModel(settings: settings, folders: folders, senses: senses)
+                state.act(setup)
+                let view = SetupView(model: setup, close: {})
+                    .background(Color(nsColor: .windowBackgroundColor))
+                let bitmap = try render(view, appearance: appearance.appearance, editsQuery: false)
+                guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                    throw SnapshotError.render("could not encode PNG")
+                }
+                try png.write(to: file)
+                print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
+            } catch {
+                failures += 1
+                print("FAILED \(file.lastPathComponent): \(error)")
+            }
+        }
+    }
+    return failures
 }
 
 MainActor.assumeIsolated {
