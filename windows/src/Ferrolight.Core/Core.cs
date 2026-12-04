@@ -163,6 +163,24 @@ public sealed unsafe class Core : IDisposable
         }
     }
 
+    /// <summary>
+    /// Tells the core <paramref name="result"/> was chosen for <paramref name="query"/>, so it
+    /// learns from it. The core takes apps, files, folders, settings pages and
+    /// Commands, and refuses anything else, returning false.
+    /// </summary>
+    public bool RecordPick(string query, Result result)
+    {
+        var core = Handle;
+        var queryBytes = Encoding.UTF8.GetBytes(query);
+        var locatorBytes = Encoding.UTF8.GetBytes(result.Locator);
+        fixed (byte* queryStart = queryBytes)
+        fixed (byte* locatorStart = locatorBytes)
+        {
+            return Native.ferrolight_core_record_pick(
+                core, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
+        }
+    }
+
     /// <summary>Frees the core. The caller makes sure no other call on it is running.</summary>
     public void Dispose()
     {

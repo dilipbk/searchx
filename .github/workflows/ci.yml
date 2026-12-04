@@ -122,14 +122,21 @@ jobs:
           path: windows/src/Ferrolight.Core/Generated/
       - name: Test (JIT)
         working-directory: windows
-        run: dotnet run --project tests/Ferrolight.Core.Tests -c Release
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($tests in 'Ferrolight.Core.Tests', 'Ferrolight.Shell.Tests') {
+            dotnet run --project "tests/$tests" -c Release
+          }
       - name: Test (compiled ahead of time)
         working-directory: windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          dotnet publish tests/Ferrolight.Core.Tests -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o "$env:RUNNER_TEMP/aot-tests"
-          if (Test-Path "$env:RUNNER_TEMP/aot-tests/Ferrolight.Core.Tests.dll") { throw "the published tests are not compiled ahead of time" }
-          & "$env:RUNNER_TEMP/aot-tests/Ferrolight.Core.Tests.exe"
+          foreach ($tests in 'Ferrolight.Core.Tests', 'Ferrolight.Shell.Tests') {
+            $out = "$env:RUNNER_TEMP/aot/$tests"
+            dotnet publish "tests/$tests" -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o $out
+            if (Test-Path "$out/$tests.dll") { throw "$tests is not compiled ahead of time" }
+            & "$out/$tests.exe"
+          }
       - name: Upload the core's DLL
         uses: actions/upload-artifact@v4
         with:

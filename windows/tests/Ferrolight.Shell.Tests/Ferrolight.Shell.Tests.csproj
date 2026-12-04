@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.aot.mtp-off" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ferrolight.Shell/Ferrolight.Shell.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The core itself: the model is tested against a real one, as on the Mac. -->
+    <None Include="$(FerrolightNativeDir)*ferrolight_ffi.*" Exclude="$(FerrolightNativeDir)*.pdb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

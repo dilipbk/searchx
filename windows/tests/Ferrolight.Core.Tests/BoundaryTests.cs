@@ -142,6 +142,27 @@ public unsafe class BoundaryTests
     }
 
     [Fact]
+    public void A_pick_puts_the_chosen_item_first_for_its_query()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        var apps = core.Search("ca", 10).Where(r => r.Kind == Kind.App).ToList();
+        Assert.True(apps.Count >= 2);
+        var last = apps[^1];
+
+        Assert.True(core.RecordPick("ca", last));
+
+        Assert.Equal(last, core.Search("ca", 10)[0]);
+    }
+
+    [Fact]
+    public void A_web_search_is_not_an_item_so_no_pick_is_recorded()
+    {
+        using var core = new Core();
+        Assert.False(core.RecordPick("ca", new Result("Search the web for ca", "https://example.com/?q=ca", Kind.WebSearch, Tier.None)));
+    }
+
+    [Fact]
     public void A_disposed_core_refuses_further_calls()
     {
         var core = new Core();

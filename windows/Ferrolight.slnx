@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Ferrolight.Core/Ferrolight.Core.csproj" />
+    <Project Path="src/Ferrolight.Shell/Ferrolight.Shell.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ferrolight.Core.Tests/Ferrolight.Core.Tests.csproj" />
+    <Project Path="tests/Ferrolight.Shell.Tests/Ferrolight.Shell.Tests.csproj" />
   </Folder>
 </Solution>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    What the Windows app shows and what its keys do, kept apart from WinUI and
+    Win32 so it is tested on any machine. It decides nothing about Results
+    (ADR 0004): the core ranks; this only holds what the core returned.
+  -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ferrolight.Core/Ferrolight.Core.csproj" />
+  </ItemGroup>
+</Project>

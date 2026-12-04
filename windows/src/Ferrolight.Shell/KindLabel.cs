@@ -1,0 +1,21 @@
+using Ferrolight.Core;
+
+namespace Ferrolight.Shell;
+
+/// <summary>The label shown on a row for its Kind: the same words as on the Mac.</summary>
+public static class KindLabel
+{
+    public static string For(Kind kind) => kind switch
+    {
+        Kind.App => "App",
+        Kind.File => "File",
+        Kind.Folder => "Folder",
+        Kind.Answer => "Answer",
+        Kind.Clipboard => "Clipboard",
+        Kind.Settings => "Settings",
+        Kind.Suggestion => "Suggestion",
+        Kind.Command => "Command",
+        Kind.WebSearch => "Web",
+        _ => "",
+    };
+}
