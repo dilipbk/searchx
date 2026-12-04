@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 8)
+        XCTAssertEqual(Core.abiVersion, 9)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
