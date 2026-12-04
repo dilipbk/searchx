@@ -1,0 +1,13 @@
+[package]
+name = "searchx-calc"
+description = "Calculator row for the searchx launcher: decides whether a query is maths, rewrites it, and evaluates it with fend-core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fend-core.workspace = true
+
+[lints]
+workspace = true
