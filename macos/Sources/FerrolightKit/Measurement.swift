@@ -115,41 +115,71 @@ public struct LatencySummary: Equatable, Sendable {
 }
 
 /// One timed keystroke and its parts: the core's search for the Query typed,
-/// the icons the list asked for as it was drawn, and the rest (updating and
-/// drawing the list).
+/// the icons the list asked for as it was drawn, resizing the window to fit
+/// the rows, and the rest (updating and drawing the list). Also when the panel
+/// had handled the key, which splits the same time another way: handling it,
+/// then waiting for its frame.
 public struct KeystrokeTiming: Equatable, Sendable {
     public let totalMilliseconds: Double
     public let searchMilliseconds: Double
     public let iconMilliseconds: Double
     public let iconsAsked: Int
+    /// Spent inside resizing the window, less any icons fetched meanwhile.
+    public let resizeMilliseconds: Double
+    /// How many times the window was resized.
+    public let resizes: Int
+    /// From the key to the panel having handled it: the search field took it,
+    /// the core searched, the Results changed and the window was resized.
+    public let handledMilliseconds: Double
 
-    public init(totalMilliseconds: Double, searchMilliseconds: Double, iconMilliseconds: Double, iconsAsked: Int) {
+    public init(
+        totalMilliseconds: Double, searchMilliseconds: Double, iconMilliseconds: Double, iconsAsked: Int,
+        resizeMilliseconds: Double, resizes: Int, handledMilliseconds: Double
+    ) {
         self.totalMilliseconds = totalMilliseconds
         self.searchMilliseconds = searchMilliseconds
         self.iconMilliseconds = iconMilliseconds
         self.iconsAsked = iconsAsked
+        self.resizeMilliseconds = resizeMilliseconds
+        self.resizes = resizes
+        self.handledMilliseconds = handledMilliseconds
     }
 
-    /// What the search and the icons leave of the whole; never below nothing.
+    /// What the search, the icons and resizing leave of the whole; never below nothing.
     public var restMilliseconds: Double {
-        max(totalMilliseconds - searchMilliseconds - iconMilliseconds, 0)
+        max(totalMilliseconds - searchMilliseconds - iconMilliseconds - resizeMilliseconds, 0)
+    }
+
+    /// From the panel having handled the key until its frame was ready.
+    public var afterHandlingMilliseconds: Double {
+        max(totalMilliseconds - handledMilliseconds, 0)
     }
 }
 
 /// Where the keystrokes' time went: the median of each part, and the average
 /// of each over the slowest 1 in 20 keys, which are the ones a missed 95th
-/// percentile is about.
+/// percentile is about; and the keys that resized the window against the
+/// others.
 public struct KeystrokeSplit: Equatable, Sendable {
     public struct Part: Equatable, Sendable {
         public let search: Double
         public let icons: Double
         public let iconsAsked: Double
+        public let resize: Double
+        /// The share of the keys that resized the window, from 0 to 1.
+        public let resizedShare: Double
         public let rest: Double
+        public let handling: Double
+        public let afterHandling: Double
     }
 
     public let median: Part
     public let slowest: Part
     public let slowCount: Int
+    /// The keys that resized the window, from the key to the frame ready; nil if none did.
+    public let resized: LatencySummary?
+    /// The keys that did not; nil if every key did.
+    public let unresized: LatencySummary?
 
     /// Nil without keys.
     public init?(_ keys: [KeystrokeTiming]) {
@@ -157,11 +187,18 @@ public struct KeystrokeSplit: Equatable, Sendable {
         func middle(_ numbers: [Double]) -> Double {
             numbers.sorted()[numbers.count / 2]
         }
+        func share<Keys: Collection>(_ keys: Keys) -> Double where Keys.Element == KeystrokeTiming {
+            Double(keys.filter { $0.resizes > 0 }.count) / Double(keys.count)
+        }
         median = Part(
             search: middle(keys.map(\.searchMilliseconds)),
             icons: middle(keys.map(\.iconMilliseconds)),
             iconsAsked: middle(keys.map { Double($0.iconsAsked) }),
-            rest: middle(keys.map(\.restMilliseconds)))
+            resize: middle(keys.map(\.resizeMilliseconds)),
+            resizedShare: share(keys),
+            rest: middle(keys.map(\.restMilliseconds)),
+            handling: middle(keys.map(\.handledMilliseconds)),
+            afterHandling: middle(keys.map(\.afterHandlingMilliseconds)))
         slowCount = max(Int((Double(keys.count) / 20).rounded(.up)), 1)
         let slow = keys.sorted { $0.totalMilliseconds > $1.totalMilliseconds }.prefix(slowCount)
         func average(_ part: (KeystrokeTiming) -> Double) -> Double {
@@ -171,7 +208,13 @@ public struct KeystrokeSplit: Equatable, Sendable {
             search: average(\.searchMilliseconds),
             icons: average(\.iconMilliseconds),
             iconsAsked: average { Double($0.iconsAsked) },
-            rest: average(\.restMilliseconds))
+            resize: average(\.resizeMilliseconds),
+            resizedShare: share(slow),
+            rest: average(\.restMilliseconds),
+            handling: average(\.handledMilliseconds),
+            afterHandling: average(\.afterHandlingMilliseconds))
+        resized = LatencySummary(keys.filter { $0.resizes > 0 }.map(\.totalMilliseconds))
+        unresized = LatencySummary(keys.filter { $0.resizes == 0 }.map(\.totalMilliseconds))
     }
 
     /// The split as `measure:` values named `name.median_search_ms` and so on.
@@ -181,8 +224,14 @@ public struct KeystrokeSplit: Equatable, Sendable {
             values["\(name).\(prefix)_search_ms"] = String(format: "%.3f", part.search)
             values["\(name).\(prefix)_icons_ms"] = String(format: "%.3f", part.icons)
             values["\(name).\(prefix)_icons_asked"] = String(format: "%.1f", part.iconsAsked)
+            values["\(name).\(prefix)_resize_ms"] = String(format: "%.3f", part.resize)
+            values["\(name).\(prefix)_resized_share"] = String(format: "%.3f", part.resizedShare)
             values["\(name).\(prefix)_rest_ms"] = String(format: "%.3f", part.rest)
+            values["\(name).\(prefix)_handling_ms"] = String(format: "%.3f", part.handling)
+            values["\(name).\(prefix)_after_handling_ms"] = String(format: "%.3f", part.afterHandling)
         }
+        if let resized { values.merge(resized.values(named: "\(name).resized_ms")) { $1 } }
+        if let unresized { values.merge(unresized.values(named: "\(name).unresized_ms")) { $1 } }
         return values
     }
 }
@@ -543,9 +592,7 @@ public struct PerformanceReport {
             }
             lines.append(line + ".")
         }
-        if let split = keystrokeSplit {
-            lines.append(split)
-        }
+        lines.append(contentsOf: keystrokeSplit)
         if let hz = values["app.display_hz"] {
             lines.append("Display refresh: \(hz) Hz.")
         }
@@ -566,23 +613,59 @@ public struct PerformanceReport {
         return lines
     }
 
-    /// Where a keystroke's time went, as one line; nil if it was not measured.
-    private var keystrokeSplit: String? {
+    /// Where a keystroke's time went, as lines; none if it was not measured.
+    private var keystrokeSplit: [String] {
         let name = "app.keystroke_split"
+        guard let count = values["\(name).slow_count"] else { return [] }
+        var lines: [String] = []
         func part(_ prefix: String) -> String? {
             guard let search = number("\(name).\(prefix)_search_ms"),
                 let icons = number("\(name).\(prefix)_icons_ms"),
                 let asked = number("\(name).\(prefix)_icons_asked"),
+                let resize = number("\(name).\(prefix)_resize_ms"),
+                let share = number("\(name).\(prefix)_resized_share"),
                 let rest = number("\(name).\(prefix)_rest_ms")
             else { return nil }
             return String(
-                format: "search %.1f ms, icons %.1f ms (%.0f asked for), the rest %.1f ms", search, icons, asked, rest)
+                format: "search %.1f ms, icons %.1f ms (%.0f asked for), resizing the window %.1f ms (on %.0f%% of keys), the rest %.1f ms",
+                search, icons, asked, resize, share * 100, rest)
         }
-        guard let median = part("median"), let slow = part("slow"), let count = values["\(name).slow_count"] else {
-            return nil
+        if let median = part("median"), let slow = part("slow") {
+            lines.append(
+                "Where a keystroke's time went, median of each part: \(median);"
+                    + " on average over the slowest 1 in 20 keys (\(count)): \(slow).")
         }
-        return "Where a keystroke's time went, median of each part: \(median);"
-            + " on average over the slowest 1 in 20 keys (\(count)): \(slow)."
+        if let handling = number("\(name).median_handling_ms"),
+            let after = number("\(name).median_after_handling_ms"),
+            let slowHandling = number("\(name).slow_handling_ms"),
+            let slowAfter = number("\(name).slow_after_handling_ms")
+        {
+            lines.append(
+                String(
+                    format: "Before and after the panel handled a key, median: %.1f ms handling it, %.1f ms more until its frame was ready;"
+                        + " on average over the slowest 1 in 20 keys: %.1f ms and %.1f ms.",
+                    handling, after, slowHandling, slowAfter))
+        }
+        func summary(_ which: String) -> (count: Int, text: String)? {
+            guard let count = number("\(name).\(which)_ms.count"),
+                let median = number("\(name).\(which)_ms.median"),
+                let p95 = number("\(name).\(which)_ms.p95")
+            else { return nil }
+            return (Int(count), String(format: "median %.1f ms, 95th percentile %.1f ms", median, p95))
+        }
+        switch (summary("resized"), summary("unresized")) {
+        case let (resized?, unresized?):
+            lines.append(
+                "Keys that resized the window (\(resized.count) of \(resized.count + unresized.count)):"
+                    + " \(resized.text) to the frame ready; the others: \(unresized.text).")
+        case let (resized?, nil):
+            lines.append("Every key resized the window: \(resized.text) to the frame ready.")
+        case (nil, _?):
+            lines.append("No key resized the window.")
+        case (nil, nil):
+            break
+        }
+        return lines
     }
 
     /// The report as Markdown, ready to paste into docs/PERFORMANCE.md.
