@@ -1,8 +1,8 @@
-//! Keeping the file index of one folder current, in the background.
+//! Keeping the file index of the indexed folders current, in the background.
 //!
-//! When a folder is indexed, a saved index for it is loaded if there is one, so
-//! it can be searched at once. A background thread then starts watching the
-//! folder, reads all of it and brings the index in line (catching up on what
+//! When folders are indexed, a saved index of them is loaded if there is one, so
+//! they can be searched at once. A background thread then starts watching the
+//! folders, reads all of them and brings the index in line (catching up on what
 //! changed while nothing was running; with no saved index, each folder is added
 //! as soon as it is listed, see [`crate::first_read`]), and from then on follows the
 //! operating system reports (see [`FOLLOWED_CHANGES`]): each batch of changed
@@ -52,9 +52,9 @@ const READ_AGAIN_EVERY: Duration = Duration::from_secs(5 * 60);
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     pub index: RwLock<Index>,
-    /// The folder being indexed. Held throughout every change to the file index,
-    /// so only one change runs at a time.
-    pub folder: Mutex<Option<Folder>>,
+    /// The folders being indexed. Held throughout every change to the file
+    /// index, so only one change runs at a time.
+    pub folders: Mutex<Option<Folders>>,
     /// Set to stop the background work, including a read in progress.
     pub cancel: AtomicBool,
     pub state: AtomicU8,
@@ -66,7 +66,20 @@ pub(crate) struct Shared {
     pub hold: crate::first_read::Hold,
 }
 
-/// The folder being indexed.
+/// The folders being indexed, and what is left out of them.
+#[derive(Debug)]
+pub(crate) struct Folders {
+    /// No one inside another, or inside an excluded folder.
+    pub roots: Vec<Folder>,
+    /// Folders and files left out altogether, as the caller gave them.
+    pub excluded: Vec<PathBuf>,
+    pub data_dir: Option<PathBuf>,
+    pub canonical_data_dir: Option<PathBuf>,
+    /// Whether the index changed since it was last saved.
+    pub changed: bool,
+}
+
+/// One indexed folder.
 #[derive(Debug)]
 pub(crate) struct Folder {
     /// As the caller gave it; locators start with it.
@@ -74,16 +87,24 @@ pub(crate) struct Folder {
     pub root_text: String,
     /// Where the root really is, links resolved: some watchers report changes there.
     pub canonical: Option<PathBuf>,
-    pub data_dir: Option<PathBuf>,
-    pub canonical_data_dir: Option<PathBuf>,
-    /// Whether the index changed since it was last saved.
-    pub changed: bool,
+}
+
+impl Folders {
+    /// The indexed folder that `entry` of `files` is in.
+    fn root_of(&self, files: &Files, entry: u32) -> Option<&Folder> {
+        let mut at = entry;
+        while let Some(parent) = files.parent(at) {
+            at = parent;
+        }
+        let root_text = files.name(at);
+        self.roots.iter().find(|root| root.root_text == root_text)
+    }
 }
 
 impl Shared {
-    pub fn lock_folder(&self) -> MutexGuard<'_, Option<Folder>> {
+    pub fn lock_folders(&self) -> MutexGuard<'_, Option<Folders>> {
         // A panic during a change leaves the index whole (see `read_index`).
-        self.folder
+        self.folders
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -108,64 +129,74 @@ impl Shared {
         }
     }
 
-    /// Starts indexing `root`: loads its saved index from `data_dir` if there is
-    /// one, then leaves the rest to a background thread.
-    pub fn start(self: &Arc<Self>, root: &Path, data_dir: Option<&Path>) -> io::Result<Indexer> {
-        if !std::fs::metadata(root)?.is_dir() {
+    /// Starts indexing each of `roots` that is a folder, leaving out what is at
+    /// `excluded`: loads a saved index of them from `data_dir` if there is one,
+    /// then leaves the rest to a background thread.
+    pub fn start(
+        self: &Arc<Self>,
+        roots: &[PathBuf],
+        excluded: &[PathBuf],
+        data_dir: Option<&Path>,
+    ) -> io::Result<Indexer> {
+        let roots = indexable(roots, excluded);
+        if roots.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "only a folder can be indexed",
+                "no folder to index can be reached, or every one is excluded",
             ));
         }
-        let root_text = root
-            .to_str()
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "the folder's path is not valid Unicode",
-                )
-            })?
-            .to_string();
-        let mut folder = self.lock_folder();
+        let mut folders = self.lock_folders();
         self.cancel.store(false, Ordering::Relaxed);
-        let loaded = data_dir.and_then(|data_dir| saved::load(data_dir, &root_text));
+        let root_texts: Vec<&str> = roots.iter().map(|root| root.root_text.as_str()).collect();
+        // Loaded only if it holds at least one of the folders indexed now.
+        let loaded = data_dir
+            .and_then(|data_dir| saved::load(data_dir, &root_texts))
+            .filter(|(files, _)| {
+                root_texts
+                    .iter()
+                    .any(|root| files.find_root(root).is_some())
+            });
         self.loaded_saved_index
             .store(loaded.is_some(), Ordering::Relaxed);
-        let files = match loaded {
-            Some((files, counts)) => {
+        let mut files = match loaded {
+            Some((mut files, counts)) => {
                 self.unreadable_folders
                     .store(counts.unreadable_folders as usize, Ordering::Relaxed);
                 self.non_unicode_names
                     .store(counts.non_unicode_names as usize, Ordering::Relaxed);
+                // Excluded since it was saved: left out before anyone searches.
+                for path in excluded {
+                    files.remove_path(path);
+                }
                 files
             }
             None => {
                 self.unreadable_folders.store(0, Ordering::Relaxed);
                 self.non_unicode_names.store(0, Ordering::Relaxed);
-                let mut files = Files::default();
-                files.root(&root_text);
-                files
+                Files::default()
             }
         };
+        for root in &root_texts {
+            files.root(root);
+        }
         write_index(&self.index).files = files;
-        *folder = Some(Folder {
-            root: root.to_path_buf(),
-            root_text,
-            canonical: std::fs::canonicalize(root).ok(),
+        let paths: Vec<PathBuf> = roots.iter().map(|root| root.root.clone()).collect();
+        *folders = Some(Folders {
+            roots,
+            excluded: excluded.to_vec(),
             data_dir: data_dir.map(Path::to_path_buf),
             canonical_data_dir: data_dir.and_then(|dir| std::fs::canonicalize(dir).ok()),
             changed: false,
         });
-        drop(folder);
+        drop(folders);
         self.set_state(IndexState::Scanning);
 
         let (sender, messages) = mpsc::channel();
         let shared = Arc::clone(self);
         let watcher_sender = sender.clone();
-        let root = root.to_path_buf();
         let thread = std::thread::Builder::new()
             .name("ferrolight-index".to_string())
-            .spawn(move || shared.run(&root, watcher_sender, messages))?;
+            .spawn(move || shared.run(&paths, watcher_sender, messages))?;
         Ok(Indexer {
             thread: Some(thread),
             sender,
@@ -174,8 +205,8 @@ impl Shared {
     }
 
     /// The background thread: catch up, then follow changes until stopped.
-    fn run(&self, root: &Path, sender: Sender<Message>, messages: Receiver<Message>) {
-        let watcher = watch(root, sender);
+    fn run(&self, roots: &[PathBuf], sender: Sender<Message>, messages: Receiver<Message>) {
+        let watcher = watch(roots, sender);
         self.reconcile();
         if self.cancel.load(Ordering::Relaxed) {
             self.finish(watcher);
@@ -254,99 +285,133 @@ impl Shared {
                 },
             }
         }
-        let mut folder_guard = self.lock_folder();
-        let Some(folder) = folder_guard.as_mut() else {
+        let mut folders_guard = self.lock_folders();
+        let Some(folders) = folders_guard.as_mut() else {
             return followed;
         };
         let targets = if read_all {
             None
         } else {
-            targets_for(&read_index(&self.index).files, folder, &paths, &lost)
+            targets_for(&read_index(&self.index).files, folders, &paths, &lost)
         };
         let Some(targets) = targets else {
-            drop(folder_guard);
+            drop(folders_guard);
             self.reconcile();
             return followed;
         };
         if targets.is_empty() {
             return followed;
         }
-        let reader = Reader::new(&folder.root, &self.cancel);
-        if let Outcome::Done { changed } = update(&self.index, &reader, &targets) {
-            folder.changed |= changed;
+        // Each folder's targets are read as on the device its indexed folder is on.
+        let mut by_root: Vec<(PathBuf, Vec<Target>)> = Vec::new();
+        {
+            let index = read_index(&self.index);
+            for target in targets {
+                let Some(root) = folders.root_of(&index.files, target.entry) else {
+                    continue;
+                };
+                match by_root.iter_mut().find(|(path, _)| *path == root.root) {
+                    Some((_, targets)) => targets.push(target),
+                    None => by_root.push((root.root.clone(), vec![target])),
+                }
+            }
+        }
+        for (root, targets) in by_root {
+            let reader = Reader::new(&root, &folders.excluded, &self.cancel);
+            if let Outcome::Done { changed } = update(&self.index, &reader, &targets) {
+                folders.changed |= changed;
+            }
         }
         compact_if_needed(&self.index);
         followed
     }
 
-    /// Reads the whole folder and brings the index in line with it.
+    /// Reads every indexed folder whole and brings the index in line with it.
     pub fn reconcile(&self) {
-        let mut folder = self.lock_folder();
-        let Some(folder) = folder.as_mut() else {
+        let mut folders = self.lock_folders();
+        let Some(folders) = folders.as_mut() else {
             return;
         };
-        let Some(root) = read_index(&self.index).files.find_root(&folder.root_text) else {
-            return;
-        };
-        let reader = Reader::new(&folder.root, &self.cancel);
-        let first_reading = read_index(&self.index).files.children(root).is_empty();
-        let outcome = if first_reading {
-            // Nothing to compare with: add each folder as soon as it is listed.
-            first_read::read(self, &reader, root, &folder.root)
-        } else {
-            let targets = [Target {
-                entry: root,
-                deep: true,
-            }];
-            update(&self.index, &reader, &targets)
-        };
-        if let Outcome::Done { changed } = outcome {
-            folder.changed |= changed;
-            self.unreadable_folders
-                .store(reader.unreadable_folders.into_inner(), Ordering::Relaxed);
-            self.non_unicode_names
-                .store(reader.non_unicode_names.into_inner(), Ordering::Relaxed);
-            compact_if_needed(&self.index);
-            if changed {
-                // After a whole reading, give back the room the index grew into.
-                write_index(&self.index).files.shrink_to_fit();
+        let mut unreadable_folders = 0;
+        let mut non_unicode_names = 0;
+        let mut changed = false;
+        for folder in &folders.roots {
+            let Some(root) = read_index(&self.index).files.find_root(&folder.root_text) else {
+                continue;
+            };
+            let reader = Reader::new(&folder.root, &folders.excluded, &self.cancel);
+            let first_reading = read_index(&self.index).files.children(root).is_empty();
+            let outcome = if first_reading {
+                // Nothing to compare with: add each folder as soon as it is listed.
+                first_read::read(self, &reader, root, &folder.root)
+            } else {
+                let targets = [Target {
+                    entry: root,
+                    deep: true,
+                }];
+                update(&self.index, &reader, &targets)
+            };
+            match outcome {
+                Outcome::Done { changed: this } => {
+                    changed |= this;
+                    unreadable_folders += reader.unreadable_folders.into_inner();
+                    non_unicode_names += reader.non_unicode_names.into_inner();
+                    compact_if_needed(&self.index);
+                }
+                Outcome::Cancelled => {
+                    folders.changed |= changed;
+                    return;
+                }
             }
+        }
+        folders.changed |= changed;
+        self.unreadable_folders
+            .store(unreadable_folders, Ordering::Relaxed);
+        self.non_unicode_names
+            .store(non_unicode_names, Ordering::Relaxed);
+        if changed {
+            // After a whole reading, give back the room the index grew into.
+            write_index(&self.index).files.shrink_to_fit();
         }
     }
 
     /// Saves the index to the data directory now.
     pub fn save(&self) -> io::Result<()> {
-        let mut folder = self.lock_folder();
-        let Some(folder) = folder.as_mut() else {
+        let mut folders = self.lock_folders();
+        let Some(folders) = folders.as_mut() else {
             return Err(io::Error::other("no folder is being indexed"));
         };
-        self.save_folder(folder)
+        self.save_folders(folders)
     }
 
     fn save_if_changed(&self) -> io::Result<()> {
-        let mut folder = self.lock_folder();
-        match folder.as_mut() {
-            Some(folder) if folder.changed && folder.data_dir.is_some() => self.save_folder(folder),
+        let mut folders = self.lock_folders();
+        match folders.as_mut() {
+            Some(folders) if folders.changed && folders.data_dir.is_some() => {
+                self.save_folders(folders)
+            }
             _ => Ok(()),
         }
     }
 
-    fn save_folder(&self, folder: &mut Folder) -> io::Result<()> {
-        let Some(data_dir) = &folder.data_dir else {
+    fn save_folders(&self, folders: &mut Folders) -> io::Result<()> {
+        let Some(data_dir) = &folders.data_dir else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "the folder was indexed without a data directory",
+                "the folders were indexed without a data directory",
             ));
         };
         let bytes = {
             let index = read_index(&self.index);
-            let Some(root) = index.files.find_root(&folder.root_text) else {
-                return Err(io::Error::other("the index holds no such folder"));
-            };
-            saved::encode(&index.files, root, self.counts())
+            let roots: Vec<u32> = folders
+                .roots
+                .iter()
+                .filter_map(|folder| index.files.find_root(&folder.root_text))
+                .collect();
+            saved::encode(&index.files, &roots, self.counts())
         };
         saved::write(data_dir, &bytes)?;
-        folder.changed = false;
+        folders.changed = false;
         Ok(())
     }
 }
@@ -402,9 +467,9 @@ fn collect_batch(
     Some(batch)
 }
 
-/// Starts watching `root` and everything inside it, or `None` if that is not
-/// possible here.
-fn watch(root: &Path, sender: Sender<Message>) -> Option<RecommendedWatcher> {
+/// Starts watching each of `roots` and everything inside them, or `None` if
+/// that is not possible here for every one of them.
+fn watch(roots: &[PathBuf], sender: Sender<Message>) -> Option<RecommendedWatcher> {
     let config = Config::default()
         .with_follow_symlinks(false)
         .with_event_kinds(FOLLOWED_CHANGES);
@@ -416,7 +481,9 @@ fn watch(root: &Path, sender: Sender<Message>) -> Option<RecommendedWatcher> {
         config,
     )
     .ok()?;
-    watcher.watch(root, RecursiveMode::Recursive).ok()?;
+    for root in roots {
+        watcher.watch(root, RecursiveMode::Recursive).ok()?;
+    }
     Some(watcher)
 }
 
@@ -427,22 +494,24 @@ fn watch(root: &Path, sender: Sender<Message>) -> Option<RecommendedWatcher> {
 /// the whole indexed folder must be read again.
 fn targets_for(
     files: &Files,
-    folder: &Folder,
+    folders: &Folders,
     paths: &[PathBuf],
     lost: &[PathBuf],
 ) -> Option<Vec<Target>> {
     let mut shallow = HashSet::new();
     let mut deep = HashSet::new();
     for path in lost {
-        if folder.root.starts_with(path)
-            || folder
-                .canonical
-                .as_ref()
-                .is_some_and(|canonical| canonical.starts_with(path))
-        {
+        let holds_a_root = folders.roots.iter().any(|folder| {
+            folder.root.starts_with(path)
+                || folder
+                    .canonical
+                    .as_ref()
+                    .is_some_and(|canonical| canonical.starts_with(path))
+        });
+        if holds_a_root {
             return None;
         }
-        match locate(files, folder, path) {
+        match locate(files, folders, path) {
             Some((entry, _)) if files.kind(entry) == EntryKind::Folder => {
                 if files.is_root(entry) {
                     return None;
@@ -460,7 +529,7 @@ fn targets_for(
         }
     }
     for path in paths {
-        match locate(files, folder, path) {
+        match locate(files, folders, path) {
             Some((entry, true)) => {
                 if files.kind(entry) == EntryKind::Folder {
                     shallow.insert(entry);
@@ -496,9 +565,10 @@ fn targets_for(
 }
 
 /// The entry at `path`, reported by the watcher, as [`Files::find`] finds it;
-/// `None` for a path outside the indexed folder or in the data directory.
-fn locate(files: &Files, folder: &Folder, path: &Path) -> Option<(u32, bool)> {
-    let in_data_dir = [&folder.data_dir, &folder.canonical_data_dir]
+/// `None` for a path outside the indexed folders, in an excluded folder or in
+/// the data directory.
+fn locate(files: &Files, folders: &Folders, path: &Path) -> Option<(u32, bool)> {
+    let in_data_dir = [&folders.data_dir, &folders.canonical_data_dir]
         .into_iter()
         .flatten()
         .any(|data_dir| path.starts_with(data_dir));
@@ -506,13 +576,51 @@ fn locate(files: &Files, folder: &Folder, path: &Path) -> Option<(u32, bool)> {
         // Saving the index must not count as a change to save again.
         return None;
     }
-    let relative = path.strip_prefix(&folder.root).ok().or_else(|| {
-        folder
-            .canonical
-            .as_ref()
-            .and_then(|canonical| path.strip_prefix(canonical).ok())
+    let path = folders.roots.iter().find_map(|folder| {
+        let relative = path.strip_prefix(&folder.root).ok().or_else(|| {
+            folder
+                .canonical
+                .as_ref()
+                .and_then(|canonical| path.strip_prefix(canonical).ok())
+        })?;
+        Some(Path::new(&folder.root_text).join(relative))
     })?;
-    files.find(&Path::new(&folder.root_text).join(relative))
+    if folders
+        .excluded
+        .iter()
+        .any(|excluded| path.starts_with(excluded))
+    {
+        // Nothing in it is indexed, so nothing there needs listing again.
+        return None;
+    }
+    files.find(&path)
+}
+
+/// Each of `roots` that can be indexed: a folder that can be reached, whose
+/// path is valid Unicode, that is not inside another of them or inside or at
+/// an excluded path. The first of two the same is kept.
+fn indexable(roots: &[PathBuf], excluded: &[PathBuf]) -> Vec<Folder> {
+    let reachable: Vec<&PathBuf> = roots
+        .iter()
+        .filter(|root| std::fs::metadata(root).is_ok_and(|metadata| metadata.is_dir()))
+        .filter(|root| root.to_str().is_some())
+        .filter(|root| !excluded.iter().any(|excluded| root.starts_with(excluded)))
+        .collect();
+    let mut kept: Vec<Folder> = Vec::new();
+    for (at, root) in reachable.iter().enumerate() {
+        let inside_another = reachable.iter().enumerate().any(|(other_at, other)| {
+            other_at != at && root.starts_with(other) && (*other != *root || other_at < at)
+        });
+        if inside_another {
+            continue;
+        }
+        kept.push(Folder {
+            root: (*root).clone(),
+            root_text: root.to_str().unwrap_or_default().to_string(),
+            canonical: std::fs::canonicalize(root).ok(),
+        });
+    }
+    kept
 }
 
 /// The background thread of an indexed folder; stopping it is dropping this.
