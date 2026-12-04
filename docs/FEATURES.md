@@ -112,7 +112,7 @@ Each piece is usable when it lands.
 ### Trust and performance *(added)*
 - No account and no telemetry; everything stays on the device.
 - The only network request is a daily download of public exchange rates for currency conversion. It sends nothing about you and can be switched off.
-- Published speed targets with a repeatable benchmark:
+- Published speed targets with a repeatable benchmark, in [PERFORMANCE.md](PERFORMANCE.md) with the numbers measured on real Macs and how to get them yourself:
   - The search core answers a **Query** over one million file names in under 10 ms. A change that breaks this cannot be merged.
   - The window is visible within 50 ms of the hotkey, and **Results** update within one screen frame (16 ms) of a keystroke. These are measured on real machines first and become merge gates once they can be automated reliably.
 - Memory and idle targets, measured and published with the speed numbers but not blocking a merge at first: under 150 MB of memory with a 500,000-file index, and no processor use while hidden.

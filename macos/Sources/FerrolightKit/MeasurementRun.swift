@@ -21,7 +21,7 @@ import QuartzCore
 public final class PerformanceMeasurement: NSObject {
     /// What is typed into the panel, one per run, in turn: Queries that find
     /// files in the tree, and two that find apps.
-    public static let queries = [
+    nonisolated public static let queries = [
         "report", "quarterly", "invoice 1", "saf", "budget plan", "notes", "term", "photo",
     ]
 
@@ -59,7 +59,7 @@ public final class PerformanceMeasurement: NSObject {
     private var panel: SearchPanel { controller.panel }
 
     /// The US key code for `character`, nil for one the Queries never use.
-    static func keyCode(for character: Character) -> UInt16? {
+    nonisolated static func keyCode(for character: Character) -> UInt16? {
         let codes: [Character: Int] = [
             "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E,
             "f": kVK_ANSI_F, "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J,
@@ -81,7 +81,7 @@ public final class PerformanceMeasurement: NSObject {
             try SyntheticTree.write(at: options.tree, files: options.files, folders: folders)
             print(
                 String(
-                    format: "wrote %d files in %d folders at %@ in %.1f s", options.files, folders,
+                    format: "wrote %ld files in %ld folders at %@ in %.1f s", options.files, folders,
                     options.tree, CACurrentMediaTime() - started))
             return 0
         } catch {
@@ -185,7 +185,7 @@ public final class PerformanceMeasurement: NSObject {
         values["app.index_files"] = String(status.files)
         values["app.index_folders"] = String(status.folders)
         values["app.index_seconds"] = String(format: "%.2f", seconds)
-        print(String(format: "indexed %d files and %d folders in %.1f s", status.files, status.folders, seconds))
+        print(String(format: "indexed %ld files and %ld folders in %.1f s", status.files, status.folders, seconds))
     }
 
     /// Shows the panel `runs` times as the hotkey does, each time typing one

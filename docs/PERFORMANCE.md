@@ -1,0 +1,70 @@
+# Ferrolight performance
+
+Ferrolight publishes its speed, memory and idle targets, and the numbers it gets on real Macs, with a way to get the same numbers yourself. The targets come from [FEATURES.md](FEATURES.md#trust-and-performance). Terms in **bold** are defined in [`CONTEXT.md`](../CONTEXT.md).
+
+## Targets
+
+| What | Target | Checked |
+| --- | --- | --- |
+| Search core: a **Query** over one million file names | under 10 ms | on every change, by CI; a change that breaks it cannot be merged |
+| Hotkey to window visible | within 50 ms | on real Macs, published below; a merge gate once it can be automated reliably |
+| Keystroke to **Results** updated | within one screen frame (16 ms) | on real Macs, published below; a merge gate once it can be automated reliably |
+| Memory with a 500,000-file index | under 150 MB | on real Macs, published below; not blocking |
+| Processor use while hidden | none | on real Macs, published below; not blocking |
+
+## Measuring on your Mac
+
+You need a Mac with macOS 14 or later, Xcode and rustup, and a clone of this repository. From the repository root:
+
+```sh
+scripts/measure-macos.sh
+```
+
+It takes about 15 minutes. Leave the Mac alone while it runs, with the screen awake and unlocked: a click elsewhere hides Ferrolight's panel, and the run stops and says so. Quit any other copy of Ferrolight first, so that it does not use the processor during the idle readings. Close other busy apps too.
+
+When it ends it prints the path of its report, `macos/build/performance/ferrolight-performance-<date>.md`: a Markdown table of each number beside its target, headed with the Mac's model, chip, memory and macOS version, and the Ferrolight commit measured. Paste it under [Published results](#published-results). It names nothing personal: no serial number, Mac name or user name.
+
+What the script does, in order:
+
+1. Builds the core and the app in release mode (`scripts/build-core-xcframework.sh`, then `scripts/bundle-macos-app.sh`), as they are shipped.
+2. Runs the search core's speed gate (`crates/ferrolight-core/tests/speed_gate.rs`) and crawl measurement (`crates/ferrolight-core/tests/crawl.rs`) on this Mac.
+3. Writes a tree of 500,000 empty files in 50,000 folders under the temporary folder, inside a folder Spotlight skips (`*.noindex`), with names like a person's ("quarterly report 18342.pdf").
+4. Runs the app with `--measure` over that tree, which indexes it from scratch, shows the panel and types into it, and reads its memory and its processor use while hidden (below).
+5. Removes the tree and everything else it wrote, however it ends, except the report.
+
+It needs no permission and asks for none. Apart from what building downloads (Rust crates, the toolchain), it makes no network request. It never reads or writes your home folder's index, your settings, your clipboard history, the keychain or what is on the clipboard: the app is given a data folder of its own inside the temporary folder, and its settings there name the tree as the only folder to index (`files.indexed_folders`).
+
+Options:
+
+| Option | What it does |
+| --- | --- |
+| `--quick` | A check that the measurement works: 20,000 files, 10 runs, 20-second idle readings, no crawl measurement. Not for publishing. |
+| `--no-build` | Uses the core and the app already built. |
+| `--no-core` | Skips the search core's speed gate and crawl measurement. |
+| `--files N` | Files in the tree (default 500,000). The memory target is judged only with 500,000 or more. |
+| `--runs N` | Times the panel is shown, each time with a **Query** typed into it (default 30). |
+| `--idle S` | Seconds of each idle reading (default 180). |
+| `--output DIR` | Where the report goes (default `macos/build/performance`). |
+
+## What each number means
+
+`Ferrolight --measure` runs inside the real app: the same panel, search model, core and icons a person uses, built in release mode. It is entered only with that argument; a normal launch never measures anything. It leaves out what a normal launch starts that does not bear on these numbers: the menu-bar item, the hotkey's registration, the watchers of the app folders and the settings file (which wait on the file system and use nothing until something changes), the clipboard history (except as described under idle) and the hourly exchange-rate check.
+
+A person's key presses arrive through the window server, and posting key presses from a script would need the Accessibility permission. So `--measure` does what the hotkey's handler does, and hands key presses to the panel as the window server would. Each time therefore starts in the app, after the window server has delivered the hotkey or the key, which is typically well under a millisecond.
+
+- **Search core.** The speed gate's own numbers on this Mac: one million file names in 100,000 folders and 200 apps, every **Query** in its tables, with and without as much learned as is ever kept, and after a third of the files changed. The target is met when the slowest **Query**'s median is under 10 ms, as the merge gate judges it. The slowest single run is shown beside it.
+- **Hotkey to window visible.** From the moment the hotkey's handler runs until the display refreshes with the panel on it: the panel is shown, the frame with it is handed to macOS (timed after Core Animation commits it), and the time is taken at the next display refresh after that, read from a display link. Shown 30 times by default, each time after the panel was hidden. The report also gives the time to the first frame being ready, and to macOS reporting the panel visible, as cross-checks.
+- **Keystroke to Results updated.** From handing a key press to the panel until the frame with the new **Results** is ready and handed to macOS: the search field takes the key, the core searches the whole index, the list is updated and drawn. This is what the 16 ms target is about: a frame ready within one frame's time is shown at the very next refresh. The time until that refresh is shown in its own row for context; it adds the wait for the display, up to one refresh (16.7 ms at 60 Hz, 8.3 ms at 120 Hz). Each run types one of eight **Queries** into the index a key at a time, such as "report", "budget plan" and "saf"; each run's first key replaces the **Query** left from the run before, as it does when a person reopens Ferrolight.
+- **Latency targets** are met when 95 in 100 of the times are within the target. The median and the worst are shown too.
+- **Memory.** What Activity Monitor shows in its Memory column (the physical footprint, which counts memory the app owns whether in RAM, compressed or swapped), taken once the index of the 500,000-file tree is built, the panel has been shown and searched, and again after the idle readings; the larger is reported. The report also gives the resident memory.
+- **Processor use while hidden.** The processor time the whole app used, every thread, while it sat hidden for three minutes after the panel was last used, and the times it woke a processor. "None" is taken as under 0.1% of one core, which leaves room for the measurement's own timer and for the kernel's accounting. It is read twice: as the app is by default, and while watching the pasteboard as it does when a clipboard history is kept. macOS sends no notice when something is copied, so the clipboard history looks at the pasteboard's change count twice a second; the second reading shows what that costs. The measurement reads only the change count, never what is on the clipboard.
+
+## In CI
+
+GitHub Actions runs `scripts/measure-macos.sh --quick --no-build` on its macOS runner on every change, so that the measurement cannot stop working unnoticed, and keeps the report as the `macos-performance` artifact of each run. The runner is a shared virtual machine, so its numbers are not published, and a missed target there fails nothing. Only the search core's speed gate is a merge gate.
+
+## Published results
+
+Each run on a real Mac, newest first. To add one, run `scripts/measure-macos.sh` on a clean checkout of `main` and paste the report here.
+
+*No results published yet: the first run on the project owner's Mac goes here.*
