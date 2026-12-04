@@ -136,6 +136,20 @@ jobs:
       # machine: its numbers are not published, and a missed target fails nothing.
       - name: Measure speed, memory and idle (quick)
         run: scripts/measure-macos.sh --quick --no-build --output "$RUNNER_TEMP/performance"
+      # If the measurement hangs on someone's Mac, its watchdog stops the app and
+      # records where it was stuck. Checked here on a program that never ends,
+      # signed ad hoc like the app, as Apple's own programs cannot be sampled.
+      - name: Check the measurement's watchdog records where a stuck app is
+        run: |
+          printf '#include <unistd.h>\nint main(void) { for (;;) pause(); }\n' > "$RUNNER_TEMP/stuck.c"
+          cc "$RUNNER_TEMP/stuck.c" -o "$RUNNER_TEMP/stuck"
+          codesign --force --sign - "$RUNNER_TEMP/stuck"
+          status=0
+          scripts/run-with-watchdog.sh 3 "$RUNNER_TEMP/hang.txt" "$RUNNER_TEMP/stuck" || status=$?
+          test "$status" -eq 124
+          grep -q "Call graph" "$RUNNER_TEMP/hang.txt"
+          grep -q "pause" "$RUNNER_TEMP/hang.txt"
+          if pgrep -x stuck; then echo "the stuck program was left running"; exit 1; fi
       - name: Upload the measurement
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

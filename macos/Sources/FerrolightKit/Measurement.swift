@@ -160,6 +160,35 @@ public struct ProcessUsage: Equatable, Sendable {
     }
 }
 
+/// What `--measure` prints while it runs: which step it is on, and when a
+/// long wait ends, so that a run that is only waiting can be told from one
+/// that is stuck, and a stuck one says where.
+public enum MeasureProgress {
+    public static func showing(runs: Int) -> String {
+        "showing the panel and typing a Query into it, \(runs == 1 ? "once" : "\(runs) times")"
+    }
+
+    /// Every fifth run and the last; nil for the others.
+    public static func shown(run: Int, of runs: Int) -> String? {
+        guard run % 5 == 0 || run == runs else { return nil }
+        return "  shown \(run) of \(runs) times"
+    }
+
+    /// The start of one of the two idle readings, with the clock time it ends.
+    public static func idle(
+        reading: Int, seconds: Int, watchingClipboard: Bool, from start: Date = Date(),
+        in timeZone: TimeZone = .current
+    ) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = timeZone
+        format.dateFormat = "HH:mm:ss"
+        let until = format.string(from: start.addingTimeInterval(TimeInterval(seconds)))
+        let how = watchingClipboard ? "hidden and watching the clipboard" : "hidden"
+        return "idle reading \(reading) of 2, \(how): \(seconds) s, until \(until)"
+    }
+}
+
 /// The folder tree the measurement indexes: empty files with names like a
 /// person's ("quarterly report 18342.pdf"), spread over folders nested inside
 /// one another. The same arguments always write the same tree.

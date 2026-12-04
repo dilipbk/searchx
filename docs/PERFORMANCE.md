@@ -20,7 +20,11 @@ You need a Mac with macOS 14 or later, Xcode and rustup, and a clone of this rep
 scripts/measure-macos.sh
 ```
 
-It takes about 15 minutes. Leave the Mac alone while it runs, with the screen awake and unlocked: a click elsewhere hides Ferrolight's panel, and the run stops and says so. Quit any other copy of Ferrolight first, so that it does not use the processor during the idle readings. Close other busy apps too.
+It takes about 15 minutes. Leave the Mac alone while it runs, unlocked: a click elsewhere hides Ferrolight's panel, and the run stops and says so. The script keeps the display and the Mac awake until it ends (`caffeinate`). Quit any other copy of Ferrolight first, so that it does not use the processor during the idle readings. Close other busy apps too.
+
+While the app is measured it prints each step as it starts: every fifth time the panel is shown, then each of the two idle readings with the time it ends. During an idle reading nothing else is printed for three minutes; that is expected.
+
+If the app is still running well past that (`scripts/run-with-watchdog.sh` allows twice the idle readings, 15 seconds for each time the panel is shown, and 5 minutes more: about 19 minutes on a full run), the script takes it to be stuck. It records where the app was stuck with macOS's `sample` tool into `macos/build/performance/ferrolight-hang-<date>.txt`, stops the app and exits. The file holds the app's call stacks and the libraries it loaded, with the home folder's path replaced by `~`; send it in an issue.
 
 When it ends it prints the path of its report, `macos/build/performance/ferrolight-performance-<date>.md`: a Markdown table of each number beside its target, headed with the Mac's model, chip, memory and macOS version, and the Ferrolight commit measured. Paste it under [Published results](#published-results). It names nothing personal: no serial number, Mac name or user name.
 
@@ -67,4 +71,31 @@ GitHub Actions runs `scripts/measure-macos.sh --quick --no-build` on its macOS r
 
 Each run on a real Mac, newest first. To add one, run `scripts/measure-macos.sh` on a clean checkout of `main` and paste the report here.
 
-*No results published yet: the first run on the project owner's Mac goes here.*
+### MacBook Pro, 2026-12-04
+
+- Mac: MacBook Pro (Mac16,8), Apple M4 Pro, 24 GB, macOS 27.2 (26B5112a)
+- Ferrolight: commit 1b7896c94578
+- Measured with `scripts/measure-macos.sh`: the panel shown 30 times, 180 s for each idle reading
+
+| What | Target | Result | Met |
+| --- | --- | --- | --- |
+| Search core: a Query over 1,000,000 file names | under 10 ms | slowest Query's median 1.70 ms, slowest single run 1.77 ms | yes |
+| Hotkey to window visible | within 50 ms | median 29.1 ms, 95% 42.5 ms, worst 79.0 ms (30 times) | yes |
+| Keystroke to Results updated (frame ready) | within 16 ms | median 11.3 ms, 95% 22.3 ms, worst 31.1 ms (199 times) | **no** |
+| Keystroke to Results on screen (at the next refresh) | none; shown for context | median 22.3 ms, 95% 41.2 ms, worst 49.9 ms (199 times) | — |
+| Memory with a 500,000-file index | under 150 MB | 126.4 MB with 500,000 files | yes |
+| Processor use while hidden | none (under 0.1% of one core) | 0.117% of one core (211 ms in 180 s), 2.06 wakeups a second | **no** |
+| Processor use while hidden, clipboard history on | none (under 0.1% of one core) | 0.073% of one core (132 ms in 180 s), 3.86 wakeups a second | yes |
+
+- Index: 500,000 files and 50,000 folders read from scratch in 2.5 s.
+- Memory in RAM (resident, shared pages included): 246.8 MB.
+- Hotkey to window's first frame ready: median 18.5 ms; to macOS reporting the window visible: median 41.2 ms.
+- Display refresh: 120 Hz.
+- Typing: as key events handed to the panel.
+- Reading a real tree of 200,000 files (crawl test): 0.6 s from scratch, 0.4 s again with the tree cached, 0.06 s to load the saved index; 103 bytes a file.
+- Search core's index (speed gate): 124 bytes a file.
+
+Two targets were missed on this run, each followed in its own issue:
+
+- Keystroke to **Results**: 95 in 100 within 22.3 ms, not 16 ms. The search itself takes under 2 ms; the rest is updating and drawing the list ([#45](https://github.com/dilipbk/searchx/issues/45)).
+- Processor use while hidden: 0.117% of one core in the first reading, which most likely caught the index's first save after it was built; the second reading, with the clipboard watched as well, was 0.073% ([#44](https://github.com/dilipbk/searchx/issues/44)).
