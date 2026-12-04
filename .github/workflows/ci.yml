@@ -182,7 +182,36 @@ jobs:
           if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) {
             Set-DisplayResolution -Width 1920 -Height 1080 -Force
           } else {
-            Write-Host '::notice::Set-DisplayResolution is not on this image; the display keeps its size'
+            # Not on every image (the ARM64 one lacks it): ask Windows directly.
+            Add-Type -TypeDefinition @'
+          using System.Runtime.InteropServices;
+          public static class Display {
+              [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+              struct DEVMODE {
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+                  public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+                  public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+                  public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+                  public short dmLogPixels;
+                  public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+                  public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+              }
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE devMode);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags);
+              public static int Set(int width, int height) {
+                  var mode = new DEVMODE();
+                  mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+                  EnumDisplaySettings(null, -1, ref mode);
+                  mode.dmPelsWidth = width;
+                  mode.dmPelsHeight = height;
+                  mode.dmFields = 0x80000 | 0x100000; // DM_PELSWIDTH | DM_PELSHEIGHT
+                  return ChangeDisplaySettings(ref mode, 0);
+              }
+          }
+          '@
+            $result = [Display]::Set(1920, 1080)
+            Write-Host "ChangeDisplaySettings: $result (0 is done)"
           }
           Add-Type -AssemblyName System.Windows.Forms
           Write-Host "Display: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"

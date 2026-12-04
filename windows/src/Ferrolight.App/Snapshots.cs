@@ -89,9 +89,8 @@ internal static class Snapshots
             panel.UseAcrylic();
             panel.ShowAt(workArea, scale);
             await Task.Delay(1000);
-            var place = panel.AppWindow.Position;
-            var size = panel.AppWindow.Size;
-            var area = new PixelRect(place.X, place.Y, size.Width, size.Height);
+            // The panel as seen: its client area, without the window's invisible borders.
+            var area = panel.ClientArea;
             passed &= await KeepAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), area.Width, area.Height, scale, lines);
         }
         catch (Exception exception)

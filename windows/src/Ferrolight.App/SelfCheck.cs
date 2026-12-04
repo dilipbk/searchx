@@ -51,14 +51,15 @@ internal static class SelfCheck
             Check(panel.IsShown, "the panel shows");
             var (workArea, scale) = Monitors.UnderPointer();
             var expected = PanelLayout.Place(workArea, scale, app.Model.Results.Count);
-            var position = panel.AppWindow.Position;
-            Check(position.X == expected.X && position.Y == expected.Y,
-                $"the panel is centred a fifth of the way down the pointer's monitor (at {position.X},{position.Y}; expected {expected.X},{expected.Y})");
+            var shown = panel.ClientArea;
+            Check(shown == expected,
+                $"the panel is {expected.Width}×{expected.Height}, centred a fifth of the way down the pointer's monitor (at {shown.X},{shown.Y} {shown.Width}×{shown.Height}; expected {expected.X},{expected.Y} {expected.Width}×{expected.Height})");
 
             app.Model.Edit("bluetooth");
             await Task.Delay(300);
-            Check(panel.AppWindow.Size.Height == panel.ExpectedHeight,
-                $"the panel grows to its rows ({panel.AppWindow.Size.Height} pixels high; expected {panel.ExpectedHeight})");
+            var grown = panel.ClientArea;
+            Check(grown.Height == panel.ExpectedHeight && grown.Y == shown.Y,
+                $"the panel grows downwards to its rows ({grown.Height} pixels high at {grown.Y}; expected {panel.ExpectedHeight} at {shown.Y})");
 
             app.Model.Cancel();
             await Task.Delay(300);

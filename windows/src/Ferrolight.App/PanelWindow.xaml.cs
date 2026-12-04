@@ -98,7 +98,13 @@ public sealed partial class PanelWindow : Window
     {
         _scale = scale;
         var place = PanelLayout.Place(workArea, scale, _model.Results.Count);
-        AppWindow.MoveAndResize(new RectInt32(place.X, place.Y, place.Width, place.Height));
+        // The layout is the panel as seen: its client area. The window's outer
+        // rectangle adds invisible resize borders, so the window is sized by its
+        // client area and moved so that the client area lands on the layout.
+        AppWindow.ResizeClient(new SizeInt32(place.Width, place.Height));
+        var client = WindowStyle.ClientArea(Handle);
+        var position = AppWindow.Position;
+        AppWindow.Move(new PointInt32(place.X - (client.X - position.X), place.Y - (client.Y - position.Y)));
         AppWindow.Show(true);
         Activate();
         WindowStyle.BringToFront(Handle);
@@ -130,6 +136,9 @@ public sealed partial class PanelWindow : Window
         SystemBackdrop = new DesktopAcrylicBackdrop();
     }
 
+    /// <summary>Where the panel is on screen as seen, without the window's invisible borders.</summary>
+    public PixelRect ClientArea => WindowStyle.ClientArea(Handle);
+
     /// <summary>The panel's height, in physical pixels, for the Results it lists now.</summary>
     public int ExpectedHeight => (int)Math.Round(PanelLayout.Height(_model.Results.Count) * _scale);
 
@@ -154,7 +163,8 @@ public sealed partial class PanelWindow : Window
 
         if (IsShown)
         {
-            AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, ExpectedHeight));
+            // Grows or shrinks downwards: the top stays where it is.
+            AppWindow.ResizeClient(new SizeInt32(AppWindow.ClientSize.Width, ExpectedHeight));
         }
         if (_model.SelectedIndex is int selected && Rows.Children[selected] is FrameworkElement row)
         {

@@ -135,6 +135,25 @@ public sealed class SearchModelTests : IDisposable
     }
 
     [Fact]
+    public void A_past_query_offered_as_a_suggestion_is_put_in_the_field()
+    {
+        // Choosing an app teaches the core the Query, which it then offers as a Suggestion.
+        _model.Edit("calc");
+        _model.OpenSelection();
+        _model.Edit("cal");
+        var index = _model.Results.ToList().FindIndex(r => r.Kind == Kind.Suggestion);
+        Assert.True(index >= 0, "the core offers the past Query");
+        var suggestion = _model.Results[index];
+        _model.Select(index);
+
+        _model.OpenSelection();
+
+        Assert.Equal(suggestion.Locator, _model.Query);
+        Assert.Single(_opened);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
     public void Clicking_a_row_selects_and_opens_it()
     {
         _model.Edit("ca");

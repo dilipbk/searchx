@@ -86,7 +86,8 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// <summary>
     /// Enter: opens the selected Result and asks to be dismissed. An app, file,
     /// folder or settings page is first recorded with the core as chosen for the
-    /// Query; the web search is not an Item, so nothing is learned from it.
+    /// Query; the web search is not an Item, so nothing is learned from it. A
+    /// Suggestion, a past Query, is put in the field as if typed.
     /// Kinds this interface does not handle yet are left alone.
     /// </summary>
     public void OpenSelection()
@@ -105,6 +106,10 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
             case Kind.WebSearch:
                 open(result);
                 dismiss();
+                break;
+            case Kind.Suggestion:
+                // A past Query: put in the field as if typed, and the panel stays.
+                Edit(result.Locator);
                 break;
         }
     }

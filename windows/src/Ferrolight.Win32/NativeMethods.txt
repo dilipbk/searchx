@@ -33,6 +33,8 @@ GetCursorPos
 MonitorFromPoint
 GetMonitorInfo
 GetDpiForMonitor
+ClientToScreen
+GetClientRect
 // Opening a Result.
 ShellExecuteEx
 // The self-check: the app's own network connections.
