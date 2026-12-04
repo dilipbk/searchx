@@ -82,6 +82,20 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertEqual(panel.frame.height, empty)
     }
 
+    func testATypedQueryResizesTheWindowOnceToItsResults() throws {
+        let (panel, model) = try makePanel(apps: ["App 1", "App 2", "App 3"])
+        var heights: [CGFloat] = []
+        panel.resizing = { [unowned panel] resize in
+            resize()
+            heights.append(panel.frame.height)
+        }
+
+        model.query = "app"
+
+        // Not first to the height that says nothing was found, then to the rows.
+        XCTAssertEqual(heights, [SearchView.height(resultCount: 3, showsNoMatches: false)])
+    }
+
     func testTakesNoRowForAnInstantAnswerDrawnInTheField() throws {
         let (panel, model) = try makePanel(apps: ["App 1"])
 

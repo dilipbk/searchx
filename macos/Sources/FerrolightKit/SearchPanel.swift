@@ -66,12 +66,17 @@ public final class SearchPanel: NSPanel {
                 SearchView.height(
                     results: results, query: self.model.query, actionList: self.model.actionList))
         }
-        actionListChanges = model.$actionList.sink { [weak self] list in
-            guard let self else { return }
-            self.fitHeight(
-                SearchView.height(
-                    results: self.model.results, query: self.model.query, actionList: list))
-        }
+        // Each search closes the list Command-K opened, before its Results land;
+        // closing a list that was not open changes nothing, and taking it as a
+        // change would size the panel for the old Results and the new Query.
+        actionListChanges = model.$actionList
+            .removeDuplicates(by: { $0 == nil && $1 == nil })
+            .sink { [weak self] list in
+                guard let self else { return }
+                self.fitHeight(
+                    SearchView.height(
+                        results: self.model.results, query: self.model.query, actionList: list))
+            }
     }
 
     // A borderless panel cannot become key unless it says so, and the search
