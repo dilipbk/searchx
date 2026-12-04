@@ -36,28 +36,39 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
         window.center()
         self.window = window
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            MainActor.assumeIsolated { () -> NSEvent? in
-                guard let self else { return event }
-                return self.keyDown(event)
-            }
+            guard let self else { return event }
+            // Only what is sent to the main actor is taken from the event.
+            let key = Key(
+                code: event.keyCode, modifiers: event.modifierFlags,
+                characters: event.charactersIgnoringModifiers, windowNumber: event.windowNumber)
+            let consumed = MainActor.assumeIsolated { self.consume(key) }
+            return consumed ? nil : event
         }
         return window
     }
 
+    /// What a key pressed says.
+    private struct Key: Sendable {
+        let code: UInt16
+        let modifiers: NSEvent.ModifierFlags
+        let characters: String?
+        let windowNumber: Int
+    }
+
     /// Hands a key pressed in this window to the model while it records the
     /// hotkey; closes the window on Command-W, as the app has no menu bar of
-    /// its own to do it. Returns the event when it goes on to the controls.
-    private func keyDown(_ event: NSEvent) -> NSEvent? {
-        guard let window, event.window === window else { return event }
-        if model.recordHotKey(keyCode: event.keyCode, modifiers: event.modifierFlags) {
-            return nil
+    /// its own to do it. True when the key goes no further.
+    private func consume(_ key: Key) -> Bool {
+        guard let window, key.windowNumber == window.windowNumber else { return false }
+        if model.recordHotKey(keyCode: key.code, modifiers: key.modifiers) {
+            return true
         }
-        let held = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if held == .command, event.charactersIgnoringModifiers == "w" {
+        let held = key.modifiers.intersection(.deviceIndependentFlagsMask)
+        if held == .command, key.characters == "w" {
             window.performClose(nil)
-            return nil
+            return true
         }
-        return event
+        return false
     }
 
     public func windowWillClose(_ notification: Notification) {

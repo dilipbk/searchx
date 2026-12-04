@@ -666,7 +666,7 @@ struct SettingsState {
     /// The settings file as a person left it; nil for none, so every default
     /// is written.
     var file: String? = nil
-    var act: (SettingsModel) -> Void = { _ in }
+    var act: @MainActor (SettingsModel) -> Void = { _ in }
 }
 
 /// Where the settings file is shown to be, as on a Mac, rather than the
