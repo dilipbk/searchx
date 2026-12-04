@@ -290,7 +290,8 @@ mod tests {
     fn locators(files: &Files) -> Vec<String> {
         let mut locators: Vec<String> = (0..files.len() as u32)
             .filter(|&entry| !files.is_root(entry) && !files.is_dead(entry))
-            .map(|entry| files.locator(entry))
+            // Locators join their parts with the platform's separator.
+            .map(|entry| files.locator(entry).replace('\\', "/"))
             .collect();
         locators.sort();
         locators
