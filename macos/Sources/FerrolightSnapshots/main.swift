@@ -45,7 +45,8 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 /// exchange rates of which one is old; the sample apps with a clipboard
 /// history holding a copy of each kind, one pinned; or with an empty one; or
 /// the sample apps and files after a few of them were chosen (see
-/// `learnedChoices`), so the core has learned from them.
+/// `learnedChoices`), so the core has learned from them; or the sample apps
+/// and the Commands the app hands the core.
 enum Sample {
     case apps
     case files
@@ -53,59 +54,83 @@ enum Sample {
     case clipboard
     case emptyClipboard
     case learned
+    case commands
 }
 
 /// Each screen state, named for its file: a Query typed, the arrow presses after
-/// it, and what is searched.
-typealias SnapshotState = (name: String, query: String, downPresses: Int, sample: Sample)
+/// it, what is searched, and how many times Return is pressed then (a Command
+/// that asks before it runs asks after one press; it is never run here).
+struct SnapshotState {
+    let name: String
+    let query: String
+    let downPresses: Int
+    let sample: Sample
+    let returnPresses: Int
+
+    init(
+        _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
+        returnPresses: Int = 0
+    ) {
+        self.name = name
+        self.query = query
+        self.downPresses = downPresses
+        self.sample = sample
+        self.returnPresses = returnPresses
+    }
+}
 
 let states: [SnapshotState] = [
-    ("empty-query", "", 0, .apps),
-    ("query-saf", "saf", 0, .apps),
-    ("query-saf-second-selected", "saf", 1, .apps),
-    ("no-matches", "zqxw", 0, .apps),
-    ("long-name", "micro", 0, .apps),
-    ("many-results", "a", 0, .apps),
-    ("files-query-notes", "notes", 0, .files),
-    ("files-query-notes-file-selected", "notes", 2, .files),
-    ("files-long-name", "quarterly", 0, .files),
+    SnapshotState("empty-query", "", 0, .apps),
+    SnapshotState("query-saf", "saf", 0, .apps),
+    SnapshotState("query-saf-second-selected", "saf", 1, .apps),
+    SnapshotState("no-matches", "zqxw", 0, .apps),
+    SnapshotState("long-name", "micro", 0, .apps),
+    SnapshotState("many-results", "a", 0, .apps),
+    SnapshotState("files-query-notes", "notes", 0, .files),
+    SnapshotState("files-query-notes-file-selected", "notes", 2, .files),
+    SnapshotState("files-long-name", "quarterly", 0, .files),
     // An answer that fits is drawn in the field, with any files below it.
-    ("answer-percentage", "120 + 15%", 0, .files),
-    ("answer-percentage-file-selected", "120 + 15%", 1, .files),
-    ("answer-time-zone", "3pm PST in Kathmandu", 0, .files),
-    ("answer-currency", "100 usd to eur", 0, .files),
-    ("answer-currency-npr", "100 usd to npr", 0, .files),
-    ("answer-currency-name", "100 usd to nrs", 0, .files),
+    SnapshotState("answer-percentage", "120 + 15%", 0, .files),
+    SnapshotState("answer-percentage-file-selected", "120 + 15%", 1, .files),
+    SnapshotState("answer-time-zone", "3pm PST in Kathmandu", 0, .files),
+    SnapshotState("answer-currency", "100 usd to eur", 0, .files),
+    SnapshotState("answer-currency-npr", "100 usd to npr", 0, .files),
+    SnapshotState("answer-currency-name", "100 usd to nrs", 0, .files),
     // At most two decimal places.
-    ("answer-third", "1/3", 0, .files),
-    ("answer-temperature", "100 f to c", 0, .files),
+    SnapshotState("answer-third", "1/3", 0, .files),
+    SnapshotState("answer-temperature", "100 f to c", 0, .files),
     // An answer that does not fit, or warns of an old rate, stays a row.
-    ("answer-long", "5 kilometres per hour to metres per second", 0, .files),
-    ("answer-currency-old-rate", "100 usd to npr", 0, .oldRates),
+    SnapshotState("answer-long", "5 kilometres per hour to metres per second", 0, .files),
+    SnapshotState("answer-currency-old-rate", "100 usd to npr", 0, .oldRates),
     // The calculation history, and what "=" says while it is empty.
-    ("answer-recall", "=", 0, .files),
-    ("answer-recall-empty", "=", 0, .apps),
+    SnapshotState("answer-recall", "=", 0, .files),
+    SnapshotState("answer-recall-empty", "=", 0, .apps),
     // The clipboard history through its Scope: an entry of each kind, the
     // pinned one first, as "Show clipboard history" types it; the image
     // selected; filtered by a word after the Scope's first letter; and what it
     // says while it is off and while it is empty.
-    ("clipboard", "/clipboard ", 0, .clipboard),
-    ("clipboard-image-selected", "/clipboard ", 2, .clipboard),
-    ("clipboard-filtered", "/c invoice", 0, .clipboard),
-    ("clipboard-off", "/clipboard ", 0, .apps),
-    ("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
+    SnapshotState("clipboard", "/clipboard ", 0, .clipboard),
+    SnapshotState("clipboard-image-selected", "/clipboard ", 2, .clipboard),
+    SnapshotState("clipboard-filtered", "/c invoice", 0, .clipboard),
+    SnapshotState("clipboard-off", "/clipboard ", 0, .apps),
+    SnapshotState("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
     // After a few choices: with nothing typed, what was opened most, the
     // selected row saying how to forget it; a file chosen for "notes" first
     // for it, above the app named Notes, saying the same; and a row nothing
     // learned put there, selected, without it.
-    ("learned-nothing-typed", "", 0, .learned),
-    ("learned-picked", "notes", 0, .learned),
-    ("learned-unpicked-selected", "notes", 1, .learned),
+    SnapshotState("learned-nothing-typed", "", 0, .learned),
+    SnapshotState("learned-picked", "notes", 0, .learned),
+    SnapshotState("learned-unpicked-selected", "notes", 1, .learned),
     // Suggestions: the Scopes "/f" could mean; a past Query ("saf") right
     // after the first Result; and the settings pages a Scope lists.
-    ("suggestions-scopes", "/f", 0, .learned),
-    ("suggestions-past-query", "sa", 0, .learned),
-    ("settings-pages", "/settings", 0, .learned),
+    SnapshotState("suggestions-scopes", "/f", 0, .learned),
+    SnapshotState("suggestions-past-query", "sa", 0, .learned),
+    SnapshotState("settings-pages", "/settings", 0, .learned),
+    // Commands, each with its symbol: one found by the start of its name, one
+    // by a later word; and Restart after Return, asking before it runs.
+    SnapshotState("commands-lock", "lock", 0, .commands),
+    SnapshotState("commands-dark-mode", "dark", 0, .commands),
+    SnapshotState("commands-restart-asking", "restart", 0, .commands, returnPresses: 1),
 ]
 
 /// The settings pages the learned sample is given, as System Settings lists them.
@@ -253,6 +278,16 @@ func appsCore() throws -> Core {
     return core
 }
 
+/// A core holding the sample apps and the Commands, as the app hands them over.
+@MainActor
+func commandsCore() throws -> Core {
+    let core = try appsCore()
+    guard core.replaceItems(kind: .command, items: SystemCommand.items) else {
+        throw SnapshotError.render("the core refused the Commands")
+    }
+    return core
+}
+
 /// Writes the sample files into `home`, the made-up home folder, and returns a
 /// core holding the sample apps and indexing that folder, once its index is
 /// watching, with the saved exchange rates and a few recorded calculations kept
@@ -359,6 +394,7 @@ struct SampleCores {
     let clipboard: Core
     let emptyClipboard: Core
     let learned: Core
+    let commands: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
@@ -368,15 +404,18 @@ struct SampleCores {
         case .clipboard: return clipboard
         case .emptyClipboard: return emptyClipboard
         case .learned: return learned
+        case .commands: return commands
         }
     }
 }
 
 @MainActor
 func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
-    let model = SearchModel(core: cores.core(for: state.sample), open: { _ in }, copy: { _ in })
+    let model = SearchModel(
+        core: cores.core(for: state.sample), open: { _ in }, copy: { _ in }, run: { _ in })
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
+    for _ in 0..<state.returnPresses { model.openSelection() }
     return model
 }
 
@@ -525,7 +564,7 @@ func run() throws {
         apps: appsCore(), files: filesCore(home: home, data: data),
         oldRates: oldRatesCore(data: oldRatesData), clipboard: clipboardCore(data: clipboardData),
         emptyClipboard: emptyClipboardCore(data: emptyClipboardData),
-        learned: learnedCore(home: learnedHome, data: learnedData))
+        learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore())
 
     var failures = 0
     for state in states {

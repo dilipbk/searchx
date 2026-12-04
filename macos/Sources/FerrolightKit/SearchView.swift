@@ -63,10 +63,10 @@ public struct SearchView: View {
     /// answer, its note, such as the date of the exchange rates; for a clipboard
     /// entry, the app it was copied from and how long before `now` ("Mail · 5
     /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; nil
-    /// for an app.
+    /// for an app and a Command.
     static func subtitle(for result: SearchResult, home: String, now: Date = Date()) -> String? {
         switch result.kind {
-        case .app, .settingsPage: return nil
+        case .app, .settingsPage, .command: return nil
         case .answer, .suggestion: return result.note
         case .clipboard:
             guard let entry = result.clipboard else { return result.note }
@@ -85,6 +85,16 @@ public struct SearchView: View {
     /// Shown at the right of the selected row when what was learned put it
     /// there: the key that forgets it.
     static let forgetHint = "⇧⌘⌫ Forget"
+
+    /// What the row of `result` asks while it is the Command `confirming`, which
+    /// asks before it runs: its question in place of its name, and under it what
+    /// Return and Esc do now. Nil for every other row.
+    static func question(
+        for result: SearchResult, confirming: SearchResult?
+    ) -> SystemCommand.Confirmation? {
+        guard let confirming, result.isSame(as: confirming) else { return nil }
+        return SystemCommand(result)?.confirmation
+    }
 
     /// The line under a clipboard entry: "Pinned" if it is, the app it was
     /// copied from if known, and how long before `now` it was copied, joined by
@@ -256,10 +266,12 @@ public struct SearchView: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.offset) { index, result in
+                        let question = Self.question(for: result, confirming: model.confirming)
                         // A notice that cannot be chosen is never drawn as chosen.
                         ResultRowView(
                             result: result,
-                            subtitle: Self.subtitle(for: result, home: home),
+                            subtitle: question?.hint ?? Self.subtitle(for: result, home: home),
+                            question: question?.question,
                             icons: icons,
                             isSelected: index == model.selectedIndex && result.isChoosable
                         )
@@ -320,6 +332,8 @@ private struct ResultRowView: View {
 
     let result: SearchResult
     let subtitle: String?
+    /// The question a Command asks before it runs, drawn in place of its name.
+    let question: String?
     let icons: IconProvider
     let isSelected: Bool
 
@@ -345,8 +359,8 @@ private struct ResultRowView: View {
             }
             Spacer(minLength: 12)
             // Only on the selected row: the way to undo what was learned, where
-            // learning visibly put the Result.
-            if isSelected && result.isForgettable {
+            // learning visibly put the Result; not while a Command asks first.
+            if isSelected && result.isForgettable && question == nil {
                 Text(SearchView.forgetHint)
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.8))
@@ -377,6 +391,10 @@ private struct ResultRowView: View {
     /// A notice that cannot be chosen is plain text at that size.
     private var title: Text {
         let strong = isSelected ? Color.white : Color.primary
+        if let question {
+            return Text(question).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(strong)
+        }
         if !result.isChoosable {
             return Text(result.name).font(.system(size: 15, weight: .medium))
                 .foregroundStyle(strong)
@@ -404,6 +422,12 @@ private struct ResultRowView: View {
                 .foregroundStyle(isSelected ? Color.white : Color.accentColor)
         } else if result.kind == .clipboard {
             clipboardIcon
+        } else if let command = SystemCommand(result) {
+            Image(systemName: command.symbol)
+                .resizable()
+                .scaledToFit()
+                .padding(4)
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
         } else {
             // Asked for here, as the row is drawn, so only rows on screen fetch icons.
             Image(nsImage: icons.icon(for: result))

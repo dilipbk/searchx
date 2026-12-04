@@ -44,7 +44,9 @@ lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/Ferrolight"
 rm -rf "$slices"
 
 # The ...UsageDescription sentences are what macOS shows when it asks whether
-# Ferrolight may list a protected folder while indexing the home folder.
+# Ferrolight may list a protected folder while indexing the home folder, and,
+# for NSAppleEventsUsageDescription, whether it may control Finder or System
+# Events, the first time a Command asks one of them to act.
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -82,6 +84,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <string>Ferrolight lists the names of the files on removable drives so you can find them, never reads what is in them, and sends nothing anywhere.</string>
     <key>NSNetworkVolumesUsageDescription</key>
     <string>Ferrolight lists the names of the files on network drives so you can find them, never reads what is in them, and sends nothing anywhere.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Ferrolight asks Finder to empty the Trash, or System Events to switch dark mode, only when you choose that Command.</string>
 </dict>
 </plist>
 PLIST

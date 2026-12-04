@@ -150,8 +150,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_eight() {
-    assert_eq!(ferrolight_abi_version(), 8);
+fn reports_abi_version_nine() {
+    assert_eq!(ferrolight_abi_version(), 9);
 }
 
 #[test]
@@ -811,6 +811,7 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_core_query_history_paused(const FerrolightCore *core);",
         "#define FERROLIGHT_KIND_SETTINGS 5u",
         "#define FERROLIGHT_KIND_SUGGESTION 6u",
+        "#define FERROLIGHT_KIND_COMMAND 7u",
         "uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);",
         "uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);",
         "bool ferrolight_core_close_clipboard(FerrolightCore *core);",

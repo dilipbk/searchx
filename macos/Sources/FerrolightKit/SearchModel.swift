@@ -23,7 +23,9 @@ public struct ClipboardPaste: Sendable, Hashable {
 /// Answer first because the core put it there, and clipboard entries filtered
 /// and ordered by the core too. With nothing typed, the core lists the apps,
 /// files and folders opened most. Opening one tells the core it was chosen for
-/// the Query, and the core learns from that how to rank them next time.
+/// the Query, and the core learns from that how to rank them next time. A
+/// Command is run, and learned about, the same way; one that cannot be undone
+/// asks first, in its own row, and runs only when chosen again.
 @MainActor
 public final class SearchModel: ObservableObject {
     /// The most Results asked of the core for one Query.
@@ -37,7 +39,13 @@ public final class SearchModel: ObservableObject {
     @Published public private(set) var results: [SearchResult] = []
 
     /// The position of the selected Result in `results`; nil when there are none.
-    @Published public private(set) var selectedIndex: Int?
+    @Published public private(set) var selectedIndex: Int? {
+        didSet { keepConfirmationOnlyWhileSelected() }
+    }
+
+    /// The Command asking before it runs, such as Restart: chosen once, it is
+    /// run only if chosen again while still selected. Nil while none is asking.
+    @Published public private(set) var confirming: SearchResult?
 
     /// Called when the window should go away: after choosing a Result, or on Esc.
     public var onDismiss: () -> Void = {}
@@ -46,18 +54,21 @@ public final class SearchModel: ObservableObject {
     private let open: (SearchResult) -> Void
     private let copy: (String) -> Void
     private let paste: (ClipboardPaste) -> Void
+    private let run: (SystemCommand) -> Void
 
     /// A model asking `core` for Results, calling `open` with an app, file or
-    /// folder chosen, `copy` with the text of an answer chosen, and `paste`
-    /// with a clipboard entry chosen.
+    /// folder chosen, `copy` with the text of an answer chosen, `paste` with a
+    /// clipboard entry chosen, and `run` with a Command chosen.
     public init(
         core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
-        paste: @escaping (ClipboardPaste) -> Void = { _ in }
+        paste: @escaping (ClipboardPaste) -> Void = { _ in },
+        run: @escaping (SystemCommand) -> Void = { _ in }
     ) {
         self.core = core
         self.open = open
         self.copy = copy
         self.paste = paste
+        self.run = run
     }
 
     public var selectedResult: SearchResult? {
@@ -103,7 +114,10 @@ public final class SearchModel: ObservableObject {
     /// Enter: opens the selected app, file or folder, after telling the core it
     /// was chosen for the Query, or copies the selected answer's text and has
     /// the core record the calculation, so `=` recalls it; then asks to be
-    /// dismissed. On a clipboard entry, asks to be dismissed
+    /// dismissed. On a Command, tells the core it was chosen, asks to be
+    /// dismissed, then runs it; one that asks first (Restart, Shut Down and
+    /// Empty Trash) only asks, and runs on the next Enter while it is still
+    /// selected. On a clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
     /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
@@ -124,6 +138,17 @@ public final class SearchModel: ObservableObject {
             core.recordPick(query: query, result: result)
             open(result)
             onDismiss()
+        case .command:
+            guard let command = SystemCommand(result) else { return }
+            if command.confirmation != nil, confirming?.isSame(as: result) != true {
+                confirming = result
+                return
+            }
+            confirming = nil
+            core.recordPick(query: query, result: result)
+            // Gone first, so the Command acts on the app the person was in.
+            onDismiss()
+            run(command)
         case .suggestion:
             // Put in the field as if typed; the panel stays.
             query = result.locator
@@ -193,9 +218,20 @@ public final class SearchModel: ObservableObject {
         openSelection()
     }
 
-    /// Esc: asks to be dismissed without opening anything.
+    /// Esc: while a Command is asking before it runs, stops it asking and
+    /// keeps the panel; otherwise asks to be dismissed without opening anything.
     public func cancel() {
+        if confirming != nil {
+            confirming = nil
+            return
+        }
         onDismiss()
+    }
+
+    /// Stops a Command asking before it runs, leaving the Query and the
+    /// selection as they are; as when the panel is hidden.
+    public func cancelConfirmation() {
+        confirming = nil
     }
 
     /// The Query for which the core lists the Calculation History.
@@ -220,7 +256,18 @@ public final class SearchModel: ObservableObject {
     }
 
     private func search() {
+        // Typing stops a Command asking, even if it stays selected.
+        confirming = nil
         results = core.search(query, limit: Self.resultLimit)
         selectedIndex = results.isEmpty ? nil : 0
+    }
+
+    /// A Command asks only while it is the selected Result: moving to another
+    /// Result stops it asking.
+    private func keepConfirmationOnlyWhileSelected() {
+        guard let asking = confirming else { return }
+        if selectedResult?.isSame(as: asking) != true {
+            confirming = nil
+        }
     }
 }

@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 8)
+        XCTAssertEqual(Core.abiVersion, 9)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -594,6 +594,27 @@ extension CoreTests {
         XCTAssertEqual(first.locator, "x-apple.systempreferences:Wi-Fi")
         XCTAssertEqual(core.search("/settings", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
         XCTAssertEqual(Kind.settingsPage.label, "Settings")
+    }
+
+    func testCommandsAreGivenToTheCoreAndComeBackWithTheirOwnKindInNoScope() throws {
+        let core = try coreWithSettingsPages()
+
+        XCTAssertTrue(
+            core.replaceItems(
+                kind: .command,
+                items: [
+                    Item(name: "Lock Screen", locator: "lock-screen"),
+                    Item(name: "Sleep", locator: "sleep"),
+                ]))
+
+        let first = try XCTUnwrap(core.search("lock", limit: 50).first)
+        XCTAssertEqual(first.kind, .command)
+        XCTAssertEqual(first.name, "Lock Screen")
+        XCTAssertEqual(first.locator, "lock-screen")
+        XCTAssertEqual(core.search("/settings", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
+        XCTAssertFalse(core.search("/app s", limit: 50).contains { $0.kind == .command })
+        XCTAssertEqual(Kind.command.label, "Command")
+        XCTAssertTrue(first.isChoosable)
     }
 
     func testScopesThatFitEquallyAreOfferedAsSuggestions() throws {

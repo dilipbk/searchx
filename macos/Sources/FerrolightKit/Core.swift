@@ -24,6 +24,9 @@ public enum Kind: Sendable, Hashable {
     /// A Suggestion: a past Query, or a Scope to pick, whose locator is the
     /// text to put in the search field when it is chosen.
     case suggestion
+    /// A Command, such as Lock Screen, which the app performs when it is
+    /// chosen. Its locator is the raw value of its `SystemCommand`.
+    case command
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -35,6 +38,7 @@ public enum Kind: Sendable, Hashable {
         case .clipboard: return "Clipboard"
         case .settingsPage: return "Settings"
         case .suggestion: return "Suggestion"
+        case .command: return "Command"
         }
     }
 
@@ -47,6 +51,7 @@ public enum Kind: Sendable, Hashable {
         case .clipboard: return UInt32(FERROLIGHT_KIND_CLIPBOARD)
         case .settingsPage: return UInt32(FERROLIGHT_KIND_SETTINGS)
         case .suggestion: return UInt32(FERROLIGHT_KIND_SUGGESTION)
+        case .command: return UInt32(FERROLIGHT_KIND_COMMAND)
         }
     }
 
@@ -59,15 +64,16 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_CLIPBOARD): self = .clipboard
         case UInt32(FERROLIGHT_KIND_SETTINGS): self = .settingsPage
         case UInt32(FERROLIGHT_KIND_SUGGESTION): self = .suggestion
+        case UInt32(FERROLIGHT_KIND_COMMAND): self = .command
         default: return nil
         }
     }
 
-    /// Whether this is an Item that can be opened and learned about: an app,
-    /// file, folder or settings page.
+    /// Whether this is an Item that can be chosen and learned about: an app,
+    /// file, folder, settings page or Command.
     var isItem: Bool {
         switch self {
-        case .app, .file, .folder, .settingsPage: return true
+        case .app, .file, .folder, .settingsPage, .command: return true
         case .answer, .clipboard, .suggestion: return false
         }
     }
@@ -400,7 +406,7 @@ public struct SearchResult: Sendable, Hashable {
         switch kind {
         case .answer: return !copied.isEmpty
         case .clipboard: return clipboard != nil
-        case .app, .file, .folder, .settingsPage, .suggestion: return true
+        case .app, .file, .folder, .settingsPage, .suggestion, .command: return true
         }
     }
 
@@ -436,7 +442,7 @@ public struct SearchResult: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 8
+    public static let expectedABIVersion: UInt32 = 9
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {

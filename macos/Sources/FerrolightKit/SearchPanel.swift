@@ -78,9 +78,12 @@ public final class SearchPanel: NSPanel {
         onShow()
     }
 
+    /// Hides the panel. A Command asking before it runs stops asking, so it
+    /// is not still asking when the panel is shown again.
     public func hide() {
         let wasVisible = isVisible
         orderOut(nil)
+        model.cancelConfirmation()
         if wasVisible { onHide() }
     }
 

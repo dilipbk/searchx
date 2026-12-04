@@ -26,6 +26,24 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertFalse(panel.isVisible)
     }
 
+    func testHidingThePanelDropsTheQuestionACommandAsked() throws {
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.replaceItems(kind: .command, items: SystemCommand.items))
+        var ran: [SystemCommand] = []
+        let model = SearchModel(
+            core: core, open: { _ in }, copy: { _ in }, run: { ran.append($0) })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "restart"
+        model.openSelection()
+        XCTAssertNotNil(model.confirming)
+
+        panel.hide()
+
+        XCTAssertNil(model.confirming)
+        model.openSelection()
+        XCTAssertEqual(ran, [])
+    }
+
     func testIsSizedToItsContent() throws {
         let (panel, _) = try makePanel()
         XCTAssertEqual(panel.frame.width, SearchView.width)

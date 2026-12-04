@@ -37,7 +37,7 @@ use crate::scope::{Chosen, Scope};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 8;
+pub const ABI_VERSION: u32 = 9;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -54,6 +54,8 @@ const KIND_CLIPBOARD: u32 = 4;
 const KIND_SETTINGS: u32 = 5;
 /// The Kind code of a Suggestion: a past Query, or a Scope, to type.
 const KIND_SUGGESTION: u32 = 6;
+/// The Kind code of a Command.
+const KIND_COMMAND: u32 = 7;
 
 /// The most past Queries offered as Suggestions, after the top Result.
 const SUGGESTIONS: usize = 2;
@@ -400,23 +402,26 @@ fn guard<T>(fallback: T, body: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
 }
 
-/// The Kind of the Items an interface gives the core: apps and settings pages.
+/// The Kind of the Items an interface gives the core: apps, settings pages
+/// and Commands.
 fn kind_from_code(code: u32) -> Option<Kind> {
     match code {
         0 => Some(Kind::App),
         KIND_SETTINGS => Some(Kind::SettingsPage),
+        KIND_COMMAND => Some(Kind::Command),
         _ => None,
     }
 }
 
-/// The Kind of an Item that can be chosen: an app, a file, a folder or a
-/// settings page.
+/// The Kind of an Item that can be chosen: an app, a file, a folder, a
+/// settings page or a Command.
 fn chosen_kind_from_code(code: u32) -> Option<Kind> {
     match code {
         0 => Some(Kind::App),
         1 => Some(Kind::File),
         2 => Some(Kind::Folder),
         KIND_SETTINGS => Some(Kind::SettingsPage),
+        KIND_COMMAND => Some(Kind::Command),
         _ => None,
     }
 }
@@ -427,6 +432,7 @@ fn kind_code(kind: Kind) -> u32 {
         Kind::File => 1,
         Kind::Folder => 2,
         Kind::SettingsPage => KIND_SETTINGS,
+        Kind::Command => KIND_COMMAND,
     }
 }
 
@@ -619,8 +625,9 @@ pub unsafe extern "C" fn ferrolight_core_free(core: *mut FerrolightCore) {
 }
 
 /// Replaces every Item of the Kind with code `kind` by the `count` Items at `items`.
-/// Returns false, changing nothing, if `core` is null, the Kind code is not the
-/// app's, `items` is null while `count` is not zero, or the replacement failed.
+/// Returns false, changing nothing, if `core` is null, the Kind code is not an
+/// app's, a settings page's or a Command's, `items` is null while `count` is
+/// not zero, or the replacement failed.
 ///
 /// # Safety
 ///
@@ -835,8 +842,8 @@ pub unsafe extern "C" fn ferrolight_core_search(
 }
 
 /// The Results of a Query narrowed to no Scope: its Instant Answer or the
-/// calculations it recalls, then the apps, files, folders and settings pages
-/// it finds; and the Completion of the Query, if the first of them is an Item.
+/// calculations it recalls, then the apps, files, folders, settings pages and
+/// Commands it finds; and the Completion of the Query, if the first of them is an Item.
 fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> (Vec<Row>, String) {
     let mut rows: Vec<Row> = core
         .answers
@@ -1228,7 +1235,8 @@ pub unsafe extern "C" fn ferrolight_core_clear_calculations(core: *mut Ferroligh
     })
 }
 
-/// Records that the app, file or folder of Kind code `kind` at the locator of
+/// Records that the app, file, folder, settings page or Command of Kind code
+/// `kind` at the locator of
 /// `locator_len` bytes at `locator` was chosen for the Query of `query_len`
 /// bytes at `query`, now: a Pick, and a use toward its Frecency. True once
 /// recorded and saved.
@@ -1270,9 +1278,9 @@ pub unsafe extern "C" fn ferrolight_core_record_pick(
     })
 }
 
-/// Forgets what put the app, file or folder of Kind code `kind` at `locator`
-/// where it is among the Results for `query`: its Pick for that Query, or with
-/// nothing typed, everything learned about it. True once forgotten and saved;
+/// Forgets what put the app, file, folder, settings page or Command of Kind
+/// code `kind` at `locator` where it is among the Results for `query`: its Pick
+/// for that Query, or with nothing typed, everything learned about it. True once forgotten and saved;
 /// false if there was nothing to forget.
 ///
 /// # Safety

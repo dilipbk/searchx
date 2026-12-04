@@ -172,6 +172,28 @@ final class SearchViewTests: XCTestCase {
         XCTAssertNil(SearchView.inlineAnswer(in: [notice], query: "/clipboard"))
     }
 
+    // A Command, and one asking before it runs.
+
+    func testACommandHasNoLineUnderItsName() {
+        let lock = SearchResult(
+            name: "Lock Screen", locator: "lock-screen", kind: .command, tier: .namePrefix)
+
+        XCTAssertNil(SearchView.subtitle(for: lock, home: "/Users/ana"))
+        XCTAssertNil(SearchView.question(for: lock, confirming: nil))
+    }
+
+    func testOnlyTheCommandAskingBeforeItRunsSaysItsQuestionAndWhatReturnWillDo() {
+        let restart = SearchResult(
+            name: "Restart", locator: "restart", kind: .command, tier: .exactName)
+        let sleep = SearchResult(name: "Sleep", locator: "sleep", kind: .command, tier: .namePrefix)
+
+        XCTAssertEqual(
+            SearchView.question(for: restart, confirming: restart),
+            SystemCommand.restart.confirmation)
+        XCTAssertNil(SearchView.question(for: sleep, confirming: restart))
+        XCTAssertNil(SearchView.question(for: restart, confirming: nil))
+    }
+
     func testTimeAgoIsWordedByMinutesHoursAndDays() {
         let cases: [(TimeInterval, String)] = [
             (-30, "just now"), (0, "just now"), (59, "just now"), (60, "1 min ago"),

@@ -134,7 +134,9 @@ public final class AppController: NSObject, NSMenuDelegate {
         self.paster = paster
         model = SearchModel(
             core: core, open: AppController.open, copy: AppController.copyToPasteboard,
-            paste: { paster.paste($0) })
+            paste: { paster.paste($0) }, run: CommandRunner.run)
+        // The Commands this Mac can perform, found and ranked by the core.
+        core.replaceItems(kind: .command, items: SystemCommand.items)
         exchangeRates = ExchangeRateRefresher(
             core: core, isAllowed: { AppController.downloadsExchangeRates })
         clipboardHistory = ClipboardHistory(
@@ -729,10 +731,10 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     /// Opens a Result: an app is launched, a file opens in its default app and a
     /// folder opens in Finder. A path that is no longer there is only logged. An
-    /// answer or a clipboard entry is never opened: the search model copies or
-    /// pastes it instead.
+    /// answer, a clipboard entry or a Command is never opened: the search model
+    /// copies, pastes or runs it instead.
     nonisolated private static func open(_ result: SearchResult) {
-        guard result.kind.isItem else { return }
+        guard result.kind.isItem, result.kind != .command else { return }
         if result.kind == .settingsPage {
             guard let url = URL(string: result.locator) else {
                 NSLog("Ferrolight could not open the settings page %@", result.locator)
@@ -757,7 +759,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
-        case .answer, .clipboard, .settingsPage, .suggestion:
+        case .answer, .clipboard, .settingsPage, .suggestion, .command:
             break
         }
     }

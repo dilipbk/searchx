@@ -3,9 +3,9 @@ import FerrolightKit
 
 /// Builds the objects the app runs with, lists this Mac's real apps, indexes a
 /// small folder tree made for the check (never the home folder), checks a few
-/// Queries, the Instant Answers and the clipboard history, without entering the
-/// run loop, using the network, or touching this Mac's pasteboard or keychain.
-/// Returns the exit status.
+/// Queries, the Commands, the Instant Answers and the clipboard history,
+/// without entering the run loop, using the network, running a Command, or
+/// touching this Mac's pasteboard or keychain. Returns the exit status.
 @MainActor
 func selfCheck() -> Int32 {
     func fail(_ message: String) -> Int32 {
@@ -51,6 +51,11 @@ func selfCheck() -> Int32 {
     }
     controller.model.query = ""
 
+    if let problem = checkCommands(controller) {
+        return fail(problem)
+    }
+    controller.model.query = ""
+
     if let problem = checkAnswers(controller) {
         return fail(problem)
     }
@@ -72,6 +77,43 @@ func selfCheck() -> Int32 {
 
     print("self-check ok")
     return 0
+}
+
+/// Checks the Commands through the app's own core: each is found first by its
+/// name, as a Command, and this Mac has what performs it; and Restart asks
+/// before it runs, through a model that records the Command it would run
+/// instead of running it. Returns what went wrong, or nil.
+@MainActor
+func checkCommands(_ controller: AppController) -> String? {
+    let model = controller.model
+    for command in SystemCommand.allCases {
+        model.query = command.name
+        guard let first = model.results.first, first.kind == .command,
+            first.name == command.name, first.locator == command.rawValue
+        else {
+            return "Query \"\(command.name)\" should find the Command first: \(model.results)"
+        }
+        guard CommandRunner.isAvailable(command) else {
+            return "this Mac has nothing that performs \(command.name)"
+        }
+    }
+    let names = SystemCommand.allCases.map(\.name).joined(separator: ", ")
+    print("Commands found first by name, each with what performs it: \(names)")
+
+    var ran: [SystemCommand] = []
+    let recorder = SearchModel(
+        core: controller.core, open: { _ in }, copy: { _ in }, run: { ran.append($0) })
+    recorder.query = "restart"
+    recorder.openSelection()
+    guard ran.isEmpty, recorder.confirming?.name == "Restart" else {
+        return "Return on Restart should ask first: ran \(ran), asking "
+            + "\(String(describing: recorder.confirming))"
+    }
+    recorder.openSelection()
+    guard ran == [.restart] else { return "Return again on Restart should run it: \(ran)" }
+    let question = SystemCommand.restart.confirmation?.question ?? ""
+    print("Query \"restart\": Return asks \"\(question)\", Return again runs it")
+    return nil
 }
 
 /// A response from the exchange-rate source, saved on 3 December 2026 and cut

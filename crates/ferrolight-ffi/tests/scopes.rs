@@ -1,7 +1,7 @@
-//! Scopes, settings pages, Suggestions and Completion through the boundary:
-//! a Query narrowed to a Scope, Scopes offered when several fit, past Queries
-//! offered after the first Result, the Completion of a Query, and the Query
-//! History calls.
+//! Scopes, settings pages, Commands, Suggestions and Completion through the
+//! boundary: a Query narrowed to a Scope, Scopes offered when several fit, past
+//! Queries offered after the first Result, the Completion of a Query, and the
+//! Query History calls.
 
 mod support;
 
@@ -25,6 +25,7 @@ const KIND_FOLDER: u32 = 2;
 const KIND_ANSWER: u32 = 3;
 const KIND_SETTINGS: u32 = 5;
 const KIND_SUGGESTION: u32 = 6;
+const KIND_COMMAND: u32 = 7;
 const TIER_NONE: u32 = u32::MAX;
 const INDEX_FOLDER_STARTED: u32 = 0;
 
@@ -133,10 +134,10 @@ fn replace(core: *mut FerrolightCore, kind: u32, names: &[&str]) -> bool {
 }
 
 fn locator(kind: u32, name: &str) -> String {
-    if kind == KIND_SETTINGS {
-        format!("x-apple.systempreferences:{name}")
-    } else {
-        format!("/Applications/{name}.app")
+    match kind {
+        KIND_SETTINGS => format!("x-apple.systempreferences:{name}"),
+        KIND_COMMAND => name.to_lowercase().replace(' ', "-"),
+        _ => format!("/Applications/{name}.app"),
     }
 }
 
@@ -216,6 +217,79 @@ fn replacing_the_settings_pages_keeps_the_apps() {
 
     assert_eq!(names(core, "/settings"), ["Battery"]);
     assert_eq!(names(core, "saf"), ["Safari", "Safari Technology Preview"]);
+    free(core);
+}
+
+// Commands.
+
+#[test]
+fn commands_are_given_to_the_core_and_come_back_with_their_own_kind() {
+    let core = sample_core();
+    assert!(replace(core, KIND_COMMAND, &["Lock Screen", "Empty Trash"]));
+
+    let shown = search(core, "empty");
+
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].kind, KIND_COMMAND);
+    assert_eq!(shown[0].name, "Empty Trash");
+    assert_eq!(shown[0].locator, "empty-trash");
+    free(core);
+}
+
+#[test]
+fn replacing_the_commands_keeps_the_apps_and_settings_pages() {
+    let core = sample_core();
+    assert!(replace(core, KIND_COMMAND, &["Lock Screen", "Sleep"]));
+
+    assert!(replace(core, KIND_COMMAND, &["Restart"]));
+
+    assert_eq!(names(core, "restart"), ["Restart"]);
+    assert_eq!(names(core, "sleep"), Vec::<String>::new());
+    assert_eq!(names(core, "/settings"), ["Displays", "Sound", "Wi-Fi"]);
+    assert_eq!(names(core, "saf"), ["Safari", "Safari Technology Preview"]);
+    free(core);
+}
+
+#[test]
+fn a_command_chosen_for_a_query_is_first_for_it_next_time_and_forgettable() {
+    let core = sample_core();
+    assert!(replace(core, KIND_COMMAND, &["Sleep"]));
+    let sleep = locator(KIND_COMMAND, "Sleep");
+
+    record(core, "s", KIND_COMMAND, &sleep);
+
+    let first = &search(core, "s")[0];
+    assert_eq!((first.kind, first.name.as_str()), (KIND_COMMAND, "Sleep"));
+    assert!(first.forgettable);
+    assert!(forget(core, "s", KIND_COMMAND, &sleep));
+    // The Frecency the Pick added stays, so it still leads the Results that
+    // match as well, but nothing is left to forget.
+    let first = &search(core, "s")[0];
+    assert_eq!((first.kind, first.name.as_str()), (KIND_COMMAND, "Sleep"));
+    assert!(!first.forgettable);
+    free(core);
+}
+
+#[test]
+fn no_scope_lists_the_commands() {
+    let core = sample_core();
+    assert!(replace(core, KIND_COMMAND, &["Sleep", "Sound Off"]));
+
+    for query in [
+        "/app s",
+        "/settings s",
+        "/app",
+        "/settings",
+        "/file s",
+        "/folder s",
+    ] {
+        let shown = search(core, query);
+        assert!(
+            shown.iter().all(|shown| shown.kind != KIND_COMMAND),
+            "{query:?}: {shown:?}"
+        );
+    }
+    assert_eq!(names(core, "/settings s"), ["Sound", "Displays"]);
     free(core);
 }
 
