@@ -1,0 +1,9 @@
+<Project>
+  <!-- Every package version in one place. Licences are listed in README.md; MIT or Apache-2.0 only. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="xunit.v3.aot.mtp-off" Version="4.0.4" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+<Project>
+  <!-- Shared by every project under windows/. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The core's DLL, built by scripts/build-core-windows.ps1 into windows/native/<rid>/. -->
+    <FerrolightNativeDir>$(MSBuildThisFileDirectory)native/$(NETCoreSdkRuntimeIdentifier)/</FerrolightNativeDir>
+    <FerrolightNativeDir Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildThisFileDirectory)native/$(RuntimeIdentifier)/</FerrolightNativeDir>
+  </PropertyGroup>
+</Project>

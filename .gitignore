@@ -7,3 +7,7 @@
 # Swift Package Manager.
 /macos/.build/
 /macos/.swiftpm/
+# The core's DLL, built by scripts/build-core-windows.ps1, and .NET build output.
+/windows/native/
+/windows/**/bin/
+/windows/**/obj/

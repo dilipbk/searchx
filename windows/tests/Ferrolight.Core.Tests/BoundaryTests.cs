@@ -1,0 +1,152 @@
+using Ferrolight.Core.Interop;
+using Xunit;
+
+namespace Ferrolight.Core.Tests;
+
+/// <summary>The core's boundary called from C#, through the generated declarations and the wrapper over them.</summary>
+public unsafe class BoundaryTests
+{
+    private static readonly Item[] Apps =
+    [
+        new("Calculator", @"C:\Windows\System32\calc.exe"),
+        new("Calendar", "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar"),
+        new("Café Menu", @"C:\Program Files\Café\café.exe"),
+        new("日本語ノート", @"C:\Program Files\ノート\note.exe"),
+    ];
+
+    [Fact]
+    public void The_core_speaks_the_boundary_version_this_app_was_written_for()
+    {
+        Assert.Equal(16u, Core.ExpectedAbiVersion);
+        Assert.Equal(Core.ExpectedAbiVersion, Native.ferrolight_abi_version());
+        Assert.Equal(Core.ExpectedAbiVersion, Core.AbiVersion);
+    }
+
+    [Fact]
+    public void The_core_reports_its_version_as_UTF8_text()
+    {
+        Assert.Matches(@"^\d+\.\d+\.\d+", Core.Version);
+    }
+
+    [Fact]
+    public void A_search_finds_an_app_by_the_start_of_its_name()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+
+        var results = core.Search("calc", 10);
+
+        var first = Assert.Single(results, r => r.Kind != Kind.WebSearch);
+        Assert.Equal("Calculator", first.Name);
+        Assert.Equal(@"C:\Windows\System32\calc.exe", first.Locator);
+        Assert.Equal(Kind.App, first.Kind);
+        Assert.Equal(Tier.NamePrefix, first.Tier);
+    }
+
+    [Fact]
+    public void Text_beyond_ASCII_crosses_both_ways_as_UTF8()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+
+        var cafe = Assert.Single(core.Search("café", 10), r => r.Kind == Kind.App);
+        Assert.Equal("Café Menu", cafe.Name);
+        Assert.Equal(@"C:\Program Files\Café\café.exe", cafe.Locator);
+
+        var note = Assert.Single(core.Search("日本語", 10), r => r.Kind == Kind.App);
+        Assert.Equal("日本語ノート", note.Name);
+        Assert.Equal(Tier.NamePrefix, note.Tier);
+    }
+
+    [Fact]
+    public void Replacing_the_apps_forgets_the_old_ones()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        Assert.True(core.ReplaceItems(Kind.App, [new Item("Paint", @"C:\Windows\System32\mspaint.exe")]));
+
+        Assert.DoesNotContain(core.Search("calc", 10), r => r.Kind == Kind.App);
+        Assert.Equal("Paint", Assert.Single(core.Search("paint", 10), r => r.Kind == Kind.App).Name);
+    }
+
+    [Fact]
+    public void An_empty_query_and_a_zero_limit_are_answered_without_failing()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+
+        Assert.NotNull(core.Search("", 10));
+        Assert.Empty(core.Search("calc", 0));
+    }
+
+    [Fact]
+    public void Results_stay_readable_after_their_core_is_freed()
+    {
+        // The header promises Results, and all their text, outlive the core.
+        var core = Native.ferrolight_core_new();
+        Assert.True(core != null);
+        var name = "Calculator"u8.ToArray();
+        var locator = @"C:\Windows\System32\calc.exe"u8.ToArray();
+        var query = "calc"u8.ToArray();
+        FerrolightResults* results;
+        fixed (byte* namePtr = name, locatorPtr = locator, queryPtr = query)
+        {
+            var item = new FerrolightItem { name = namePtr, name_len = (nuint)name.Length, locator = locatorPtr, locator_len = (nuint)locator.Length };
+            Assert.True(Native.ferrolight_core_replace_items(core, Native.FERROLIGHT_KIND_APP, &item, 1));
+            results = Native.ferrolight_core_search(core, queryPtr, (nuint)query.Length, 10);
+        }
+        Native.ferrolight_core_free(core);
+
+        Assert.True(Native.ferrolight_results_count(results) >= 1);
+        FerrolightResult result;
+        Assert.True(Native.ferrolight_results_get(results, 0, &result));
+        Assert.Equal("Calculator", Utf8.Read(result.name, result.name_len));
+        Assert.Equal(Native.FERROLIGHT_TIER_NAME_PREFIX, result.tier);
+        Assert.False(result.pinned);
+        Native.ferrolight_results_free(results);
+    }
+
+    [Fact]
+    public void Reading_past_the_last_result_fails_instead_of_reading_memory()
+    {
+        using var core = new Core();
+        core.ReplaceItems(Kind.App, Apps);
+        var query = "calc"u8.ToArray();
+        fixed (byte* queryPtr = query)
+        {
+            var results = Native.ferrolight_core_search(core.Handle, queryPtr, (nuint)query.Length, 10);
+            FerrolightResult result;
+            Assert.False(Native.ferrolight_results_get(results, Native.ferrolight_results_count(results), &result));
+            Native.ferrolight_results_free(results);
+        }
+    }
+
+    [Fact]
+    public void Freeing_nothing_is_harmless()
+    {
+        Native.ferrolight_core_free(null);
+        Native.ferrolight_results_free(null);
+        Assert.Equal(0u, (uint)Native.ferrolight_results_count(null));
+    }
+
+    [Fact]
+    public void A_bool_argument_crosses_as_one_byte_both_ways()
+    {
+        // ferrolight_core_set_query_history_paused takes a C bool and the getter returns one.
+        using var core = new Core();
+        Assert.False(Native.ferrolight_core_query_history_paused(core.Handle));
+        Assert.True(Native.ferrolight_core_set_query_history_paused(core.Handle, true));
+        Assert.True(Native.ferrolight_core_query_history_paused(core.Handle));
+        Assert.True(Native.ferrolight_core_set_query_history_paused(core.Handle, false));
+        Assert.False(Native.ferrolight_core_query_history_paused(core.Handle));
+    }
+
+    [Fact]
+    public void A_disposed_core_refuses_further_calls()
+    {
+        var core = new Core();
+        core.Dispose();
+        core.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => core.Search("calc", 10));
+    }
+}

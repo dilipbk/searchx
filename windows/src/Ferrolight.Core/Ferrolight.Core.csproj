@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Ferrolight core's C boundary for C#: declarations generated from
+    crates/ferrolight-ffi/include/ferrolight.h (Generated/, never edited by hand)
+    and a thin wrapper over them (Core.cs).
+  -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+</Project>
