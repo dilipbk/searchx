@@ -3,9 +3,9 @@ import AppKit
 /// Everything the running app is made of, wired together: the core, the app
 /// catalogue feeding it, the home folder's file index, the exchange rates, the
 /// clipboard history, the search model and panel, the hotkey and the menu-bar
-/// item. `--self-check` builds the same objects without entering the run loop,
-/// indexing the home folder, touching the data directory, the keychain or the
-/// pasteboard, or downloading anything.
+/// item, all following the settings file. `--self-check` builds the same
+/// objects without entering the run loop, indexing the home folder, touching
+/// the data directory, the keychain or the pasteboard, or downloading anything.
 @MainActor
 public final class AppController: NSObject, NSMenuDelegate {
     public let core: Core
@@ -20,6 +20,10 @@ public final class AppController: NSObject, NSMenuDelegate {
     public let clipboardHistory: ClipboardHistory
     public let paster: ClipboardPaster
     public private(set) var hotKeyStatus: HotKeyStatus?
+    /// The keys the hotkey is registered for, or was last tried with.
+    public private(set) var hotKeyCombination = HotKeyCombination.optionSpace
+    /// The settings the app last applied; nil until it starts.
+    public private(set) var appliedSettings: AppSettings?
 
     /// The folder whose files and folders are indexed: the home folder.
     public static var homeFolder: String { NSHomeDirectory() }
@@ -35,45 +39,17 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// How often the open panel and menu look at the file index for changes.
     static let followEvery: TimeInterval = 1
 
-    /// The UserDefaults key of whether the exchange rates may be downloaded.
-    nonisolated static let downloadsExchangeRatesKey = "DownloadExchangeRates"
-
-    /// Whether the exchange rates may be downloaded: on unless the person turned
-    /// it off in the menu. Kept in UserDefaults for now; it moves to the settings
-    /// file when settings arrive (piece 8).
-    nonisolated public static var downloadsExchangeRates: Bool {
-        get { UserDefaults.standard.object(forKey: downloadsExchangeRatesKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: downloadsExchangeRatesKey) }
-    }
-
-    /// The UserDefaults key of whether the person keeps a clipboard history.
-    nonisolated static let keepsClipboardHistoryKey = "KeepClipboardHistory"
-    /// The UserDefaults key of how many days clipboard entries are kept.
-    nonisolated static let clipboardRetentionDaysKey = "ClipboardHistoryDays"
+    /// The choices of how many days clipboard entries are kept, in the menu;
+    /// the settings file takes any number from 1 to 365.
+    public static let clipboardRetentionChoices = [1, 7, 30, 90]
 
     /// Whether the person keeps a clipboard history: nil until they have
     /// answered the question asked at first launch, so it is never on without
-    /// their saying so. Kept in UserDefaults for now; it moves to the settings
-    /// file when settings arrive (piece 8).
-    nonisolated public static var keepsClipboardHistory: Bool? {
-        get { UserDefaults.standard.object(forKey: keepsClipboardHistoryKey) as? Bool }
-        set { UserDefaults.standard.set(newValue, forKey: keepsClipboardHistoryKey) }
-    }
+    /// their saying so.
+    private var keepsClipboardHistory: Bool? { appliedSettings?.keepsClipboardHistory }
 
-    /// The choices of how many days clipboard entries are kept.
-    public static let clipboardRetentionChoices = [1, 7, 30, 90]
-
-    /// How many days unpinned clipboard entries are kept after they were last
-    /// copied: 30 unless the person chose another of
-    /// `clipboardRetentionChoices`. Kept in UserDefaults for now; it moves to
-    /// the settings file when settings arrive (piece 8).
-    nonisolated public static var clipboardRetentionDays: Int {
-        get {
-            let days = UserDefaults.standard.integer(forKey: clipboardRetentionDaysKey)
-            return days > 0 ? days : 30
-        }
-        set { UserDefaults.standard.set(newValue, forKey: clipboardRetentionDaysKey) }
-    }
+    /// How many days unpinned clipboard entries are kept after they were last copied.
+    private var clipboardKeepDays: Int { appliedSettings?.clipboardKeepDays ?? 30 }
 
     /// "1 day" or "7 days".
     static func days(_ count: Int) -> String {
@@ -87,6 +63,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     private var hotKeyMenuItem: NSMenuItem?
     private var indexMenuItem: NSMenuItem?
     private var exchangeRatesMenuItem: NSMenuItem?
+    /// Reads the settings again whenever the file changes on disk.
+    private var settingsWatcher: SettingsFileWatcher?
     private var pauseQueryHistoryMenuItem: NSMenuItem?
     private var watcher: FolderWatcher?
     private let scanQueue = DispatchQueue(label: "io.github.dilipbk.ferrolight.app-scan")
@@ -142,8 +120,10 @@ public final class AppController: NSObject, NSMenuDelegate {
             appsToOpen: AppController.appsToOpen, openWith: AppController.open(_:with:))
         // The Commands this Mac can perform, found and ranked by the core.
         core.replaceItems(kind: .command, items: SystemCommand.items)
+        // The core never says the rates are due while the settings turn the
+        // download off; asked here too, as it is the only network request.
         exchangeRates = ExchangeRateRefresher(
-            core: core, isAllowed: { AppController.downloadsExchangeRates })
+            core: core, isAllowed: { core.settings()?.downloadsExchangeRates ?? false })
         clipboardHistory = ClipboardHistory(
             core: core, directory: Self.dataDirectory, keys: keys)
         panel = SearchPanel(
@@ -181,55 +161,133 @@ public final class AppController: NSObject, NSMenuDelegate {
         return pages.count
     }
 
-    /// Registers Option+Space to toggle the panel.
+    /// Registers `combination`, Option+Space unless the settings name other
+    /// keys, to toggle the panel, in place of the hotkey registered before.
     @discardableResult
-    public func registerHotKey() -> HotKeyStatus {
-        let hotKey = HotKey { [weak self] in
+    public func registerHotKey(_ combination: HotKeyCombination = .optionSpace) -> HotKeyStatus {
+        hotKey?.unregister()
+        let hotKey = HotKey(combination) { [weak self] in
             MainActor.assumeIsolated { self?.hotKeyPressed() }
         }
         let status = hotKey.register()
         self.hotKey = hotKey
+        hotKeyCombination = combination
         hotKeyStatus = status
-        hotKeyMenuItem?.title = status.menuTitle
+        hotKeyMenuItem?.title = status.menuTitle(for: combination)
         return status
     }
 
     /// Starts the app: apps listed, and settings pages in the background, the
-    /// saved exchange rates and calculations loaded, the Mac's region given to
-    /// the core, menu-bar item shown, hotkey
-    /// registered, the app folders watched, the home folder indexed in the
-    /// background, the exchange rates downloaded when due, and the clipboard
+    /// settings, saved exchange rates and calculations loaded, settings the app
+    /// kept in UserDefaults before moved into the settings file, the Mac's
+    /// region given to the core, menu-bar item shown, the settings applied
+    /// (the hotkey registered, the theme, starting at login, and the clipboard
     /// history opened if the person keeps one, or the question asked whether
-    /// to keep one if they never answered it. The panel stays hidden until it
-    /// is asked for, and finds apps at once.
+    /// to keep one if they never answered it) and followed as the file
+    /// changes, the app folders watched, the folders the settings name indexed
+    /// in the background, and the exchange rates downloaded when due. The
+    /// panel stays hidden until it is asked for, and finds apps at once.
     public func start() {
         loadApps()
         loadSettingsPagesInBackground()
         if !core.setDataDirectory(Self.dataDirectory.path) {
             NSLog("Ferrolight could not use %@ for its data", Self.dataDirectory.path)
         }
-        core.setClipboardRetention(days: Self.clipboardRetentionDays)
+        SettingsMigration.migrate(from: .standard, to: core)
         followRegion()
         installStatusItem()
-        let status = registerHotKey()
-        if status != .registered {
-            DispatchQueue.main.async { Self.alertHotKeyProblem(status) }
-        }
+        applySettings()
+        followSettingsFile()
         watcher = FolderWatcher(folders: catalogue.folders) { [weak self] in
             MainActor.assumeIsolated { self?.rescanApps() }
         }
         indexHomeFolder()
         exchangeRates.start()
-        switch Self.keepsClipboardHistory {
+    }
+
+    /// Applies what changed in the settings since they were last applied, or
+    /// everything the app applies itself at launch: the hotkey, the theme,
+    /// starting at login and the clipboard history. The core applies the rest.
+    private func applySettings() {
+        guard let settings = core.settings() else { return }
+        let atLaunch = appliedSettings == nil
+        let changes = settings.changes(since: appliedSettings)
+        appliedSettings = settings
+        for change in changes {
+            switch change {
+            case .hotkey:
+                applyHotKey(settings.hotkey)
+            case .theme:
+                NSApp.appearance = settings.theme.appearance
+            case .startAtLogin:
+                LoginItem.apply(wanted: settings.startsAtLogin, atLaunch: atLaunch)
+            case .clipboardHistory:
+                applyClipboardHistory(atLaunch: atLaunch)
+            case .exchangeRatesTurnedOn:
+                exchangeRates.check()
+            }
+        }
+        exchangeRatesMenuItem?.state = settings.downloadsExchangeRates ? .on : .off
+        updateClipboardMenu()
+        model.refresh()
+    }
+
+    /// Registers the hotkey the settings name, telling the person if it could
+    /// not be.
+    private func applyHotKey(_ text: String) {
+        // The core checks the hotkey, giving Option+Space for one it cannot use.
+        let combination = HotKeyCombination(text) ?? .optionSpace
+        let status = registerHotKey(combination)
+        if status != .registered {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { Self.alertHotKeyProblem(status, combination) }
+            }
+        }
+    }
+
+    /// Opens the clipboard history if the person keeps one and closes it if
+    /// not; at launch, asks whether to keep one if they never answered.
+    private func applyClipboardHistory(atLaunch: Bool) {
+        switch keepsClipboardHistory {
         case true?:
             openClipboardHistory()
         case false?:
-            break
+            if clipboardIsOpen { closeClipboardHistory() }
         case nil:
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.askAboutClipboardHistory() }
+            if atLaunch {
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.askAboutClipboardHistory() }
+                }
+            } else if clipboardIsOpen {
+                closeClipboardHistory()
             }
         }
+    }
+
+    /// Reads the settings again whenever the file changes on disk, as after an
+    /// edit in a text editor, and applies what changed.
+    private func followSettingsFile() {
+        guard let path = appliedSettings?.path, !path.isEmpty else { return }
+        settingsWatcher = SettingsFileWatcher(file: URL(fileURLWithPath: path)) { [weak self] in
+            MainActor.assumeIsolated { self?.reloadSettings() }
+        }
+    }
+
+    private func reloadSettings() {
+        if !core.reloadSettings() {
+            NSLog("Ferrolight could not read its settings again")
+        }
+        applySettings()
+    }
+
+    /// Changes a setting through the core, which saves it in the file, then
+    /// applies what changed.
+    private func change(_ key: String, _ set: (Core) -> SettingChange) {
+        let change = set(core)
+        if change != .saved {
+            NSLog("Ferrolight could not change %@: %@", key, String(describing: change))
+        }
+        applySettings()
     }
 
     /// Saves the file index before the app quits, waiting at most `timeout`
@@ -268,10 +326,9 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// Turns the daily download of exchange rates off or on, and downloads them
     /// at once if they are due when it is turned on.
     @objc private func toggleExchangeRates() {
-        Self.downloadsExchangeRates.toggle()
-        exchangeRatesMenuItem?.state = Self.downloadsExchangeRates ? .on : .off
-        if Self.downloadsExchangeRates {
-            exchangeRates.check()
+        let downloads = !(appliedSettings?.downloadsExchangeRates ?? true)
+        change(SettingKey.downloadExchangeRates) {
+            $0.setSetting(SettingKey.downloadExchangeRates, to: downloads)
         }
     }
 
@@ -328,27 +385,23 @@ public final class AppController: NSObject, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = "Keep a history of what you copy?"
         alert.informativeText =
-            "What you copy is kept encrypted on this Mac for \(Self.days(Self.clipboardRetentionDays)), and typing /clipboard in Ferrolight finds it again. Passwords that password managers mark as private are never kept."
+            "What you copy is kept encrypted on this Mac for \(Self.days(clipboardKeepDays)), and typing /clipboard in Ferrolight finds it again. Passwords that password managers mark as private are never kept."
         alert.addButton(withTitle: "Keep history")
         alert.addButton(withTitle: "Not now")
         NSApp.activate()
         let keeps = alert.runModal() == .alertFirstButtonReturn
-        Self.keepsClipboardHistory = keeps
-        if keeps { openClipboardHistory() }
-        updateClipboardMenu()
+        change(SettingKey.keepClipboardHistory) {
+            $0.setSetting(SettingKey.keepClipboardHistory, to: keeps)
+        }
     }
 
     /// Turns the clipboard history on, opening it, or off, closing it and
     /// keeping what it holds.
     @objc private func toggleClipboardHistory() {
-        let keeps = Self.keepsClipboardHistory != true
-        Self.keepsClipboardHistory = keeps
-        if keeps {
-            openClipboardHistory()
-        } else {
-            closeClipboardHistory()
+        let keeps = keepsClipboardHistory != true
+        change(SettingKey.keepClipboardHistory) {
+            $0.setSetting(SettingKey.keepClipboardHistory, to: keeps)
         }
-        updateClipboardMenu()
     }
 
     /// Opens the clipboard history off the main thread, making its key on first
@@ -367,7 +420,7 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     private func clipboardHistoryOpened(_ opened: ClipboardHistory.Opened) {
         // Turned off while it was opening.
-        guard Self.keepsClipboardHistory == true else {
+        guard keepsClipboardHistory == true else {
             closeClipboardHistory()
             return
         }
@@ -443,18 +496,22 @@ public final class AppController: NSObject, NSMenuDelegate {
         model.refresh()
     }
 
-    /// Keeps clipboard entries for the number of days in the item's tag.
+    /// Keeps clipboard entries for the number of days in the item's tag. The
+    /// core forgets older entries as it saves the setting, off the main thread.
     @objc private func keepClipboardHistory(_ sender: NSMenuItem) {
         let days = sender.tag
-        Self.clipboardRetentionDays = days
         let core = self.core
         clipboardQueue.async { [weak self] in
-            core.setClipboardRetention(days: days)
+            let change = core.setSetting(SettingKey.clipboardKeepDays, to: days)
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.model.refresh() }
+                MainActor.assumeIsolated {
+                    if change != .saved {
+                        NSLog("Ferrolight could not keep clipboard entries for %d days", days)
+                    }
+                    self?.applySettings()
+                }
             }
         }
-        updateClipboardMenu()
     }
 
     /// Deletes every clipboard entry that is not pinned.
@@ -493,10 +550,10 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// Shows in the menu whether the clipboard history is kept and paused, for
     /// how long, and anything the person should know about it.
     private func updateClipboardMenu() {
-        clipboardMenuItem?.state = Self.keepsClipboardHistory == true ? .on : .off
+        clipboardMenuItem?.state = keepsClipboardHistory == true ? .on : .off
         pauseClipboardMenuItem?.state = clipboardIsOpen && core.clipboardIsPaused ? .on : .off
         for item in keepForMenuItems {
-            item.state = item.tag == Self.clipboardRetentionDays ? .on : .off
+            item.state = item.tag == clipboardKeepDays ? .on : .off
         }
         clipboardProblemMenuItem?.title = clipboardProblem ?? ""
         clipboardProblemMenuItem?.isHidden = clipboardProblem == nil
@@ -690,7 +747,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         menu.addItem(clipboard)
         menu.addItem(.separator())
         let hotKeyLine = NSMenuItem(
-            title: hotKeyStatus?.menuTitle ?? "Hotkey: \(HotKey.optionSpace)", action: nil,
+            title: (hotKeyStatus ?? .registered).menuTitle(for: hotKeyCombination), action: nil,
             keyEquivalent: "")
         hotKeyLine.isEnabled = false
         menu.addItem(hotKeyLine)
@@ -706,7 +763,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             title: "Download exchange rates", action: #selector(AppController.toggleExchangeRates),
             keyEquivalent: "")
         rates.target = self
-        rates.state = Self.downloadsExchangeRates ? .on : .off
+        rates.state = appliedSettings?.downloadsExchangeRates ?? true ? .on : .off
         rates.toolTip =
             "Once a day, download central banks' exchange rates, blended by Frankfurter (frankfurter.dev), to convert currencies. Nothing about you is sent."
         menu.addItem(rates)
@@ -912,18 +969,21 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    private static func alertHotKeyProblem(_ status: HotKeyStatus) {
+    private static func alertHotKeyProblem(
+        _ status: HotKeyStatus, _ combination: HotKeyCombination
+    ) {
         let alert = NSAlert()
         alert.alertStyle = .warning
+        let keys = combination.symbols
         switch status {
         case .takenByAnotherApp:
-            alert.messageText = "\(HotKey.optionSpace) is already used by another app"
+            alert.messageText = "\(keys) is already used by another app"
             alert.informativeText =
-                "Ferrolight could not take Option+Space because another app holds it. Quit that app or change its shortcut, then reopen Ferrolight. Until then, open Ferrolight from its menu-bar icon."
+                "Ferrolight could not take \(keys) because another app holds it. Quit that app or change its shortcut, or choose another hotkey in Ferrolight's settings. Until then, open Ferrolight from its menu-bar icon."
         default:
-            alert.messageText = "Ferrolight could not set up \(HotKey.optionSpace)"
+            alert.messageText = "Ferrolight could not set up \(keys)"
             alert.informativeText =
-                "\(status.menuTitle). Open Ferrolight from its menu-bar icon instead."
+                "\(status.menuTitle(for: combination)). Open Ferrolight from its menu-bar icon instead."
         }
         NSApp.activate()
         alert.runModal()

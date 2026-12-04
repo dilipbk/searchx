@@ -186,6 +186,26 @@ Shown again within a minute, the panel still holds the last Query, selected so
 that typing replaces it; a Scope is then written out in the field instead of
 shown as a chip, so typing replaces it too. Shown later, the panel starts empty.
 
+### Settings
+
+Every setting lives in one plain-text file,
+`~/Library/Application Support/io.github.dilipbk.ferrolight/settings.toml`
+(ADR 0005), written with every setting's default and a comment for each the
+first time Ferrolight starts. Edit it in any text editor: Ferrolight notices
+the file was saved and applies the change at once, without a restart. The
+hotkey (such as `"Command+Shift+K"`, or a function key alone such as `"F5"`)
+is registered again, the theme (`"system"`, `"light"` or `"dark"`) changes the
+panel at once, and `start_at_login` adds or removes Ferrolight's login item
+(macOS may ask you to allow it in System Settings, Login Items). The folders
+indexed and left out, how long clipboard entries are kept, the web search
+engine and the exchange-rate download are applied by the core. A value that
+cannot be used gives that setting its default and leaves the rest working.
+
+The menu-bar toggles ("Download exchange rates", "Clipboard history", "Keep
+for") change the same file, keeping its comments and layout. Versions before
+the settings file kept these three choices elsewhere; the first launch moves
+them into the file.
+
 ### Clipboard history
 
 After the first launch Ferrolight asks once: "Keep a history of what you
@@ -262,7 +282,9 @@ image and a file are kept and a concealed and a transient copy refused,
 `/clipboard` lists the four newest first, `/c invoice` filters them, pinning
 lists an entry first, deleting removes one, none of the copied words can be
 read in the files on disk, and opening with another key erases the history and
-starts over; it lists this Mac's settings pages, prints their names, and checks
+starts over; it reads a settings file edited as a person would in a temporary
+folder (the hotkey Command-Shift-K, the dark theme, Kagi) and changes the theme
+through the core, keeping the rest of the file; it lists this Mac's settings pages, prints their names, and checks
 that `/settings keyboard` shows "Settings pages" as a chip with the Keyboard
 page first and that Backspace leaves "keyboard"; then it indexes a small
 temporary folder tree (never the home folder) and checks what is found in it,
@@ -319,6 +341,17 @@ press a global hotkey or watch a window come and go. A person checks that:
 - With another app already holding Option+Space (quit Ferrolight, give the shortcut
   to another launcher, reopen Ferrolight), an alert says so once and the menu-bar
   line reads "⌥Space is used by another app"; the app keeps running.
+- Settings file: with Ferrolight running, set `hotkey = "Command+Shift+K"` in
+  settings.toml and save; ⇧⌘K now shows the panel, Option+Space no longer
+  does, and the menu-bar line reads "Hotkey: ⇧⌘K". Set `theme = "dark"` while
+  macOS is light: the panel is dark at once; `"system"` follows macOS again.
+  Set `start_at_login = true`: Ferrolight appears in System Settings, General,
+  Login Items, and starts after logging out and in; `false` removes it. Turning
+  "Download exchange rates" off in the menu writes
+  `download_exchange_rates = false` in the file, keeping its comments.
+- Upgrading from a build before the settings file, with exchange rates turned
+  off and a clipboard history kept for 7 days: after the upgrade the menu shows
+  the same, and settings.toml holds them.
 
 Text shortcuts in the search field, with the panel open over another app that
 has its own Edit menu (nothing should reach that app instead):

@@ -492,7 +492,8 @@ public final class Core: @unchecked Sendable {
         ferrolight_abi_version()
     }
 
-    private let handle: OpaquePointer
+    /// The core, for the wrappers in this module's other files.
+    let handle: OpaquePointer
 
     /// A core holding no Items; nil only if the core could not be created.
     public init?() {
@@ -750,7 +751,7 @@ public final class Core: @unchecked Sendable {
         ferrolight_core_clear_calculations(handle)
     }
 
-    private static func string(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> String {
+    static func string(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> String {
         String(decoding: UnsafeBufferPointer(start: pointer, count: length), as: UTF8.self)
     }
 
