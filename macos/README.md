@@ -324,10 +324,11 @@ generic headers; the core decides what the answer means. A small window says
   about sixty checks an hour per network, an error from GitHub, or an answer
   that could not be read) and "Try Again".
 
-The version you have is the bundle's `CFBundleShortVersionString`, which
-`scripts/bundle-macos-app.sh` writes from the workspace version in
-`Cargo.toml`. A build run with `swift run` has no bundle, so it reports the
-core's version instead, which is that same workspace version.
+The version you have is the bundle's `CFBundleShortVersionString`. A release
+takes it from its tag (see `docs/RELEASING.md`); a local build of
+`scripts/bundle-macos-app.sh` is 0.0.0 unless `FERROLIGHT_VERSION` is set. A
+build run with `swift run` has no bundle, so it reports the core's version
+instead, the workspace version in `Cargo.toml`, which is also 0.0.0.
 
 `swift run Ferrolight --self-check` builds everything without showing it, lists
 this Mac's apps, checks that "saf" finds Safari first and "term" finds Terminal
