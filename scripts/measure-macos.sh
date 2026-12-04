@@ -11,9 +11,11 @@
 # folder under the temporary folder, and runs the app with --measure over it:
 # the app indexes the tree (never your home folder), shows its panel 30 times
 # and types a Query into it each time, then sits hidden for two readings of
-# three minutes. It takes about 15 minutes; leave the Mac alone meanwhile, with
-# the screen awake. It needs no permission, makes no network request beyond
-# what building needs, and removes everything it wrote except the report.
+# three minutes. It takes about 15 minutes; leave the Mac alone meanwhile. It
+# keeps the Mac awake, and if the app hangs it records where in a
+# ferrolight-hang file beside the report. It needs no permission, makes no
+# network request beyond what building needs, and removes everything it wrote
+# except the report.
 #
 # Options:
 #   --quick        a check that it works: 20,000 files, 10 runs, 20 s idle
@@ -62,6 +64,10 @@ done
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/ferrolight-measure.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 130' INT TERM
+# Keep the display and the Mac awake until the script ends: a sleeping display
+# never refreshes, which slows every timed key to a second, and a sleeping Mac
+# stops the run altogether.
+caffeinate -dims -w $$ &
 workspace="$scratch/measure.noindex"
 inputs="$scratch/inputs"
 mkdir -p "$workspace" "$inputs" "$output"
@@ -134,7 +140,11 @@ echo "== Writing $files files"
 stamp="$(date +%Y-%m-%d-%H%M%S)"
 report="$output/ferrolight-performance-$stamp.md"
 echo "== Measuring the app (about $(((idle * 2 + runs * 2 + 60) / 60)) minutes; leave the Mac alone)"
-"$binary" --measure --workspace "$workspace" --files "$files" --runs "$runs" --idle "$idle" \
+# Far longer than a run takes even with the display asleep; past it the app is
+# taken to be stuck, and where it was stuck is written beside the report.
+limit=$((idle * 2 + runs * 15 + 300))
+scripts/run-with-watchdog.sh "$limit" "$output/ferrolight-hang-$stamp.txt" \
+    "$binary" --measure --workspace "$workspace" --files "$files" --runs "$runs" --idle "$idle" \
     "${includes[@]}" --report "$report"
 
 echo

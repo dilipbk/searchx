@@ -902,6 +902,8 @@ MainActor.assumeIsolated {
     // scripts/measure-macos.sh: the speed, memory and idle numbers of
     // docs/PERFORMANCE.md, over a folder tree in a workspace of its own.
     if let start = CommandLine.arguments.firstIndex(of: "--measure") {
+        // Each line as it is printed, even into a pipe, so progress shows as it happens.
+        setvbuf(stdout, nil, _IOLBF, 0)
         let options: MeasureOptions
         do {
             options = try MeasureOptions(arguments: Array(CommandLine.arguments[(start + 1)...]))

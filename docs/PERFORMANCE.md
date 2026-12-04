@@ -20,7 +20,11 @@ You need a Mac with macOS 14 or later, Xcode and rustup, and a clone of this rep
 scripts/measure-macos.sh
 ```
 
-It takes about 15 minutes. Leave the Mac alone while it runs, with the screen awake and unlocked: a click elsewhere hides Ferrolight's panel, and the run stops and says so. Quit any other copy of Ferrolight first, so that it does not use the processor during the idle readings. Close other busy apps too.
+It takes about 15 minutes. Leave the Mac alone while it runs, unlocked: a click elsewhere hides Ferrolight's panel, and the run stops and says so. The script keeps the display and the Mac awake until it ends (`caffeinate`). Quit any other copy of Ferrolight first, so that it does not use the processor during the idle readings. Close other busy apps too.
+
+While the app is measured it prints each step as it starts: every fifth time the panel is shown, then each of the two idle readings with the time it ends. During an idle reading nothing else is printed for three minutes; that is expected.
+
+If the app is still running well past that (`scripts/run-with-watchdog.sh` allows twice the idle readings, 15 seconds for each time the panel is shown, and 5 minutes more: about 19 minutes on a full run), the script takes it to be stuck. It records where the app was stuck with macOS's `sample` tool into `macos/build/performance/ferrolight-hang-<date>.txt`, stops the app and exits. The file holds the app's call stacks and the libraries it loaded, with the home folder's path replaced by `~`; send it in an issue.
 
 When it ends it prints the path of its report, `macos/build/performance/ferrolight-performance-<date>.md`: a Markdown table of each number beside its target, headed with the Mac's model, chip, memory and macOS version, and the Ferrolight commit measured. Paste it under [Published results](#published-results). It names nothing personal: no serial number, Mac name or user name.
 

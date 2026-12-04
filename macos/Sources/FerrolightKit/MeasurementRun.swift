@@ -218,6 +218,7 @@ public final class PerformanceMeasurement: NSObject {
         var keyScreen: [Double] = []
         let milliseconds = { (from: CFTimeInterval, to: CFTimeInterval) in (to - from) * 1000 }
 
+        print(MeasureProgress.showing(runs: options.runs))
         for run in 0..<options.runs {
             // The hotkey: what its handler does, timed from the handler.
             macOSShowedPanelAt = nil
@@ -260,6 +261,7 @@ public final class PerformanceMeasurement: NSObject {
             }
             try await pause(0.2)
             panel.hide()
+            if let line = MeasureProgress.shown(run: run + 1, of: options.runs) { print(line) }
             try await pause(0.3)
         }
 
@@ -372,6 +374,7 @@ public final class PerformanceMeasurement: NSObject {
     private func idle() async throws {
         try await pause(5)
         var peak = try reading()
+        print(MeasureProgress.idle(reading: 1, seconds: options.idleSeconds, watchingClipboard: false))
         let quiet = try await idleReading()
         values["app.idle_processor_ms"] = String(format: "%.1f", quiet.processorMilliseconds)
         values["app.idle_wakeups"] = String(quiet.wakeups)
@@ -380,6 +383,7 @@ public final class PerformanceMeasurement: NSObject {
             pasteboard: ChangeCountOnly(), frontmostApp: { ClipboardSourceApp() }, record: { _ in })
         watcher.start()
         try await pause(2)
+        print(MeasureProgress.idle(reading: 2, seconds: options.idleSeconds, watchingClipboard: true))
         let watching = try await idleReading()
         watcher.stop()
         values["app.idle_clipboard_processor_ms"] = String(format: "%.1f", watching.processorMilliseconds)

@@ -359,3 +359,36 @@ final class PerformanceReportTests: XCTestCase {
             PerformanceReport(values: values).markdown().contains("| 200.0 MB with 500,000 files | **no** |"))
     }
 }
+
+/// What `--measure` prints while it runs, so a run that is only waiting can be
+/// told from one that is stuck, and a stuck one says where.
+final class MeasureProgressTests: XCTestCase {
+    private let utc = TimeZone(identifier: "UTC")!
+
+    func testSaysHowManyTimesThePanelWillBeShown() {
+        XCTAssertEqual(
+            MeasureProgress.showing(runs: 30),
+            "showing the panel and typing a Query into it, 30 times")
+        XCTAssertEqual(
+            MeasureProgress.showing(runs: 1),
+            "showing the panel and typing a Query into it, once")
+    }
+
+    func testReportsEveryFifthRunAndTheLast() {
+        XCTAssertNil(MeasureProgress.shown(run: 1, of: 30))
+        XCTAssertNil(MeasureProgress.shown(run: 4, of: 30))
+        XCTAssertEqual(MeasureProgress.shown(run: 5, of: 30), "  shown 5 of 30 times")
+        XCTAssertEqual(MeasureProgress.shown(run: 30, of: 30), "  shown 30 of 30 times")
+        XCTAssertEqual(MeasureProgress.shown(run: 7, of: 7), "  shown 7 of 7 times")
+    }
+
+    func testSaysWhenEachIdleReadingEnds() {
+        let start = Date(timeIntervalSince1970: 1_796_397_600)  // 15:20:00 UTC
+        XCTAssertEqual(
+            MeasureProgress.idle(reading: 1, seconds: 180, watchingClipboard: false, from: start, in: utc),
+            "idle reading 1 of 2, hidden: 180 s, until 15:23:00")
+        XCTAssertEqual(
+            MeasureProgress.idle(reading: 2, seconds: 20, watchingClipboard: true, from: start, in: utc),
+            "idle reading 2 of 2, hidden and watching the clipboard: 20 s, until 15:20:20")
+    }
+}
