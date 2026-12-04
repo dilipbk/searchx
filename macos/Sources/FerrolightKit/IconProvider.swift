@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import QuartzCore
 
 /// Gives the icon shown beside a Result, by the Result's Kind and locator, and
 /// the picture shown beside a clipboard entry.
@@ -28,6 +29,24 @@ public struct IconProvider {
     /// symbol instead.
     public func clipboardIcon(for entry: ClipboardDetails) -> NSImage? {
         clipboardImage(entry)
+    }
+
+    /// The same icons and pictures, each call timed and its seconds handed to
+    /// `record`. Used by `--measure` to tell the icons' share of a keystroke.
+    public func timed(_ record: @escaping (CFTimeInterval) -> Void) -> IconProvider {
+        let image = self.image
+        let clipboardImage = self.clipboardImage
+        return IconProvider(
+            { kind, locator in
+                let started = CACurrentMediaTime()
+                defer { record(CACurrentMediaTime() - started) }
+                return image(kind, locator)
+            },
+            clipboard: { entry in
+                let started = CACurrentMediaTime()
+                defer { record(CACurrentMediaTime() - started) }
+                return clipboardImage(entry)
+            })
     }
 
     /// The most icons the workspace provider keeps: a few screens of rows.

@@ -41,6 +41,9 @@ public final class PerformanceMeasurement: NSObject {
 
     private let controller: AppController
     private let options: MeasureOptions
+    /// The time the panel's icons took, when `controller` was given icons
+    /// timed into it (see `IconProvider.timed`).
+    private let iconTiming: IconTiming
     private var values: [String: String] = [:]
     private var typing = Typing.keyEvents
     private var displayLink: CADisplayLink?
@@ -51,9 +54,10 @@ public final class PerformanceMeasurement: NSObject {
     private var macOSShowedPanelAt: CFTimeInterval?
     private var occlusionObserver: NSObjectProtocol?
 
-    public init(controller: AppController, options: MeasureOptions) {
+    public init(controller: AppController, options: MeasureOptions, iconTiming: IconTiming = IconTiming()) {
         self.controller = controller
         self.options = options
+        self.iconTiming = iconTiming
     }
 
     private var panel: SearchPanel { controller.panel }
@@ -216,6 +220,7 @@ public final class PerformanceMeasurement: NSObject {
         var hotkeyMacOS: [Double] = []
         var keyFrame: [Double] = []
         var keyScreen: [Double] = []
+        var keySplit: [KeystrokeTiming] = []
         let milliseconds = { (from: CFTimeInterval, to: CFTimeInterval) in (to - from) * 1000 }
 
         print(MeasureProgress.showing(runs: options.runs))
@@ -246,6 +251,7 @@ public final class PerformanceMeasurement: NSObject {
                     throw Failure("the panel was hidden while typing: something else took the keyboard. Leave the Mac alone while it measures.")
                 }
                 typed.append(character)
+                _ = iconTiming.take()
                 let started = CACurrentMediaTime()
                 guard try type(character, expecting: typed) else {
                     // The layout typed something else; this key is not timed.
@@ -253,10 +259,20 @@ public final class PerformanceMeasurement: NSObject {
                     continue
                 }
                 let frame = await frameReady()
+                let icons = iconTiming.take()
                 keyFrame.append(milliseconds(started, frame))
                 if let screen = await nextRefresh(after: frame) {
                     keyScreen.append(milliseconds(started, screen))
                 }
+                // The core's share of the key: the same search again, once the
+                // frame is on screen, so it delays nothing that was timed.
+                let searchStarted = CACurrentMediaTime()
+                _ = controller.core.lookUp(typed, limit: SearchModel.resultLimit)
+                keySplit.append(
+                    KeystrokeTiming(
+                        totalMilliseconds: milliseconds(started, frame),
+                        searchMilliseconds: milliseconds(searchStarted, CACurrentMediaTime()),
+                        iconMilliseconds: icons.milliseconds, iconsAsked: icons.asked))
                 try await pause(0.08)
             }
             try await pause(0.2)
@@ -270,6 +286,9 @@ public final class PerformanceMeasurement: NSObject {
         }
         values.merge(frame.values(named: "app.hotkey_frame_ms")) { $1 }
         values.merge(keys.values(named: "app.keystroke_frame_ms")) { $1 }
+        if let split = KeystrokeSplit(keySplit) {
+            values.merge(split.values(named: "app.keystroke_split")) { $1 }
+        }
         // On a Mac with no display refreshing (a virtual machine, a closed
         // lid) these are left out and the report says they were not measured.
         if let screen = LatencySummary(hotkeyScreen) {
@@ -410,6 +429,29 @@ public final class PerformanceMeasurement: NSObject {
             (after.processorSeconds - before.processorSeconds) * 1000,
             after.wakeups >= before.wakeups ? after.wakeups - before.wakeups : 0
         )
+    }
+}
+
+/// The time spent getting icons, and how many were asked for, since it was
+/// last taken. `--measure` gives the app icons timed into one of these.
+public final class IconTiming {
+    private var seconds: CFTimeInterval = 0
+    private var asked = 0
+
+    public init() {}
+
+    public func record(_ seconds: CFTimeInterval) {
+        self.seconds += seconds
+        asked += 1
+    }
+
+    /// What was recorded since the last time, which starts again from nothing.
+    func take() -> (milliseconds: Double, asked: Int) {
+        defer {
+            seconds = 0
+            asked = 0
+        }
+        return (seconds * 1000, asked)
     }
 }
 
