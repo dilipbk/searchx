@@ -65,6 +65,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     private var exchangeRatesMenuItem: NSMenuItem?
     /// Reads the settings again whenever the file changes on disk.
     private var settingsWatcher: SettingsFileWatcher?
+    /// The settings window, made the first time it is asked for.
+    private var settingsWindow: SettingsWindow?
     private var pauseQueryHistoryMenuItem: NSMenuItem?
     private var watcher: FolderWatcher?
     private let scanQueue = DispatchQueue(label: "io.github.dilipbk.ferrolight.app-scan")
@@ -229,7 +231,35 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
         exchangeRatesMenuItem?.state = settings.downloadsExchangeRates ? .on : .off
         updateClipboardMenu()
+        settingsWindow?.model.refresh()
         model.refresh()
+    }
+
+    /// Shows the settings window, a view of settings.toml whose changes go
+    /// through the core and are applied as soon as they are saved.
+    @objc public func showSettings() {
+        if settingsWindow == nil {
+            guard let settings = SettingsModel(core: core, home: Self.homeFolder) else {
+                NSLog("Ferrolight has no settings to show: its data folder could not be used")
+                return
+            }
+            settings.onChange = { [weak self] in self?.applySettings() }
+            settings.onRecordingHotKey = { [weak self] recording in
+                self?.hotKeyRecording(recording)
+            }
+            settingsWindow = SettingsWindow(model: settings)
+        }
+        settingsWindow?.show()
+    }
+
+    /// Stops the hotkey from taking the keys pressed while a new one is
+    /// recorded, and registers it again when recording stops.
+    private func hotKeyRecording(_ recording: Bool) {
+        if recording {
+            hotKey?.unregister()
+        } else {
+            registerHotKey(hotKeyCombination)
+        }
     }
 
     /// Registers the hotkey the settings name, telling the person if it could
@@ -799,6 +829,12 @@ public final class AppController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         addClipboardItems(to: menu)
         menu.addItem(.separator())
+        let settingsItem = NSMenuItem(
+            title: "Settings…", action: #selector(AppController.showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        settingsItem.toolTip =
+            "The hotkey, appearance, folders, clipboard history, web search and privacy. Every setting is also in settings.toml."
+        menu.addItem(settingsItem)
         let quitItem = NSMenuItem(
             title: "Quit Ferrolight", action: #selector(AppController.quit), keyEquivalent: "q")
         quitItem.target = self

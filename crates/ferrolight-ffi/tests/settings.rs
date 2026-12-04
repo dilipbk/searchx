@@ -14,9 +14,9 @@ use ferrolight_ffi::{
     ferrolight_results_free, ferrolight_results_get, ferrolight_settings_bool,
     ferrolight_settings_damaged, ferrolight_settings_free, ferrolight_settings_list_count,
     ferrolight_settings_list_item, ferrolight_settings_number, ferrolight_settings_path,
-    ferrolight_settings_problem, ferrolight_settings_problem_count, ferrolight_settings_text,
-    FerrolightCore, FerrolightResult, FerrolightSettings, FerrolightSettingsProblem,
-    FerrolightText,
+    ferrolight_settings_problem, ferrolight_settings_problem_count, ferrolight_settings_refusal,
+    ferrolight_settings_text, FerrolightCore, FerrolightResult, FerrolightSettings,
+    FerrolightSettingsProblem, FerrolightText,
 };
 
 use crate::support::TempFolder;
@@ -139,6 +139,18 @@ impl Read {
     fn damaged(&self) -> bool {
         // SAFETY: the settings are live.
         unsafe { ferrolight_settings_damaged(self.settings) }
+    }
+
+    /// Why the last change was refused; `None` when it was saved.
+    fn refusal(&self) -> Option<String> {
+        let mut len = usize::MAX;
+        // SAFETY: `len` is a valid place to write.
+        let pointer = unsafe { ferrolight_settings_refusal(self.settings, &mut len) };
+        if pointer.is_null() {
+            assert_eq!(len, 0);
+            return None;
+        }
+        Some(text(pointer, len))
     }
 
     fn path(&self) -> String {
@@ -377,6 +389,78 @@ fn a_value_the_setting_cannot_take_is_refused_with_its_reason_code() {
         Read::of(core).text("general.theme").as_deref(),
         Some("system")
     );
+    free(core);
+}
+
+#[test]
+fn a_refused_change_says_why_until_a_change_is_saved() {
+    let folder = TempFolder::new("settings-refusal");
+    let core = core_in(&folder);
+    assert_eq!(Read::of(core).refusal(), None);
+
+    assert_eq!(set_text(core, "general.hotkey", "K"), SET_SETTING_INVALID);
+    let why = Read::of(core).refusal().unwrap();
+    assert!(why.contains("modifier key"), "{why}");
+
+    assert_eq!(
+        set_text(core, "general.hotkey", "Command+Return"),
+        SET_SETTING_INVALID
+    );
+    let why = Read::of(core).refusal().unwrap();
+    assert!(why.contains("\"Return\""), "{why}");
+
+    assert_eq!(
+        set_text(core, "general.theme", "purple"),
+        SET_SETTING_INVALID
+    );
+    let why = Read::of(core).refusal().unwrap();
+    assert!(why.contains("system, light or dark"), "{why}");
+
+    assert_eq!(set_number(core, "general.theme", 1), SET_SETTING_WRONG_TYPE);
+    assert!(Read::of(core).refusal().is_some());
+    // SAFETY: the bytes outlive the call; they are not UTF-8.
+    let not_utf8 = unsafe {
+        let key = "general.theme";
+        let value = [0xFF, 0xFE];
+        ferrolight_core_set_setting_text(core, key.as_ptr(), key.len(), value.as_ptr(), 2)
+    };
+    assert_eq!(not_utf8, SET_SETTING_INVALID);
+    assert!(Read::of(core).refusal().is_some());
+
+    assert_eq!(set_text(core, "general.theme", "dark"), SET_SETTING_SAVED);
+    assert_eq!(Read::of(core).refusal(), None);
+    free(core);
+}
+
+#[test]
+fn a_change_to_a_damaged_file_says_why_and_a_reset_forgets_it() {
+    let folder = TempFolder::new("settings-refusal-damaged");
+    fs::write(folder.at("settings.toml"), "[general\n").unwrap();
+    let core = core_in(&folder);
+
+    assert_eq!(set_text(core, "general.theme", "dark"), SET_SETTING_DAMAGED);
+    let why = Read::of(core).refusal().unwrap();
+    assert!(why.contains("not valid TOML"), "{why}");
+
+    // SAFETY: `core` is live.
+    assert!(unsafe { ferrolight_core_reset_settings(core) });
+    assert_eq!(Read::of(core).refusal(), None);
+    free(core);
+}
+
+#[test]
+fn reloading_forgets_a_refusal() {
+    let folder = TempFolder::new("settings-refusal-reload");
+    let core = core_in(&folder);
+    assert_eq!(
+        set_text(core, "general.theme", "purple"),
+        SET_SETTING_INVALID
+    );
+
+    // SAFETY: `core` is live.
+    assert!(unsafe { ferrolight_core_reload_settings(core) });
+
+    assert_eq!(Read::of(core).refusal(), None);
     free(core);
 }
 

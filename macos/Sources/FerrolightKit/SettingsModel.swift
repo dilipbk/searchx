@@ -1,0 +1,214 @@
+import AppKit
+import Carbon.HIToolbox
+import Combine
+
+/// What the settings window shows and changes: the settings as the core read
+/// them, changed only through the core, which decides what can be used and
+/// says why it refused anything (ADR 0004, ADR 0005).
+@MainActor
+public final class SettingsModel: ObservableObject {
+    /// Where the settings are read from and changed: the core, or for
+    /// screenshots, settings held in memory.
+    public struct Store {
+        public var read: () -> AppSettings?
+        public var write: (_ key: String, _ value: SettingValue) -> SettingChange
+        public var reset: () -> Bool
+
+        public init(
+            read: @escaping () -> AppSettings?,
+            write: @escaping (_ key: String, _ value: SettingValue) -> SettingChange,
+            reset: @escaping () -> Bool
+        ) {
+            self.read = read
+            self.write = write
+            self.reset = reset
+        }
+
+        /// The settings `core` keeps in its data directory.
+        public static func core(_ core: Core) -> Store {
+            Store(
+                read: { core.settings() },
+                write: { key, value in
+                    switch value {
+                    case .bool(let flag): return core.setSetting(key, to: flag)
+                    case .number(let number): return core.setSetting(key, to: number)
+                    case .text(let text): return core.setSetting(key, to: text)
+                    case .list(let list): return core.setSetting(key, to: list)
+                    }
+                },
+                reset: { core.resetSettings() })
+        }
+    }
+
+    /// Why a change was not made, shown beside the setting it was for.
+    public struct Notice: Equatable, Sendable {
+        /// The dotted key of the setting.
+        public let key: String
+        /// The core's reason, in words a person can act on.
+        public let text: String
+    }
+
+    @Published public private(set) var settings: AppSettings
+    /// Why the last change was not made; nil once one is.
+    @Published public private(set) var notice: Notice?
+    /// Whether the next keys pressed in the window become the hotkey.
+    @Published public private(set) var isRecordingHotKey = false
+
+    /// Runs after each change is saved, for the app to apply it.
+    public var onChange: () -> Void = {}
+    /// Runs as recording the hotkey starts and stops, so the app can stop the
+    /// hotkey in use from taking the keys pressed meanwhile.
+    public var onRecordingHotKey: (Bool) -> Void = { _ in }
+
+    private let store: Store
+    /// The home folder, written as `~` in the folders added.
+    private let home: String
+
+    /// A model over `store`'s settings, `settings` until they are read again.
+    public init(settings: AppSettings, store: Store, home: String) {
+        self.settings = settings
+        self.store = store
+        self.home = home
+    }
+
+    /// A model over the settings `core` keeps; nil without a data directory.
+    public convenience init?(core: Core, home: String) {
+        let store = Store.core(core)
+        guard let settings = store.read() else { return nil }
+        self.init(settings: settings, store: store, home: home)
+    }
+
+    /// Reads the settings again, as after the file was edited elsewhere.
+    public func refresh() {
+        if let read = store.read() { settings = read }
+    }
+
+    public func setTheme(_ theme: Theme) {
+        set(SettingKey.theme, .text(theme.rawValue))
+    }
+
+    public func setStartsAtLogin(_ starts: Bool) {
+        set(SettingKey.startAtLogin, .bool(starts))
+    }
+
+    public func setKeepsClipboardHistory(_ keeps: Bool) {
+        set(SettingKey.keepClipboardHistory, .bool(keeps))
+    }
+
+    public func setClipboardKeepDays(_ days: Int) {
+        set(SettingKey.clipboardKeepDays, .number(days))
+    }
+
+    /// Chooses the search engine by its key, such as "duckduckgo".
+    public func setSearchEngine(_ engine: String) {
+        set(SettingKey.searchEngine, .text(engine))
+    }
+
+    public func setDownloadsExchangeRates(_ downloads: Bool) {
+        set(SettingKey.downloadExchangeRates, .bool(downloads))
+    }
+
+    /// Adds the folder at `path` to the list setting `key`, written from `~`
+    /// when it is in the home folder, so the file works on another Mac.
+    public func addFolder(_ path: String, to key: String) {
+        set(key, .list(folders(key) + [Self.folderText(path, home: home)]))
+    }
+
+    /// Removes the folder at `index` from the list setting `key`.
+    public func removeFolder(at index: Int, from key: String) {
+        var list = folders(key)
+        guard list.indices.contains(index) else { return }
+        list.remove(at: index)
+        set(key, .list(list))
+    }
+
+    /// Starts taking the next keys pressed as the hotkey.
+    public func startRecordingHotKey() {
+        guard !isRecordingHotKey else { return }
+        notice = nil
+        isRecordingHotKey = true
+        onRecordingHotKey(true)
+    }
+
+    /// Stops recording, keeping the hotkey as it is.
+    public func cancelRecordingHotKey() {
+        guard isRecordingHotKey else { return }
+        isRecordingHotKey = false
+        onRecordingHotKey(false)
+    }
+
+    /// Takes the key `keyCode` pressed with `modifiers` held as the hotkey
+    /// while recording: Escape alone stops recording, and keys the core
+    /// refuses are explained while recording goes on. False, doing nothing,
+    /// while not recording, so the key goes where it would have.
+    @discardableResult
+    public func recordHotKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard isRecordingHotKey else { return false }
+        let held = modifiers.intersection([.control, .option, .shift, .command])
+        if Int(keyCode) == kVK_Escape, held.isEmpty {
+            notice = nil
+            cancelRecordingHotKey()
+            return true
+        }
+        let text = HotKeyCombination.settingText(keyCode: keyCode, modifiers: modifiers)
+        guard write(SettingKey.hotkey, .text(text)) else { return true }
+        // Recording stops before the change is applied, so the new hotkey is
+        // the one registered.
+        isRecordingHotKey = false
+        onRecordingHotKey(false)
+        onChange()
+        return true
+    }
+
+    /// Replaces the settings file with every setting's default, keeping the
+    /// old one beside it as settings.toml.old.
+    public func reset() {
+        guard store.reset() else {
+            notice = Notice(key: "", text: "The settings file could not be written.")
+            return
+        }
+        notice = nil
+        refresh()
+        onChange()
+    }
+
+    /// `path` as the settings file writes a folder: `~` for the home folder
+    /// and `~/` followed by the rest for a folder in it, otherwise in full.
+    public static func folderText(_ path: String, home: String) -> String {
+        let home = home.count > 1 && home.hasSuffix("/") ? String(home.dropLast()) : home
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~/" + path.dropFirst(home.count + 1) }
+        return path
+    }
+
+    private func folders(_ key: String) -> [String] {
+        key == SettingKey.excludedFolders ? settings.excludedFolders : settings.indexedFolders
+    }
+
+    private func set(_ key: String, _ value: SettingValue) {
+        if write(key, value) { onChange() }
+    }
+
+    /// Asks the store to change `key`, then reads the settings back; true if
+    /// it was saved, and otherwise the core's reason is the notice.
+    private func write(_ key: String, _ value: SettingValue) -> Bool {
+        let change = store.write(key, value)
+        refresh()
+        guard change == .saved else {
+            notice = Notice(
+                key: key,
+                text: settings.refusal ?? "The setting could not be changed (\(change)).")
+            return false
+        }
+        notice = nil
+        return true
+    }
+}
+
+/// A value for a setting, of the kind it takes.
+public enum SettingValue: Equatable, Sendable {
+    case bool(Bool)
+    case number(Int)
+    case text(String)
+    case list([String])
+}

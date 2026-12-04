@@ -188,6 +188,17 @@ shown as a chip, so typing replaces it too. Shown later, the panel starts empty.
 
 ### Settings
 
+Choose "Settings…" (⌘,) in the menu-bar menu for the settings window. It is a
+view of the settings file: every change goes through the core, is saved in the
+file and applies at once, and when the core cannot use a value (a hotkey with
+no modifier key, say) the window says why beside the setting. To change the
+hotkey, click it and press the new keys; Esc cancels. Folders are added with
+"Add Folder…" and removed with the minus button; a folder in the home folder
+is written from `~`, so the file works on another Mac. Lines in the file that
+could not be used are listed at the top with their line numbers, and a file
+that is not TOML at all can be opened or reset to the defaults from there
+(the old file is kept as `settings.toml.old`).
+
 Every setting lives in one plain-text file,
 `~/Library/Application Support/io.github.dilipbk.ferrolight/settings.toml`
 (ADR 0005), written with every setting's default and a comment for each the
@@ -284,7 +295,9 @@ lists an entry first, deleting removes one, none of the copied words can be
 read in the files on disk, and opening with another key erases the history and
 starts over; it reads a settings file edited as a person would in a temporary
 folder (the hotkey Command-Shift-K, the dark theme, Kagi) and changes the theme
-through the core, keeping the rest of the file; it lists this Mac's settings pages, prints their names, and checks
+through the core, keeping the rest of the file, then has the settings window's
+model record a hotkey the core refuses (K alone) and one it takes (⌃⌥K); it
+lists this Mac's settings pages, prints their names, and checks
 that `/settings keyboard` shows "Settings pages" as a chip with the Keyboard
 page first and that Backspace leaves "keyboard"; then it indexes a small
 temporary folder tree (never the home folder) and checks what is found in it,
@@ -349,6 +362,14 @@ press a global hotkey or watch a window come and go. A person checks that:
   Login Items, and starts after logging out and in; `false` removes it. Turning
   "Download exchange rates" off in the menu writes
   `download_exchange_rates = false` in the file, keeping its comments.
+- Settings window: "Settings…" in the menu (or ⌘, while the menu is open)
+  opens it in front; ⌘W closes it. Click the hotkey, press ⇧⌘K: the button
+  shows ⇧⌘K, the menu line follows, and ⇧⌘K opens the panel (Option+Space
+  no longer does). Click it and press K alone: the reason appears in red and
+  it keeps listening; Esc stops. While it listens, the current hotkey does
+  not open the panel. Each other control changes settings.toml at once (open
+  it to see), and editing the file while the window is open updates the
+  window. "Add Folder…" shows a folder picker over the window.
 - Upgrading from a build before the settings file, with exchange rates turned
   off and a clipboard history kept for 7 days: after the upgrade the menu shows
   the same, and settings.toml holds them.

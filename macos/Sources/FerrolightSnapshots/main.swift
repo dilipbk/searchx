@@ -1,5 +1,6 @@
-// Renders each screen state of the search window to PNG files, offscreen, in light
-// and dark appearance, so they can be looked at without a Mac.
+// Renders each screen state of the search window and the settings window to PNG
+// files, offscreen, in light and dark appearance, so they can be looked at
+// without a Mac.
 //
 // Usage: FerrolightSnapshots <output-directory>
 
@@ -503,7 +504,9 @@ enum SnapshotError: Error, CustomStringConvertible {
 /// Going through NSHostingView, as the app does, rather than SwiftUI's ImageRenderer
 /// means controls backed by AppKit, such as an editable text field, are drawn too.
 @MainActor
-func render(_ view: SearchView, appearance: NSAppearance.Name) throws -> NSBitmapImageRep {
+func render<Content: View>(
+    _ view: Content, appearance: NSAppearance.Name, editsQuery: Bool = true
+) throws -> NSBitmapImageRep {
     guard let nsAppearance = NSAppearance(named: appearance) else {
         throw SnapshotError.render("no appearance named \(appearance.rawValue)")
     }
@@ -526,7 +529,7 @@ func render(_ view: SearchView, appearance: NSAppearance.Name) throws -> NSBitma
     hosting.layoutSubtreeIfNeeded()
     // Let SwiftUI finish its first update before drawing.
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-    editQuery(in: hosting, window: window)
+    if editsQuery { editQuery(in: hosting, window: window) }
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     hosting.layoutSubtreeIfNeeded()
 
@@ -652,7 +655,108 @@ func run() throws {
             }
         }
     }
+    failures += renderSettings(to: directory, scratch: scratch)
     if failures > 0 { throw SnapshotError.render("\(failures) snapshots failed") }
+}
+
+/// A screen state of the settings window: the settings file it reads, and
+/// what is done in the window before it is drawn.
+struct SettingsState {
+    let name: String
+    /// The settings file as a person left it; nil for none, so every default
+    /// is written.
+    var file: String? = nil
+    var act: (SettingsModel) -> Void = { _ in }
+}
+
+/// Where the settings file is shown to be, as on a Mac, rather than the
+/// temporary folder the screenshots use.
+let shownSettingsPath =
+    "/Users/you/Library/Application Support/io.github.dilipbk.ferrolight/settings.toml"
+
+let settingsStates: [SettingsState] = [
+    SettingsState(name: "defaults"),
+    SettingsState(name: "chosen") { model in
+        model.setTheme(.dark)
+        model.setStartsAtLogin(true)
+        model.addFolder("/Volumes/Archive", to: SettingKey.indexedFolders)
+        model.addFolder("/Users/you/Library", to: SettingKey.excludedFolders)
+        model.addFolder("/Users/you/Projects/app/node_modules", to: SettingKey.excludedFolders)
+        model.setKeepsClipboardHistory(true)
+        model.setClipboardKeepDays(7)
+        model.setSearchEngine("duckduckgo")
+        model.setDownloadsExchangeRates(false)
+    },
+    SettingsState(name: "recording-hotkey") { model in
+        model.startRecordingHotKey()
+    },
+    SettingsState(name: "hotkey-refused") { model in
+        model.startRecordingHotKey()
+        model.recordHotKey(keyCode: 40, modifiers: [])  // K alone
+    },
+    SettingsState(
+        name: "problems",
+        file: "[general]\ntheme = \"purple\"\n\n[web]\nsearch_engine = \"altavista\"\n"),
+    SettingsState(name: "damaged", file: "[general\nhotkey = \"Option+Space\"\n"),
+]
+
+/// Renders each settings state, read through a real core in a folder of its
+/// own; returns how many failed.
+@MainActor
+func renderSettings(to directory: URL, scratch: URL) -> Int {
+    var failures = 0
+    for state in settingsStates {
+        for appearance in appearances {
+            let file = directory.appendingPathComponent(
+                "settings-\(state.name)-\(appearance.name).png")
+            do {
+                let model = try settingsModel(for: state, scratch: scratch)
+                let view = SettingsView(model: model, chooseFolder: { _ in }, openFile: {})
+                    .background(Color(nsColor: .windowBackgroundColor))
+                let bitmap = try render(view, appearance: appearance.appearance, editsQuery: false)
+                guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                    throw SnapshotError.render("could not encode PNG")
+                }
+                try png.write(to: file)
+                print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
+            } catch {
+                failures += 1
+                print("FAILED \(file.lastPathComponent): \(error)")
+            }
+        }
+    }
+    return failures
+}
+
+/// A settings model over a real core whose settings file is the state's,
+/// with what the state does done.
+@MainActor
+func settingsModel(for state: SettingsState, scratch: URL) throws -> SettingsModel {
+    let data = scratch.appendingPathComponent(
+        "settings-\(state.name)-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+    if let text = state.file {
+        try text.write(
+            to: data.appendingPathComponent("settings.toml"), atomically: true, encoding: .utf8)
+    }
+    guard let core = Core(), core.setDataDirectory(data.path) else {
+        throw SnapshotError.render("the core refused \(data.path)")
+    }
+    var store = SettingsModel.Store.core(core)
+    let read = store.read
+    store.read = {
+        read().map { settings in
+            var shown = settings
+            shown.path = shownSettingsPath
+            return shown
+        }
+    }
+    guard let settings = store.read() else {
+        throw SnapshotError.render("no settings in \(data.path)")
+    }
+    let model = SettingsModel(settings: settings, store: store, home: "/Users/you")
+    state.act(model)
+    return model
 }
 
 MainActor.assumeIsolated {

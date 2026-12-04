@@ -1,3 +1,4 @@
+import AppKit
 import Carbon.HIToolbox
 
 /// The hotkey as the settings file writes it, such as "Option+Space": the key
@@ -27,7 +28,7 @@ public struct HotKeyCombination: Equatable, Sendable {
     ]
 
     /// The keys a hotkey can use, by the name the settings file writes.
-    private static let keyCodes: [String: Int] = {
+    fileprivate static let keyCodes: [String: Int] = {
         var codes: [String: Int] = ["SPACE": kVK_Space]
         let letters = [
             kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G,
@@ -78,6 +79,33 @@ public struct HotKeyCombination: Equatable, Sendable {
         keyCode = UInt32(code)
         modifiers = UInt32(used.reduce(0) { $0 | $1.flag })
         symbols = used.map(\.symbol).joined() + (key == "SPACE" ? "Space" : key)
+    }
+}
+
+extension HotKeyCombination {
+    /// The modifier keys as the settings file names them, in its order.
+    private static let modifierNames: [(flag: NSEvent.ModifierFlags, name: String)] = [
+        (.control, "Control"), (.option, "Option"), (.shift, "Shift"), (.command, "Command"),
+    ]
+
+    /// Names for keys a hotkey cannot use, so the core can say why.
+    private static let otherKeyNames: [Int: String] = [
+        kVK_Return: "Return", kVK_Tab: "Tab", kVK_Delete: "Delete",
+        kVK_ForwardDelete: "ForwardDelete", kVK_Escape: "Escape", kVK_LeftArrow: "Left",
+        kVK_RightArrow: "Right", kVK_UpArrow: "Up", kVK_DownArrow: "Down", kVK_Home: "Home",
+        kVK_End: "End", kVK_PageUp: "PageUp", kVK_PageDown: "PageDown",
+    ]
+
+    /// The keys pressed, `keyCode` with `modifiers` held, written as the
+    /// settings file writes the hotkey, such as "Shift+Command+K", for the core
+    /// to take or refuse. Caps Lock and the Fn key's flag are left out.
+    public static func settingText(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> String {
+        let code = Int(keyCode)
+        let key =
+            keyCodes.first { $0.value == code }.map { $0.key == "SPACE" ? "Space" : $0.key }
+            ?? otherKeyNames[code] ?? "Key\(code)"
+        let held = modifierNames.filter { modifiers.contains($0.flag) }.map(\.name)
+        return (held + [key]).joined(separator: "+")
     }
 }
 
