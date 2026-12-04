@@ -157,13 +157,22 @@ jobs:
           foreach ($file in 'Ferrolight.exe', 'ferrolight_ffi.dll') {
             if (-not (Test-Path "$app/$file")) { throw "$file is missing from the published app" }
           }
-          # The compiled XAML and its resources: without them the app exits at start without a word.
+          # The compiled XAML and its resources: without them the app exits at start without a word
+          # (WindowsAppSDK#6394). The app's resources are in Ferrolight.pri; its compiled XAML is
+          # either beside it as .xbf files or embedded in it, which the MSIX tooling now does.
           $pri = @(Get-ChildItem $app -Recurse -Filter *.pri)
           $xbf = @(Get-ChildItem $app -Recurse -Filter *.xbf)
           Write-Host ".pri: $($pri.Name -join ', ')"
           Write-Host ".xbf: $($xbf.Name -join ', ')"
-          if ($pri.Count -eq 0) { throw 'no .pri file in the published app' }
-          if ($xbf.Count -eq 0) { throw 'no .xbf file in the published app' }
+          if (-not (Test-Path "$app/Ferrolight.pri")) { throw "the app's own Ferrolight.pri is missing" }
+          $bytes = [System.IO.File]::ReadAllBytes("$app/Ferrolight.pri")
+          foreach ($page in 'App', 'PanelWindow') {
+            $loose = $xbf.Name -contains "$page.xbf"
+            $name = "$page.xbf"
+            $embedded = ([System.Text.Encoding]::Unicode.GetString($bytes).Contains($name)) -or ([System.Text.Encoding]::ASCII.GetString($bytes).Contains($name))
+            Write-Host "$name`: $(if ($loose) { 'beside the exe' } elseif ($embedded) { 'embedded in Ferrolight.pri' } else { 'MISSING' })"
+            if (-not ($loose -or $embedded)) { throw "the compiled $page.xaml is in neither a .xbf file nor Ferrolight.pri" }
+          }
           # Compiled ahead of time: no managed copy of the app beside the exe.
           if (Test-Path "$app/Ferrolight.dll") { throw 'the app is not compiled ahead of time' }
           $size = (Get-ChildItem $app -Recurse | Measure-Object -Property Length -Sum).Sum
