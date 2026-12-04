@@ -217,6 +217,27 @@ final class SettingsModelTests: XCTestCase {
     }
 }
 
+/// How the settings window words what the core says.
+final class SettingsViewTextTests: XCTestCase {
+    func testTheCoresReasonIsShownAsASentence() {
+        XCTAssertEqual(
+            SettingsView.sentence("needs a modifier key, such as Option+K"),
+            "Needs a modifier key, such as Option+K.")
+        XCTAssertEqual(SettingsView.sentence("Already one."), "Already one.")
+        XCTAssertEqual(SettingsView.sentence(""), "")
+    }
+
+    func testAProblemNamesItsLineAndSetting() {
+        XCTAssertEqual(
+            SettingsView.describe(
+                SettingsProblem(key: "general.theme", message: "must be dark", line: 2)),
+            "Line 2, general.theme: must be dark")
+        XCTAssertEqual(
+            SettingsView.describe(SettingsProblem(key: "", message: "not TOML", line: nil)),
+            "not TOML")
+    }
+}
+
 /// The keys pressed while recording, written as the settings file writes the hotkey.
 final class HotKeyRecordingTests: XCTestCase {
     func testModifierKeysAreWrittenInTheSettingsOrder() {

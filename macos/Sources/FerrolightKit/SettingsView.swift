@@ -88,7 +88,7 @@ public struct SettingsView: View {
                             ? "Recording the hotkey" : "Hotkey \(model.settings.hotkey)")
                     .accessibilityHint("Click, then press the new keys. Escape cancels.")
                     if model.isRecordingHotKey {
-                        Text("Press the new keys, or Esc to cancel.")
+                        Text("Press the new keys. Esc cancels.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -106,7 +106,7 @@ public struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 240)
+                .fixedSize()
             }
             row("Startup", key: SettingKey.startAtLogin) {
                 toggle(
@@ -227,7 +227,7 @@ public struct SettingsView: View {
             )
             .font(.callout)
             Text(
-                "Every setting has its default and none can be changed here. Fix the file in a text editor, or reset it."
+                "Nothing can be changed here until the file is fixed in a text editor, or reset."
             )
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -274,6 +274,14 @@ public struct SettingsView: View {
             ? problem.message : "\(place.joined(separator: ", ")): \(problem.message)"
     }
 
+    /// The core's reason written as a sentence: "needs a modifier key" is
+    /// shown as "Needs a modifier key."
+    static func sentence(_ reason: String) -> String {
+        guard let first = reason.first else { return reason }
+        let text = first.uppercased() + reason.dropFirst()
+        return text.hasSuffix(".") ? text : text + "."
+    }
+
     /// `path` with the home folder written as `~`.
     static func shortPath(_ path: String) -> String {
         (path as NSString).abbreviatingWithTildeInPath
@@ -301,7 +309,7 @@ public struct SettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 control()
                 if let notice = model.notice, notice.key == key {
-                    Label(notice.text, systemImage: "exclamationmark.triangle.fill")
+                    Label(Self.sentence(notice.text), systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
