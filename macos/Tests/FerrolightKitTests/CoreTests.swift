@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 12)
+        XCTAssertEqual(Core.abiVersion, 13)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -114,6 +114,23 @@ final class CoreTests: XCTestCase {
                     name: "Taxes", locator: tree.at("Documents/Taxes"), kind: .folder,
                     tier: .exactName)
             ])
+    }
+
+    func testTheFoldersTheSettingsNameAreIndexedLeavingOutExcludedOnes() throws {
+        let home = try TempFolder("settings-home")
+        let kept = try home.file("Work/plan.txt")
+        _ = try home.file("Archive/plan old.txt")
+        let data = try TempFolder("settings-data")
+        try "[files]\nexcluded_folders = [\"~/Archive\"]\n".write(
+            toFile: data.at("settings.toml"), atomically: true, encoding: .utf8)
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+
+        XCTAssertEqual(core.indexFolders(home: home.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+
+        XCTAssertEqual(core.search("plan", limit: 50).map(\.locator), [kept])
+        XCTAssertEqual(core.indexFolders(home: home.at("missing"), dataDirectory: nil), .notAFolder)
     }
 
     func testIndexingAPathThatIsNotAFolderIsRefused() throws {

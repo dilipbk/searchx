@@ -20,12 +20,16 @@
 //! - the contents of a folder on another device than the indexed folder (Unix);
 //!   on Windows a volume mounted in a folder is a link, and links are not followed.
 //!
+//! A folder or file the settings exclude is left out altogether: it is not an
+//! Item, and nothing inside it is read.
+//!
 //! A folder that cannot be listed is counted and its contents left out; so is a
 //! name that is not valid Unicode, which is skipped altogether.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use rayon::prelude::*;
@@ -131,17 +135,20 @@ pub(crate) struct Reader<'a> {
     pub device: Option<u64>,
     /// Set when the listing is no longer wanted: reading stops early.
     pub cancel: &'a AtomicBool,
+    /// Folders and files left out altogether, as the settings exclude them.
+    pub excluded: &'a [PathBuf],
     pub unreadable_folders: AtomicUsize,
     pub non_unicode_names: AtomicUsize,
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(root: &Path, cancel: &'a AtomicBool) -> Self {
+    pub fn new(root: &Path, excluded: &'a [PathBuf], cancel: &'a AtomicBool) -> Self {
         Self {
             device: fs::metadata(root)
                 .ok()
                 .and_then(|metadata| device(&metadata)),
             cancel,
+            excluded,
             unreadable_folders: AtomicUsize::new(0),
             non_unicode_names: AtomicUsize::new(0),
         }
@@ -167,6 +174,13 @@ impl<'a> Reader<'a> {
             }
         };
         let folder_name = path.file_name().and_then(|name| name.to_str());
+        // The names of what is excluded directly inside this folder; rarely any.
+        let excluded_here: Vec<&OsStr> = self
+            .excluded
+            .iter()
+            .filter(|excluded| excluded.parent() == Some(path))
+            .filter_map(|excluded| excluded.file_name())
+            .collect();
         let mut listed = Vec::new();
         for entry in entries {
             // An entry that vanished while the folder was read is simply not there.
@@ -178,6 +192,9 @@ impl<'a> Reader<'a> {
                     continue;
                 }
             };
+            if excluded_here.contains(&OsStr::new(&name)) {
+                continue;
+            }
             // The indexed folder itself is never skipped.
             if name == CACHE_DIRECTORY_TAG && rules != Rules::Root {
                 return Contents::Skipped;

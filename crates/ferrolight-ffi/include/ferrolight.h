@@ -467,6 +467,27 @@ bool ferrolight_core_query_history_paused(const FerrolightCore *core);
 uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);
 
 /*
+ * Starts indexing the folders the settings name, as ferrolight_core_index_folder
+ * indexes one: each folder in files.indexed_folders, leaving out each folder or
+ * file in files.excluded_folders and everything inside it, with `~` standing
+ * for the folder at `home` (UTF-8, `home_len` bytes), the person's home folder.
+ * A folder that cannot be reached, such as a drive that is not connected, is
+ * skipped; one inside another is indexed with it, once. From then on, whenever
+ * those settings change (through ferrolight_core_set_setting_list, a reload or
+ * a reset), the folders are indexed again at once, keeping what the saved index
+ * in `data_dir` holds of them, until ferrolight_core_index_folder indexes a
+ * folder by hand.
+ *
+ * Returns FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER if `home` is not a folder or no
+ * folder the settings name can be indexed, and otherwise a code as
+ * ferrolight_core_index_folder does. Uses the settings read from the data
+ * directory set with ferrolight_core_set_data_directory, or the defaults (the
+ * whole home folder) if none is set. May wait as ferrolight_core_index_folder
+ * does.
+ */
+uint32_t ferrolight_core_index_folders(FerrolightCore *core, const uint8_t *home, size_t home_len, const uint8_t *data_dir, size_t data_dir_len);
+
+/*
  * Saves the file index to the data directory now, and returns true once it is
  * written. Returns false if `core` is null, no folder is indexed, it was indexed
  * without a data directory, or the file could not be written. Waits while the
@@ -860,8 +881,10 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *
  * The core applies the search engine (the web search row's note and address),
  * the exchange-rate setting (ferrolight_core_exchange_rates_due is false while
- * it is off) and clipboard.keep_days (as ferrolight_core_set_clipboard_retention
- * would) itself, as soon as they change. The interface applies the others.
+ * it is off), clipboard.keep_days (as ferrolight_core_set_clipboard_retention
+ * would) and, once ferrolight_core_index_folders was called, the indexed and
+ * excluded folders itself, as soon as they change. The interface applies the
+ * others.
  *
  * A value the core cannot use, such as a theme it does not know, gives that
  * setting its default and is reported as a problem with its line; every other

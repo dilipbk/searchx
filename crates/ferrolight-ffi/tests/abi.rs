@@ -160,8 +160,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_twelve() {
-    assert_eq!(ferrolight_abi_version(), 12);
+fn reports_abi_version_thirteen() {
+    assert_eq!(ferrolight_abi_version(), 13);
 }
 
 #[test]
@@ -806,6 +806,7 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_results_get(const FerrolightResults *results, size_t index, FerrolightResult *out);",
         "void ferrolight_results_free(FerrolightResults *results);",
         "uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);",
+        "uint32_t ferrolight_core_index_folders(FerrolightCore *core, const uint8_t *home, size_t home_len, const uint8_t *data_dir, size_t data_dir_len);",
         "bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);",
         "bool ferrolight_core_save_index(FerrolightCore *core);",
         "bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);",
@@ -936,7 +937,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 57, "every exported function was checked");
+    assert_eq!(exported, 58, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

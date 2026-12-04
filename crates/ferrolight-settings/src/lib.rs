@@ -99,6 +99,22 @@ impl Settings {
         })
     }
 
+    /// The indexed folders as paths on this computer, with `~` as `home`.
+    pub fn indexed_paths(&self, home: &Path) -> Vec<PathBuf> {
+        self.indexed_folders
+            .iter()
+            .map(|folder| expand_folder(folder, home))
+            .collect()
+    }
+
+    /// The excluded folders as paths on this computer, with `~` as `home`.
+    pub fn excluded_paths(&self, home: &Path) -> Vec<PathBuf> {
+        self.excluded_folders
+            .iter()
+            .map(|folder| expand_folder(folder, home))
+            .collect()
+    }
+
     /// Sets the setting `key` to `value`, which [`keys::check`] has already
     /// checked and written one way.
     fn assign(&mut self, key: &str, value: Value) {
@@ -437,6 +453,27 @@ impl SettingsFile {
         let temporary = self.path.with_file_name(TEMPORARY_NAME);
         fs::write(&temporary, text)?;
         fs::rename(&temporary, &self.path)
+    }
+}
+
+/// The folder written as `folder` in the settings, as a path on this computer:
+/// `~` is `home`, and `~/` or `~\` followed by a path is that path inside
+/// `home`, its parts joined as this computer joins them. Anything else is used
+/// as it is.
+pub fn expand_folder(folder: &str, home: &Path) -> PathBuf {
+    if folder == "~" {
+        return home.to_path_buf();
+    }
+    match folder
+        .strip_prefix("~/")
+        .or_else(|| folder.strip_prefix("~\\"))
+    {
+        Some(rest) => {
+            let mut path = home.to_path_buf();
+            path.extend(rest.split(['/', '\\']).filter(|part| !part.is_empty()));
+            path
+        }
+        None => PathBuf::from(folder),
     }
 }
 

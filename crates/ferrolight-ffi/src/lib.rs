@@ -16,11 +16,13 @@
 
 mod answers;
 mod clipboard;
+mod folders;
 mod history;
 mod scope;
 mod settings;
 mod web;
 
+use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -36,12 +38,13 @@ use zeroize::Zeroize;
 
 use crate::answers::{AnswerRow, Answers};
 use crate::clipboard::{Clipboard, ClipboardRow, NotRecorded, Opening};
+use crate::folders::Folders;
 use crate::scope::{Chosen, Scope};
 use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALID};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -104,6 +107,7 @@ pub struct FerrolightCore {
     answers: Answers,
     clipboard: Clipboard,
     settings: Settings,
+    folders: Folders,
 }
 
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
@@ -638,6 +642,7 @@ pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
             answers: Answers::default(),
             clipboard: Clipboard::default(),
             settings: Settings::default(),
+            folders: Folders::default(),
         }))
     })
 }
@@ -751,9 +756,60 @@ pub unsafe extern "C" fn ferrolight_core_index_folder(
         let data_dir = (!data_dir.is_empty()).then(|| Path::new(&data_dir));
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
-        let core = unsafe { &(*core).core };
-        match core.index_folder(Path::new(&root), data_dir) {
+        let core = unsafe { &*core };
+        core.folders.stop_following();
+        match core.core.index_folder(Path::new(&root), data_dir) {
             Ok(()) => INDEX_FOLDER_STARTED,
+            Err(_) => INDEX_FOLDER_COULD_NOT_START,
+        }
+    })
+}
+
+/// Starts indexing the folders the settings name (`files.indexed_folders`,
+/// leaving out `files.excluded_folders`), with `~` standing for the folder at
+/// `home`, saving the index in `data_dir`, and returns a
+/// `FERROLIGHT_INDEX_FOLDER_` code. From then on the folders are indexed again
+/// whenever those settings change.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `home` and
+/// `data_dir` are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_index_folders(
+    core: *mut FerrolightCore,
+    home: *const u8,
+    home_len: usize,
+    data_dir: *const u8,
+    data_dir_len: usize,
+) -> u32 {
+    guard(INDEX_FOLDER_COULD_NOT_START, || {
+        if core.is_null() {
+            return INDEX_FOLDER_COULD_NOT_START;
+        }
+        // SAFETY: by this function's contract, `home` is null or valid for reads
+        // of `home_len` bytes.
+        let Some(home) = (unsafe { path_text(home, home_len) }) else {
+            return INDEX_FOLDER_NOT_A_FOLDER;
+        };
+        if !Path::new(&home).is_dir() {
+            return INDEX_FOLDER_NOT_A_FOLDER;
+        }
+        // SAFETY: as for `home`.
+        let Some(data_dir) = (unsafe { path_text(data_dir, data_dir_len) }) else {
+            return INDEX_FOLDER_COULD_NOT_START;
+        };
+        let data_dir = (!data_dir.is_empty()).then(|| Path::new(&data_dir));
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; the Core synchronises every other call itself.
+        let core = unsafe { &*core };
+        let values = core.settings.values();
+        match core
+            .folders
+            .index(&core.core, &values, Path::new(&home), data_dir)
+        {
+            Ok(()) => INDEX_FOLDER_STARTED,
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => INDEX_FOLDER_NOT_A_FOLDER,
             Err(_) => INDEX_FOLDER_COULD_NOT_START,
         }
     })
@@ -1205,10 +1261,12 @@ pub unsafe extern "C" fn ferrolight_core_set_data_directory(
 }
 
 /// Applies the settings the core uses itself, other than those it reads each
-/// time it needs them (the search engine, and whether exchange rates are due).
+/// time it needs them (the search engine, and whether exchange rates are due):
+/// how long clipboard entries are kept, and which folders are indexed.
 fn apply_settings(core: &FerrolightCore) {
-    core.clipboard
-        .set_retention(core.settings.values().clipboard_keep_days);
+    let values = core.settings.values();
+    core.clipboard.set_retention(values.clipboard_keep_days);
+    core.folders.follow(&core.core, &values);
 }
 
 /// The settings as they are now, read from the settings file in the data

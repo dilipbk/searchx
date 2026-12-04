@@ -485,7 +485,7 @@ public struct Found: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 12
+    public static let expectedABIVersion: UInt32 = 13
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -622,6 +622,28 @@ public final class Core: @unchecked Sendable {
             dataDirectory.withUTF8 { dataBytes in
                 ferrolight_core_index_folder(
                     handle, rootBytes.baseAddress, rootBytes.count, dataBytes.baseAddress,
+                    dataBytes.count)
+            }
+        }
+        switch code {
+        case UInt32(FERROLIGHT_INDEX_FOLDER_STARTED): return .started
+        case UInt32(FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER): return .notAFolder
+        default: return .couldNotStart
+        }
+    }
+
+    /// Starts indexing the folders the settings name, with `~` standing for
+    /// `home`: each indexed folder, leaving out each excluded one with everything
+    /// in it. From then on the core indexes them again whenever those settings
+    /// change. The index is saved in `dataDirectory`, if given; as with
+    /// `indexFolder`, call it off the main thread.
+    public func indexFolders(home: String, dataDirectory: String?) -> IndexingStart {
+        var home = home
+        var dataDirectory = dataDirectory ?? ""
+        let code = home.withUTF8 { homeBytes in
+            dataDirectory.withUTF8 { dataBytes in
+                ferrolight_core_index_folders(
+                    handle, homeBytes.baseAddress, homeBytes.count, dataBytes.baseAddress,
                     dataBytes.count)
             }
         }

@@ -20,7 +20,7 @@ mod top;
 
 use std::cmp::Ordering;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::SystemTime;
@@ -431,7 +431,7 @@ impl Core {
                 panic!("only files and folders are added by path")
             }
         };
-        let _changing = self.shared.lock_folder();
+        let _changing = self.shared.lock_folders();
         self.write()
             .files
             .add_path(kind, path, files::seconds(modified));
@@ -441,43 +441,65 @@ impl Core {
     /// Removes the file or folder Item at `path`, and everything inside it.
     /// Returns whether there was one.
     pub fn remove_path(&self, path: &Path) -> bool {
-        let _changing = self.shared.lock_folder();
+        let _changing = self.shared.lock_folders();
         let removed = self.write().files.remove_path(path);
         indexer::compact_if_needed(&self.shared.index);
         removed
     }
 
     /// Indexes every file and folder in the folder at `root`, and keeps the index
-    /// in line with it until the Core is dropped or another folder is indexed.
-    /// Locators start with `root` exactly as given.
-    ///
-    /// With a `data_dir`, a saved index of the same folder found there is loaded
-    /// before this returns, so it can be searched at once, and the index is saved
-    /// there now and then while it changes and when indexing stops. A saved index
-    /// that is missing or cannot be used is never an error: the folder is then
-    /// read from scratch.
-    ///
-    /// Everything else happens in the background: reading the folder (to build
-    /// the index, or to catch up with what changed while nothing was running) and
-    /// then following changes as they happen. [`Core::index_status`] tells which.
-    /// When the index starts with nothing, the reading adds each folder's files
-    /// and folders as soon as that folder is listed, so they are found while the
-    /// rest is read; a catch-up after a saved index adds its changes at the end.
-    /// Files and folders added with [`Core::add_path`] are forgotten.
+    /// in line with it until the Core is dropped or other folders are indexed.
+    /// The same as [`Core::index_folders`] with `root` alone and nothing excluded.
     ///
     /// # Errors
     ///
     /// If `root` is not a folder that can be reached, or its path is not valid
     /// Unicode.
     pub fn index_folder(&self, root: &Path, data_dir: Option<&Path>) -> io::Result<()> {
+        self.index_folders(&[root.to_path_buf()], &[], data_dir)
+    }
+
+    /// Indexes every file and folder in each of the folders at `roots`, leaving
+    /// out each folder or file at `excluded` and everything inside it, and keeps
+    /// the index in line with them until the Core is dropped or other folders are
+    /// indexed. Locators start with a root exactly as given. A root that cannot
+    /// be reached (such as a drive that is not connected), whose path is not
+    /// valid Unicode, or that is excluded, is skipped; one inside another root is
+    /// indexed with it, once.
+    ///
+    /// With a `data_dir`, a saved index found there is loaded before this
+    /// returns, so it can be searched at once: of each root it holds, with what is
+    /// excluded now left out. The index is saved there now and then while it
+    /// changes and when indexing stops. A saved index that is missing or cannot
+    /// be used is never an error: the folders are then read from scratch, as is a
+    /// root the saved index does not hold.
+    ///
+    /// Everything else happens in the background: reading the folders (to build
+    /// the index, or to catch up with what changed while nothing was running) and
+    /// then following changes as they happen. [`Core::index_status`] tells which.
+    /// When a folder starts with nothing, the reading adds each folder's files
+    /// and folders as soon as that folder is listed, so they are found while the
+    /// rest is read; a catch-up after a saved index adds its changes at the end.
+    /// Files and folders added with [`Core::add_path`] are forgotten.
+    ///
+    /// # Errors
+    ///
+    /// If no root can be indexed. Whatever was indexed before is then no longer
+    /// indexed.
+    pub fn index_folders(
+        &self,
+        roots: &[PathBuf],
+        excluded: &[PathBuf],
+        data_dir: Option<&Path>,
+    ) -> io::Result<()> {
         let mut indexer = self.indexer.lock().unwrap_or_else(|p| p.into_inner());
-        // Stop the folder indexed before, saving its index.
+        // Stop the folders indexed before, saving their index.
         drop(indexer.take());
-        *indexer = Some(self.shared.start(root, data_dir)?);
+        *indexer = Some(self.shared.start(roots, excluded, data_dir)?);
         Ok(())
     }
 
-    /// Reads the whole indexed folder now and brings the index in line with it,
+    /// Reads every indexed folder whole now and brings the index in line with it,
     /// returning once it is. The index does this by itself in the background;
     /// this is for when the caller must know it is done, as at start-up.
     pub fn reconcile(&self) {
