@@ -12,6 +12,9 @@ public enum Key
     Escape,
     DownArrow,
     Enter,
+    Control,
+    Shift,
+    Delete,
 }
 
 /// <summary>
@@ -53,10 +56,15 @@ public static unsafe class Keyboard
             Key.Escape => VIRTUAL_KEY.VK_ESCAPE,
             Key.DownArrow => VIRTUAL_KEY.VK_DOWN,
             Key.Enter => VIRTUAL_KEY.VK_RETURN,
+            Key.Control => VIRTUAL_KEY.VK_CONTROL,
+            Key.Shift => VIRTUAL_KEY.VK_SHIFT,
+            Key.Delete => VIRTUAL_KEY.VK_DELETE,
             _ => throw new ArgumentOutOfRangeException(nameof(key)),
         };
+        // Delete is on the keyboard's own block, not the number pad's, as a keyboard sends it.
+        var flags = (up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0) | (key == Key.Delete ? KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY : 0);
         var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
-        input.Anonymous.ki = new KEYBDINPUT { wVk = code, dwFlags = up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0 };
+        input.Anonymous.ki = new KEYBDINPUT { wVk = code, dwFlags = flags };
         return input;
     }
 

@@ -16,8 +16,9 @@ namespace Ferrolight.App;
 /// icons and a solid background, so they are the same on every machine; one
 /// more, of the real window as Windows composited it, shows the backdrop and
 /// corners, one lists the apps the machine really has, with their own icons, to
-/// see the icons drawn, and two show the notification-area menu, with the
-/// hotkey working and taken. A picture that comes out blank or too small fails
+/// see the icons drawn, two show the notification-area menu, with the hotkey
+/// working and taken, and one the question its "Forget what Ferrolight
+/// learned…" asks first. A picture that comes out blank or too small fails
 /// the run.
 /// </summary>
 internal static class Snapshots
@@ -52,6 +53,10 @@ internal static class Snapshots
         ("many-results", model => model.Edit("e")),
         ("many-results-ninth-selected", model => { model.Edit("e"); for (var i = 0; i < 8; i++) { model.SelectNext(); } }),
         ("settings-pages", model => model.Edit("bluetooth")),
+        ("empty-query-second-selected", model => { model.Edit(""); model.SelectNext(); }),
+        ("query-network-picked", model => model.Edit("network")),
+        ("query-network-forgotten", model => { model.Edit("network"); model.ForgetSelection(); }),
+        ("long-name-picked", model => model.Edit("player")),
     ];
 
     public static async Task RunAsync(string folder, PanelTheme theme)
@@ -65,7 +70,17 @@ internal static class Snapshots
             core.ReplaceItems(Kind.App, SampleApps);
             core.ReplaceItems(Kind.Settings, SettingsPages.Items);
             // A few apps opened before, so the empty Query lists them as it would on a used PC.
-            foreach (var (query, name) in new[] { ("calc", "Calculator"), ("term", "Terminal"), ("code", "Visual Studio Code") })
+            // Advanced network settings chosen for "network", so it comes first for it, above the better match
+            // Network & internet, until forgotten; and the long-named app for "player", to show the hint beside a long name.
+            var picks = new[]
+            {
+                ("calc", "Calculator"),
+                ("term", "Terminal"),
+                ("code", "Visual Studio Code"),
+                ("network", "Advanced network settings"),
+                ("player", SampleApps[^1].Name),
+            };
+            foreach (var (query, name) in picks)
             {
                 core.RecordPick(query, core.Search(query, 10).First(r => r.Name == name));
             }
@@ -139,6 +154,20 @@ internal static class Snapshots
                         report.Fail($"{file}: the menu was not found on screen");
                     }
                 }
+
+                // The question "Forget what Ferrolight learned…" asks first, closed once pictured.
+                const string questionFile = "forget-learned-question.png";
+                var questionSize = (Width: (int)(300 * scale), Height: (int)(120 * scale));
+                if (await QuestionPictureAsync(messages.Handle) is { } question)
+                {
+                    await CheckAndSaveAsync(folder, questionFile, question.Image, scale, questionSize, report,
+                        question.Seen ? null : "is not of the question: another window covers it on screen", SnapshotCheck.MenuInset);
+                    report.Check(!question.Forgot, "closing the question is Cancel: nothing is forgotten");
+                }
+                else
+                {
+                    report.Fail($"{questionFile}: the question was not found on screen");
+                }
             }
         }
         catch (Exception exception)
@@ -181,6 +210,44 @@ internal static class Snapshots
         });
         tray.ShowMenu(x, y, hotKeyLine);
         return await picture;
+    }
+
+    /// <summary>
+    /// Asks the question the menu's "Forget what Ferrolight learned…" asks and
+    /// copies it off the screen, with whether it was the window seen there and
+    /// whether closing it answered Forget. The question holds this thread in its
+    /// own loop until it is answered, so a task on another thread waits for it to
+    /// show, copies it and closes it; null when it never showed.
+    /// </summary>
+    private static async Task<(BgraImage Image, bool Seen, bool Forgot)?> QuestionPictureAsync(nint owner)
+    {
+        var picture = Task.Run(async () =>
+        {
+            OpenDialog? found = null;
+            try
+            {
+                for (var tries = 0; tries < 50; tries++)
+                {
+                    await Task.Delay(100);
+                    if ((found = OpenDialogs.Find()) is { } dialog)
+                    {
+                        // Past the dialog's fade-in.
+                        await Task.Delay(400);
+                        return ((BgraImage Image, bool Seen)?)(ScreenCapture.Capture(dialog.Area), WindowStyle.IsSeenAt(dialog.Handle, dialog.Area));
+                    }
+                }
+                return null;
+            }
+            finally
+            {
+                if (found is { } open)
+                {
+                    OpenDialogs.Close(open.Handle);
+                }
+            }
+        });
+        var forgot = ConfirmBox.Ask(owner, App.ForgetQuestion, App.ForgetExplanation, App.ForgetButton);
+        return await picture is { } shot ? (shot.Image, shot.Seen, forgot) : null;
     }
 
     /// <summary>

@@ -19,19 +19,23 @@ public enum TrayEvent
 public enum TrayChoice
 {
     None,
+    /// <summary>Forget what Ferrolight learned, once the person confirms it.</summary>
+    ForgetLearned,
     Quit,
 }
 
 /// <summary>
 /// Ferrolight's icon in the notification area, the only place it shows itself
 /// while the panel is hidden: no taskbar button and no Alt+Tab entry. Its menu
-/// says whether the hotkey works, and quits.
+/// says whether the hotkey works, forgets what was learned, and quits.
 /// </summary>
 public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
 {
     private const uint IconId = 1;
     private const uint QuitCommand = 2;
     private const uint HotKeyCommand = 1;
+    // 3 is kept for the file index's line, which the files-and-folders piece (#51) adds.
+    private const uint ForgetLearnedCommand = 4;
     // NIN_KEYSELECT: NIN_SELECT with NINF_KEY.
     private const uint KeySelect = PInvoke.NIN_SELECT | 0x1;
 
@@ -87,10 +91,13 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         try
         {
             fixed (char* hotKeyText = hotKeyLine)
-            // Q chooses it from the keyboard.
+            // F and Q choose them from the keyboard; the dots say it asks first.
+            fixed (char* forgetText = "&Forget what Ferrolight learned…")
             fixed (char* quitText = "&Quit Ferrolight")
             {
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, HotKeyCommand, hotKeyText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, ForgetLearnedCommand, forgetText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, QuitCommand, quitText);
             }
@@ -99,7 +106,12 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             const TRACK_POPUP_MENU_FLAGS flags = TRACK_POPUP_MENU_FLAGS.TPM_RETURNCMD | TRACK_POPUP_MENU_FLAGS.TPM_RIGHTBUTTON | TRACK_POPUP_MENU_FLAGS.TPM_NONOTIFY;
             var chosen = PInvoke.TrackPopupMenuEx(menu, (uint)flags, x, y, (HWND)hwnd, null);
             PInvoke.PostMessage((HWND)hwnd, PInvoke.WM_NULL, default, default);
-            return (uint)chosen.Value == QuitCommand ? TrayChoice.Quit : TrayChoice.None;
+            return (uint)chosen.Value switch
+            {
+                QuitCommand => TrayChoice.Quit,
+                ForgetLearnedCommand => TrayChoice.ForgetLearned,
+                _ => TrayChoice.None,
+            };
         }
         finally
         {

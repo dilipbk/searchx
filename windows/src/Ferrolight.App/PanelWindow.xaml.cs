@@ -4,6 +4,7 @@ using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -32,7 +33,7 @@ public sealed partial class PanelWindow : Window
     private readonly UISettings _uiSettings = new();
     private readonly List<RowView> _rows = [];
     private readonly Style _rowStyle, _selectionFillStyle, _selectionPillStyle, _rowContentStyle, _rowIconStyle;
-    private readonly Style _rowLeadStyle, _rowNameStyle, _rowLedNameStyle, _rowSubtitleStyle, _kindLabelStyle, _kindLabelTextStyle;
+    private readonly Style _rowLeadStyle, _rowNameStyle, _rowLedNameStyle, _rowSubtitleStyle, _forgetHintStyle, _kindLabelStyle, _kindLabelTextStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
     private IReadOnlyList<Result>? _listed;
@@ -65,6 +66,7 @@ public sealed partial class PanelWindow : Window
         _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
         _rowLedNameStyle = Resource<Style>(styles, "RowLedNameStyle");
         _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
+        _forgetHintStyle = Resource<Style>(styles, "ForgetHintStyle");
         _kindLabelStyle = Resource<Style>(styles, "KindLabelStyle");
         _kindLabelTextStyle = Resource<Style>(styles, "KindLabelTextStyle");
 
@@ -358,10 +360,14 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>Reads the newly selected Result out to Narrator, as the keyboard stays in the field.</summary>
+    /// <summary>
+    /// Reads the newly selected Result out to Narrator, as the keyboard stays in
+    /// the field; and the same one again when what is said of it changed, as when
+    /// its Pick was forgotten and it is no longer offered to forget.
+    /// </summary>
     private void Announce()
     {
-        if (!IsShown || _model.SelectedIndex is not int index || _announced?.IsSame(_model.Results[index]) == true)
+        if (!IsShown || _model.SelectedIndex is not int index || _announced == _model.Results[index])
         {
             return;
         }
@@ -374,7 +380,11 @@ public sealed partial class PanelWindow : Window
             "Ferrolight.Selection");
     }
 
-    /// <summary>One row: its icon, its name (after its lead, if it has one) with the line under it, and its Kind's label.</summary>
+    /// <summary>
+    /// One row: its icon, its name (after its lead, if it has one) with the line
+    /// under it, the key that forgets what was learned, shown while it is selected
+    /// if learning put it there, and its Kind's label.
+    /// </summary>
     private RowView Row(Result result, int index, int count)
     {
         var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
@@ -392,6 +402,9 @@ public sealed partial class PanelWindow : Window
         {
             text.Children.Add(new TextBlock { Style = _rowSubtitleStyle, Text = subtitle });
         }
+        // Narrator reads the key with the row's name, so the hint itself is not read again.
+        var hint = new TextBlock { Style = _forgetHintStyle, Text = RowText.ForgetHint };
+        AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
         var label = new Border
         {
             Style = _kindLabelStyle,
@@ -401,10 +414,13 @@ public sealed partial class PanelWindow : Window
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(text, 1);
-        Grid.SetColumn(label, 2);
+        Grid.SetColumn(hint, 2);
+        Grid.SetColumn(label, 3);
         content.Children.Add(icon);
         content.Children.Add(text);
+        content.Children.Add(hint);
         content.Children.Add(label);
 
         var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
@@ -414,7 +430,7 @@ public sealed partial class PanelWindow : Window
         AutomationProperties.SetName(root, RowText.Spoken(result, index, count));
         root.PointerEntered += (_, _) => _model.Select(index);
         root.Tapped += (_, _) => _model.Activate(index);
-        return new RowView(root, fill, pill);
+        return new RowView(result, root, fill, pill, hint);
     }
 
     /// <summary>
@@ -521,11 +537,29 @@ public sealed partial class PanelWindow : Window
             case VirtualKey.Escape:
                 _model.Cancel();
                 break;
+            case VirtualKey.Delete when ForgetKey.Read(HeldModifiers(), e.KeyStatus.WasKeyDown) is var press && press != ForgetPress.NotForget:
+                // Forgets what learning did for the selected Result; on any other, the field has the key.
+                // Held down, its repeats go nowhere: they would forget the next Item, or edit the field.
+                if (press == ForgetPress.Forget && !_model.ForgetSelection())
+                {
+                    return;
+                }
+                break;
             default:
                 return;
         }
         e.Handled = true;
     }
+
+    /// <summary>The modifier keys held as the key being handled was pressed.</summary>
+    private static Modifiers HeldModifiers() =>
+        (IsDown(VirtualKey.Control) ? Modifiers.Control : Modifiers.None)
+        | (IsDown(VirtualKey.Shift) ? Modifiers.Shift : Modifiers.None)
+        | (IsDown(VirtualKey.Menu) ? Modifiers.Alt : Modifiers.None)
+        | (IsDown(VirtualKey.LeftWindows) || IsDown(VirtualKey.RightWindows) ? Modifiers.Windows : Modifiers.None);
+
+    private static bool IsDown(VirtualKey key) =>
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
     {
@@ -546,8 +580,8 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>A row as drawn, with the two parts that show it is selected.</summary>
-    private sealed class RowView(Grid root, Border fill, Rectangle pill)
+    /// <summary>A row as drawn, with the two parts that show it is selected and the forget hint it shows then.</summary>
+    private sealed class RowView(Result result, Grid root, Border fill, Rectangle pill, TextBlock hint)
     {
         public Grid Root { get; } = root;
 
@@ -556,6 +590,7 @@ public sealed partial class PanelWindow : Window
             var visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             fill.Visibility = visibility;
             pill.Visibility = visibility;
+            hint.Visibility = RowText.ShowsForgetHint(result, selected) ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 }

@@ -43,9 +43,12 @@ public readonly record struct Item(string Name, string Locator);
 /// One Result read back from the core, its text copied out. <see cref="Lead"/> is
 /// shown before the name in a quieter style, as "Search the web for" before the
 /// Query; <see cref="Note"/> is shown with it, as the web search's search engine.
-/// Both are empty for an Item.
+/// Both are empty for an Item. <see cref="Forgettable"/> is set where what was
+/// learned put it, so the selected row can offer to forget that: first for a
+/// Query because of a Pick, listed with nothing typed because it was opened
+/// before, or a past Query from the Query History offered as a Suggestion.
 /// </summary>
-public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "")
+public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false)
 {
     /// <summary>Whether this is the same Result as <paramref name="other"/>, wherever either is listed: the same Kind at the same locator.</summary>
     public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
@@ -70,6 +73,9 @@ public sealed unsafe class Core : IDisposable
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
     private static bool s_abiVersionChecked;
+
+    // Throws where Encoding.UTF8 would write a stand-in, for a path that must stay the path it names.
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly CoreHandle _handle;
 
@@ -184,7 +190,8 @@ public sealed unsafe class Core : IDisposable
                     (Kind)result.kind,
                     (Tier)result.tier,
                     Utf8.Read(result.lead, result.lead_len),
-                    Utf8.Read(result.note, result.note_len)));
+                    Utf8.Read(result.note, result.note_len),
+                    result.forgettable));
             }
             return found;
         }
@@ -197,7 +204,9 @@ public sealed unsafe class Core : IDisposable
     /// <summary>
     /// Tells the core <paramref name="result"/> was chosen for <paramref name="query"/>, so it
     /// learns from it. The core takes apps, files, folders, settings pages and
-    /// Commands, and refuses anything else, returning false.
+    /// Commands, and refuses anything else, returning false. It also returns false
+    /// when what it learned could not be saved in the data folder; it is still
+    /// used until the core is freed.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
     public bool RecordPick(string query, Result result)
@@ -211,6 +220,63 @@ public sealed unsafe class Core : IDisposable
             return Native.ferrolight_core_record_pick(
                 core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
         }
+    }
+
+    /// <summary>
+    /// Keeps the core's settings and what it learns from what is chosen in
+    /// <paramref name="folder"/>, loading what is saved there, so it survives a
+    /// restart. False, changing nothing, if <paramref name="folder"/> is empty or
+    /// has no UTF-8 form (a lone surrogate), rather than keeping it in a folder of
+    /// another name. A folder that cannot be written is not refused here: saving
+    /// there fails later, and <see cref="RecordPick"/> then returns false.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool SetDataDirectory(string folder)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = StrictUtf8.GetBytes(folder);
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+        using var core = Hold();
+        fixed (byte* start = bytes)
+        {
+            return Native.ferrolight_core_set_data_directory(core.Pointer, start, (nuint)bytes.Length);
+        }
+    }
+
+    /// <summary>
+    /// Forgets what put <paramref name="result"/> where it is among the Results for
+    /// <paramref name="query"/>: for an Item and a Query, its Pick for that Query,
+    /// leaving the Frecency it added; with nothing typed, everything learned about
+    /// the Item; for a past Query offered as a Suggestion, that Query, taken out of
+    /// the Query History. False if there was nothing to forget, or if the change
+    /// could not be saved (it then holds until the core is freed).
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool Forget(string query, Result result)
+    {
+        var queryBytes = Encoding.UTF8.GetBytes(query);
+        var locatorBytes = Encoding.UTF8.GetBytes(result.Locator);
+        using var core = Hold();
+        fixed (byte* queryStart = queryBytes)
+        fixed (byte* locatorStart = locatorBytes)
+        {
+            return Native.ferrolight_core_forget(
+                core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
+        }
+    }
+
+    /// <summary>Forgets everything learned from what was chosen. False if that could not be saved.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ForgetLearned()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_forget_learned(core.Pointer);
     }
 
     /// <summary>

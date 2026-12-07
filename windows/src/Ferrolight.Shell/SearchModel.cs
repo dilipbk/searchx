@@ -25,6 +25,13 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// <summary>Something the panel shows changed: the Query, the Results or the selection.</summary>
     public event Action? Changed;
 
+    /// <summary>
+    /// A Result was chosen and the core could not keep it: what it learned holds
+    /// only until Ferrolight quits, most often because the data folder cannot be
+    /// written.
+    /// </summary>
+    public event Action? NotSaved;
+
     /// <summary>The Query typed so far.</summary>
     public string Query { get; private set; } = "";
 
@@ -41,7 +48,7 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     public void Edit(string query)
     {
         Query = query;
-        Results = core.Search(Query, ResultLimit);
+        Take(core.Search(Query, ResultLimit));
         SelectedIndex = Results.Count > 0 ? 0 : null;
         Changed?.Invoke();
     }
@@ -51,14 +58,7 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// keeping the selected Result selected if it is still listed, and the first
     /// one selected otherwise.
     /// </summary>
-    public void Refresh()
-    {
-        var selected = Selected;
-        Results = core.Search(Query, ResultLimit);
-        var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
-        SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? 0 : null;
-        Changed?.Invoke();
-    }
+    public void Refresh() => AskAgain(otherwise: 0);
 
     /// <summary>The down arrow: selects the next Result, staying on the last.</summary>
     public void SelectNext()
@@ -104,7 +104,10 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         switch (result.Kind)
         {
             case Kind.App or Kind.File or Kind.Folder or Kind.Settings:
-                core.RecordPick(Query, result);
+                if (!core.RecordPick(Query, result))
+                {
+                    NotSaved?.Invoke();
+                }
                 open(result);
                 dismiss();
                 break;
@@ -129,6 +132,41 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         }
     }
 
+    /// <summary>
+    /// Ctrl+Shift+Delete: forgets what was learned that put the selected Result
+    /// where it is, and asks the core again. For an Item and a Query, that is its
+    /// Pick for the Query, and the Result stays selected wherever it now ranks;
+    /// with nothing typed, it is everything learned about the Item, and for a past
+    /// Query offered as a Suggestion, that Query in the Query History: either way
+    /// it leaves the list and the one that took its place is selected. Returns
+    /// false, doing nothing, when the selected Result is not forgettable.
+    /// </summary>
+    public bool ForgetSelection()
+    {
+        if (SelectedIndex is not int index || Selected is not { Forgettable: true } result)
+        {
+            return false;
+        }
+        // False when there was nothing left to forget, as when the list was older
+        // than what the core knows, or when it could not be saved: either way the
+        // list is asked for again, to show what the core holds now.
+        core.Forget(Query, result);
+        AskAgain(otherwise: index);
+        return true;
+    }
+
+    /// <summary>
+    /// Forgets everything learned from what was chosen, so Results rank as on the
+    /// first day, and asks the core again for the same Query. False if the core
+    /// could not save that it forgot.
+    /// </summary>
+    public bool ForgetEverythingLearned()
+    {
+        var forgotten = core.ForgetLearned();
+        Refresh();
+        return forgotten;
+    }
+
     /// <summary>Esc: asks to be dismissed without opening anything.</summary>
     public void Cancel() => dismiss();
 
@@ -138,15 +176,49 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// <summary>
     /// The panel is about to be shown at <paramref name="time"/>. Within
     /// <see cref="KeepsQueryFor"/> of being hidden the Query is kept, for the
-    /// panel to select so typing replaces it; later, it is cleared.
+    /// panel to select so typing replaces it, and the core is asked for it again;
+    /// later, it is cleared. With nothing typed, the core is asked again, so the
+    /// panel opens on what was opened most.
     /// </summary>
     public void PanelShowing(DateTimeOffset time)
     {
-        if (_hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor)
+        if (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor)
         {
             Edit("");
         }
+        else
+        {
+            // What was chosen before it was hidden changed what the core returns, as on the Mac.
+            Refresh();
+        }
         _hiddenAt = null;
+    }
+
+    /// <summary>
+    /// Asks the core again for the same Query, keeping the selected Result selected
+    /// wherever it now ranks; if it is gone, the one at <paramref name="otherwise"/>
+    /// is selected, or the last if the list is now shorter.
+    /// </summary>
+    private void AskAgain(int otherwise)
+    {
+        var selected = Selected;
+        Take(core.Search(Query, ResultLimit));
+        var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
+        SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? Math.Min(otherwise, Results.Count - 1) : null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Keeps <paramref name="found"/> as the Results, unless it is the list already
+    /// kept, Result for Result: then that list stays, so the panel, which makes its
+    /// rows again only for a new list, does no work when nothing changed.
+    /// </summary>
+    private void Take(IReadOnlyList<Result> found)
+    {
+        if (!found.SequenceEqual(Results))
+        {
+            Results = found;
+        }
     }
 
     private void SetSelection(int index)

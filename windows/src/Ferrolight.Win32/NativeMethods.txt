@@ -104,3 +104,9 @@ VIRTUAL_KEY
 GetGUIThreadInfo
 GUITHREADINFO
 GetClassName
+// Asking before forgetting what was learned, and the snapshot mode's picture of that question.
+TaskDialogIndirect
+TD_WARNING_ICON
+IsWindow
+WM_USER
+WM_CLOSE

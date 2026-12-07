@@ -168,7 +168,112 @@ public unsafe class BoundaryTests
 
         Assert.True(core.RecordPick("ca", last));
 
-        Assert.Equal(last, core.Search("ca", 10)[0]);
+        Assert.True(core.Search("ca", 10)[0].IsSame(last));
+    }
+
+    [Fact]
+    public void Only_a_result_a_pick_put_first_can_be_forgotten()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        Assert.All(core.Search("ca", 10), r => Assert.False(r.Forgettable));
+        var last = core.Search("ca", 10).Where(r => r.Kind == Kind.App).Last();
+
+        Assert.True(core.RecordPick("ca", last));
+
+        var results = core.Search("ca", 10);
+        Assert.True(results[0].IsSame(last));
+        Assert.True(results[0].Forgettable);
+        Assert.All(results.Skip(1), r => Assert.False(r.Forgettable));
+    }
+
+    [Fact]
+    public void Forgetting_a_pick_leaves_nothing_to_forget_for_that_query()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        var last = core.Search("ca", 10).Where(r => r.Kind == Kind.App).Last();
+        Assert.True(core.RecordPick("ca", last));
+
+        Assert.True(core.Forget("ca", core.Search("ca", 10)[0]));
+
+        // The Frecency the Pick added stays, so it may still lead its Tier, but no longer as a Pick.
+        Assert.All(core.Search("ca", 10), r => Assert.False(r.Forgettable));
+        Assert.False(core.Forget("ca", last));
+    }
+
+    [Fact]
+    public void Forgetting_an_item_listed_with_nothing_typed_takes_it_off_that_list()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        var calculator = core.Search("calc", 10)[0];
+        Assert.True(core.RecordPick("calc", calculator));
+        var listed = core.Search("", 10).Single(r => r.IsSame(calculator));
+        Assert.True(listed.Forgettable);
+
+        Assert.True(core.Forget("", listed));
+
+        Assert.DoesNotContain(core.Search("", 10), r => r.IsSame(calculator));
+    }
+
+    [Fact]
+    public void Forgetting_everything_learned_ranks_as_on_the_first_day()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        var before = core.Search("ca", 10);
+        Assert.True(core.RecordPick("ca", before.Where(r => r.Kind == Kind.App).Last()));
+
+        Assert.True(core.ForgetLearned());
+
+        Assert.Equal(before, core.Search("ca", 10));
+        Assert.DoesNotContain(core.Search("", 10), r => r.Kind == Kind.App);
+    }
+
+    [Fact]
+    public void What_is_learned_is_kept_in_the_data_folder_and_survives_a_restart()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"ferrolight-learned-{Guid.NewGuid():N}");
+        try
+        {
+            Result last;
+            using (var core = new Core())
+            {
+                Assert.True(core.SetDataDirectory(folder));
+                Assert.True(core.ReplaceItems(Kind.App, Apps));
+                last = core.Search("ca", 10).Where(r => r.Kind == Kind.App).Last();
+                Assert.True(core.RecordPick("ca", last));
+            }
+
+            using var started = new Core();
+            Assert.True(started.SetDataDirectory(folder));
+            Assert.True(started.ReplaceItems(Kind.App, Apps));
+            Assert.True(started.Search("ca", 10)[0].IsSame(last));
+        }
+        finally
+        {
+            // Not there if the test failed before the core first saved, and that failure is the one to see.
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_data_folder_must_be_named()
+    {
+        using var core = new Core();
+        Assert.False(core.SetDataDirectory(""));
+    }
+
+    [Fact]
+    public void A_data_folder_whose_name_is_not_text_is_refused_rather_than_changed()
+    {
+        using var core = new Core();
+        // A lone surrogate has no UTF-8 form: written with a stand-in, it would name another folder.
+        Assert.False(core.SetDataDirectory(Path.Combine(Path.GetTempPath(), "ferrolight-\uD800")));
     }
 
     [Fact]

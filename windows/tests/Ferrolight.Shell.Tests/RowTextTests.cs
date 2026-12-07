@@ -43,4 +43,28 @@ public class RowTextTests
     {
         Assert.Equal("Search the web for zzqqxx, Google, Web, 1 of 1", RowText.Spoken(Web, index: 0, count: 1));
     }
+
+    [Fact]
+    public void Only_the_selected_row_learning_put_there_shows_how_to_forget_it()
+    {
+        var picked = Bluetooth with { Forgettable = true };
+        Assert.Equal("Ctrl+Shift+Delete Forget", RowText.ForgetHint);
+        Assert.True(RowText.ShowsForgetHint(picked, selected: true));
+        Assert.False(RowText.ShowsForgetHint(picked, selected: false));
+        Assert.False(RowText.ShowsForgetHint(Bluetooth, selected: true));
+    }
+
+    [Fact]
+    public void A_past_query_offered_again_shows_how_to_forget_it_too()
+    {
+        var past = new Result("calc", "calc", Kind.Suggestion, Tier.None, Forgettable: true);
+        Assert.True(RowText.ShowsForgetHint(past, selected: true));
+    }
+
+    [Fact]
+    public void A_row_learning_put_there_is_read_out_with_how_to_forget_it()
+    {
+        Assert.Equal("Bluetooth & devices, Settings, 1 of 3, Ctrl+Shift+Delete forgets it",
+            RowText.Spoken(Bluetooth with { Forgettable = true }, index: 0, count: 3));
+    }
 }
