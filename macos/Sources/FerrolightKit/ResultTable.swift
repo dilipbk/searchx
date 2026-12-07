@@ -54,6 +54,9 @@ struct ResultTable: NSViewRepresentable {
         /// The position of the Result the pointer last selected, so the list
         /// does not scroll under the pointer.
         private var pointerSelection: Int?
+        /// Whether rows have been shown yet: the first time, the list starts at
+        /// its top, as the SwiftUI list did, whichever row is selected.
+        private var hasShown = false
 
         func makeScrollView() -> NSScrollView {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("result"))
@@ -125,7 +128,8 @@ struct ResultTable: NSViewRepresentable {
             }
             table.chosenRow = new.firstIndex(where: \.isSelected)
 
-            let previous = selected
+            let previous = hasShown ? selected : newSelected
+            hasShown = true
             selected = newSelected
             if let row = ResultRows.rowToReveal(
                 selected: newSelected, previousSelected: previous,
@@ -318,7 +322,10 @@ final class ResultCellView: NSView {
     static let spacing: CGFloat = 12
     static let iconSide: CGFloat = 28
     static let selectionRadius: CGFloat = 8
-    static let lineSpacing: CGFloat = 1
+    /// From the title's line to the subtitle's, and the subtitle's line a
+    /// point taller than the text system's, where the SwiftUI rows, spaced 1
+    /// apart, put them: measured against their screenshots.
+    static let subtitleGap: CGFloat = 2
     static let tagPadding = NSSize(width: 7, height: 2)
 
     static let titleFont = NSFont.systemFont(ofSize: 15)
@@ -372,6 +379,11 @@ final class ResultCellView: NSView {
         return height
     }
 
+    /// `value` rounded down to the half point, a pixel on a Retina screen.
+    static func halfPointFloor(_ value: CGFloat) -> CGFloat {
+        (value * 2).rounded(.down) / 2
+    }
+
     /// Room given to a line drawn from the top of its rect: more than its
     /// height, as a line that does not fit its rect entirely is not drawn.
     static func lineRoom(_ font: NSFont) -> CGFloat {
@@ -418,7 +430,8 @@ final class ResultCellView: NSView {
             width: tag.size().width + 2 * Self.tagPadding.width,
             height: Self.lineHeight(Self.tagFont) + 2 * Self.tagPadding.height)
         let tagRect = NSRect(
-            x: right - tagSize.width, y: (height - tagSize.height) / 2, width: tagSize.width,
+            x: right - tagSize.width, y: Self.halfPointFloor((height - tagSize.height) / 2),
+            width: tagSize.width,
             height: tagSize.height)
         (selected ? NSColor.white.withAlphaComponent(0.2) : NSColor.labelColor.withAlphaComponent(0.09))
             .setFill()
@@ -427,24 +440,28 @@ final class ResultCellView: NSView {
         drawLine(
             tag, at: NSPoint(x: tagRect.minX + Self.tagPadding.width, y: 0),
             width: tag.size().width + 1, font: Self.tagFont)
-        right = tagRect.minX - Self.spacing
+        right = tagRect.minX - 2 * Self.spacing
         if row.showsForgetHint {
             let hint = Self.text(
                 SearchView.forgetHint, Self.forgetHintFont, .white.withAlphaComponent(0.8), .tail)
             let width = hint.size().width
-            drawLine(hint, at: NSPoint(x: right - width, y: 0), width: width + 1, font: Self.forgetHintFont)
+            drawLine(
+                hint, at: NSPoint(x: right + Self.spacing - width, y: 0), width: width + 1,
+                font: Self.forgetHintFont)
             right -= width + Self.spacing
         }
 
         // The title and the line under it, from after the icon to the space
-        // kept before the items at the right.
+        // kept before the items at the right: the spacing on both sides of
+        // the SwiftUI row's spacer, and its least width.
         let textLeft = left + Self.iconSide + Self.spacing
         let textWidth = max(right - Self.spacing - textLeft, 0)
         let title = titleText(row.title, truncation: row.truncation, strong: strong, quiet: quiet)
         let titleFont = Self.font(of: row.title)
         let titleHeight = Self.lineHeight(titleFont)
         let subtitle = row.subtitle.map { Self.text($0, Self.subtitleFont, quiet, .middle) }
-        let subtitleHeight = subtitle == nil ? 0 : Self.lineSpacing + Self.lineHeight(Self.subtitleFont)
+        let subtitleHeight =
+            subtitle == nil ? 0 : Self.subtitleGap + Self.lineHeight(Self.subtitleFont) + 1
         let top = (height - titleHeight - subtitleHeight) / 2
         title.draw(
             with: NSRect(x: textLeft, y: top, width: textWidth, height: Self.lineRoom(titleFont)),
@@ -452,7 +469,7 @@ final class ResultCellView: NSView {
         if let subtitle {
             subtitle.draw(
                 with: NSRect(
-                    x: textLeft, y: top + titleHeight + Self.lineSpacing, width: textWidth,
+                    x: textLeft, y: top + titleHeight + Self.subtitleGap, width: textWidth,
                     height: Self.lineRoom(Self.subtitleFont)),
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
@@ -463,7 +480,7 @@ final class ResultCellView: NSView {
         let lineHeight = Self.lineHeight(font)
         text.draw(
             with: NSRect(
-                x: point.x, y: (bounds.height - lineHeight) / 2, width: width,
+                x: point.x, y: Self.halfPointFloor((bounds.height - lineHeight) / 2), width: width,
                 height: Self.lineRoom(font)),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
@@ -548,10 +565,16 @@ final class ResultCellView: NSView {
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) else {
             return
         }
-        // Resolved now, in the appearance being drawn.
+        // In one colour, resolved now in the appearance being drawn, with what
+        // the symbol leaves clear left clear, as SwiftUI tints it.
         let resolved = NSColor(cgColor: colour.cgColor) ?? colour
-        let tinted = symbol.withSymbolConfiguration(.init(paletteColors: [resolved])) ?? symbol
-        drawImage(tinted, in: Self.aspectFit(tinted.size, in: rect))
+        let tinted = NSImage(size: symbol.size, flipped: false) { bounds in
+            symbol.draw(in: bounds)
+            resolved.set()
+            bounds.fill(using: .sourceAtop)
+            return true
+        }
+        drawImage(tinted, in: Self.aspectFit(symbol.size, in: rect))
     }
 
     /// The largest rect of `size`'s shape centred in `rect`.
@@ -569,31 +592,32 @@ final class ResultCellView: NSView {
     static func continuousRoundedRect(_ rect: NSRect, radius: CGFloat) -> NSBezierPath {
         let path = NSBezierPath()
         let r = min(radius, rect.width / 2, rect.height / 2)
-        // Each corner starts 1.528 radii from its edge, as Apple's continuous
-        // corners do, and is drawn with two curves meeting at the diagonal.
-        let start = min(r * 1.528, rect.width / 2, rect.height / 2)
+        // Each corner starts 1.44 radii from its edge and is one curve whose
+        // handles reach 1.12 radii towards the corner: fitted to SwiftUI's
+        // continuous corners, pixel for pixel, in its screenshots.
+        let start = min(r * 1.44, rect.width / 2, rect.height / 2)
         let (minX, minY, maxX, maxY) = (rect.minX, rect.minY, rect.maxX, rect.maxY)
         path.move(to: NSPoint(x: minX + start, y: minY))
         path.line(to: NSPoint(x: maxX - start, y: minY))
         path.curve(
             to: NSPoint(x: maxX, y: minY + start),
-            controlPoint1: NSPoint(x: maxX - start + r * 0.95, y: minY),
-            controlPoint2: NSPoint(x: maxX, y: minY + start - r * 0.95))
+            controlPoint1: NSPoint(x: maxX - start + r * 1.12, y: minY),
+            controlPoint2: NSPoint(x: maxX, y: minY + start - r * 1.12))
         path.line(to: NSPoint(x: maxX, y: maxY - start))
         path.curve(
             to: NSPoint(x: maxX - start, y: maxY),
-            controlPoint1: NSPoint(x: maxX, y: maxY - start + r * 0.95),
-            controlPoint2: NSPoint(x: maxX - start + r * 0.95, y: maxY))
+            controlPoint1: NSPoint(x: maxX, y: maxY - start + r * 1.12),
+            controlPoint2: NSPoint(x: maxX - start + r * 1.12, y: maxY))
         path.line(to: NSPoint(x: minX + start, y: maxY))
         path.curve(
             to: NSPoint(x: minX, y: maxY - start),
-            controlPoint1: NSPoint(x: minX + start - r * 0.95, y: maxY),
-            controlPoint2: NSPoint(x: minX, y: maxY - start + r * 0.95))
+            controlPoint1: NSPoint(x: minX + start - r * 1.12, y: maxY),
+            controlPoint2: NSPoint(x: minX, y: maxY - start + r * 1.12))
         path.line(to: NSPoint(x: minX, y: minY + start))
         path.curve(
             to: NSPoint(x: minX + start, y: minY),
-            controlPoint1: NSPoint(x: minX, y: minY + start - r * 0.95),
-            controlPoint2: NSPoint(x: minX + start - r * 0.95, y: minY))
+            controlPoint1: NSPoint(x: minX, y: minY + start - r * 1.12),
+            controlPoint2: NSPoint(x: minX + start - r * 1.12, y: minY))
         path.close()
         return path
     }
