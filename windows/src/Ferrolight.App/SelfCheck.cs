@@ -250,6 +250,7 @@ internal static class SelfCheck
 
         PressForget();
         await Task.Delay(Settle);
+        report.Note($"the panel read Delete as: {panel.LastDeleteKey}");
         report.Check(model.Query == "network", $"Ctrl+Shift+Delete leaves the search field as it was (\"{model.Query}\")");
         report.Check(!model.Results.Any(r => r.Forgettable) && model.Results.Any(r => r.IsSame(picked)),
             $"Ctrl+Shift+Delete forgets the Pick: {picked.Name} is still listed, and nothing listed is left to forget");
@@ -288,6 +289,7 @@ internal static class SelfCheck
         {
             PressForget(repeats: 2);
             await Task.Delay(Settle);
+            report.Note($"the panel read the last Delete as: {panel.LastDeleteKey}");
             report.Check(!model.Results.Any(r => r.IsSame(picked)), $"Ctrl+Shift+Delete takes {picked.Name} off the list shown with nothing typed");
             var left = model.Results.Count(r => r.Forgettable);
             report.Check(left == opened - 1, $"held down, it forgets only the selected one, not the ones that took its place ({opened} listed, {left} left)");

@@ -1,6 +1,7 @@
 using Ferrolight.Shell;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
 
 namespace Ferrolight.Win32;
 
@@ -31,11 +32,25 @@ public static unsafe class OpenDialogs
                 return null;
             }
             PInvoke.GetWindowThreadProcessId(window, out var owner);
-            if (owner == processId && PInvoke.IsWindowVisible(window) && PInvoke.GetWindowRect(window, out var rect))
+            if (owner == processId && PInvoke.IsWindowVisible(window) && Seen(window) is { } rect)
             {
                 return new OpenDialog(window, new PixelRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top));
             }
         }
+    }
+
+    /// <summary>
+    /// Where the window is as seen: its frame as Windows draws it, without the
+    /// invisible borders around it that its window rectangle counts.
+    /// </summary>
+    private static RECT? Seen(HWND window)
+    {
+        RECT frame;
+        if (PInvoke.DwmGetWindowAttribute(window, DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS, &frame, (uint)sizeof(RECT)).Succeeded)
+        {
+            return frame;
+        }
+        return PInvoke.GetWindowRect(window, out var rect) ? rect : null;
     }
 
     /// <summary>Whether the dialog <paramref name="dialog"/> is still open.</summary>
