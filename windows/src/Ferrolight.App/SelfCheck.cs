@@ -1,11 +1,11 @@
 using System.Diagnostics;
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
-using CoreLibrary = Ferrolight.Core.Core;
+using CoreLibrary = Ferrolight.Boundary.Core;
 
 namespace Ferrolight.App;
 
