@@ -365,6 +365,11 @@ public final class SearchPanel: NSPanel {
                 display: isVisible)
             invalidateShadow()
         }
+        // The resize lays the contents out there and then, while the change
+        // that asked for it has not landed yet: the model announces each
+        // change before making it. Told again, SwiftUI draws the change itself
+        // once it has landed, before the frame is drawn.
+        model.objectWillChange.send()
     }
 
     private func placeOnPointerScreen() {

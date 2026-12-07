@@ -83,7 +83,7 @@ struct ResultTable: NSViewRepresentable {
             table.moved = { [weak self] row in self?.pointerMoved(toRow: row) }
             table.clicked = { [weak self] row in self?.clicked(row: row) }
 
-            let scrollView = NSScrollView(frame: .zero)
+            let scrollView = ResultScrollView(frame: .zero)
             scrollView.documentView = table
             scrollView.drawsBackground = false
             scrollView.contentView.drawsBackground = false
@@ -259,6 +259,18 @@ final class ResultTableView: NSTableView {
     private func row(under event: NSEvent) -> Int? {
         let row = row(at: convert(event.locationInWindow, from: nil))
         return row >= 0 ? row : nil
+    }
+}
+
+/// The scroll view around the table, whose one column is always as wide as
+/// the list.
+final class ResultScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        guard let table = documentView as? NSTableView, let column = table.tableColumns.first
+        else { return }
+        let width = contentView.bounds.width
+        if width > 0, column.width != width { column.width = width }
     }
 }
 
