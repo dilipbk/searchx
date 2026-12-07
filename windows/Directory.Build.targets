@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Shared by every project under windows/. Read after each project's own file and
+    the SDK's, so the RuntimeIdentifier seen here is the one the build uses, however
+    it was set: on the command line, in the project, or by the SDK.
+  -->
+  <PropertyGroup>
+    <!-- The core's DLL, built by scripts/build-core-windows.ps1 into windows/native/<rid>/. -->
+    <FerrolightNativeDir>$(MSBuildThisFileDirectory)native/$(NETCoreSdkRuntimeIdentifier)/</FerrolightNativeDir>
+    <FerrolightNativeDir Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildThisFileDirectory)native/$(RuntimeIdentifier)/</FerrolightNativeDir>
+  </PropertyGroup>
+</Project>

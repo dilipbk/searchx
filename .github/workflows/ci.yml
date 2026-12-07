@@ -107,29 +107,31 @@ jobs:
       - name: Check the DLL's exports and imports
         run: scripts/check-core-dll.ps1 -Arch ${{ matrix.arch }}
       - name: Check the generated C# declarations are current
+        id: declarations
         working-directory: windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet tool restore
           dotnet tool run ClangSharpPInvokeGenerator -- "@interop/generate.rsp"
           git status --short -- .
-          git diff --exit-code -- src/Ferrolight.Core/Generated
+          git diff --exit-code -- src/Ferrolight.Boundary/Generated
+      # Only when the check itself failed: after an earlier failure, nothing was regenerated.
       - name: Upload the regenerated declarations
-        if: failure()
+        if: failure() && steps.declarations.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: generated-declarations-${{ matrix.arch }}
-          path: windows/src/Ferrolight.Core/Generated/
+          path: windows/src/Ferrolight.Boundary/Generated/
       - name: Test (JIT)
         working-directory: windows
-        run: dotnet run --project tests/Ferrolight.Core.Tests -c Release
+        run: dotnet run --project tests/Ferrolight.Boundary.Tests -c Release
       - name: Test (compiled ahead of time)
         working-directory: windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          dotnet publish tests/Ferrolight.Core.Tests -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o "$env:RUNNER_TEMP/aot-tests"
-          if (Test-Path "$env:RUNNER_TEMP/aot-tests/Ferrolight.Core.Tests.dll") { throw "the published tests are not compiled ahead of time" }
-          & "$env:RUNNER_TEMP/aot-tests/Ferrolight.Core.Tests.exe"
+          dotnet publish tests/Ferrolight.Boundary.Tests -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o "$env:RUNNER_TEMP/aot-tests"
+          if (Test-Path "$env:RUNNER_TEMP/aot-tests/Ferrolight.Boundary.Tests.dll") { throw "the published tests are not compiled ahead of time" }
+          & "$env:RUNNER_TEMP/aot-tests/Ferrolight.Boundary.Tests.exe"
       - name: Upload the core's DLL
         uses: actions/upload-artifact@v4
         with:
