@@ -67,6 +67,9 @@ public sealed unsafe class AppWatcher : IDisposable
     /// <summary>The Windows ID of the apps thread, once started, to tell its processor time apart.</summary>
     public uint ThreadId { get; private set; }
 
+    /// <summary>What last woke the thread to read the list again: a Start menu folder, or the signal for Store apps.</summary>
+    public string? LastChange { get; private set; }
+
     /// <summary>How many times the list has been read.</summary>
     public int Readings => Volatile.Read(ref _readings);
 
@@ -88,6 +91,7 @@ public sealed unsafe class AppWatcher : IDisposable
     {
         ThreadId = PInvoke.GetCurrentThreadId();
         var changes = new List<FindCloseChangeNotificationSafeHandle>();
+        var watched = new List<string>();
         try
         {
             foreach (var folder in _folders)
@@ -97,6 +101,7 @@ public sealed unsafe class AppWatcher : IDisposable
                 if (!change.IsInvalid)
                 {
                     changes.Add(change);
+                    watched.Add(folder);
                 }
             }
             // The stop signal first, so it wins over a change arriving at the same time.
@@ -124,11 +129,13 @@ public sealed unsafe class AppWatcher : IDisposable
                 }
                 if (woken == (uint)WAIT_EVENT.WAIT_OBJECT_0 + 1)
                 {
+                    LastChange = "a Store app";
                     debounce.Signal(Environment.TickCount64);
                 }
                 else if (woken >= (uint)WAIT_EVENT.WAIT_OBJECT_0 + 2 && woken < (uint)WAIT_EVENT.WAIT_OBJECT_0 + handles.Length)
                 {
                     PInvoke.FindNextChangeNotification(changes[(int)woken - 2]);
+                    LastChange = watched[(int)woken - 2];
                     debounce.Signal(Environment.TickCount64);
                 }
                 else if (woken == (uint)WAIT_EVENT.WAIT_OBJECT_0 + handles.Length)

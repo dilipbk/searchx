@@ -58,9 +58,6 @@ public sealed unsafe class AppIcons : IDisposable
         _queue.Add((locator, size));
     }
 
-    /// <summary>Forgets every icon kept, as when the list of apps was read again and an app may have changed its icon.</summary>
-    public void Clear() => _cache.Clear();
-
     public void Dispose() => _queue.CompleteAdding();
 
     private void Run()

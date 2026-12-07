@@ -101,9 +101,6 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>Forgets the pictures made from app icons, as when the list of apps was read again.</summary>
-    public void ForgetIcons() => _images.Clear();
-
     /// <summary>The root of the panel's contents, which the snapshot mode renders.</summary>
     public FrameworkElement Contents => Root;
 

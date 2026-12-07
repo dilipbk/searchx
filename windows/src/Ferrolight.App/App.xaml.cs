@@ -106,12 +106,11 @@ public partial class App : Application
     private void OnAppsRead(List<ShellApp> entries)
     {
         var apps = AppRules.Select(entries);
+        // Icons are kept by locator: an app read again keeps the icon already fetched.
         _core!.ReplaceItems(Kind.App, apps);
-        _icons!.Clear();
         _dispatcher!.TryEnqueue(() =>
         {
             AppList = (entries, apps);
-            _panel!.ForgetIcons();
             _model!.Refresh();
             AppsListed?.Invoke();
         });

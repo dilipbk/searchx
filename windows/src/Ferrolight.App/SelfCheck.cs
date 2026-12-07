@@ -185,31 +185,42 @@ internal static class SelfCheck
         }
 
         // Hidden, with nothing changing: the app uses no processor. Wait for the
-        // follow-up reading of the list to pass first.
+        // follow-up reading of the list to pass first. Something else on the
+        // machine can change the Start menu meanwhile, and reading the list again
+        // then is the app working, not idling, so a window in which the list was
+        // read is tried again, up to three times, naming what changed.
         await Task.Delay(AppWatcher.SettleDelay + AppWatcher.ConfirmDelay + 1000);
-        var me = Process.GetCurrentProcess();
-        var before = me.TotalProcessorTime;
-        var threadsBefore = ThreadTimes(me);
-        var readings = app.Apps.Readings;
         var idleFor = TimeSpan.FromSeconds(10);
-        await Task.Delay(idleFor);
-        me.Refresh();
-        var used = me.TotalProcessorTime - before;
-        var share = used / idleFor * 100;
-        check(share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes)");
-        // Which threads used it, to find what runs while nothing should.
-        var names = new Dictionary<int, string>
+        for (var attempt = 1; attempt <= 3; attempt++)
         {
-            [(int)Foreground.CurrentThreadId] = "interface",
-            [(int)app.Apps.ThreadId] = "apps",
-            [(int)app.Icons.ThreadId] = "icons",
-        };
-        var busy = ThreadTimes(me)
-            .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
-            .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
-            .OrderByDescending(t => t.Used)
-            .Select(t => $"{names.GetValueOrDefault(t.Key, $"thread {t.Key}")} {t.Used.TotalMilliseconds:0} ms");
-        lines.Add($"note  while idle: the list was read {app.Apps.Readings - readings} times; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
+            var me = Process.GetCurrentProcess();
+            var before = me.TotalProcessorTime;
+            var threadsBefore = ThreadTimes(me);
+            var readings = app.Apps.Readings;
+            await Task.Delay(idleFor);
+            me.Refresh();
+            var used = me.TotalProcessorTime - before;
+            var share = used / idleFor * 100;
+            var read = app.Apps.Readings - readings;
+            // Which threads used it, to find what runs while nothing should.
+            var names = new Dictionary<int, string>
+            {
+                [(int)Foreground.CurrentThreadId] = "interface",
+                [(int)app.Apps.ThreadId] = "apps",
+                [(int)app.Icons.ThreadId] = "icons",
+            };
+            var busy = ThreadTimes(me)
+                .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
+                .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
+                .OrderByDescending(t => t.Used)
+                .Select(t => $"{names.GetValueOrDefault(t.Key, $"thread {t.Key}")} {t.Used.TotalMilliseconds:0} ms");
+            lines.Add($"note  idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
+            if (read == 0 || attempt == 3)
+            {
+                check(read == 0 && share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes{(read > 0 ? $", but the list was read {read} times as {app.Apps.LastChange} kept changing" : "")})");
+                break;
+            }
+        }
     }
 
     /// <summary>Every app found and every entry left out, after the report, to judge what counts as an app on each Windows.</summary>
