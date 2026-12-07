@@ -45,9 +45,9 @@ dotnet publish tests/Ferrolight.Shell.Tests -c Release -r win-x64 -p:PublishAot=
 & "$env:TEMP/ferrolight-aot-tests/Ferrolight.Shell.Tests.exe"
 
 # The app, as it ships: one folder to zip, with Ferrolight.exe in it.
-dotnet publish src/Ferrolight.App -c Release -r win-x64 -o app
-app/Ferrolight.exe
-app/Ferrolight.exe --self-check self-check.txt    # then read self-check.txt
+dotnet publish src/Ferrolight.App -c Release -r win-x64 -o "$env:TEMP/ferrolight-app"
+& "$env:TEMP/ferrolight-app/Ferrolight.exe"
+& "$env:TEMP/ferrolight-app/Ferrolight.exe" --self-check self-check.txt    # then read self-check.txt
 ```
 
 The build script refuses to run while `RUSTFLAGS` is set, because Cargo would then leave out the flag that links the C runtime statically.

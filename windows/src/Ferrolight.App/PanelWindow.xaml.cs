@@ -86,6 +86,9 @@ public sealed partial class PanelWindow : Window
         FieldRow.Height = new GridLength(PanelLayout.FieldHeightAt(TextScale));
         _uiSettings.TextScaleFactorChanged += (settings, _) => DispatcherQueue.TryEnqueue(() => ChangeTextScale(settings.TextScaleFactor));
 
+        // Shown the first time, the panel's contents load only after the window is
+        // activated, and a field not yet loaded refuses the keyboard: it takes it then.
+        SearchBox.Loaded += (_, _) => FocusSearchField();
         Activated += OnActivated;
         // Alt+F4 hides the panel; quitting is in the notification-area menu.
         AppWindow.Closing += (_, args) =>
@@ -114,8 +117,14 @@ public sealed partial class PanelWindow : Window
     /// <summary>How many times its usual size Windows draws text, as set in Settings, Accessibility, Text size (1 to 2.25).</summary>
     public double TextScale { get; private set; }
 
-    /// <summary>Whether the search field has the keyboard, for the self-check's report.</summary>
+    /// <summary>Whether the search field has the keyboard.</summary>
     public bool SearchFieldHasKeyboard => SearchBox.FocusState != FocusState.Unfocused;
+
+    /// <summary>Whether the search field is loaded, as it is once the window has first been activated.</summary>
+    public bool SearchFieldIsLoaded => SearchBox.IsLoaded;
+
+    /// <summary>Gives the search field the keyboard; false when WinUI refuses, as it does before the field is loaded.</summary>
+    public bool FocusSearchField() => SearchBox.Focus(FocusState.Programmatic);
 
     /// <summary>The root of the panel's contents, which the snapshot mode renders.</summary>
     public FrameworkElement Contents => Root;
@@ -178,7 +187,7 @@ public sealed partial class PanelWindow : Window
         Activate();
         WindowStyle.BringToFront(Handle);
         // Shown again while already in front, the window is not activated again, so the field is given the keyboard here too.
-        SearchBox.Focus(FocusState.Programmatic);
+        FocusSearchField();
         SearchBox.SelectAll();
         // Narrator reads the field as it gets the keyboard; the selected row is read from the first change on.
         _announced = _model.Selected;
@@ -526,9 +535,9 @@ public sealed partial class PanelWindow : Window
             // as the window is shown, before WinUI has activated its contents, the
             // focus is lost, and what is typed reaches no control. Refused even now,
             // it is asked for again once the activation has been handled.
-            if (!SearchBox.Focus(FocusState.Programmatic))
+            if (!FocusSearchField())
             {
-                DispatcherQueue.TryEnqueue(() => SearchBox.Focus(FocusState.Programmatic));
+                DispatcherQueue.TryEnqueue(() => FocusSearchField());
             }
         }
         else if (HidesWhenDeactivated)

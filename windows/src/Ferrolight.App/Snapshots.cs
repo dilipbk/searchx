@@ -131,7 +131,7 @@ internal static class Snapshots
                     var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width - 1, workArea.Bottom - 1, status.MenuText);
                     if (menu is BgraImage image)
                     {
-                        await CheckAndSaveAsync(folder, file, image, scale, menuSize, report);
+                        await CheckAndSaveAsync(folder, file, image, scale, menuSize, report, inset: SnapshotCheck.MenuInset);
                     }
                     else
                     {
@@ -186,9 +186,9 @@ internal static class Snapshots
     /// shows writes it, so a failed one can be looked at too.
     /// </summary>
     private static async Task CheckAndSaveAsync(string folder, string file, BgraImage image, double scale,
-        (int Width, int Height) minimum, CheckReport report, string? knownProblem = null)
+        (int Width, int Height) minimum, CheckReport report, string? knownProblem = null, int inset = SnapshotCheck.Inset)
     {
-        var problem = knownProblem ?? SnapshotCheck.Problem(image, minimum.Width, minimum.Height);
+        var problem = knownProblem ?? SnapshotCheck.Problem(image, minimum.Width, minimum.Height, inset);
         await File.WriteAllBytesAsync(Path.Combine(folder, file), await PngAsync(image, scale));
         report.Check(problem is null, problem is null ? $"{file} ({image.Width}×{image.Height})" : $"{file} {problem}");
     }

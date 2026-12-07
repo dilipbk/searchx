@@ -46,6 +46,31 @@ public class SnapshotCheckTests
         Assert.NotNull(SnapshotCheck.Problem(image, 680, 56));
     }
 
+    /// <summary>
+    /// A notification-area menu as Windows draws it at 100%: a 1-pixel border,
+    /// white inside, a separator across the middle, and, when <paramref name="drawn"/>,
+    /// two lines of grey text that lie nearer the edges than the panel's inset.
+    /// </summary>
+    private static BgraImage Menu(bool drawn) => Image(196, 59, (x, y) =>
+        x == 0 || y == 0 || x == 195 || y == 58 ? ((byte)229, (byte)229, (byte)229)
+        : y == 29 ? ((byte)215, (byte)215, (byte)215)
+        : drawn && x is >= 30 and < 160 && y is >= 9 and <= 20 or >= 40 and <= 51 ? ((byte)(x % 48), (byte)(x % 48), (byte)(x % 48))
+        : ((byte)255, (byte)255, (byte)255));
+
+    [Fact]
+    public void A_drawn_menu_passes_inside_a_menus_inset()
+    {
+        // Inside the panel's inset a menu this short has only its background and separator.
+        Assert.Contains("blank", SnapshotCheck.Problem(Menu(drawn: true), 120, 40));
+        Assert.Null(SnapshotCheck.Problem(Menu(drawn: true), 120, 40, SnapshotCheck.MenuInset));
+    }
+
+    [Fact]
+    public void A_menu_with_no_items_drawn_fails_inside_a_menus_inset()
+    {
+        Assert.Contains("blank", SnapshotCheck.Problem(Menu(drawn: false), 120, 40, SnapshotCheck.MenuInset));
+    }
+
     [Fact]
     public void An_image_smaller_than_the_panel_fails()
     {

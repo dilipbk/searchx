@@ -222,6 +222,7 @@ public unsafe class BoundaryTests
         core.Dispose();
         Assert.Throws<ObjectDisposedException>(() => core.Search("calc", 10));
         Assert.Throws<ObjectDisposedException>(() => core.ReplaceItems(Kind.App, Apps));
+        Assert.Throws<ObjectDisposedException>(() => core.RecordPick("calc", new Result("Calculator", @"C:\Windows\System32\calc.exe", Kind.App, Tier.NamePrefix)));
         Assert.Throws<ObjectDisposedException>(() => core.Call(c => Native.ferrolight_core_query_history_paused(c)));
     }
 
