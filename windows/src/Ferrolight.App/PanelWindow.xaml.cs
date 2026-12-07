@@ -122,6 +122,12 @@ public sealed partial class PanelWindow : Window
     /// <summary>Whether the search field has the keyboard.</summary>
     public bool SearchFieldHasKeyboard => SearchBox.FocusState != FocusState.Unfocused;
 
+    /// <summary>How the panel last read Delete: the modifiers held, whether it was a repeat, and whether an input method was composing; for the self-check to say why a forget did not happen.</summary>
+    public string LastDeleteKey { get; private set; } = "never pressed";
+
+    /// <summary>How many times the panel has read Delete as a repeat, the key held down; for the self-check to know a held key reached it.</summary>
+    public int DeleteRepeatsSeen { get; private set; }
+
     /// <summary>Whether the search field is loaded, as it is once the window has first been activated.</summary>
     public bool SearchFieldIsLoaded => SearchBox.IsLoaded;
 
@@ -518,6 +524,14 @@ public sealed partial class PanelWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.Delete)
+        {
+            LastDeleteKey = $"{HeldModifiers()} held, {(e.KeyStatus.WasKeyDown ? "a repeat" : "a first press")}{(_composing ? ", while composing" : "")}";
+            if (e.KeyStatus.WasKeyDown)
+            {
+                DeleteRepeatsSeen++;
+            }
+        }
         // While an input method is composing, its keys are its own: Enter commits, the arrows choose.
         if (_composing)
         {
