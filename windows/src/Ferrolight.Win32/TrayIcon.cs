@@ -52,7 +52,7 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
                 _icon = stock.hIcon;
             }
         }
-        var data = Data();
+        var data = IconIdentity();
         data.uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP | NOTIFY_ICON_DATA_FLAGS.NIF_SHOWTIP;
         data.uCallbackMessage = Messages.TrayIcon;
         data.hIcon = _icon;
@@ -87,7 +87,8 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         try
         {
             fixed (char* hotKeyText = hotKeyLine)
-            fixed (char* quitText = "Quit Ferrolight")
+            // Q chooses it from the keyboard.
+            fixed (char* quitText = "&Quit Ferrolight")
             {
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, HotKeyCommand, hotKeyText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
@@ -95,8 +96,8 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             }
             // The menu closes when clicked away only if its window is in front.
             PInvoke.SetForegroundWindow((HWND)hwnd);
-            const uint returnCommand = 0x0100, rightButton = 0x0002, noNotify = 0x0080;
-            var chosen = PInvoke.TrackPopupMenuEx(menu, returnCommand | rightButton | noNotify, x, y, (HWND)hwnd, null);
+            const TRACK_POPUP_MENU_FLAGS flags = TRACK_POPUP_MENU_FLAGS.TPM_RETURNCMD | TRACK_POPUP_MENU_FLAGS.TPM_RIGHTBUTTON | TRACK_POPUP_MENU_FLAGS.TPM_NONOTIFY;
+            var chosen = PInvoke.TrackPopupMenuEx(menu, (uint)flags, x, y, (HWND)hwnd, null);
             PInvoke.PostMessage((HWND)hwnd, PInvoke.WM_NULL, default, default);
             return (uint)chosen.Value == QuitCommand ? TrayChoice.Quit : TrayChoice.None;
         }
@@ -110,7 +111,7 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     {
         if (IsAdded)
         {
-            var data = Data();
+            var data = IconIdentity();
             PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_DELETE, in data);
             IsAdded = false;
         }
@@ -121,7 +122,8 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         }
     }
 
-    private NOTIFYICONDATAW Data() => new()
+    /// <summary>What names this icon to Windows, its window and id, which every change to it starts from.</summary>
+    private NOTIFYICONDATAW IconIdentity() => new()
     {
         cbSize = (uint)sizeof(NOTIFYICONDATAW),
         hWnd = (HWND)hwnd,

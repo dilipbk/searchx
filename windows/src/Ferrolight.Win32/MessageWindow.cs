@@ -15,7 +15,8 @@ namespace Ferrolight.Win32;
 /// </summary>
 public sealed unsafe class MessageWindow : IDisposable
 {
-    private const string ClassName = "FerrolightMessages";
+    /// <summary>The window's class, by which a second Ferrolight finds the first (see <see cref="SingleInstance"/>).</summary>
+    internal const string ClassName = "FerrolightMessages";
     private static MessageWindow? s_instance;
 
     private readonly Func<uint, nuint, nint, bool> _handler;
@@ -83,7 +84,7 @@ public sealed unsafe class MessageWindow : IDisposable
         catch (Exception exception)
         {
             // Nothing may cross back into Windows; the message is left to the default handling.
-            Console.Error.WriteLine($"Ferrolight: handling window message {message:X} failed: {exception}");
+            Log.Error($"handling window message {message:X} failed: {exception}");
         }
         return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
     }

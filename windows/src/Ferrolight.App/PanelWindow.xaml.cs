@@ -1,17 +1,22 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Core;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.System;
+using Windows.UI.ViewManagement;
+using WinRT;
 
 namespace Ferrolight.App;
 
@@ -24,14 +29,23 @@ namespace Ferrolight.App;
 public sealed partial class PanelWindow : Window
 {
     private readonly SearchModel _model;
+    private readonly UISettings _uiSettings = new();
+    private readonly List<RowView> _rows = [];
+    private readonly Style _rowStyle, _selectionFillStyle, _selectionPillStyle, _rowContentStyle, _rowIconStyle;
+    private readonly Style _rowLeadStyle, _rowNameStyle, _rowLedNameStyle, _rowSubtitleStyle, _kindLabelStyle, _kindLabelTextStyle;
+    private PixelRect _workArea;
     private double _scale = 1.0;
-    private bool _syncingText;
+    private IReadOnlyList<Result>? _listed;
+    private int? _selectedRow;
+    private Result? _announced;
+    private DateTimeOffset? _hiddenByClickingAwayAt;
+    private bool _composing;
     private AppIcons? _icons;
 
     /// <summary>The pictures made from app icons, ready to draw, by locator and pixel size.</summary>
     private readonly LruCache<(string Locator, int Size), ImageSource> _images = new(AppIcons.Capacity);
 
-    /// <summary>Where each app row shown now draws its icon, by locator, so an icon that arrives later fills just its row.</summary>
+    /// <summary>Where each app row listed now draws its icon, by locator, so an icon that arrives later fills just its row.</summary>
     private readonly Dictionary<string, Border> _iconHosts = [];
 
     public PanelWindow(SearchModel model)
@@ -40,6 +54,19 @@ public sealed partial class PanelWindow : Window
         _model = model;
         _model.Changed += Render;
         Handle = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
+
+        var styles = Root.Resources;
+        _rowStyle = Resource<Style>(styles, "RowStyle");
+        _selectionFillStyle = Resource<Style>(styles, "SelectionFillStyle");
+        _selectionPillStyle = Resource<Style>(styles, "SelectionPillStyle");
+        _rowContentStyle = Resource<Style>(styles, "RowContentStyle");
+        _rowIconStyle = Resource<Style>(styles, "RowIconStyle");
+        _rowLeadStyle = Resource<Style>(styles, "RowLeadStyle");
+        _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
+        _rowLedNameStyle = Resource<Style>(styles, "RowLedNameStyle");
+        _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
+        _kindLabelStyle = Resource<Style>(styles, "KindLabelStyle");
+        _kindLabelTextStyle = Resource<Style>(styles, "KindLabelTextStyle");
 
         AppWindow.Title = "Ferrolight";
         var presenter = OverlappedPresenter.Create();
@@ -53,6 +80,11 @@ public sealed partial class PanelWindow : Window
         AppWindow.IsShownInSwitchers = false;
         WindowStyle.MakeToolWindow(Handle);
         SystemBackdrop = new DesktopAcrylicBackdrop();
+
+        // Settings, Accessibility, Text size: the words grow, so the field and rows grow with them.
+        TextScale = _uiSettings.TextScaleFactor;
+        FieldRow.Height = new GridLength(PanelLayout.FieldHeightAt(TextScale));
+        _uiSettings.TextScaleFactorChanged += (settings, _) => DispatcherQueue.TryEnqueue(() => ChangeTextScale(settings.TextScaleFactor));
 
         Activated += OnActivated;
         // Alt+F4 hides the panel; quitting is in the notification-area menu.
@@ -79,6 +111,146 @@ public sealed partial class PanelWindow : Window
     /// <summary>Set when the app quits, so closing the window is not turned into hiding it.</summary>
     public bool AllowsClosing { get; set; }
 
+    /// <summary>How many times its usual size Windows draws text, as set in Settings, Accessibility, Text size (1 to 2.25).</summary>
+    public double TextScale { get; private set; }
+
+    /// <summary>The root of the panel's contents, which the snapshot mode renders.</summary>
+    public FrameworkElement Contents => Root;
+
+    /// <summary>Where the panel is on screen as seen, without the window's invisible borders.</summary>
+    public PixelRect ClientArea => WindowStyle.ClientArea(Handle);
+
+    /// <summary>The hotkey: shows the panel if hidden, hides it if shown.</summary>
+    public void Toggle()
+    {
+        if (IsShown)
+        {
+            HidePanel();
+        }
+        else
+        {
+            ShowPanel();
+        }
+    }
+
+    /// <summary>
+    /// A click on the notification-area icon: toggles the panel as the hotkey
+    /// does, except that the click which hid the panel by taking it away does
+    /// not show it again (<see cref="IconClick"/>).
+    /// </summary>
+    public void ToggleFromIcon()
+    {
+        if (IsShown)
+        {
+            HidePanel();
+        }
+        else if (IconClick.ShowsPanel(_hiddenByClickingAwayAt, DateTimeOffset.Now))
+        {
+            ShowPanel();
+        }
+    }
+
+    /// <summary>Shows the panel on the monitor the pointer is on, with the keyboard in its search field.</summary>
+    public void ShowPanel()
+    {
+        _model.PanelShowing(DateTimeOffset.Now);
+        var (workArea, scale) = Monitors.UnderPointer();
+        ShowAt(workArea, scale);
+    }
+
+    /// <summary>Shows the panel placed for the monitor work area <paramref name="workArea"/> at <paramref name="scale"/>.</summary>
+    public void ShowAt(PixelRect workArea, double scale)
+    {
+        _workArea = workArea;
+        _scale = scale;
+        var place = Place();
+        // The layout is the panel as seen: its client area, which the window's
+        // invisible resize borders surround. It goes onto the monitor first, as
+        // Windows rescales a window arriving on a monitor at another scale; it
+        // is then sized, and moved so that its client area lands on the layout.
+        AppWindow.Move(new PointInt32(place.X, place.Y));
+        SetClientSize(place.Width, place.Height);
+        MoveClientTo(place.X, place.Y);
+        AppWindow.Show(true);
+        Activate();
+        WindowStyle.BringToFront(Handle);
+        SearchBox.Focus(FocusState.Programmatic);
+        SearchBox.SelectAll();
+        // Narrator reads the field as it gets the keyboard; the selected row is read from the first change on.
+        _announced = _model.Selected;
+        BringSelectedIntoView();
+    }
+
+    /// <summary>Hides the panel, keeping it ready to show again.</summary>
+    public void HidePanel() => Hide(clickedAway: false);
+
+    /// <summary>A solid background in place of the acrylic, for pictures that are the same on every machine.</summary>
+    public void UseSolidBackground()
+    {
+        SystemBackdrop = null;
+        Root.Background = Resource<Brush>(Application.Current.Resources, "SolidBackgroundFillColorBaseBrush");
+    }
+
+    /// <summary>The acrylic backdrop, as the panel normally has.</summary>
+    public void UseAcrylic()
+    {
+        Root.Background = null;
+        SystemBackdrop = new DesktopAcrylicBackdrop();
+    }
+
+    private void Hide(bool clickedAway)
+    {
+        if (!IsShown)
+        {
+            return;
+        }
+        var now = DateTimeOffset.Now;
+        AppWindow.Hide();
+        _hiddenByClickingAwayAt = clickedAway ? now : null;
+        _model.PanelHidden(now);
+    }
+
+    /// <summary>
+    /// The resource <paramref name="key"/> as a <typeparamref name="T"/>. It is
+    /// converted as the XAML compiler's own code converts, with As: in the app as
+    /// published, compiled ahead of time, a C# cast of a WinRT object read back as
+    /// an object fails when nothing else in the app made its class known.
+    /// </summary>
+    private static T Resource<T>(ResourceDictionary resources, string key) => resources[key].As<T>();
+
+    /// <summary>The panel's place for the Results it lists now, on the monitor it was last shown on.</summary>
+    private PixelRect Place() => PanelLayout.Place(_workArea, _scale, _model.Results.Count, TextScale);
+
+    /// <summary>
+    /// Makes the client area, the panel as seen, <paramref name="width"/> by
+    /// <paramref name="height"/> physical pixels. The outer window is resized by
+    /// the difference Windows itself reports, rather than by AppWindow.ResizeClient,
+    /// which counts a title bar this window does not have.
+    /// </summary>
+    private void SetClientSize(int width, int height)
+    {
+        var client = ClientArea;
+        var outer = AppWindow.Size;
+        AppWindow.Resize(new SizeInt32(outer.Width + width - client.Width, outer.Height + height - client.Height));
+    }
+
+    /// <summary>Moves the window so that its client area's top left is at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    private void MoveClientTo(int x, int y)
+    {
+        var client = ClientArea;
+        var position = AppWindow.Position;
+        AppWindow.Move(new PointInt32(x - (client.X - position.X), y - (client.Y - position.Y)));
+    }
+
+    private void ChangeTextScale(double textScale)
+    {
+        TextScale = textScale;
+        FieldRow.Height = new GridLength(PanelLayout.FieldHeightAt(TextScale));
+        // Every row is made again at its new height.
+        _listed = null;
+        Render();
+    }
+
     /// <summary>
     /// Where app rows get their icons. Without it, as in the snapshot mode, every
     /// row draws its Kind's glyph, so pictures are the same on every machine.
@@ -97,182 +269,139 @@ public sealed partial class PanelWindow : Window
             {
                 _icons.Loaded += OnIconLoaded;
             }
+            _listed = null;
             Render();
         }
     }
 
-    /// <summary>The root of the panel's contents, which the snapshot mode renders.</summary>
-    public FrameworkElement Contents => Root;
-
-    /// <summary>The hotkey or the notification-area icon: shows the panel if hidden, hides it if shown.</summary>
-    public void Toggle()
-    {
-        if (IsShown)
-        {
-            HidePanel();
-        }
-        else
-        {
-            ShowPanel();
-        }
-    }
-
-    /// <summary>Shows the panel on the monitor the pointer is on, with the keyboard in its search field.</summary>
-    public void ShowPanel()
-    {
-        _model.PanelShowing(DateTimeOffset.Now);
-        var (workArea, scale) = Monitors.UnderPointer();
-        ShowAt(workArea, scale);
-    }
-
-    /// <summary>Shows the panel placed for the monitor work area <paramref name="workArea"/> at <paramref name="scale"/>.</summary>
-    public void ShowAt(PixelRect workArea, double scale)
-    {
-        if (_scale != scale)
-        {
-            // App icons are fetched for the monitor's scale, so the rows are drawn again.
-            _scale = scale;
-            Render();
-        }
-        var place = PanelLayout.Place(workArea, scale, _model.Results.Count);
-        // The layout is the panel as seen: its client area. The window's outer
-        // rectangle adds invisible resize borders, so the window is sized by its
-        // client area and moved so that the client area lands on the layout.
-        SetClientSize(place.Width, place.Height);
-        var client = WindowStyle.ClientArea(Handle);
-        var position = AppWindow.Position;
-        AppWindow.Move(new PointInt32(place.X - (client.X - position.X), place.Y - (client.Y - position.Y)));
-        AppWindow.Show(true);
-        Activate();
-        WindowStyle.BringToFront(Handle);
-        SearchBox.Focus(FocusState.Programmatic);
-        SearchBox.SelectAll();
-    }
-
-    /// <summary>Hides the panel, keeping it ready to show again.</summary>
-    public void HidePanel()
-    {
-        if (IsShown)
-        {
-            AppWindow.Hide();
-            _model.PanelHidden(DateTimeOffset.Now);
-        }
-    }
-
-    /// <summary>
-    /// Makes the client area, the panel as seen, <paramref name="width"/> by
-    /// <paramref name="height"/> physical pixels. The outer window is resized by
-    /// the difference Windows itself reports, rather than by AppWindow.ResizeClient,
-    /// which counts a title bar this window does not have.
-    /// </summary>
-    private void SetClientSize(int width, int height)
-    {
-        var client = ClientArea;
-        var outer = AppWindow.Size;
-        AppWindow.Resize(new SizeInt32(outer.Width + width - client.Width, outer.Height + height - client.Height));
-    }
-
-    /// <summary>A solid background in place of the acrylic, for pictures that are the same on every machine.</summary>
-    public void UseSolidBackground()
-    {
-        SystemBackdrop = null;
-        Root.Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"];
-    }
-
-    /// <summary>The acrylic backdrop, as the panel normally has.</summary>
-    public void UseAcrylic()
-    {
-        Root.Background = null;
-        SystemBackdrop = new DesktopAcrylicBackdrop();
-    }
-
-    /// <summary>Where the panel is on screen as seen, without the window's invisible borders.</summary>
-    public PixelRect ClientArea => WindowStyle.ClientArea(Handle);
-
-    /// <summary>The panel's height, in physical pixels, for the Results it lists now.</summary>
-    public int ExpectedHeight => (int)Math.Round(PanelLayout.Height(_model.Results.Count) * _scale);
-
+    /// <summary>Draws what the model holds: the Query in the field, and the rows, made again only when the Results are new.</summary>
     private void Render()
     {
         if (SearchBox.Text != _model.Query)
         {
-            _syncingText = true;
             SearchBox.Text = _model.Query;
             SearchBox.SelectionStart = SearchBox.Text.Length;
-            _syncingText = false;
         }
-
-        Rows.Children.Clear();
-        _iconHosts.Clear();
-        for (var i = 0; i < _model.Results.Count; i++)
+        if (!ReferenceEquals(_listed, _model.Results))
         {
-            Rows.Children.Add(Row(_model.Results[i], i, i == _model.SelectedIndex));
+            ListResults();
         }
-        var listed = _model.Results.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowSelection();
+    }
+
+    private void ListResults()
+    {
+        _listed = _model.Results;
+        _selectedRow = null;
+        _rows.Clear();
+        _iconHosts.Clear();
+        Rows.Children.Clear();
+        for (var i = 0; i < _listed.Count; i++)
+        {
+            var row = Row(_listed[i], i, _listed.Count);
+            _rows.Add(row);
+            Rows.Children.Add(row.Root);
+        }
+        var listed = _listed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Separator.Visibility = listed;
         Scroller.Visibility = listed;
+        Scroller.ChangeView(null, 0, null, disableAnimation: true);
 
         if (IsShown)
         {
             // Grows or shrinks downwards: the top stays where it is.
-            SetClientSize(ClientArea.Width, ExpectedHeight);
-        }
-        if (_model.SelectedIndex is int selected && Rows.Children[selected] is FrameworkElement row)
-        {
-            row.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            var place = Place();
+            SetClientSize(place.Width, place.Height);
         }
     }
 
-    private Grid Row(Result result, int index, bool selected)
+    /// <summary>Marks the selected row, keeps it in view and tells Narrator about it; only the rows that change are touched.</summary>
+    private void ShowSelection()
     {
-        var resources = Application.Current.Resources;
-        var row = new Grid
+        if (_selectedRow == _model.SelectedIndex)
         {
-            Height = PanelLayout.RowHeight,
-            Padding = new Thickness(10, 0, 10, 0),
-            ColumnSpacing = 12,
-            CornerRadius = new CornerRadius(6),
-            Background = selected ? (Brush)resources["SubtleFillColorSecondaryBrush"] : new SolidColorBrush(Colors.Transparent),
-        };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            return;
+        }
+        if (_selectedRow is int previous)
+        {
+            _rows[previous].Select(false);
+        }
+        _selectedRow = _model.SelectedIndex;
+        if (_selectedRow is int selected)
+        {
+            _rows[selected].Select(true);
+            BringSelectedIntoView();
+        }
+        Announce();
+    }
+
+    private void BringSelectedIntoView()
+    {
+        if (_selectedRow is int selected)
+        {
+            // A row just made has no place yet to scroll to.
+            Scroller.UpdateLayout();
+            _rows[selected].Root.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        }
+    }
+
+    /// <summary>Reads the newly selected Result out to Narrator, as the keyboard stays in the field.</summary>
+    private void Announce()
+    {
+        if (!IsShown || _model.SelectedIndex is not int index || _announced?.IsSame(_model.Results[index]) == true)
+        {
+            return;
+        }
+        _announced = _model.Results[index];
+        var peer = FrameworkElementAutomationPeer.FromElement(SearchBox) ?? FrameworkElementAutomationPeer.CreatePeerForElement(SearchBox);
+        peer?.RaiseNotificationEvent(
+            AutomationNotificationKind.Other,
+            AutomationNotificationProcessing.ImportantMostRecent,
+            RowText.Spoken(_announced, index, _model.Results.Count),
+            "Ferrolight.Selection");
+    }
+
+    /// <summary>One row: its icon, its name (after its lead, if it has one) with the line under it, and its Kind's label.</summary>
+    private RowView Row(Result result, int index, int count)
+    {
+        var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
+        var pill = new Rectangle { Style = _selectionPillStyle, Visibility = Visibility.Collapsed };
 
         var icon = new Border { Width = 28, Height = 28, Child = Icon(result) };
-        var name = new TextBlock
-        {
-            Text = result.Name,
-            FontSize = 15,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap,
-        };
-        var label = new Border
-        {
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(8, 2, 8, 2),
-            VerticalAlignment = VerticalAlignment.Center,
-            Background = (Brush)resources["ControlFillColorSecondaryBrush"],
-            Child = new TextBlock
-            {
-                Text = KindLabel.For(result.Kind),
-                FontSize = 12,
-                Foreground = (Brush)resources["TextFillColorSecondaryBrush"],
-            },
-        };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         if (result.Kind == Kind.App)
         {
             _iconHosts[result.Locator] = icon;
         }
-        Grid.SetColumn(name, 1);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(RowTitle(result));
+        if (RowText.Subtitle(result) is string subtitle)
+        {
+            text.Children.Add(new TextBlock { Style = _rowSubtitleStyle, Text = subtitle });
+        }
+        var label = new Border
+        {
+            Style = _kindLabelStyle,
+            Child = new TextBlock { Style = _kindLabelTextStyle, Text = KindLabel.For(result.Kind) },
+        };
+        var content = new Grid { Style = _rowContentStyle };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(text, 1);
         Grid.SetColumn(label, 2);
-        row.Children.Add(icon);
-        row.Children.Add(name);
-        row.Children.Add(label);
+        content.Children.Add(icon);
+        content.Children.Add(text);
+        content.Children.Add(label);
 
-        row.PointerEntered += (_, _) => _model.Select(index);
-        row.Tapped += (_, _) => _model.Activate(index);
-        return row;
+        var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
+        root.Children.Add(fill);
+        root.Children.Add(pill);
+        root.Children.Add(content);
+        AutomationProperties.SetName(root, RowText.Spoken(result, index, count));
+        root.PointerEntered += (_, _) => _model.Select(index);
+        root.Tapped += (_, _) => _model.Activate(index);
+        return new RowView(root, fill, pill);
     }
 
     /// <summary>
@@ -296,7 +425,7 @@ public sealed partial class PanelWindow : Window
                 _icons.Request(result.Locator, size);
             }
         }
-        return new FontIcon { Glyph = Glyphs.For(result.Kind), FontSize = 20 };
+        return new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result.Kind) };
     }
 
     private Image Picture(string locator, int size, AppIcon icon)
@@ -312,7 +441,7 @@ public sealed partial class PanelWindow : Window
         return new Image { Source = source, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
     }
 
-    /// <summary>An icon arrived, on the icon thread: draws it in its row, if that row is still shown.</summary>
+    /// <summary>An icon arrived, on the icon thread: draws it in its row, if that row is still listed.</summary>
     private void OnIconLoaded(string locator, int size, AppIcon? icon)
     {
         if (icon is null)
@@ -328,16 +457,43 @@ public sealed partial class PanelWindow : Window
         });
     }
 
+    /// <summary>The row's name; after a lead, such as "Search the web for", the lead quiet and the name bold.</summary>
+    private FrameworkElement RowTitle(Result result)
+    {
+        if (result.Lead.Length == 0)
+        {
+            return new TextBlock { Style = _rowNameStyle, Text = result.Name };
+        }
+        var title = new Grid();
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var name = new TextBlock { Style = _rowLedNameStyle, Text = result.Name };
+        Grid.SetColumn(name, 1);
+        title.Children.Add(new TextBlock { Style = _rowLeadStyle, Text = result.Lead });
+        title.Children.Add(name);
+        return title;
+    }
+
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
-        if (!_syncingText)
+        // Raised after the text changed, also when Render set it; only a change the model has not seen is passed on.
+        if (SearchBox.Text != _model.Query)
         {
             _model.Edit(SearchBox.Text);
         }
     }
 
+    private void OnTextCompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) => _composing = true;
+
+    private void OnTextCompositionEnded(TextBox sender, TextCompositionEndedEventArgs args) => _composing = false;
+
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        // While an input method is composing, its keys are its own: Enter commits, the arrows choose.
+        if (_composing)
+        {
+            return;
+        }
         switch (e.Key)
         {
             case VirtualKey.Down:
@@ -362,7 +518,20 @@ public sealed partial class PanelWindow : Window
     {
         if (args.WindowActivationState == WindowActivationState.Deactivated && HidesWhenDeactivated)
         {
-            HidePanel();
+            Hide(clickedAway: true);
+        }
+    }
+
+    /// <summary>A row as drawn, with the two parts that show it is selected.</summary>
+    private sealed class RowView(Grid root, Border fill, Rectangle pill)
+    {
+        public Grid Root { get; } = root;
+
+        public void Select(bool selected)
+        {
+            var visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+            fill.Visibility = visibility;
+            pill.Visibility = visibility;
         }
     }
 }

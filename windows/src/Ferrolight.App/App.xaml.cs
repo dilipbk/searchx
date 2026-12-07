@@ -16,7 +16,8 @@ namespace Ferrolight.App;
 /// </summary>
 public partial class App : Application
 {
-    private readonly Options _options = Options.Parse(Environment.GetCommandLineArgs());
+    private readonly LaunchOptions _options = LaunchOptions.Parse(Environment.GetCommandLineArgs());
+    private SingleInstance? _instance;
     private CoreLibrary? _core;
     private SearchModel? _model;
     private PanelWindow? _panel;
@@ -30,9 +31,9 @@ public partial class App : Application
     public App()
     {
         // Set before the first window, which is the only time it can be.
-        if (_options.Theme is ApplicationTheme theme)
+        if (_options.Theme is PanelTheme theme)
         {
-            RequestedTheme = theme;
+            RequestedTheme = theme == PanelTheme.Dark ? ApplicationTheme.Dark : ApplicationTheme.Light;
         }
         InitializeComponent();
     }
@@ -58,22 +59,50 @@ public partial class App : Application
     {
         if (_options.SnapshotsFolder is string folder)
         {
-            _ = Snapshots.RunAsync(folder, RequestedTheme);
+            // Its own core and window, beside any Ferrolight already running.
+            _ = Snapshots.RunAsync(folder, RequestedTheme == ApplicationTheme.Dark ? PanelTheme.Dark : PanelTheme.Light);
             return;
         }
+
+        _instance = SingleInstance.Claim();
+        if (_instance is null)
+        {
+            if (_options.SelfCheckReport is string busy)
+            {
+                var report = new CheckReport(busy);
+                report.Fail("another Ferrolight is already running, so this one could not check itself");
+                report.WriteAndExit();
+            }
+            // Started again while running: the running one shows its panel, and this one ends.
+            if (!SingleInstance.ShowRunningPanel())
+            {
+                Log.Error("another Ferrolight holds this session, but its window was not found to show its panel.");
+            }
+            Exit();
+            return;
+        }
+
         try
         {
             Start();
         }
-        catch (InvalidOperationException exception)
+        catch (Exception exception)
         {
-            // Most often the core does not match this app.
-            Console.Error.WriteLine($"Ferrolight: {exception.Message}");
+            // Most often the core is missing or does not match this app.
+            Log.Error($"could not start: {exception}");
+            if (_options.SelfCheckReport is string failed)
+            {
+                var report = new CheckReport(failed);
+                report.Fail($"Ferrolight could not start: {exception}");
+                report.WriteAndExit();
+            }
+            ErrorBox.Show($"Ferrolight could not start.\n\n{exception.Message}");
             Environment.Exit(1);
         }
-        if (_options.SelfCheckReport is string report)
+
+        if (_options.SelfCheckReport is string path)
         {
-            _ = SelfCheck.RunAsync(this, report);
+            _ = SelfCheck.RunAsync(this, new CheckReport(path));
         }
     }
 
@@ -93,7 +122,7 @@ public partial class App : Application
             folders.Add(AppWatcher.PackagesFolder);
         }
         _apps = new AppWatcher(folders, OnAppsRead,
-            exception => Console.Error.WriteLine($"Ferrolight: Start's app list could not be read: {exception}"));
+            exception => Log.Error($"Start's app list could not be read: {exception}"));
         _apps.Start();
 
         _messages = new MessageWindow(OnMessage);
@@ -150,7 +179,7 @@ public partial class App : Application
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"Ferrolight: Windows does not report Store apps installed or removed ({exception.Message}); watching their folder instead.");
+            Log.Error($"Windows does not report Store apps installed or removed ({exception.Message}); watching their folder instead.");
             return false;
         }
     }
@@ -160,7 +189,7 @@ public partial class App : Application
         var error = result.Kind == Kind.App ? Opener.OpenApp(result.Locator) : Opener.Open(result.Locator);
         if (error != 0)
         {
-            Console.Error.WriteLine($"Ferrolight: {result.Locator} could not be opened (error {error}).");
+            Log.Error($"{result.Locator} could not be opened (error {error}).");
         }
     }
 
@@ -171,12 +200,17 @@ public partial class App : Application
             _panel?.Toggle();
             return true;
         }
+        if (message == Messages.ShowPanel)
+        {
+            _panel?.ShowPanel();
+            return true;
+        }
         if (message == Messages.TrayIcon && _tray is not null)
         {
             switch (TrayIcon.Read(wParam, lParam, out var x, out var y))
             {
                 case TrayEvent.Activate:
-                    _panel?.Toggle();
+                    _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
                     if (_tray.ShowMenu(x, y, HotKeyStatus.MenuText) == TrayChoice.Quit)
@@ -194,7 +228,7 @@ public partial class App : Application
         return false;
     }
 
-    /// <summary>Removes the icon, gives up the hotkey and ends the app.</summary>
+    /// <summary>Removes the icon, gives up the hotkey, lets another Ferrolight start, and ends the app.</summary>
     internal void Quit()
     {
         if (_messages is not null)
@@ -210,6 +244,7 @@ public partial class App : Application
             _panel.AllowsClosing = true;
             _panel.Close();
         }
+        _instance?.Dispose();
         Exit();
     }
 }

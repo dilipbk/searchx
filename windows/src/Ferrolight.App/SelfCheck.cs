@@ -9,80 +9,139 @@ namespace Ferrolight.App;
 
 /// <summary>
 /// <c>Ferrolight.exe --self-check report.txt</c>: starts as normal, then checks
-/// what can be checked without a person — the core, the panel's window, the
-/// notification-area icon, the Settings pages, showing and hiding the panel,
-/// the apps Start shows, their icons, opening one, seeing an app installed and
-/// removed, using no processor while hidden, and that no network connection
-/// was opened — writes a line for each check
-/// and exits 0 when all pass. The app has no console, so the report is a file.
+/// what can be checked without a person, pressing keys as a person does — the
+/// core, the panel's window, the notification-area icon, the Settings pages,
+/// Alt+Space, typing, the arrows and Esc, starting a second copy, the apps
+/// Start shows, their icons, opening one with Enter, seeing an app installed and
+/// removed, using no processor while hidden, and that no network connection was
+/// open whenever it looked — and exits 0 when all pass.
 /// </summary>
 internal static class SelfCheck
 {
-    public static async Task RunAsync(App app, string reportPath)
+    /// <summary>How long Windows is given to deliver keys and redraw the panel before it is looked at.</summary>
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(500);
+
+    public static async Task RunAsync(App app, CheckReport report)
     {
-        var lines = new List<string>();
-        var passed = true;
-        void Check(bool condition, string what)
-        {
-            lines.Add((condition ? "ok    " : "FAIL  ") + what);
-            passed &= condition;
-        }
+        // Each time it looks, the network connections the app holds; none are allowed (ADR 0006).
+        var looks = new List<(string When, int Connections)>();
+        void LookAtNetwork(string when) => looks.Add((when, NetworkConnections.CountFor(Environment.ProcessId)));
 
         try
         {
             var panel = app.Panel;
+            var model = app.Model;
+            // Nothing else on the runner may take the panel away mid-check.
             panel.HidesWhenDeactivated = false;
             var presenter = (OverlappedPresenter)panel.AppWindow.Presenter;
+            LookAtNetwork("after starting");
 
-            Check(CoreLibrary.AbiVersion == CoreLibrary.ExpectedAbiVersion, $"the core speaks boundary version {CoreLibrary.AbiVersion}");
-            Check(!panel.IsShown, "the panel starts hidden");
-            Check(!panel.AppWindow.IsShownInSwitchers, "the panel is left out of the taskbar and Alt+Tab");
-            Check(WindowStyle.IsToolWindow(panel.Handle), "the panel is a tool window");
-            Check(presenter.IsAlwaysOnTop, "the panel stays on top");
-            Check(!presenter.HasTitleBar && !presenter.IsResizable, "the panel has no title bar and keeps its size");
-            Check(app.Tray.IsAdded, "the notification-area icon was added");
-            Check(SettingsPages.Items.Count > 0, $"{SettingsPages.Items.Count} Settings pages were handed to the core");
+            report.Check(CoreLibrary.AbiVersion == CoreLibrary.ExpectedAbiVersion, $"the core speaks boundary version {CoreLibrary.AbiVersion}");
+            report.Check(!panel.IsShown, "the panel starts hidden");
+            report.Check(!panel.AppWindow.IsShownInSwitchers, "the panel is left out of the taskbar and Alt+Tab");
+            report.Check(WindowStyle.IsToolWindow(panel.Handle), "the panel is a tool window");
+            report.Check(presenter.IsAlwaysOnTop, "the panel stays on top");
+            report.Check(!presenter.HasTitleBar && !presenter.IsResizable, "the panel has no title bar and keeps its size");
+            report.Check(app.Tray.IsAdded, "the notification-area icon was added");
+            report.Check(SettingsPages.Items.Count > 0, $"{SettingsPages.Items.Count} Settings pages were handed to the core");
 
             var found = app.Core.Search("bluetooth", 5);
-            Check(found.Count > 0 && found[0] is { Name: "Bluetooth & devices", Locator: "ms-settings:bluetooth", Kind: Kind.Settings },
+            report.Check(found.Count > 0 && found[0] is { Name: "Bluetooth & devices", Locator: "ms-settings:bluetooth", Kind: Kind.Settings },
                 $"\"bluetooth\" puts Bluetooth & devices first ({(found.Count > 0 ? found[0].Name : "nothing")})");
-            lines.Add($"note  hotkey: {app.HotKeyStatus.MenuText}");
+            report.Note($"hotkey: {app.HotKeyStatus.MenuText}");
+            report.Note($"text size: {panel.TextScale:0.##}×");
 
-            // As the hotkey does.
-            panel.ShowPanel();
-            await Task.Delay(500);
-            Check(panel.IsShown, "the panel shows");
+            if (app.HotKeyStatus.State == HotKeyState.Registered)
+            {
+                // As a person presses it: Alt is let go only after the panel is up, so the panel sees Alt released.
+                Keyboard.Hold(Key.Alt);
+                Keyboard.Press(Key.Space);
+                await Task.Delay(Settle);
+                Keyboard.Release(Key.Alt);
+                await Task.Delay(Settle);
+                report.Check(panel.IsShown, "Alt+Space shows the panel");
+            }
+            else
+            {
+                report.Note("Alt+Space is not this app's here, so the panel is shown as the hotkey would show it");
+                panel.ShowPanel();
+                await Task.Delay(Settle);
+                report.Check(panel.IsShown, "the panel shows");
+            }
+            report.Check(WindowStyle.IsInFront(panel.Handle), "the panel is in front, so what is typed goes into its field");
+            LookAtNetwork("with the panel shown");
+
             var (workArea, scale) = Monitors.UnderPointer();
-            var expected = PanelLayout.Place(workArea, scale, app.Model.Results.Count);
-            var shown = panel.ClientArea;
-            Check(shown == expected,
-                $"the panel is {expected.Width}×{expected.Height}, centred a fifth of the way down the pointer's monitor (at {shown.X},{shown.Y} {shown.Width}×{shown.Height}; expected {expected.X},{expected.Y} {expected.Width}×{expected.Height})");
+            CheckPlace(report, panel, PanelLayout.Place(workArea, scale, model.Results.Count, panel.TextScale),
+                "centred a fifth of the way down the pointer's monitor");
 
-            app.Model.Edit("bluetooth");
-            await Task.Delay(300);
-            var grown = panel.ClientArea;
-            Check(grown.Height == panel.ExpectedHeight && grown.Y == shown.Y,
-                $"the panel grows downwards to its rows ({grown.Height} pixels high at {grown.Y}; expected {panel.ExpectedHeight} at {shown.Y})");
+            Keyboard.Type("bluetooth");
+            await Task.Delay(Settle);
+            report.Check(model.Query == "bluetooth", $"what is typed goes into the search field (\"{model.Query}\")");
+            report.Check(model.Selected is { Name: "Bluetooth & devices" },
+                $"the first row, selected, is Bluetooth & devices ({model.Selected?.Name ?? "nothing"})");
+            CheckPlace(report, panel, PanelLayout.Place(workArea, scale, model.Results.Count, panel.TextScale),
+                $"grown downwards to its {Math.Min(model.Results.Count, PanelLayout.VisibleRows)} rows");
+            LookAtNetwork("after typing");
 
-            app.Model.Cancel();
-            await Task.Delay(300);
-            Check(!panel.IsShown, "Esc hides the panel");
+            Keyboard.Press(Key.DownArrow);
+            await Task.Delay(Settle);
+            var next = Math.Min(1, model.Results.Count - 1);
+            report.Check(model.SelectedIndex == next, $"the down arrow selects row {next + 1} (row {(model.SelectedIndex ?? -1) + 1} is selected)");
 
-            await CheckAppsAsync(app, Check, lines);
+            Keyboard.Press(Key.Escape);
+            await Task.Delay(Settle);
+            report.Check(!panel.IsShown, "Esc hides the panel");
 
-            var connections = NetworkConnections.CountFor(Environment.ProcessId);
-            Check(connections == 0, $"the app opened no network connections ({connections})");
+            await CheckSecondCopyAsync(report, panel);
+
+            await CheckAppsAsync(app, report);
+            LookAtNetwork("at the end");
+
+            var open = looks.Where(look => look.Connections > 0).ToList();
+            report.Check(open.Count == 0, open.Count == 0
+                ? $"no network connection was open at any of its {looks.Count} looks ({string.Join(", ", looks.Select(look => look.When))})"
+                : $"network connections were open {string.Join(", ", open.Select(look => $"{look.When} ({look.Connections})"))}");
         }
         catch (Exception exception)
         {
-            lines.Add($"FAIL  the self-check stopped: {exception}");
-            passed = false;
+            report.Fail($"the self-check stopped: {exception}");
         }
 
-        lines.Add(passed ? "All checks passed." : "Some checks failed.");
-        lines.AddRange(AppListNotes(app));
-        File.WriteAllLines(reportPath, lines);
-        Environment.Exit(passed ? 0 : 1);
+        foreach (var line in AppListNotes(app))
+        {
+            report.Note(line);
+        }
+        report.WriteAndExit();
+    }
+
+    /// <summary>Checks the panel, as seen, is exactly at <paramref name="expected"/>.</summary>
+    private static void CheckPlace(CheckReport report, PanelWindow panel, PixelRect expected, string how)
+    {
+        var shown = panel.ClientArea;
+        report.Check(shown == expected,
+            $"the panel is {expected.Width}×{expected.Height}, {how} (at {shown.X},{shown.Y} {shown.Width}×{shown.Height}; expected {expected.X},{expected.Y} {expected.Width}×{expected.Height})");
+    }
+
+    /// <summary>Starts Ferrolight again, as a person might from the Start menu: it should end at once and have this one show its panel.</summary>
+    private static async Task CheckSecondCopyAsync(CheckReport report, PanelWindow panel)
+    {
+        using var second = Process.Start(Environment.ProcessPath!)!;
+        using var waited = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            await second.WaitForExitAsync(waited.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            second.Kill();
+            report.Fail("a second Ferrolight, started while this one runs, did not end within 30 seconds");
+            return;
+        }
+        report.Check(second.ExitCode == 0, $"a second Ferrolight, started while this one runs, ends (exit code {second.ExitCode})");
+        await Task.Delay(Settle);
+        report.Check(panel.IsShown, "and this one shows its panel instead");
+        panel.HidePanel();
     }
 
     /// <summary>Apps Ferrolight tries to open, with the process each one starts: one of them is in Start on every Windows.</summary>
@@ -93,7 +152,7 @@ internal static class SelfCheck
         ("Command Prompt", "cmd"),
     ];
 
-    private static async Task CheckAppsAsync(App app, Action<bool, string> check, List<string> lines)
+    private static async Task CheckAppsAsync(App app, CheckReport report)
     {
         var panel = app.Panel;
         var core = app.Core;
@@ -101,21 +160,21 @@ internal static class SelfCheck
         // Start's app list, read on the apps thread when the app started.
         await Until(() => app.Apps.Readings > 0 && app.AppList.Entries.Count > 0, TimeSpan.FromSeconds(30));
         var (entries, apps) = app.AppList;
-        check(apps.Count >= 10, $"{apps.Count} apps were found in Start's app list, of {entries.Count} entries");
+        report.Check(apps.Count >= 10, $"{apps.Count} apps were found in Start's app list, of {entries.Count} entries");
         var packaged = apps.Count(a => AppLocator.IsPackaged(a.Locator));
-        lines.Add($"note  {packaged} of them are Store apps");
-        lines.Add($"note  watching {string.Join(" and ", app.Apps.Folders)}; Store apps {(app.WatchesPackages ? "reported by Windows (PackageCatalog)" : "by their folder")}");
+        report.Note($"{packaged} of them are Store apps");
+        report.Note($"watching {string.Join(" and ", app.Apps.Folders)}; Store apps {(app.WatchesPackages ? "reported by Windows (PackageCatalog)" : "by their folder")}");
 
         // One of them found by name, with its icon, and opened.
         var (_, process, found) = AppsToOpen
             .Select(a => (a.Name, a.Process, Result: core.Search(a.Name, 10).FirstOrDefault(r => r.Kind == Kind.App && r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))))
             .FirstOrDefault(a => a.Result is not null);
-        check(found is not null, $"an everyday app is found by name ({(found is null ? "none of " + string.Join(", ", AppsToOpen.Select(a => a.Name)) : $"{found.Name} at {found.Locator}")})");
+        report.Check(found is not null, $"an everyday app is found by name ({(found is null ? "none of " + string.Join(", ", AppsToOpen.Select(a => a.Name)) : $"{found.Name} at {found.Locator}")})");
         if (found is null)
         {
             return;
         }
-        check(!found.Locator.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && !Path.IsPathRooted(found.Locator),
+        report.Check(!found.Locator.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && !Path.IsPathRooted(found.Locator),
             $"its locator is its AppUserModelID, not a file ({found.Locator})");
 
         var (_, scale) = Monitors.UnderPointer();
@@ -123,25 +182,27 @@ internal static class SelfCheck
         app.Icons.Request(found.Locator, size);
         AppIcon? icon = null;
         await Until(() => app.Icons.TryGet(found.Locator, size, out icon), TimeSpan.FromSeconds(10));
-        check(icon is not null && icon.Width == size && icon.Height == size && !IconPixels.IsBlank(icon.Bgra),
+        report.Check(icon is not null && icon.Width == size && icon.Height == size && !IconPixels.IsBlank(icon.Bgra),
             $"its icon was fetched at {size}×{size} pixels and is not blank ({(icon is null ? "none" : $"{icon.Width}×{icon.Height}")})");
 
         var running = Process.GetProcessesByName(process).Select(p => p.Id).ToHashSet();
         panel.ShowPanel();
-        app.Model.Edit(found.Name);
-        await Task.Delay(300);
-        var index = app.Model.Results.ToList().FindIndex(r => r.Kind == Kind.App && r.Locator == found.Locator);
-        app.Model.Activate(index);
+        await Task.Delay(Settle);
+        Keyboard.Type(found.Name);
+        await Task.Delay(Settle);
+        report.Check(app.Model.Selected?.IsSame(found) == true,
+            $"typing \"{found.Name}\" selects it first ({app.Model.Selected?.Name ?? "nothing"})");
+        Keyboard.Press(Key.Enter);
         Process? started = null;
         await Until(() => (started = Process.GetProcessesByName(process).FirstOrDefault(p => !running.Contains(p.Id))) is not null, TimeSpan.FromSeconds(15));
-        check(started is not null, $"opening {found.Name} started it (a new {process} process)");
-        check(!panel.IsShown, "the panel hid as the app opened");
+        report.Check(started is not null, $"opening {found.Name} started it (a new {process} process)");
+        report.Check(!panel.IsShown, "the panel hid as the app opened");
         if (started is not null)
         {
             await Task.Delay(1500);
             var front = Foreground.ProcessId;
             var frontName = front == 0 ? "nothing" : SafeName(front);
-            lines.Add($"note  after opening, {frontName} has the foreground ({(frontName.Equals(process, StringComparison.OrdinalIgnoreCase) ? "the app" : "not the app; on a real PC it should be")})");
+            report.Note($"after opening, {frontName} has the foreground ({(frontName.Equals(process, StringComparison.OrdinalIgnoreCase) ? "the app" : "not the app; on a real PC it should be")})");
             try
             {
                 started.Kill(entireProcessTree: true);
@@ -165,11 +226,11 @@ internal static class SelfCheck
             var clock = Stopwatch.StartNew();
             Shortcuts.Create(shortcut, program);
             var appeared = await Until(Listed, TimeSpan.FromSeconds(15));
-            check(appeared, $"a shortcut added to the Start menu is found as an app ({(appeared ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 15 s")})");
+            report.Check(appeared, $"a shortcut added to the Start menu is found as an app ({(appeared ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 15 s")})");
             clock.Restart();
             File.Delete(shortcut);
             var gone = await Until(() => !Listed(), TimeSpan.FromSeconds(15));
-            check(gone, $"the shortcut removed is no longer found ({(gone ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 15 s")})");
+            report.Check(gone, $"the shortcut removed is no longer found ({(gone ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 15 s")})");
         }
         finally
         {
@@ -219,15 +280,15 @@ internal static class SelfCheck
                 .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
                 .OrderByDescending(t => t.Used)
                 .Select(t => $"{names.GetValueOrDefault(t.Key, $"thread {t.Key}")} {t.Used.TotalMilliseconds:0} ms");
-            lines.Add($"note  idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
+            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
             if (read == 0)
             {
-                check(share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes)");
+                report.Check(share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes)");
                 break;
             }
             if (attempt == attempts)
             {
-                lines.Add($"note  idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, so the list was read again; on a real PC Task Manager shows it");
+                report.Note($"idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, so the list was read again; on a real PC Task Manager shows it");
             }
         }
     }
@@ -239,8 +300,8 @@ internal static class SelfCheck
         var kept = apps.Select(a => a.Locator).ToHashSet();
         foreach (var entry in entries)
         {
-            var mark = kept.Contains(entry.Aumid) ? "app " : "out ";
-            yield return $"{mark}  {entry.Name} | {entry.Aumid} | {entry.Target} {entry.Arguments}".TrimEnd();
+            var mark = kept.Contains(entry.Aumid) ? "app" : "out";
+            yield return $"{mark} {entry.Name} | {entry.Aumid} | {entry.Target} {entry.Arguments}".TrimEnd();
         }
     }
 

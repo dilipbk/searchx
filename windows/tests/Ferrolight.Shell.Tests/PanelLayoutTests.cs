@@ -47,6 +47,41 @@ public class PanelLayoutTests
     }
 
     [Fact]
+    public void On_a_short_screen_the_panel_lists_fewer_rows_and_ends_inside_its_work_area()
+    {
+        // A 1366×768 laptop at 150%, its taskbar 72 pixels high: eight rows would run past the screen.
+        var workArea = new PixelRect(0, 0, 1366, 696);
+        var rect = PanelLayout.Place(workArea, scale: 1.5, resultCount: 50);
+        Assert.True(rect.Y + rect.Height <= 696, $"the panel ends at {rect.Y + rect.Height}");
+        Assert.Equal((int)Math.Round(PanelLayout.Height(6) * 1.5), rect.Height);
+    }
+
+    [Fact]
+    public void However_short_the_screen_one_row_is_still_listed()
+    {
+        var workArea = new PixelRect(0, 0, 800, 100);
+        var rect = PanelLayout.Place(workArea, scale: 1.0, resultCount: 5);
+        Assert.Equal((int)Math.Round(PanelLayout.Height(1)), rect.Height);
+    }
+
+    [Fact]
+    public void Larger_text_makes_the_field_and_each_row_taller()
+    {
+        Assert.Equal(2 * 56, PanelLayout.Height(0, textScale: 2.0));
+        Assert.Equal(2 * 56 + 1 + 2 * 44 + 12, PanelLayout.Height(1, textScale: 2.0));
+        Assert.Equal(2 * 44, PanelLayout.RowHeightAt(2.0));
+        Assert.Equal(PanelLayout.Height(3), PanelLayout.Height(3, textScale: 0.5));
+    }
+
+    [Fact]
+    public void With_larger_text_the_panel_is_placed_at_its_taller_height()
+    {
+        var workArea = new PixelRect(0, 0, 1920, 1032);
+        var rect = PanelLayout.Place(workArea, scale: 1.0, resultCount: 2, textScale: 1.5);
+        Assert.Equal((int)Math.Round(PanelLayout.Height(2, textScale: 1.5)), rect.Height);
+    }
+
+    [Fact]
     public void A_monitor_narrower_than_the_panel_still_shows_all_of_its_width()
     {
         var workArea = new PixelRect(100, 0, 600, 800);

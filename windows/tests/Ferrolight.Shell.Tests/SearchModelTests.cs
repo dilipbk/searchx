@@ -85,7 +85,8 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void With_no_results_nothing_is_selected_and_the_keys_do_nothing()
     {
-        var empty = new SearchModel(new Core.Core(), _opened.Add, () => _dismissed++);
+        using var nothing = new Core.Core();
+        var empty = new SearchModel(nothing, _opened.Add, () => _dismissed++);
         Assert.Null(empty.SelectedIndex);
         empty.SelectNext();
         empty.OpenSelection();
@@ -154,6 +155,20 @@ public sealed class SearchModelTests : IDisposable
     }
 
     [Fact]
+    public void An_answer_is_left_alone_until_this_interface_handles_answers()
+    {
+        // The core lists answers; copying one comes with Instant Answers (#53).
+        _model.Edit("2+2");
+        Assert.Equal(Kind.Answer, _model.Selected!.Kind);
+
+        _model.OpenSelection();
+
+        Assert.Empty(_opened);
+        Assert.Equal(0, _dismissed);
+        Assert.Equal("2+2", _model.Query);
+    }
+
+    [Fact]
     public void Clicking_a_row_selects_and_opens_it()
     {
         _model.Edit("ca");
@@ -185,18 +200,6 @@ public sealed class SearchModelTests : IDisposable
         _model.Cancel();
         Assert.Empty(_opened);
         Assert.Equal(1, _dismissed);
-    }
-
-    [Fact]
-    public void Refreshing_keeps_the_selected_result_selected()
-    {
-        _model.Edit("ca");
-        _model.SelectNext();
-        var selected = _model.Selected!;
-
-        _model.Refresh();
-
-        Assert.Equal(selected, _model.Selected);
     }
 
     [Fact]

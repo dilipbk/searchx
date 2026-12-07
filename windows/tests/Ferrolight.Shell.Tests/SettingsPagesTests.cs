@@ -33,6 +33,15 @@ public class SettingsPagesTests
     }
 
     [Fact]
+    public void Pages_are_named_as_current_Windows_11_names_them()
+    {
+        var byName = SettingsPages.Items.ToDictionary(p => p.Name, p => p.Locator);
+        // Called Phone Link before Windows 11 24H2.
+        Assert.Equal("ms-settings:mobile-devices", byName["Mobile devices"]);
+        Assert.DoesNotContain("Phone Link", byName.Keys);
+    }
+
+    [Fact]
     public void Searching_finds_a_page_by_name()
     {
         using var core = new Core.Core();
