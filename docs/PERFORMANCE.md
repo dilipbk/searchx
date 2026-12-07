@@ -76,6 +76,35 @@ Each run on a real Mac, newest first. To add one, run `scripts/measure-macos.sh`
 ### MacBook Pro, 2026-12-07
 
 - Mac: MacBook Pro (Mac16,8), Apple M4 Pro, 24 GB, macOS 27.2 (26B5112a)
+- Ferrolight: commit 3cbc3c49a899
+- Measured with `scripts/measure-macos.sh`: the panel shown 30 times, 180 s for each idle reading
+
+| What | Target | Result | Met |
+| --- | --- | --- | --- |
+| Search core: a Query over 1,000,000 file names | under 10 ms | slowest Query's median 1.86 ms, slowest single run 2.08 ms | yes |
+| Hotkey to window visible | within 50 ms | median 41.0 ms, 95% 49.4 ms, worst 75.3 ms (30 times) | yes |
+| Keystroke to Results updated (frame ready) | within 16 ms | median 15.4 ms, 95% 32.4 ms, worst 49.4 ms (199 times) | **no** |
+| Keystroke to Results on screen (at the next refresh) | none; shown for context | median 27.4 ms, 95% 52.2 ms, worst 69.8 ms (199 times) | — |
+| Memory with a 500,000-file index | under 150 MB | 86.2 MB with 500,000 files | yes |
+| Processor use while hidden | none (under 0.1% of one core) | 0.114% of one core (205 ms in 180 s), 2.08 wakeups a second | **no** |
+| Processor use while hidden, clipboard history on | none (under 0.1% of one core) | 0.076% of one core (137 ms in 180 s), 3.90 wakeups a second | yes |
+
+- Index: 500,000 files and 50,000 folders read from scratch in 2.6 s.
+- Memory in RAM (resident, shared pages included): 201.9 MB.
+- Hotkey to window's first frame ready: median 30.1 ms; to macOS reporting the window visible: median 52.4 ms.
+- Where a keystroke's time went, median of each part: search 2.9 ms, icons 0.0 ms (0 asked for), resizing the window 0.0 ms (on 10% of keys), the rest 12.1 ms; on average over the slowest 1 in 20 keys (10): search 2.2 ms, icons 3.3 ms (8 asked for), resizing the window 2.7 ms (on 50% of keys), the rest 29.2 ms.
+- Before and after the panel handled a key, median: 8.1 ms handling it, 6.9 ms more until its frame was ready; on average over the slowest 1 in 20 keys: 13.3 ms and 24.0 ms.
+- Keys that resized the window (19 of 199): median 29.3 ms, 95th percentile 49.4 ms to the frame ready; the others: median 14.9 ms, 95th percentile 30.7 ms.
+- Display refresh: 120 Hz.
+- Typing: as key events handed to the panel.
+- Reading a real tree of 200,000 files (crawl test): 0.6 s from scratch, 0.5 s again with the tree cached, 0.06 s to load the saved index; 103 bytes a file.
+- Search core's index (speed gate): 124 bytes a file.
+
+Keystroke to **Results** still misses at the 95th percentile, 32.4 ms against 16 ms. The profile taken with this run puts about three fifths of the main thread's work for each key in SwiftUI updating, laying out and drawing the list, spread across its machinery rather than in any one place. The search is about a fifth of it, and the search field about a sixth ([#45](https://github.com/dilipbk/searchx/issues/45)). Processor use while hidden swapped which reading missed: 0.114% by default and 0.076% with clipboard history on, against 0.081% and 0.112% in the run before. So the readings vary by about 0.04% of one core from run to run, and the 0.1% line sits inside that range.
+
+### MacBook Pro, 2026-12-07
+
+- Mac: MacBook Pro (Mac16,8), Apple M4 Pro, 24 GB, macOS 27.2 (26B5112a)
 - Ferrolight: commit ecf40edd8686
 - Measured with `scripts/measure-macos.sh`: the panel shown 30 times, 180 s for each idle reading
 
