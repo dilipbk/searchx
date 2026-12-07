@@ -37,9 +37,10 @@ extern "C" {
 
 /*
  * Kind codes: the category an Item belongs to. An app's locator is its bundle
- * path; a file's or folder's is its full path, starting with the indexed folder's
- * path exactly as it was given. A package, such as an app or a Photos library
- * found in the indexed folder, is a file.
+ * path on macOS and its AppUserModelID on Windows; a file's or folder's is its
+ * full path, starting with the indexed folder's path exactly as it was given.
+ * A package, such as an app or a Photos library found in the indexed folder, is
+ * a file.
  *
  * FERROLIGHT_KIND_ANSWER marks a Result that carries an answer instead of
  * pointing at an Item: an Instant Answer, or a recalled calculation (see
