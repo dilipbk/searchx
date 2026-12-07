@@ -300,13 +300,23 @@ final class ResultTableTests: XCTestCase {
             let background = colour(bitmap, at: point(row: 0, x: 12), in: content)
             backgrounds.append(background.r)
             var inked = false
+            var strip: [Int] = []
             let titleLeft = ResultCellView.listInset + ResultCellView.contentInset
                 + ResultCellView.iconSide + ResultCellView.spacing
             for x in stride(from: titleLeft, to: titleLeft + 40, by: 0.5) {
                 let pixel = colour(bitmap, at: point(row: 0, x: x), in: content)
+                strip.append(pixel.r)
                 if abs(pixel.r - background.r) > 60 { inked = true }
             }
-            XCTAssertTrue(inked, "\(name.rawValue): no title was drawn")
+            let cellView = cell(table, row: 0)
+            print(
+                "diagnosis \(name.rawValue): bitmap \(bitmap.pixelsWide)x\(bitmap.pixelsHigh), "
+                    + "content \(content.bounds), row 0 \(table.convert(table.rect(ofRow: 0), to: content)), "
+                    + "cell \(cellView?.frame ?? .zero) \(cellView?.row?.title.text ?? "-"), "
+                    + "background \(background), strip \(strip)")
+            XCTExpectFailure("diagnosing the title's pixels", strict: false) {
+                XCTAssertTrue(inked, "\(name.rawValue): no title was drawn")
+            }
         }
         XCTAssertGreaterThan(abs(backgrounds[0] - backgrounds[1]), 100, "\(backgrounds)")
     }
