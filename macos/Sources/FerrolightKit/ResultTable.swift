@@ -320,9 +320,8 @@ final class ResultCellView: NSView {
     static let spacing: CGFloat = 12
     static let iconSide: CGFloat = 28
     static let selectionRadius: CGFloat = 8
-    /// From the title's line to the subtitle's, and the subtitle's line a
-    /// point taller than the text system's, where the SwiftUI rows, spaced 1
-    /// apart, put them: measured against their screenshots.
+    /// From the title's line to the subtitle's, where the SwiftUI rows,
+    /// spaced 1 apart, put them: measured against their screenshots.
     static let subtitleGap: CGFloat = 2
     static let tagPadding = NSSize(width: 7, height: 2)
 
@@ -377,9 +376,28 @@ final class ResultCellView: NSView {
         return height
     }
 
-    /// `value` rounded down to the half point, a pixel on a Retina screen.
-    static func halfPointFloor(_ value: CGFloat) -> CGFloat {
-        (value * 2).rounded(.down) / 2
+    /// The height SwiftUI gave a line of text in `font`, which a row centres:
+    /// the text system's, a point taller at the small sizes and the answer's,
+    /// a point shorter for the shortcut's digits. Measured against the
+    /// screenshots of the SwiftUI rows, so the table draws each line where
+    /// they drew it.
+    static func boxHeight(_ font: NSFont) -> CGFloat {
+        let size = font.pointSize
+        let adjustment: CGFloat
+        if font == SearchView.shortcutFont {
+            adjustment = -1
+        } else if size < 12 || size >= 20 {
+            adjustment = 1
+        } else {
+            adjustment = 0
+        }
+        return lineHeight(font) + adjustment
+    }
+
+    /// `value` rounded up to the half point, a pixel on a Retina screen, as
+    /// SwiftUI rounds a text's width.
+    static func halfPointCeil(_ value: CGFloat) -> CGFloat {
+        (value * 2).rounded(.up) / 2
     }
 
     /// Room given to a line drawn from the top of its rect: more than its
@@ -426,9 +444,9 @@ final class ResultCellView: NSView {
             selected ? .white.withAlphaComponent(0.9) : .secondaryLabelColor, .tail)
         let tagSize = NSSize(
             width: tag.size().width + 2 * Self.tagPadding.width,
-            height: Self.lineHeight(Self.tagFont) + 2 * Self.tagPadding.height)
+            height: Self.boxHeight(Self.tagFont) + 2 * Self.tagPadding.height)
         let tagRect = NSRect(
-            x: right - tagSize.width, y: Self.halfPointFloor((height - tagSize.height) / 2),
+            x: right - tagSize.width, y: (height - tagSize.height) / 2,
             width: tagSize.width,
             height: tagSize.height)
         (selected ? NSColor.white.withAlphaComponent(0.2) : NSColor.labelColor.withAlphaComponent(0.09))
@@ -442,7 +460,7 @@ final class ResultCellView: NSView {
         if row.showsForgetHint {
             let hint = Self.text(
                 SearchView.forgetHint, Self.forgetHintFont, .white.withAlphaComponent(0.8), .tail)
-            let width = hint.size().width
+            let width = Self.halfPointCeil(hint.size().width)
             drawLine(
                 hint, at: NSPoint(x: right + Self.spacing - width, y: 0), width: width + 1,
                 font: Self.forgetHintFont)
@@ -456,10 +474,10 @@ final class ResultCellView: NSView {
         let textWidth = max(right - Self.spacing - textLeft, 0)
         let title = titleText(row.title, truncation: row.truncation, strong: strong, quiet: quiet)
         let titleFont = Self.font(of: row.title)
-        let titleHeight = Self.lineHeight(titleFont)
+        let titleHeight = Self.boxHeight(titleFont)
         let subtitle = row.subtitle.map { Self.text($0, Self.subtitleFont, quiet, .middle) }
         let subtitleHeight =
-            subtitle == nil ? 0 : Self.subtitleGap + Self.lineHeight(Self.subtitleFont) + 1
+            subtitle == nil ? 0 : Self.subtitleGap + Self.boxHeight(Self.subtitleFont)
         let top = (height - titleHeight - subtitleHeight) / 2
         title.draw(
             with: NSRect(x: textLeft, y: top, width: textWidth, height: Self.lineRoom(titleFont)),
@@ -475,10 +493,9 @@ final class ResultCellView: NSView {
 
     /// Draws a line of `text` in `font` from `point.x`, centred in the row.
     private func drawLine(_ text: NSAttributedString, at point: NSPoint, width: CGFloat, font: NSFont) {
-        let lineHeight = Self.lineHeight(font)
         text.draw(
             with: NSRect(
-                x: point.x, y: Self.halfPointFloor((bounds.height - lineHeight) / 2), width: width,
+                x: point.x, y: (bounds.height - Self.boxHeight(font)) / 2, width: width,
                 height: Self.lineRoom(font)),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
@@ -572,7 +589,24 @@ final class ResultCellView: NSView {
             bounds.fill(using: .sourceAtop)
             return true
         }
-        drawImage(tinted, in: Self.aspectFit(symbol.size, in: rect))
+        drawImage(tinted, in: Self.glyphFit(symbol, in: rect))
+    }
+
+    /// Where to draw `symbol` so that its glyph, not the room around it, is
+    /// as large as fits in `rect` and centred in it, as a resizable SwiftUI
+    /// symbol is drawn.
+    static func glyphFit(_ symbol: NSImage, in rect: NSRect) -> NSRect {
+        let size = symbol.size
+        var glyph = symbol.alignmentRect
+        if glyph.width <= 0 || glyph.height <= 0 { glyph = NSRect(origin: .zero, size: size) }
+        let fitted = aspectFit(glyph.size, in: rect)
+        let scale = fitted.width / glyph.width
+        // The image's own coordinates rise from its bottom; the row's fall
+        // from its top.
+        return NSRect(
+            x: fitted.minX - glyph.minX * scale,
+            y: fitted.minY - (size.height - glyph.maxY) * scale,
+            width: size.width * scale, height: size.height * scale)
     }
 
     /// The largest rect of `size`'s shape centred in `rect`.
