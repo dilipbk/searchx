@@ -586,7 +586,7 @@ final class ResultCellView: NSView {
         let tinted = NSImage(size: symbol.size, flipped: false) { bounds in
             symbol.draw(in: bounds)
             resolved.set()
-            bounds.fill(using: .sourceAtop)
+            bounds.fill(using: .sourceIn)
             return true
         }
         drawImage(tinted, in: Self.glyphFit(symbol, in: rect))
