@@ -101,3 +101,6 @@ WM_CANCELMODE
 // The self-check's keys, pressed as a person would.
 SendInput
 VIRTUAL_KEY
+GetGUIThreadInfo
+GUITHREADINFO
+GetClassName

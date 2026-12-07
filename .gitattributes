@@ -1,5 +1,7 @@
-# The C header and everything under windows/ keep LF line endings on every
+# The C header, and every text file under windows/, keep LF line endings on every
 # checkout, Windows included, so the C# declarations generated from the header
 # (which the generator always writes with LF) compare equal to the checked-in copy.
+# Under windows/, git tells text from binary itself (text=auto), so images, icons
+# and DLLs are stored exactly as they are.
 /crates/ferrolight-ffi/include/* text eol=lf
-/windows/** text eol=lf
+/windows/** text=auto eol=lf

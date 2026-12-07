@@ -22,7 +22,7 @@ file-scoped-namespaces
 generated-code=none
 helper-types
 --namespace
-Ferrolight.Core.Interop
+Ferrolight.Boundary.Interop
 --method-class-name
 Native
 --library-path
@@ -30,4 +30,4 @@ ferrolight_ffi
 --header-file
 interop/header.txt
 --output
-src/Ferrolight.Core/Generated/Ferrolight.g.cs
+src/Ferrolight.Boundary/Generated/Ferrolight.g.cs

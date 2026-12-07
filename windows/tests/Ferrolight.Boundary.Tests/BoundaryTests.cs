@@ -1,7 +1,7 @@
-using Ferrolight.Core.Interop;
+using Ferrolight.Boundary.Interop;
 using Xunit;
 
-namespace Ferrolight.Core.Tests;
+namespace Ferrolight.Boundary.Tests;
 
 /// <summary>The core's boundary called from C#, through the generated declarations and the wrapper over them.</summary>
 public unsafe class BoundaryTests
@@ -72,10 +72,20 @@ public unsafe class BoundaryTests
     [Fact]
     public void An_empty_query_and_a_zero_limit_are_answered_without_failing()
     {
+        // Through the raw boundary, as the wrapper reads a failed search as no Results.
         using var core = new Core();
         Assert.True(core.ReplaceItems(Kind.App, Apps));
 
-        Assert.NotNull(core.Search("", 10));
+        // An empty Query crosses as a null pointer with a length of zero.
+        var empty = (FerrolightResults*)core.Call(c => (nint)Search(c, ""u8, 10));
+        Assert.True(empty != null, "an empty Query is answered");
+        Native.ferrolight_results_free(empty);
+
+        var none = (FerrolightResults*)core.Call(c => (nint)Search(c, "calc"u8, 0));
+        Assert.True(none != null, "a zero limit is answered");
+        Assert.Equal(0u, (uint)Native.ferrolight_results_count(none));
+        Native.ferrolight_results_free(none);
+
         Assert.Empty(core.Search("calc", 0));
     }
 
@@ -110,13 +120,19 @@ public unsafe class BoundaryTests
     public void Reading_past_the_last_result_fails_instead_of_reading_memory()
     {
         using var core = new Core();
-        core.ReplaceItems(Kind.App, Apps);
-        var query = "calc"u8.ToArray();
-        fixed (byte* queryPtr = query)
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        var results = (FerrolightResults*)core.Call(c => (nint)Search(c, "calc"u8, 10));
+        Assert.True(results != null);
+        try
         {
-            var results = Native.ferrolight_core_search(core.Handle, queryPtr, (nuint)query.Length, 10);
+            var count = Native.ferrolight_results_count(results);
+            Assert.True(count >= 1);
             FerrolightResult result;
-            Assert.False(Native.ferrolight_results_get(results, Native.ferrolight_results_count(results), &result));
+            Assert.True(Native.ferrolight_results_get(results, count - 1, &result));
+            Assert.False(Native.ferrolight_results_get(results, count, &result));
+        }
+        finally
+        {
             Native.ferrolight_results_free(results);
         }
     }
@@ -134,11 +150,11 @@ public unsafe class BoundaryTests
     {
         // ferrolight_core_set_query_history_paused takes a C bool and the getter returns one.
         using var core = new Core();
-        Assert.False(Native.ferrolight_core_query_history_paused(core.Handle));
-        Assert.True(Native.ferrolight_core_set_query_history_paused(core.Handle, true));
-        Assert.True(Native.ferrolight_core_query_history_paused(core.Handle));
-        Assert.True(Native.ferrolight_core_set_query_history_paused(core.Handle, false));
-        Assert.False(Native.ferrolight_core_query_history_paused(core.Handle));
+        Assert.False(core.Call(c => Native.ferrolight_core_query_history_paused(c)));
+        Assert.True(core.Call(c => Native.ferrolight_core_set_query_history_paused(c, true)));
+        Assert.True(core.Call(c => Native.ferrolight_core_query_history_paused(c)));
+        Assert.True(core.Call(c => Native.ferrolight_core_set_query_history_paused(c, false)));
+        Assert.False(core.Call(c => Native.ferrolight_core_query_history_paused(c)));
     }
 
     [Fact]
@@ -205,5 +221,114 @@ public unsafe class BoundaryTests
         core.Dispose();
         core.Dispose();
         Assert.Throws<ObjectDisposedException>(() => core.Search("calc", 10));
+        Assert.Throws<ObjectDisposedException>(() => core.ReplaceItems(Kind.App, Apps));
+        Assert.Throws<ObjectDisposedException>(() => core.Call(c => Native.ferrolight_core_query_history_paused(c)));
+    }
+
+    [Fact]
+    public void A_core_disposed_while_a_call_runs_on_it_is_freed_only_once_that_call_returns()
+    {
+        var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+
+        var found = core.Call(c =>
+        {
+            // As if another thread disposed it now: the core this call holds must stay alive.
+            core.Dispose();
+            var results = Search(c, "calc"u8, 10);
+            try
+            {
+                return Native.ferrolight_results_count(results);
+            }
+            finally
+            {
+                Native.ferrolight_results_free(results);
+            }
+        });
+
+        Assert.True(found >= 1);
+        Assert.Throws<ObjectDisposedException>(() => core.Search("calc", 10));
+    }
+
+    [Fact]
+    public void A_core_disposed_from_several_threads_at_once_is_freed_once()
+    {
+        for (var round = 0; round < 50; round++)
+        {
+            var core = new Core();
+            Assert.True(core.ReplaceItems(Kind.App, Apps));
+            RunTogether(8, _ => core.Dispose());
+            Assert.Throws<ObjectDisposedException>(() => core.Search("calc", 10));
+        }
+    }
+
+    [Fact]
+    public void Searches_running_on_other_threads_keep_the_core_alive_while_it_is_disposed()
+    {
+        for (var round = 0; round < 20; round++)
+        {
+            var core = new Core();
+            Assert.True(core.ReplaceItems(Kind.App, Apps));
+            RunTogether(5, thread =>
+            {
+                if (thread == 0)
+                {
+                    core.Dispose();
+                    return;
+                }
+                try
+                {
+                    for (var i = 0; i < 200; i++)
+                    {
+                        Assert.Equal("Calculator", core.Search("calc", 10)[0].Name);
+                    }
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Disposed between two searches: refused, never run on a freed core.
+                }
+            });
+            Assert.Throws<ObjectDisposedException>(() => core.Search("calc", 10));
+        }
+    }
+
+    /// <summary>Runs <paramref name="work"/> on <paramref name="count"/> threads of its own, started at the same moment, and waits for them all.</summary>
+    private static void RunTogether(int count, Action<int> work)
+    {
+        using var start = new Barrier(count);
+        Exception? failure = null;
+        var threads = Enumerable.Range(0, count).Select(index => new Thread(() =>
+        {
+            try
+            {
+                start.SignalAndWait();
+                work(index);
+            }
+            catch (Exception e)
+            {
+                Interlocked.CompareExchange(ref failure, e, null);
+            }
+        })).ToArray();
+        foreach (var thread in threads)
+        {
+            thread.Start();
+        }
+        foreach (var thread in threads)
+        {
+            thread.Join();
+        }
+        if (failure is not null)
+        {
+            throw new AggregateException(failure);
+        }
+    }
+
+    /// <summary>Searches through the raw boundary, as C would; free the Results with ferrolight_results_free.</summary>
+    private static FerrolightResults* Search(FerrolightCore* core, ReadOnlySpan<byte> query, nuint limit)
+    {
+        fixed (byte* start = query)
+        {
+            return Native.ferrolight_core_search(core, start, (nuint)query.Length, limit);
+        }
     }
 }

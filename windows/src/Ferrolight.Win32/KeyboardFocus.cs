@@ -1,0 +1,41 @@
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace Ferrolight.Win32;
+
+/// <summary>
+/// Where Windows sends the keys now, described for the self-check's report:
+/// when what it types does not arrive, this says whether another window was in
+/// front, which window had the keyboard, and whether a menu was taking them.
+/// </summary>
+public static unsafe class KeyboardFocus
+{
+    public static string Describe(nint panel)
+    {
+        var front = PInvoke.GetForegroundWindow();
+        if (front.IsNull)
+        {
+            return "no window is in front";
+        }
+        var thread = PInvoke.GetWindowThreadProcessId(front, out var processId);
+        var info = new GUITHREADINFO { cbSize = (uint)sizeof(GUITHREADINFO) };
+        var known = PInvoke.GetGUIThreadInfo(thread, ref info);
+        const GUITHREADINFO_FLAGS menuModes = GUITHREADINFO_FLAGS.GUI_INMENUMODE | GUITHREADINFO_FLAGS.GUI_SYSTEMMENUMODE | GUITHREADINFO_FLAGS.GUI_POPUPMENUMODE;
+        var inFront = front == (HWND)panel ? "the panel" : $"{ClassOf(front)} of process {processId}";
+        return known
+            ? $"in front: {inFront}; keyboard: {ClassOf(info.hwndFocus)}; menu mode: {((info.flags & menuModes) != 0 ? "on" : "off")}"
+            : $"in front: {inFront}";
+    }
+
+    private static string ClassOf(HWND window)
+    {
+        if (window.IsNull)
+        {
+            return "no window";
+        }
+        var name = stackalloc char[256];
+        var length = PInvoke.GetClassName(window, name, 256);
+        return length > 0 ? new string(name, 0, length) : "a window";
+    }
+}

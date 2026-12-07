@@ -1,9 +1,10 @@
 using System.Diagnostics;
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Windowing;
-using CoreLibrary = Ferrolight.Core.Core;
+using Microsoft.UI.Xaml.Input;
+using CoreLibrary = Ferrolight.Boundary.Core;
 
 namespace Ferrolight.App;
 
@@ -68,7 +69,9 @@ internal static class SelfCheck
                 await Task.Delay(Settle);
                 report.Check(panel.IsShown, "the panel shows");
             }
-            report.Check(WindowStyle.IsInFront(panel.Handle), "the panel is in front, so what is typed goes into its field");
+            report.Check(WindowStyle.IsInFront(panel.Handle), "the panel is in front, so what is typed goes to it");
+            report.Check(panel.SearchFieldHasKeyboard, "the search field has the keyboard, so what is typed goes into it");
+            NoteKeyboard(report, panel, "before typing");
             LookAtNetwork("with the panel shown");
 
             var (workArea, scale) = Monitors.UnderPointer();
@@ -77,7 +80,10 @@ internal static class SelfCheck
 
             Keyboard.Type("bluetooth");
             await Task.Delay(Settle);
-            report.Check(model.Query == "bluetooth", $"what is typed goes into the search field (\"{model.Query}\")");
+            if (!report.Check(model.Query == "bluetooth", $"what is typed goes into the search field (\"{model.Query}\")"))
+            {
+                NoteKeyboard(report, panel, "after typing");
+            }
             report.Check(model.Selected is { Name: "Bluetooth & devices" },
                 $"the first row, selected, is Bluetooth & devices ({model.Selected?.Name ?? "nothing"})");
             CheckPlace(report, panel, PanelLayout.Place(workArea, scale, model.Results.Count, panel.TextScale),
@@ -114,6 +120,10 @@ internal static class SelfCheck
         }
         report.WriteAndExit();
     }
+
+    /// <summary>Notes where the keys go <paramref name="when"/>, so a check that what is typed arrives says why when it fails.</summary>
+    private static void NoteKeyboard(CheckReport report, PanelWindow panel, string when) =>
+        report.Note($"keys {when}: {KeyboardFocus.Describe(panel.Handle)}; search field has the keyboard: {(panel.SearchFieldHasKeyboard ? "yes" : "no")}; access keys shown: {(AccessKeyManager.IsDisplayModeEnabled ? "yes" : "no")}");
 
     /// <summary>Checks the panel, as seen, is exactly at <paramref name="expected"/>.</summary>
     private static void CheckPlace(CheckReport report, PanelWindow panel, PixelRect expected, string how)

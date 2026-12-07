@@ -8,6 +8,6 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Ferrolight.Core/Ferrolight.Core.csproj" />
+    <ProjectReference Include="../Ferrolight.Boundary/Ferrolight.Boundary.csproj" />
   </ItemGroup>
 </Project>

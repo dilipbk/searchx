@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices.WindowsRuntime;
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI;
@@ -114,6 +114,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>How many times its usual size Windows draws text, as set in Settings, Accessibility, Text size (1 to 2.25).</summary>
     public double TextScale { get; private set; }
 
+    /// <summary>Whether the search field has the keyboard, for the self-check's report.</summary>
+    public bool SearchFieldHasKeyboard => SearchBox.FocusState != FocusState.Unfocused;
+
     /// <summary>The root of the panel's contents, which the snapshot mode renders.</summary>
     public FrameworkElement Contents => Root;
 
@@ -174,6 +177,7 @@ public sealed partial class PanelWindow : Window
         AppWindow.Show(true);
         Activate();
         WindowStyle.BringToFront(Handle);
+        // Shown again while already in front, the window is not activated again, so the field is given the keyboard here too.
         SearchBox.Focus(FocusState.Programmatic);
         SearchBox.SelectAll();
         // Narrator reads the field as it gets the keyboard; the selected row is read from the first change on.
@@ -516,7 +520,18 @@ public sealed partial class PanelWindow : Window
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
     {
-        if (args.WindowActivationState == WindowActivationState.Deactivated && HidesWhenDeactivated)
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            // The field can take the keyboard only once the window has it: asked for
+            // as the window is shown, before WinUI has activated its contents, the
+            // focus is lost, and what is typed reaches no control. Refused even now,
+            // it is asked for again once the activation has been handled.
+            if (!SearchBox.Focus(FocusState.Programmatic))
+            {
+                DispatcherQueue.TryEnqueue(() => SearchBox.Focus(FocusState.Programmatic));
+            }
+        }
+        else if (HidesWhenDeactivated)
         {
             Hide(clickedAway: true);
         }

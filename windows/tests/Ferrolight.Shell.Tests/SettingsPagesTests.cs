@@ -1,4 +1,4 @@
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Xunit;
 
 namespace Ferrolight.Shell.Tests;
@@ -44,7 +44,7 @@ public class SettingsPagesTests
     [Fact]
     public void Searching_finds_a_page_by_name()
     {
-        using var core = new Core.Core();
+        using var core = new Boundary.Core();
         Assert.True(core.ReplaceItems(Kind.Settings, SettingsPages.Items));
         var first = core.Search("windows update", 10)[0];
         Assert.Equal("Windows Update", first.Name);

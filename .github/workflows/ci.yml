@@ -93,7 +93,7 @@ jobs:
       - name: Test
         working-directory: windows
         run: |
-          for tests in Ferrolight.Core.Tests Ferrolight.Shell.Tests; do
+          for tests in Ferrolight.Boundary.Tests Ferrolight.Shell.Tests Ferrolight.Win32.Tests; do
             dotnet run --project "tests/$tests" -c Release
           done
 
@@ -137,31 +137,33 @@ jobs:
       - name: Check the DLL's exports and imports
         run: scripts/check-core-dll.ps1 -Arch ${{ matrix.arch }}
       - name: Check the generated C# declarations are current
+        id: declarations
         working-directory: windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet tool restore
           dotnet tool run ClangSharpPInvokeGenerator -- "@interop/generate.rsp"
           git status --short -- .
-          git diff --exit-code -- src/Ferrolight.Core/Generated
+          git diff --exit-code -- src/Ferrolight.Boundary/Generated
+      # Only when the check itself failed: after an earlier failure, nothing was regenerated.
       - name: Upload the regenerated declarations
-        if: failure()
+        if: failure() && steps.declarations.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: generated-declarations-${{ matrix.arch }}
-          path: windows/src/Ferrolight.Core/Generated/
+          path: windows/src/Ferrolight.Boundary/Generated/
       - name: Test (JIT)
         working-directory: windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          foreach ($tests in 'Ferrolight.Core.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
+          foreach ($tests in 'Ferrolight.Boundary.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
             dotnet run --project "tests/$tests" -c Release
           }
       - name: Test (compiled ahead of time)
         working-directory: windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          foreach ($tests in 'Ferrolight.Core.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
+          foreach ($tests in 'Ferrolight.Boundary.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
             $out = "$env:RUNNER_TEMP/aot/$tests"
             dotnet publish "tests/$tests" -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o $out
             if (Test-Path "$out/$tests.dll") { throw "$tests is not compiled ahead of time" }
@@ -361,6 +363,12 @@ jobs:
       # machine: its numbers are not published, and a missed target fails nothing.
       - name: Measure speed, memory and idle (quick)
         run: scripts/measure-macos.sh --quick --no-build --output "$RUNNER_TEMP/performance"
+      - name: Check the measurement profiled the typing
+        run: |
+          profile="$(ls "$RUNNER_TEMP"/performance/ferrolight-keystroke-profile-*.txt)"
+          grep -q "Call graph" "$profile"
+          grep -q "SearchPanel" "$profile"
+          if grep -q "$HOME/" "$profile"; then echo "the profile names the home folder"; exit 1; fi
       # If the measurement hangs on someone's Mac, its watchdog stops the app and
       # records where it was stuck. Checked here on a program that never ends,
       # signed ad hoc like the app, as Apple's own programs cannot be sampled.
@@ -380,7 +388,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-performance
-          path: ${{ runner.temp }}/performance/*.md
+          path: |
+            ${{ runner.temp }}/performance/*.md
+            ${{ runner.temp }}/performance/ferrolight-keystroke-profile-*.txt
           if-no-files-found: error
       - name: Zip the app
         run: ditto -c -k --keepParent macos/build/Ferrolight.app "$RUNNER_TEMP/Ferrolight.app.zip"

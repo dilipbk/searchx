@@ -10,16 +10,18 @@
 # gate and crawl measurement, writes a tree of 500,000 empty files in a new
 # folder under the temporary folder, and runs the app with --measure over it:
 # the app indexes the tree (never your home folder), shows its panel 30 times
-# and types a Query into it each time, then sits hidden for two readings of
-# three minutes. It takes about 15 minutes; leave the Mac alone meanwhile. It
-# keeps the Mac awake, and if the app hangs it records where in a
+# and types a Query into it each time, types for 20 s more while macOS's
+# sample tool records where the app's time goes, then sits hidden for two
+# readings of three minutes. It takes about 15 minutes; leave the Mac alone
+# meanwhile. It keeps the Mac awake, and if the app hangs it records where in a
 # ferrolight-hang file beside the report. It needs no permission, makes no
 # network request beyond what building needs, and removes everything it wrote
-# except the report.
+# except the report and the profile of the typing beside it.
 #
 # Options:
 #   --quick        a check that it works: 20,000 files, 10 runs, 20 s idle
-#                  readings, no crawl measurement. Not for publishing.
+#                  readings, 8 s profiled, no crawl measurement. Not for
+#                  publishing.
 #   --no-build     use the core and app already built
 #   --no-core      skip the search core's speed gate and crawl measurement
 #   --files N      files in the tree (default 500,000)
@@ -39,6 +41,7 @@ cd "$root"
 files=500000
 runs=30
 idle=180
+profile_seconds=20
 mode=full
 build=1
 core=1
@@ -47,7 +50,7 @@ output="$root/macos/build/performance"
 
 while (($#)); do
     case "$1" in
-        --quick) files=20000 runs=10 idle=20 crawl=0 mode=quick ;;
+        --quick) files=20000 runs=10 idle=20 profile_seconds=8 crawl=0 mode=quick ;;
         --no-build) build=0 ;;
         --no-core) core=0 ;;
         --files) files="$2"; shift ;;
@@ -139,13 +142,17 @@ echo "== Writing $files files"
 
 stamp="$(date +%Y-%m-%d-%H%M%S)"
 report="$output/ferrolight-performance-$stamp.md"
-echo "== Measuring the app (about $(((idle * 2 + runs * 2 + 60) / 60)) minutes; leave the Mac alone)"
+profile="$output/ferrolight-keystroke-profile-$stamp.txt"
+echo "== Measuring the app (about $(((idle * 2 + runs * 2 + profile_seconds + 60) / 60)) minutes; leave the Mac alone)"
 # Far longer than a run takes even with the display asleep; past it the app is
 # taken to be stuck, and where it was stuck is written beside the report.
-limit=$((idle * 2 + runs * 15 + 300))
+limit=$((idle * 2 + runs * 15 + profile_seconds + 420))
 scripts/run-with-watchdog.sh "$limit" "$output/ferrolight-hang-$stamp.txt" \
     "$binary" --measure --workspace "$workspace" --files "$files" --runs "$runs" --idle "$idle" \
-    "${includes[@]}" --report "$report"
+    "${includes[@]}" --report "$report" --profile "$profile" --profile-seconds "$profile_seconds"
 
 echo
 echo "Wrote $report"
+if [[ -f "$profile" ]]; then
+    echo "Wrote $profile: where the app's time went while typing. Send it with the report."
+fi

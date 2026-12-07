@@ -1,5 +1,5 @@
-using Ferrolight.Core;
-using CoreLibrary = Ferrolight.Core.Core;
+using Ferrolight.Boundary;
+using CoreLibrary = Ferrolight.Boundary.Core;
 
 namespace Ferrolight.Shell;
 

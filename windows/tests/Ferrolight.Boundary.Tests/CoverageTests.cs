@@ -1,8 +1,9 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Xunit;
 
-namespace Ferrolight.Core.Tests;
+namespace Ferrolight.Boundary.Tests;
 
 /// <summary>
 /// Nothing in the header is missed: every function it declares has a generated
@@ -58,6 +59,15 @@ public partial class CoverageTests
         {
             NativeLibrary.Free(library);
         }
+    }
+
+    [Fact]
+    public void The_core_is_looked_for_only_beside_the_app_and_in_System32()
+    {
+        // Never in the current folder or on PATH, where another file of its name could be planted.
+        var searched = typeof(Core).Assembly.GetCustomAttribute<DefaultDllImportSearchPathsAttribute>();
+        Assert.NotNull(searched);
+        Assert.Equal(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32, searched.Paths);
     }
 
     [Fact]

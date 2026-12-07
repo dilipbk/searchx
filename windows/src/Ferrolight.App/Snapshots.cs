@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices.WindowsRuntime;
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
-using CoreLibrary = Ferrolight.Core.Core;
+using CoreLibrary = Ferrolight.Boundary.Core;
 
 namespace Ferrolight.App;
 

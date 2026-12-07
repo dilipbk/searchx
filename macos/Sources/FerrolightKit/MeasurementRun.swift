@@ -41,9 +41,9 @@ public final class PerformanceMeasurement: NSObject {
 
     private let controller: AppController
     private let options: MeasureOptions
-    /// The time the panel's icons took, when `controller` was given icons
-    /// timed into it (see `IconProvider.timed`).
-    private let iconTiming: IconTiming
+    /// The time each keystroke spent on icons, when `controller` was given
+    /// icons timed into it (see `IconProvider.timed`), and resizing the panel.
+    private let parts: KeystrokeParts
     private var values: [String: String] = [:]
     private var typing = Typing.keyEvents
     private var displayLink: CADisplayLink?
@@ -54,10 +54,10 @@ public final class PerformanceMeasurement: NSObject {
     private var macOSShowedPanelAt: CFTimeInterval?
     private var occlusionObserver: NSObjectProtocol?
 
-    public init(controller: AppController, options: MeasureOptions, iconTiming: IconTiming = IconTiming()) {
+    public init(controller: AppController, options: MeasureOptions, parts: KeystrokeParts = KeystrokeParts()) {
         self.controller = controller
         self.options = options
-        self.iconTiming = iconTiming
+        self.parts = parts
     }
 
     private var panel: SearchPanel { controller.panel }
@@ -136,6 +136,9 @@ public final class PerformanceMeasurement: NSObject {
         try await index()
         try await pause(2)
         try await showAndType()
+        if let profile = options.profile {
+            await profileTyping(into: profile)
+        }
         try await idle()
     }
 
@@ -199,6 +202,7 @@ public final class PerformanceMeasurement: NSObject {
         let link = content.displayLink(target: self, selector: #selector(displayRefreshed(_:)))
         link.add(to: .main, forMode: .common)
         displayLink = link
+        panel.resizing = { [parts] resize in parts.timeResize(resize) }
         occlusionObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main
         ) { [weak self] _ in
@@ -209,6 +213,7 @@ public final class PerformanceMeasurement: NSObject {
             }
         }
         defer {
+            panel.resizing = { $0() }
             link.invalidate()
             displayLink = nil
             if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
@@ -251,15 +256,16 @@ public final class PerformanceMeasurement: NSObject {
                     throw Failure("the panel was hidden while typing: something else took the keyboard. Leave the Mac alone while it measures.")
                 }
                 typed.append(character)
-                _ = iconTiming.take()
+                _ = parts.take()
                 let started = CACurrentMediaTime()
                 guard try type(character, expecting: typed) else {
                     // The layout typed something else; this key is not timed.
                     try await pause(0.1)
                     continue
                 }
+                let handled = CACurrentMediaTime()
                 let frame = await frameReady()
-                let icons = iconTiming.take()
+                let taken = parts.take()
                 keyFrame.append(milliseconds(started, frame))
                 if let screen = await nextRefresh(after: frame) {
                     keyScreen.append(milliseconds(started, screen))
@@ -272,7 +278,9 @@ public final class PerformanceMeasurement: NSObject {
                     KeystrokeTiming(
                         totalMilliseconds: milliseconds(started, frame),
                         searchMilliseconds: milliseconds(searchStarted, CACurrentMediaTime()),
-                        iconMilliseconds: icons.milliseconds, iconsAsked: icons.asked))
+                        iconMilliseconds: taken.iconMilliseconds, iconsAsked: taken.iconsAsked,
+                        resizeMilliseconds: taken.resizeMilliseconds, resizes: taken.resizes,
+                        handledMilliseconds: milliseconds(started, handled)))
                 try await pause(0.08)
             }
             try await pause(0.2)
@@ -308,6 +316,84 @@ public final class PerformanceMeasurement: NSObject {
         if let hz = screen?.maximumFramesPerSecond, hz > 0 {
             values["app.display_hz"] = String(hz)
         }
+    }
+
+    /// Types the Queries again for `options.profileSeconds`, untimed, while
+    /// macOS's `sample` tool records the app every millisecond, and writes its
+    /// call graph to `file` with the home folder written as `~`. It comes after
+    /// the timed runs, so sampling's own cost is in none of the numbers. A
+    /// profile that cannot be taken is noted and left out: it is not one of
+    /// the measured numbers.
+    private func profileTyping(into file: String) async {
+        print(MeasureProgress.profiling(seconds: options.profileSeconds))
+        let sampler = Process()
+        sampler.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+        sampler.arguments = KeystrokeProfile.sampleArguments(
+            pid: getpid(), seconds: options.profileSeconds, file: file)
+        sampler.standardOutput = FileHandle.nullDevice
+        do {
+            try sampler.run()
+        } catch {
+            print("note: could not start sample (\(error)); no profile was taken")
+            return
+        }
+        defer {
+            if sampler.isRunning { sampler.terminate() }
+            panel.hide()
+        }
+        do {
+            // sample attaches before it starts recording.
+            try await pause(1)
+            let end = CACurrentMediaTime() + Double(options.profileSeconds) - 1
+            var run = 0
+            while CACurrentMediaTime() < end {
+                try await typeUntimed(Self.queries[run % Self.queries.count])
+                run += 1
+            }
+            // It writes the call graph once it has looked up the symbols.
+            let deadline = CACurrentMediaTime() + 120
+            while sampler.isRunning, CACurrentMediaTime() < deadline {
+                try await pause(0.2)
+            }
+        } catch {
+            print("note: the profiled typing stopped (\(error)); no profile was taken")
+            return
+        }
+        guard !sampler.isRunning, sampler.terminationStatus == 0,
+            let text = try? String(contentsOfFile: file, encoding: .utf8)
+        else {
+            print("note: sample wrote no profile")
+            return
+        }
+        do {
+            try KeystrokeProfile.scrubbed(text, home: NSHomeDirectory())
+                .write(toFile: file, atomically: true, encoding: .utf8)
+        } catch {
+            print("note: could not write the profile to \(file): \(error)")
+        }
+    }
+
+    /// Shows the panel, types `query` into it a key at a time as the timed runs
+    /// do, waiting for each key's frame, and hides it; nothing is timed.
+    private func typeUntimed(_ query: String) async throws {
+        panel.toggle()
+        guard panel.isVisible else { throw Failure("the panel did not show") }
+        _ = await frameReady()
+        try await pause(0.15)
+        var typed = ""
+        for character in query {
+            guard panel.isVisible else {
+                throw Failure("the panel was hidden while typing: something else took the keyboard")
+            }
+            typed.append(character)
+            if try type(character, expecting: typed) {
+                _ = await frameReady()
+            }
+            try await pause(0.08)
+        }
+        try await pause(0.2)
+        panel.hide()
+        try await pause(0.3)
     }
 
     /// Hands `character` to the panel as a key press; true if the search field
@@ -432,26 +518,60 @@ public final class PerformanceMeasurement: NSObject {
     }
 }
 
-/// The time spent getting icons, and how many were asked for, since it was
-/// last taken. `--measure` gives the app icons timed into one of these.
-public final class IconTiming {
-    private var seconds: CFTimeInterval = 0
-    private var asked = 0
+/// What a keystroke spends as it happens, since it was last taken: the time
+/// getting icons and how many were asked for, and the time resizing the panel
+/// and how many times. `--measure` gives the app icons timed into one of
+/// these, and has it time each resize of the panel.
+public final class KeystrokeParts {
+    struct Taken: Equatable {
+        let iconMilliseconds: Double
+        let iconsAsked: Int
+        let resizeMilliseconds: Double
+        let resizes: Int
+    }
 
-    public init() {}
+    private let clock: () -> CFTimeInterval
+    private var iconSeconds: CFTimeInterval = 0
+    private var iconsAsked = 0
+    private var resizeSeconds: CFTimeInterval = 0
+    private var resizes = 0
+    /// The icon time recorded during the resize being timed, if one is: it is
+    /// the icons' time, not the resize's.
+    private var iconSecondsInResize: CFTimeInterval?
 
-    public func record(_ seconds: CFTimeInterval) {
-        self.seconds += seconds
-        asked += 1
+    public init(clock: @escaping () -> CFTimeInterval = { CACurrentMediaTime() }) {
+        self.clock = clock
+    }
+
+    public func recordIcon(_ seconds: CFTimeInterval) {
+        iconSeconds += seconds
+        iconsAsked += 1
+        if let during = iconSecondsInResize { iconSecondsInResize = during + seconds }
+    }
+
+    /// Runs `resize`, timing it less any icons it asked for along the way,
+    /// such as when the panel is drawn at its new size there and then.
+    func timeResize(_ resize: () -> Void) {
+        let started = clock()
+        iconSecondsInResize = 0
+        resize()
+        let icons = iconSecondsInResize ?? 0
+        iconSecondsInResize = nil
+        resizeSeconds += max(clock() - started - icons, 0)
+        resizes += 1
     }
 
     /// What was recorded since the last time, which starts again from nothing.
-    func take() -> (milliseconds: Double, asked: Int) {
+    func take() -> Taken {
         defer {
-            seconds = 0
-            asked = 0
+            iconSeconds = 0
+            iconsAsked = 0
+            resizeSeconds = 0
+            resizes = 0
         }
-        return (seconds * 1000, asked)
+        return Taken(
+            iconMilliseconds: iconSeconds * 1000, iconsAsked: iconsAsked,
+            resizeMilliseconds: resizeSeconds * 1000, resizes: resizes)
     }
 }
 

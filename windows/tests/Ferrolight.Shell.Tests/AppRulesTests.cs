@@ -1,4 +1,4 @@
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Xunit;
 
 namespace Ferrolight.Shell.Tests;
@@ -176,7 +176,7 @@ public class AppRulesTests
     [Fact]
     public void The_core_finds_the_apps_by_name_and_initials()
     {
-        using var core = new Core.Core();
+        using var core = new Boundary.Core();
         Assert.True(core.ReplaceItems(Kind.App, Select(
             new ShellApp("Visual Studio Code", ProgramFiles + @"\Microsoft VS Code\Code.exe", @"C:\Program Files\Microsoft VS Code\Code.exe", null),
             new ShellApp("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", null, null))));
