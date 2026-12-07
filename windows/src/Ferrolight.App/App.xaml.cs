@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
@@ -11,8 +12,8 @@ namespace Ferrolight.App;
 /// <summary>
 /// Ferrolight on Windows: an icon in the notification area and a panel shown
 /// by Alt+Space. It hands the core what Windows has (the apps Start shows and
-/// the Settings pages), shows what the core returns, and opens what is chosen
-/// (ADR 0004).
+/// the Settings pages) and the user folder to index, shows what the core
+/// returns, and opens what is chosen (ADR 0004).
 /// </summary>
 public partial class App : Application
 {
@@ -24,7 +25,9 @@ public partial class App : Application
     private MessageWindow? _messages;
     private TrayIcon? _tray;
     private AppWatcher? _apps;
-    private AppIcons? _icons;
+    private Icons? _icons;
+    private DispatcherQueueTimer? _followIndex;
+    private IndexStatus _followedStatus;
     private PackageCatalog? _packages;
     private DispatcherQueue? _dispatcher;
 
@@ -44,7 +47,22 @@ public partial class App : Application
     internal TrayIcon Tray => _tray!;
     internal HotKeyStatus HotKeyStatus { get; private set; }
     internal AppWatcher Apps => _apps!;
-    internal AppIcons Icons => _icons!;
+    internal Icons Icons => _icons!;
+
+    /// <summary>The folder indexed: the user folder; null if Windows did not say where it is.</summary>
+    internal string? IndexedFolder { get; } = KnownFolders.Profile;
+
+    /// <summary>Where the index is saved: <c>%LOCALAPPDATA%\Ferrolight</c>.</summary>
+    internal string? DataFolder { get; } = KnownFolders.DataFolder;
+
+    /// <summary>What starting to index the user folder came to; null while it is starting.</summary>
+    internal IndexFolderOutcome? Indexing { get; private set; }
+
+    /// <summary>Indexing the user folder has started, or could not. Raised on the UI thread.</summary>
+    internal event Action? IndexingStarted;
+
+    /// <summary>The menu's line about the file index, as it is now.</summary>
+    internal string IndexLine => IndexStatusText.MenuText(Indexing, _core!.IndexStatus(), CultureInfo.CurrentCulture);
 
     /// <summary>Whether Windows reports Store apps being installed and removed; if not, their folder is watched instead.</summary>
     internal bool WatchesPackages => _packages is not null;
@@ -111,10 +129,12 @@ public partial class App : Application
         _core = new CoreLibrary();
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
         _model = new SearchModel(_core, Open, () => _panel?.HidePanel());
-        _icons = new AppIcons();
-        _panel = new PanelWindow(_model) { Icons = _icons };
+        _icons = new Icons();
+        _panel = new PanelWindow(_model) { Icons = _icons, FoldersWithOwnIcons = KnownFolders.WithOwnIcons() };
         _model.Edit("");
         _dispatcher = DispatcherQueue.GetForCurrentThread();
+        FollowIndexWhileShown();
+        StartIndexing();
 
         var folders = AppWatcher.StartMenuFolders.ToList();
         if (!WatchPackages())
@@ -129,6 +149,71 @@ public partial class App : Application
         _tray = new TrayIcon(_messages.Handle);
         _tray.Add();
         HotKeyStatus = HotKey.Register(_messages.Handle);
+    }
+
+    /// <summary>
+    /// Starts indexing the user folder, saving the index in the data folder, on a
+    /// thread of its own: loading a saved index can take a moment. The core does
+    /// the rest in the background and decides what is skipped.
+    /// </summary>
+    private void StartIndexing()
+    {
+        var core = _core!;
+        var thread = new Thread(() =>
+        {
+            IndexFolderOutcome outcome;
+            try
+            {
+                if (IndexedFolder is null || DataFolder is null)
+                {
+                    throw new InvalidOperationException("Windows did not say where the user folder or its data folder is.");
+                }
+                Directory.CreateDirectory(DataFolder);
+                outcome = core.IndexFolders(IndexedFolder, DataFolder);
+            }
+            catch (Exception exception)
+            {
+                Log.Error($"the user folder could not be indexed: {exception.Message}");
+                outcome = IndexFolderOutcome.CouldNotStart;
+            }
+            if (outcome != IndexFolderOutcome.Started)
+            {
+                Log.Error($"indexing {IndexedFolder} did not start ({outcome}).");
+            }
+            _dispatcher!.TryEnqueue(() =>
+            {
+                Indexing = outcome;
+                IndexingStarted?.Invoke();
+            });
+        })
+        { IsBackground = true, Name = "Ferrolight index start" };
+        thread.Start();
+    }
+
+    /// <summary>
+    /// While the panel is shown, reads the file index's status every second and,
+    /// when it changed, searches again, so files a first reading finds appear as
+    /// it goes on, as on the Mac. Nothing runs while the panel is hidden.
+    /// </summary>
+    private void FollowIndexWhileShown()
+    {
+        _followIndex = _dispatcher!.CreateTimer();
+        _followIndex.Interval = TimeSpan.FromSeconds(1);
+        _followIndex.Tick += (_, _) =>
+        {
+            var status = _core!.IndexStatus();
+            if (status != _followedStatus)
+            {
+                _followedStatus = status;
+                _model!.Refresh();
+            }
+        };
+        _panel!.Shown += () =>
+        {
+            _followedStatus = _core!.IndexStatus();
+            _followIndex.Start();
+        };
+        _panel.Hidden += () => _followIndex.Stop();
     }
 
     /// <summary>The apps last handed to the core; used only on the apps thread.</summary>
@@ -184,10 +269,20 @@ public partial class App : Application
         }
     }
 
-    private static void Open(Result result)
+    internal static void Open(Result result)
     {
-        var error = result.Kind == Kind.App ? Opener.OpenApp(result.Locator) : Opener.Open(result.Locator);
-        if (error != 0)
+        var error = result.Kind switch
+        {
+            Kind.App => Opener.OpenApp(result.Locator),
+            Kind.File or Kind.Folder => Opener.OpenPath(result.Locator),
+            _ => Opener.Open(result.Locator),
+        };
+        if (error == Opener.Gone && result.Kind is Kind.File or Kind.Folder)
+        {
+            // As on the Mac: only logged; the index drops it as the change is reported.
+            Log.Error($"{result.Locator} could not be opened: it is no longer there.");
+        }
+        else if (error != 0)
         {
             Log.Error($"{result.Locator} could not be opened (error {error}).");
         }
@@ -213,7 +308,7 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    if (_tray.ShowMenu(x, y, HotKeyStatus.MenuText) == TrayChoice.Quit)
+                    if (_tray.ShowMenu(x, y, HotKeyStatus.MenuText, () => IndexLine) == TrayChoice.Quit)
                     {
                         Quit();
                     }
@@ -235,6 +330,7 @@ public partial class App : Application
         {
             HotKey.Unregister(_messages.Handle);
         }
+        _followIndex?.Stop();
         _tray?.Dispose();
         _messages?.Dispose();
         _apps?.Dispose();

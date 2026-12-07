@@ -1,0 +1,95 @@
+using Xunit;
+
+namespace Ferrolight.Boundary.Tests;
+
+/// <summary>Indexing a folder on disk through the boundary, and reading how far it has got.</summary>
+public sealed class IndexingTests : IDisposable
+{
+    private readonly string _home = Directory.CreateTempSubdirectory("ferrolight-home-").FullName;
+    private readonly string _data = Directory.CreateTempSubdirectory("ferrolight-data-").FullName;
+
+    public void Dispose()
+    {
+        foreach (var folder in new[] { _home, _data })
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private string Write(string relative)
+    {
+        var path = Path.Combine(_home, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "");
+        return path;
+    }
+
+    private static IndexStatus WaitUntilWatching(Core core)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (core.IndexStatus() is var status && status.State != IndexState.Watching)
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"still {status.State} after 30 s");
+            Thread.Sleep(20);
+        }
+        return core.IndexStatus();
+    }
+
+    [Fact]
+    public void Before_anything_is_indexed_the_index_is_idle_and_empty()
+    {
+        using var core = new Core();
+
+        Assert.Equal(new IndexStatus(0, 0, 0, 0, IndexState.Idle, false), core.IndexStatus());
+    }
+
+    [Fact]
+    public void The_home_folder_is_indexed_and_its_files_and_folders_are_found_by_name()
+    {
+        var report = Write(Path.Combine("Documents", "Taxes", "tax report.pdf"));
+        using var core = new Core();
+
+        Assert.Equal(IndexFolderOutcome.Started, core.IndexFolders(_home, _data));
+        var status = WaitUntilWatching(core);
+
+        Assert.Equal((1ul, 2ul), (status.Files, status.Folders));
+        var found = Assert.Single(core.Search("tax report", 10), r => r.Kind == Kind.File);
+        Assert.Equal(report, found.Locator);
+        Assert.Contains(core.Search("taxes", 10), r => r.Kind == Kind.Folder && r.Locator == Path.GetDirectoryName(report));
+    }
+
+    [Fact]
+    public void The_index_is_saved_in_the_data_folder_and_loaded_from_it_next_time()
+    {
+        Write("receipt.txt");
+        using (var core = new Core())
+        {
+            core.IndexFolders(_home, _data);
+            WaitUntilWatching(core);
+            Assert.True(core.SaveIndex());
+        }
+        Assert.True(File.Exists(Path.Combine(_data, "file-index.bin")));
+
+        using var again = new Core();
+        again.IndexFolders(_home, _data);
+
+        Assert.True(again.IndexStatus().LoadedSavedIndex);
+        Assert.Contains(again.Search("receipt", 10), r => r.Kind == Kind.File);
+    }
+
+    [Fact]
+    public void A_home_folder_that_is_not_there_is_not_a_folder()
+    {
+        using var core = new Core();
+
+        Assert.Equal(IndexFolderOutcome.NotAFolder, core.IndexFolders(Path.Combine(_home, "missing"), _data));
+        Assert.Equal(IndexState.Idle, core.IndexStatus().State);
+        Assert.False(core.SaveIndex());
+    }
+}

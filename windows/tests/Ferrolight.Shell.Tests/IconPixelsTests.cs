@@ -36,4 +36,26 @@ public class IconPixelsTests
         Assert.True(IconPixels.IsBlank(new byte[16]));
         Assert.False(IconPixels.IsBlank([0, 0, 0, 0, 9, 9, 9, 255]));
     }
+
+    [Fact]
+    public void An_icon_drawn_on_black_and_on_white_gives_its_alpha_and_premultiplied_colour()
+    {
+        // An opaque red pixel, a half-transparent white one, and a clear one.
+        byte[] onBlack = [0, 0, 255, 255, 128, 128, 128, 255, 0, 0, 0, 255];
+        byte[] onWhite = [0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255];
+
+        var pixels = IconPixels.FromBlackAndWhite(onBlack, onWhite);
+
+        Assert.Equal([0, 0, 255, 255, 128, 128, 128, 128, 0, 0, 0, 0], pixels);
+    }
+
+    [Fact]
+    public void A_colour_brighter_on_black_than_on_white_is_read_as_opaque()
+    {
+        // Rounding in the drawing can leave white a little darker than black.
+        byte[] onBlack = [10, 20, 30, 255];
+        byte[] onWhite = [8, 19, 30, 255];
+
+        Assert.Equal([10, 20, 30, 255], IconPixels.FromBlackAndWhite(onBlack, onWhite));
+    }
 }

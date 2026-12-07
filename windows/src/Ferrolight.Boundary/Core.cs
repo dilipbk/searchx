@@ -51,6 +51,36 @@ public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, s
     public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
 }
 
+/// <summary>What the file index is doing: a FERROLIGHT_INDEX_STATE_ code.</summary>
+public enum IndexState : uint
+{
+    /// <summary>No folder is indexed.</summary>
+    Idle = Native.FERROLIGHT_INDEX_STATE_IDLE,
+    /// <summary>The folder is being read, to build the index or to catch up with the disk.</summary>
+    Scanning = Native.FERROLIGHT_INDEX_STATE_SCANNING,
+    /// <summary>The index is in line with the disk and follows changes as they happen.</summary>
+    Watching = Native.FERROLIGHT_INDEX_STATE_WATCHING,
+    /// <summary>Changes cannot be followed as they happen, so the folder is read again every few minutes.</summary>
+    NotWatching = Native.FERROLIGHT_INDEX_STATE_NOT_WATCHING,
+}
+
+/// <summary>What starting to index came to: a FERROLIGHT_INDEX_FOLDER_ code.</summary>
+public enum IndexFolderOutcome : uint
+{
+    Started = Native.FERROLIGHT_INDEX_FOLDER_STARTED,
+    /// <summary>The folder is not one that can be reached, or nothing in it can be indexed.</summary>
+    NotAFolder = Native.FERROLIGHT_INDEX_FOLDER_NOT_A_FOLDER,
+    CouldNotStart = Native.FERROLIGHT_INDEX_FOLDER_COULD_NOT_START,
+}
+
+/// <summary>
+/// What the file index holds and what it is doing: its file and folder Items,
+/// the folders it could not read and the names it left out as not Unicode, as
+/// last counted, its state, and whether it started from a saved index.
+/// </summary>
+public readonly record struct IndexStatus(
+    ulong Files, ulong Folders, ulong UnreadableFolders, ulong NonUnicodeNames, IndexState State, bool LoadedSavedIndex);
+
 /// <summary>A call on the core's raw handle, made through <see cref="Core.Call{T}"/>.</summary>
 public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 
@@ -211,6 +241,54 @@ public sealed unsafe class Core : IDisposable
             return Native.ferrolight_core_record_pick(
                 core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
         }
+    }
+
+    /// <summary>
+    /// Starts indexing the folders the settings name, with <paramref name="home"/>
+    /// as the person's home folder (by default the whole of it), saving the index
+    /// in <paramref name="dataDirectory"/> and loading the one saved there. What is
+    /// skipped is decided by the core. May wait for a saved index to load, so call
+    /// it off the interface's thread; the rest happens in the background.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public IndexFolderOutcome IndexFolders(string home, string dataDirectory)
+    {
+        var homeBytes = Encoding.UTF8.GetBytes(home);
+        var dataBytes = Encoding.UTF8.GetBytes(dataDirectory);
+        using var core = Hold();
+        fixed (byte* homeStart = homeBytes)
+        fixed (byte* dataStart = dataBytes)
+        {
+            return (IndexFolderOutcome)Native.ferrolight_core_index_folders(
+                core.Pointer, homeStart, (nuint)homeBytes.Length, dataStart, (nuint)dataBytes.Length);
+        }
+    }
+
+    /// <summary>What the file index holds and what it is doing. Quick enough to call often.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public IndexStatus IndexStatus()
+    {
+        using var core = Hold();
+        FerrolightIndexStatus status;
+        if (!Native.ferrolight_core_index_status(core.Pointer, &status))
+        {
+            return default;
+        }
+        return new IndexStatus(
+            status.files, status.folders, status.unreadable_folders, status.non_unicode_names,
+            (IndexState)status.state, status.loaded_saved_index);
+    }
+
+    /// <summary>
+    /// Saves the file index in its data folder now; false if no folder is indexed
+    /// or it could not be written. Waits while a whole reading is going on, so
+    /// call it off the interface's thread.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool SaveIndex()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_save_index(core.Pointer);
     }
 
     /// <summary>

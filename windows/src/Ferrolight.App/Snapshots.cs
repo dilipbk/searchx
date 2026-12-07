@@ -16,9 +16,12 @@ namespace Ferrolight.App;
 /// icons and a solid background, so they are the same on every machine; one
 /// more, of the real window as Windows composited it, shows the backdrop and
 /// corners, one lists the apps the machine really has, with their own icons, to
-/// see the icons drawn, and two show the notification-area menu, with the
-/// hotkey working and taken. A picture that comes out blank or too small fails
-/// the run.
+/// see the icons drawn; files and folders, from a sample folder the run writes
+/// and indexes, are pictured the same way, with placeholder icons and then with
+/// the icons Windows has for their types, and the user folder's own folders
+/// with theirs; and three show the notification-area menu, with the hotkey
+/// working and taken and the file index being read. A picture that comes out
+/// blank or too small fails the run.
 /// </summary>
 internal static class Snapshots
 {
@@ -52,7 +55,53 @@ internal static class Snapshots
         ("many-results", model => model.Edit("e")),
         ("many-results-ninth-selected", model => { model.Edit("e"); for (var i = 0; i < 8; i++) { model.SelectNext(); } }),
         ("settings-pages", model => model.Edit("bluetooth")),
+        ("files", model => model.Edit("sample")),
+        ("files-third-selected", model => { model.Edit("sample"); model.SelectNext(); model.SelectNext(); }),
     ];
+
+    /// <summary>The sample folder's files and folders, each found by "sample", of the types a person has most.</summary>
+    private static readonly string[] SampleFiles =
+    [
+        @"Documents\sample notes.txt",
+        @"Documents\Taxes\sample tax report.pdf",
+        @"Documents\sample letter.docx",
+        @"Pictures\sample photo.png",
+        @"Downloads\sample archive.zip",
+        @"Downloads\sample data",
+        @"Sample folder\inside.txt",
+    ];
+
+    /// <summary>
+    /// Writes the sample folder at <paramref name="root"/>: the files above, a
+    /// program and a shortcut to it, which carry icons of their own.
+    /// </summary>
+    private static void WriteSampleFolder(string root)
+    {
+        foreach (var file in SampleFiles)
+        {
+            var path = Path.Combine(root, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "");
+        }
+        var program = Path.Combine(root, "Downloads", "sample setup.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), program, overwrite: true);
+        Directory.CreateDirectory(Path.Combine(root, "Desktop"));
+        Shortcuts.Create(Path.Combine(root, "Desktop", "sample shortcut.lnk"), program);
+    }
+
+    /// <summary>Waits up to a minute for <paramref name="core"/>'s index to be in line with the disk.</summary>
+    private static async Task<bool> IndexedAsync(CoreLibrary core)
+    {
+        for (var waited = 0; waited < 600; waited++)
+        {
+            if (core.IndexStatus().State == IndexState.Watching)
+            {
+                return true;
+            }
+            await Task.Delay(100);
+        }
+        return false;
+    }
 
     public static async Task RunAsync(string folder, PanelTheme theme)
     {
@@ -69,6 +118,12 @@ internal static class Snapshots
             {
                 core.RecordPick(query, core.Search(query, 10).First(r => r.Name == name));
             }
+
+            // Files and folders from a sample folder of their own, indexed without saving.
+            var sample = Path.Combine(Path.GetTempPath(), $"Ferrolight sample {themeName} {Environment.ProcessId}");
+            WriteSampleFolder(sample);
+            core.IndexFolders(sample, "");
+            report.Check(await IndexedAsync(core), $"the sample folder was indexed ({core.IndexStatus().Files} files)");
 
             var model = new SearchModel(core, _ => { }, () => { });
             var panel = new PanelWindow(model) { HidesWhenDeactivated = false };
@@ -100,7 +155,7 @@ internal static class Snapshots
 
             // The apps this machine has, with their own icons, as Windows drew them.
             core.ReplaceItems(Kind.App, AppRules.Select(await AppsFolder.ReadAsync()));
-            using (var icons = new AppIcons())
+            using (var icons = new Icons())
             {
                 panel.Icons = icons;
                 model.Edit("c");
@@ -112,6 +167,42 @@ internal static class Snapshots
                     covered ? "is not of the panel: another window covers it on screen" : null);
                 panel.Icons = null;
             }
+
+            // Files and folders with the icons Windows has for their types, and a program's and a shortcut's own.
+            using (var icons = new Icons())
+            {
+                panel.Icons = icons;
+                model.Edit("sample");
+                panel.ShowAt(workArea, scale);
+                await Task.Delay(3000);
+                area = panel.ClientArea;
+                covered = !WindowStyle.IsSeenAt(panel.Handle, area);
+                await CheckAndSaveAsync(folder, $"window-file-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
+                    covered ? "is not of the panel: another window covers it on screen" : null);
+                panel.Icons = null;
+            }
+
+            // The user folder's own folders, such as Documents and Downloads, drawn with their own icons.
+            if (KnownFolders.Profile is string profile)
+            {
+                using var profileCore = new CoreLibrary();
+                profileCore.IndexFolders(profile, "");
+                report.Check(await IndexedAsync(profileCore), $"the user folder was indexed for its folders' icons ({profileCore.IndexStatus().Folders} folders)");
+                var profileModel = new SearchModel(profileCore, _ => { }, () => { });
+                var profilePanel = new PanelWindow(profileModel) { HidesWhenDeactivated = false, FoldersWithOwnIcons = KnownFolders.WithOwnIcons() };
+                using var icons = new Icons();
+                profilePanel.Icons = icons;
+                panel.HidePanel();
+                profileModel.Edit("do");
+                profilePanel.ShowAt(workArea, scale);
+                await Task.Delay(3000);
+                area = profilePanel.ClientArea;
+                covered = !WindowStyle.IsSeenAt(profilePanel.Handle, area);
+                await CheckAndSaveAsync(folder, $"window-folder-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
+                    covered ? "is not of the panel: another window covers it on screen" : null);
+                profilePanel.Icons = null;
+                profilePanel.HidePanel();
+            }
             panel.HidePanel();
 
             // Windows draws an app's menus in its own light style whatever the app's theme, so they are pictured once.
@@ -120,15 +211,19 @@ internal static class Snapshots
                 using var messages = new MessageWindow((_, _, _) => false);
                 using var tray = new TrayIcon(messages.Handle);
                 var menuSize = (Width: (int)(120 * scale), Height: (int)(40 * scale));
-                foreach (var (name, status) in new[]
+                var culture = System.Globalization.CultureInfo.CurrentCulture;
+                var indexed = IndexStatusText.MenuText(IndexFolderOutcome.Started, new IndexStatus(48_210, 5_312, 0, 0, IndexState.Watching, true), culture);
+                var reading = IndexStatusText.MenuText(IndexFolderOutcome.Started, new IndexStatus(12_345, 1_024, 0, 0, IndexState.Scanning, false), culture);
+                foreach (var (name, status, indexLine) in new[]
                 {
-                    ("hotkey-registered", HotKeyStatus.Registered),
-                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered)),
+                    ("hotkey-registered", HotKeyStatus.Registered, indexed),
+                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered), indexed),
+                    ("indexing", HotKeyStatus.Registered, reading),
                 })
                 {
                     var file = $"tray-menu-{name}.png";
                     // In the middle of the screen, not by the notification area: Windows' notifications appear over that corner.
-                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText);
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText, indexLine);
                     if (menu is { } picture)
                     {
                         await CheckAndSaveAsync(folder, file, picture.Image, scale, menuSize, report,
@@ -150,13 +245,13 @@ internal static class Snapshots
     }
 
     /// <summary>
-    /// Opens the notification-area menu saying <paramref name="hotKeyLine"/>
-    /// and copies it off the screen, with whether it was the window seen there.
+    /// Opens the notification-area menu saying <paramref name="hotKeyLine"/> and
+    /// <paramref name="indexLine"/> and copies it off the screen, with whether it was the window seen there.
     /// The menu holds this thread in its own loop until it closes, so a task on
     /// another thread waits for it to show, copies it and closes it; null when
     /// it never showed.
     /// </summary>
-    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine)
+    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine, string indexLine)
     {
         var picture = Task.Run(async () =>
         {
@@ -179,7 +274,7 @@ internal static class Snapshots
                 OpenMenus.Close(owner);
             }
         });
-        tray.ShowMenu(x, y, hotKeyLine);
+        tray.ShowMenu(x, y, hotKeyLine, () => indexLine);
         return await picture;
     }
 

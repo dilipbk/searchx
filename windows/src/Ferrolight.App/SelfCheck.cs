@@ -15,8 +15,10 @@ namespace Ferrolight.App;
 /// core, the panel's window, the notification-area icon, the Settings pages,
 /// Alt+Space, typing, the arrows and Esc, starting a second copy, the apps
 /// Start shows, their icons, opening one with Enter, seeing an app installed and
-/// removed, using no processor while hidden, and that no network connection was
-/// open whenever it looked — and exits 0 when all pass.
+/// removed, the user folder indexed by the core's Windows rules and kept
+/// current, file and folder icons, opening a file and a folder with Enter, using
+/// no processor while hidden even as apps write in AppData, and that no network
+/// connection was open whenever it looked — and exits 0 when all pass.
 /// </summary>
 internal static class SelfCheck
 {
@@ -117,6 +119,10 @@ internal static class SelfCheck
             await CheckSecondCopyAsync(report, panel);
 
             await CheckAppsAsync(app, report);
+            LookAtNetwork("after the apps");
+            await CheckFilesAsync(app, report);
+            LookAtNetwork("after the files");
+            await CheckIdleAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
@@ -208,11 +214,7 @@ internal static class SelfCheck
 
         var (_, scale) = Monitors.UnderPointer();
         var size = IconSize.For(scale);
-        app.Icons.Request(found.Locator, size);
-        AppIcon? icon = null;
-        await Until(() => app.Icons.TryGet(found.Locator, size, out icon), TimeSpan.FromSeconds(10));
-        report.Check(icon is not null && icon.Width == size && icon.Height == size && !IconPixels.IsBlank(icon.Bgra),
-            $"its icon was fetched at {size}×{size} pixels and is not blank ({(icon is null ? "none" : $"{icon.Width}×{icon.Height}")})");
+        await CheckIconAsync(app, report, IconKey.App(found.Locator), "its icon");
 
         var running = Process.GetProcessesByName(process).Select(p => p.Id).ToHashSet();
         panel.ShowPanel();
@@ -275,18 +277,216 @@ internal static class SelfCheck
             }
         }
 
-        // Hidden, with nothing changing: the app uses no processor. Wait for the
-        // follow-up reading of the list to pass first. Something else on the
-        // machine can change the Start menu meanwhile, and reading the list again
-        // then is the app working, not idling, so a window in which the list was
-        // read is tried again, up to four times, naming what changed. If the
-        // machine never goes quiet, the report says idle could not be measured,
-        // rather than passing it. Windows counts processor
-        // time in ticks of about 15.6 ms, so the window is 30 s long: 0.1% of it is
-        // 30 ms, which one stray tick does not reach and steady work does.
+    }
+
+    /// <summary>Fetches the icon for <paramref name="key"/> at the monitor's size and checks it is square at that size and not blank.</summary>
+    private static async Task CheckIconAsync(App app, CheckReport report, IconKey key, string what)
+    {
+        var (_, scale) = Monitors.UnderPointer();
+        var size = IconSize.For(scale);
+        app.Icons.Request(key, size);
+        IconImage? icon = null;
+        await Until(() => app.Icons.TryGet(key, size, out icon), TimeSpan.FromSeconds(10));
+        report.Check(icon is not null && icon.Width == size && icon.Height == size && !IconPixels.IsBlank(icon.Bgra),
+            $"{what} was fetched at {size}×{size} pixels and is not blank ({(icon is null ? "none" : $"{icon.Width}×{icon.Height}")})");
+    }
+
+    /// <summary>
+    /// The user folder, indexed by the core as the app started: it is read and
+    /// then watched; what the core's Windows rules leave out is not found; files
+    /// made, renamed and deleted are followed; nothing written in AppData is
+    /// found; the index is saved in the data folder; icons of a file type, the
+    /// folder and the person's own Documents are fetched; and Enter opens a file
+    /// in its app and a folder in Explorer.
+    /// </summary>
+    private static async Task CheckFilesAsync(App app, CheckReport report)
+    {
+        var core = app.Core;
+        var profile = app.IndexedFolder ?? "";
+        report.Note($"user folder: {profile}; data folder: {app.DataFolder}; temporary folder: {Path.GetTempPath()}");
+        await Until(() => app.Indexing is not null, TimeSpan.FromSeconds(30));
+        if (!report.Check(app.Indexing == IndexFolderOutcome.Started, $"indexing the user folder started ({app.Indexing?.ToString() ?? "not within 30 s"})"))
+        {
+            return;
+        }
+        var clock = Stopwatch.StartNew();
+        var caughtUp = await Until(() => core.IndexStatus().State == IndexState.Watching, TimeSpan.FromSeconds(120));
+        var status = core.IndexStatus();
+        report.Check(caughtUp, $"the user folder was read and is watched ({(caughtUp ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : $"still {status.State} after 120 s")}): "
+            + $"{status.Files:N0} files and {status.Folders:N0} folders, {status.UnreadableFolders} folders unreadable, {status.NonUnicodeNames} names not Unicode, saved index loaded: {(status.LoadedSavedIndex ? "yes" : "no")}");
+        report.Check(app.IndexLine.EndsWith(" indexed", StringComparison.Ordinal), $"the menu says \"{app.IndexLine}\"");
+
+        // The core's Windows rules, on the real user folder.
+        var appData = Path.Combine(profile, "AppData");
+        var inAppData = appData + Path.DirectorySeparatorChar;
+        report.Check(core.Search("AppData", 50).Any(r => r.Kind == Kind.Folder && r.Locator == appData), $"AppData is found as a folder ({appData})");
+        var fromAppData = new[] { "AppData", "Roaming", "Local", "Temp", "Microsoft", "Packages" }
+            .SelectMany(query => core.Search(query, 50))
+            .Where(r => r.Locator.StartsWith(inAppData, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Locator)
+            .Distinct()
+            .ToList();
+        report.Check(fromAppData.Count == 0, $"nothing inside AppData is found ({(fromAppData.Count == 0 ? "none" : string.Join(", ", fromAppData.Take(5)))})");
+        foreach (var name in new[] { "NTUSER.DAT", "desktop.ini", "Application Data", "My Documents", "Local Settings" })
+        {
+            var left = core.Search(name, 50).Where(r => r.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
+            report.Check(left.Count == 0, $"\"{name}\", which Windows marks Hidden or System, is not found ({(left.Count == 0 ? "none" : string.Join(", ", left.Take(3)))})");
+        }
+        var documents = Path.Combine(profile, "Documents");
+        if (Directory.Exists(documents))
+        {
+            var found = core.Search("Documents", 50).Count(r => r.Kind == Kind.Folder && r.Name == "Documents");
+            report.Check(found == 1, $"Documents is found once, not again through the old My Documents junction ({found} found)");
+        }
+
+        // The index is saved in the data folder once it has caught up.
+        var saved = app.DataFolder is string data ? Path.Combine(data, "file-index.bin") : "";
+        report.Check(await Until(() => File.Exists(saved), TimeSpan.FromSeconds(30)), $"the index was saved ({saved})");
+
+        // Files made, renamed and deleted are followed.
+        var place = Directory.Exists(documents) ? documents : profile;
+        var tag = $"{Environment.ProcessId}";
+        var folder = Path.Combine(place, $"Ferrolight check {tag}");
+        bool Found(string name, Kind kind, string path) => core.Search(name, 20).Any(r => r.Kind == kind && r.Locator == path);
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var needle = Path.Combine(folder, $"ferrolight needle {tag}.txt");
+            File.WriteAllText(needle, "Ferrolight's self-check");
+            clock.Restart();
+            var made = await Until(() => Found($"ferrolight needle {tag}", Kind.File, needle) && Found($"Ferrolight check {tag}", Kind.Folder, folder), TimeSpan.FromSeconds(5));
+            report.Check(made, $"a folder and a file made in {place} are found ({(made ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+            var renamed = Path.Combine(folder, $"ferrolight renamed {tag}.txt");
+            File.Move(needle, renamed);
+            clock.Restart();
+            var moved = await Until(() => Found($"ferrolight renamed {tag}", Kind.File, renamed) && !Found($"ferrolight needle {tag}", Kind.File, needle), TimeSpan.FromSeconds(5));
+            report.Check(moved, $"the file renamed is found by its new name only ({(moved ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+
+            // Enter on the file opens it in its app.
+            await CheckOpensAsync(app, report, $"ferrolight renamed {tag}", renamed, Kind.File);
+
+            File.Delete(renamed);
+            clock.Restart();
+            var deleted = await Until(() => !Found($"ferrolight renamed {tag}", Kind.File, renamed), TimeSpan.FromSeconds(5));
+            report.Check(deleted, $"the file deleted is no longer found ({(deleted ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 5 s")})");
+
+            // Enter on the folder opens it in Explorer.
+            await CheckOpensAsync(app, report, $"Ferrolight check {tag}", folder, Kind.Folder);
+
+            var gone = Opener.OpenPath(Path.Combine(folder, "never there.txt"));
+            report.Check(gone == Opener.Gone, $"a path that is no longer there is not handed to Windows, so no error box opens (returned {gone})");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception)
+            {
+                // Left for the runner to clean up.
+            }
+        }
+
+        // What apps write in AppData, here the temporary folder, is never found.
+        var temporary = Path.Combine(Path.GetTempPath(), $"ferrolight temporary {tag}.txt");
+        try
+        {
+            File.WriteAllText(temporary, "");
+            await Task.Delay(2000);
+            report.Check(!core.Search($"ferrolight temporary {tag}", 10).Any(), $"a file written in the temporary folder, inside AppData, is not found ({temporary})");
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+
+        // Icons of a file type, the folder, and the person's own Documents.
+        await CheckIconAsync(app, report, IconKey.FileType(".txt"), "the icon of text files");
+        await CheckIconAsync(app, report, IconKey.Folder, "the folder icon");
+        if (KnownFolders.WithOwnIcons().FirstOrDefault(path => path.EndsWith(@"\Documents", StringComparison.OrdinalIgnoreCase)) is string own)
+        {
+            await CheckIconAsync(app, report, IconKey.OwnIcon(own), $"the icon of {own}");
+        }
+        LogIndexed(report, core);
+    }
+
+    /// <summary>Notes how many files and folders the user folder holds as indexed, for the runner's numbers.</summary>
+    private static void LogIndexed(CheckReport report, CoreLibrary core)
+    {
+        var status = core.IndexStatus();
+        report.Note($"indexed at the end: {status.Files:N0} files, {status.Folders:N0} folders, state {status.State}");
+    }
+
+    /// <summary>
+    /// Shows the panel, types <paramref name="query"/>, checks the <paramref name="kind"/>
+    /// at <paramref name="path"/> is selected, presses Enter, and checks it opened: a
+    /// file in a new process of its app, a folder in an Explorer window, then closed.
+    /// </summary>
+    private static async Task CheckOpensAsync(App app, CheckReport report, string query, string path, Kind kind)
+    {
+        var panel = app.Panel;
+        string[] apps = ["notepad", "OpenWith"];
+        var running = apps.SelectMany(Process.GetProcessesByName).Select(p => p.Id).ToHashSet();
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        Keyboard.Type(query);
+        await Task.Delay(Settle);
+        var selected = app.Model.Selected;
+        report.Check(selected is not null && selected.Kind == kind && selected.Locator == path,
+            $"typing \"{query}\" selects the {(kind == Kind.File ? "file" : "folder")} first ({selected?.Locator ?? "nothing"})");
+        Keyboard.Press(Key.Enter);
+        var hid = await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2));
+        report.Check(hid, "the panel hid as it opened");
+        if (kind == Kind.File)
+        {
+            Process? started = null;
+            await Until(() => (started = apps.SelectMany(Process.GetProcessesByName).FirstOrDefault(p => !running.Contains(p.Id))) is not null, TimeSpan.FromSeconds(15));
+            report.Check(started is not null, $"Enter on the file opened it in its app ({(started is null ? "no new notepad or OpenWith process" : $"a new {started.ProcessName} process")})");
+            try
+            {
+                started?.Kill(entireProcessTree: true);
+            }
+            catch (Exception)
+            {
+                // Already gone.
+            }
+        }
+        else
+        {
+            var title = Path.GetFileName(path);
+            nint window = 0;
+            await Until(() => (window = TopWindows.Find("CabinetWClass", title)) != 0, TimeSpan.FromSeconds(15));
+            report.Check(window != 0, $"Enter on the folder opened it in an Explorer window titled \"{title}\"");
+            if (window != 0)
+            {
+                TopWindows.Close(window);
+                await Task.Delay(Settle);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Hidden, with nothing changing for it: the app uses no processor, even as
+    /// another program writes in the temporary folder inside AppData every half
+    /// second, as apps write there all day. The first windows wait for the app
+    /// list's follow-up reading to pass. Something else on the machine can
+    /// change the Start menu meanwhile, and reading the list again then is the
+    /// app working, not idling, so a window in which the list was read is tried
+    /// again, up to four times, naming what changed. If the machine never goes
+    /// quiet, the report says idle could not be measured, rather than passing it.
+    /// Windows counts processor time in ticks of about 15.6 ms, so the window is
+    /// 30 s long: 0.1% of it is 30 ms, which one stray tick does not reach and
+    /// steady work does.
+    /// </summary>
+    private static async Task CheckIdleAsync(App app, CheckReport report)
+    {
         await Task.Delay(AppWatcher.SettleDelay + AppWatcher.ConfirmDelay + 1000);
         var idleFor = TimeSpan.FromSeconds(30);
         const int attempts = 4;
+        // Another program, so its work is not counted as the app's, writes in AppData all along.
+        using var writer = WriteInAppData(TimeSpan.FromSeconds(attempts * 31 + 10));
+        report.Note($"while idle, another program writes {Path.Combine(Path.GetTempPath(), "ferrolight-idle-noise.txt")} every half second ({(writer is null ? "it could not be started" : "started")})");
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             var me = Process.GetCurrentProcess();
@@ -299,6 +499,7 @@ internal static class SelfCheck
             var share = used / idleFor * 100;
             var read = app.Apps.Readings - readings;
             // Which threads used it, to find what runs while nothing should.
+            // The core's threads carry the names Rust gave them, such as the index's and its watcher's.
             var names = new Dictionary<int, string>
             {
                 [(int)Foreground.CurrentThreadId] = "interface",
@@ -309,7 +510,7 @@ internal static class SelfCheck
                 .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
                 .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
                 .OrderByDescending(t => t.Used)
-                .Select(t => $"{names.GetValueOrDefault(t.Key, $"thread {t.Key}")} {t.Used.TotalMilliseconds:0} ms");
+                .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key}"} {t.Used.TotalMilliseconds:0} ms");
             report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
             if (read == 0)
             {
@@ -320,6 +521,49 @@ internal static class SelfCheck
             {
                 report.Note($"idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, so the list was read again; on a real PC Task Manager shows it");
             }
+        }
+    }
+
+    /// <summary>
+    /// Starts another program that writes a file in the temporary folder, inside
+    /// AppData, every half second for <paramref name="length"/>, as apps write
+    /// there all day; it is ended when disposed. Null if it could not be started.
+    /// </summary>
+    private static IDisposable? WriteInAppData(TimeSpan length)
+    {
+        var times = (int)(length.TotalSeconds * 2);
+        var file = Path.Combine(Path.GetTempPath(), "ferrolight-idle-noise.txt");
+        try
+        {
+            var writer = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", $"1..{times} | ForEach-Object {{ Set-Content -LiteralPath '{file}' -Value $_; Start-Sleep -Milliseconds 500 }}; Remove-Item -LiteralPath '{file}'" },
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+            return writer is null ? null : new Ended(writer);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Ends a process when disposed.</summary>
+    private sealed class Ended(Process process) : IDisposable
+    {
+        public void Dispose()
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception)
+            {
+                // Already ended.
+            }
+            process.Dispose();
         }
     }
 

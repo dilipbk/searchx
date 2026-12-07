@@ -249,10 +249,12 @@ fn a_folder_made_at_the_top_while_watching_is_followed_inside() {
 }
 
 /// A cloud sync root made with the Cloud Files API, as OneDrive makes one,
-/// counting every time Windows asks it to fetch something.
+/// writing down every time Windows asks it to fetch something. Windows does
+/// not ask a sync app to fetch for what it does itself, so the sync root is
+/// run by another process (this test program again, running
+/// [`cloud_sync_app`]), as OneDrive runs apart from the apps that read its files.
 mod cloud {
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
     use windows_sys::Win32::Storage::CloudFilters::*;
@@ -262,16 +264,12 @@ mod cloud {
 
     use super::wide;
 
-    /// Times Windows asked for a file's contents.
-    pub static DATA_FETCHES: AtomicUsize = AtomicUsize::new(0);
-    /// Times Windows asked for a folder's listing.
-    pub static LISTING_FETCHES: AtomicUsize = AtomicUsize::new(0);
-    /// What each fetch was for, to say so when a test fails.
-    pub static FETCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    /// Where each fetch Windows asks for is written, a line each, as it is asked.
+    static LOG: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-    /// What was fetched, by path, since the counts were last read.
-    pub fn fetched() -> Vec<String> {
-        FETCHED.lock().unwrap().clone()
+    /// Sets the file each fetch is written to.
+    pub fn log_to(path: &Path) {
+        *LOG.lock().unwrap() = Some(path.to_path_buf());
     }
 
     fn note(kind: &str, info: *const CF_CALLBACK_INFO) {
@@ -281,14 +279,22 @@ mod cloud {
             let len = (0..).take_while(|&i| *path.add(i) != 0).count();
             String::from_utf16_lossy(std::slice::from_raw_parts(path, len))
         };
-        FETCHED.lock().unwrap().push(format!("{kind} {path}"));
+        if let Some(log) = LOG.lock().unwrap().as_ref() {
+            use std::io::Write;
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(log)
+            {
+                let _ = writeln!(file, "{kind} {path}");
+            }
+        }
     }
 
     unsafe extern "system" fn fetch_data(
         info: *const CF_CALLBACK_INFO,
         _parameters: *const CF_CALLBACK_PARAMETERS,
     ) {
-        DATA_FETCHES.fetch_add(1, Ordering::SeqCst);
         note("data", info);
         // Left unanswered: whoever asked fails after Windows' timeout.
     }
@@ -297,7 +303,6 @@ mod cloud {
         info: *const CF_CALLBACK_INFO,
         _parameters: *const CF_CALLBACK_PARAMETERS,
     ) {
-        LISTING_FETCHES.fetch_add(1, Ordering::SeqCst);
         note("listing", info);
         // Answered with nothing more to list, so a listing that asked goes on.
         // SAFETY: the operation is built from the callback's own keys.
@@ -476,27 +481,106 @@ mod cloud {
     }
 }
 
+/// Run by [`cloud_files_are_indexed_by_name_and_nothing_is_fetched`] as a
+/// process of its own, as the sync app: makes a sync root at the folder
+/// `FERROLIGHT_CLOUD_ROOT` names, with a file and a folder whose contents are
+/// not on the computer, writes "ready" (or why it could not) to the log
+/// `FERROLIGHT_CLOUD_LOG` names with ".ready" added, writes each fetch to the
+/// log, and ends once a file of that name with ".done" added appears.
 #[test]
-fn cloud_files_are_indexed_by_name_and_nothing_is_fetched() {
-    use std::sync::atomic::Ordering;
-
-    let tree = TempFolder::new("cloud");
-    let root = match cloud::SyncRoot::new(tree.path()) {
-        Ok(root) => root,
-        // CI sets this, so the test cannot pass there without running.
-        Err(why) if std::env::var_os("FERROLIGHT_REQUIRE_CLOUD_FILES").is_none() => {
-            eprintln!("skipped: this computer refused a cloud sync root ({why})");
+#[ignore = "run by cloud_files_are_indexed_by_name_and_nothing_is_fetched"]
+fn cloud_sync_app() {
+    let (Some(root), Some(log)) = (
+        std::env::var_os("FERROLIGHT_CLOUD_ROOT"),
+        std::env::var_os("FERROLIGHT_CLOUD_LOG"),
+    ) else {
+        return;
+    };
+    let (root, log) = (
+        std::path::PathBuf::from(root),
+        std::path::PathBuf::from(log),
+    );
+    let ready = log.with_extension("ready");
+    cloud::log_to(&log);
+    let sync_root = match cloud::SyncRoot::new(&root) {
+        Ok(sync_root) => sync_root,
+        Err(why) => {
+            fs::write(&ready, format!("refused: {why}")).unwrap();
             return;
         }
-        Err(why) => panic!("a cloud sync root could not be made: {why}"),
     };
-    root.placeholder("", "cloud report.pdf", false, 4_000_000);
-    root.placeholder("", "Cloud Photos", true, 0);
+    sync_root.placeholder("", "cloud report.pdf", false, 4_000_000);
+    sync_root.placeholder("", "Cloud Photos", true, 0);
+    fs::write(&ready, "ready").unwrap();
+    let done = log.with_extension("done");
+    let started = std::time::Instant::now();
+    while !done.exists() && started.elapsed() < std::time::Duration::from_secs(120) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    drop(sync_root);
+}
+
+/// What the sync app wrote down: one line per fetch Windows asked it for.
+fn fetches(log: &Path) -> Vec<String> {
+    fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// The Windows attributes of each entry in the folder at `path`, as its listing gives them, for the report.
+fn listed_attributes(path: &Path) -> Vec<String> {
+    use std::os::windows::fs::MetadataExt;
+    fs::read_dir(path)
+        .unwrap()
+        .flatten()
+        .map(|entry| {
+            let attributes = entry
+                .metadata()
+                .map_or(0, |metadata| metadata.file_attributes());
+            format!("{} {attributes:#x}", entry.file_name().to_string_lossy())
+        })
+        .collect()
+}
+
+#[test]
+fn cloud_files_are_indexed_by_name_and_nothing_is_fetched() {
+    let tree = TempFolder::new("cloud");
+    let log = std::env::temp_dir().join(format!("ferrolight-cloud-{}.log", std::process::id()));
+    let ready = log.with_extension("ready");
+    let done = log.with_extension("done");
+    for file in [&log, &ready, &done] {
+        let _ = fs::remove_file(file);
+    }
+    let mut sync_app = Command::new(std::env::current_exe().unwrap())
+        .args(["cloud_sync_app", "--exact", "--ignored", "--nocapture"])
+        .env("FERROLIGHT_CLOUD_ROOT", tree.path())
+        .env("FERROLIGHT_CLOUD_LOG", &log)
+        .spawn()
+        .unwrap();
+    /// Ends the sync app however the test ends.
+    struct Done<'a>(&'a Path, &'a mut std::process::Child);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            let _ = fs::write(self.0, "done");
+            let _ = self.1.wait();
+        }
+    }
+    let _done = Done(&done, &mut sync_app);
+    eventually("the sync app is ready", || ready.exists());
+    let answer = fs::read_to_string(&ready).unwrap_or_default();
+    if answer != "ready" {
+        // CI sets this, so the test cannot pass there without running.
+        assert!(
+            std::env::var_os("FERROLIGHT_REQUIRE_CLOUD_FILES").is_none(),
+            "a cloud sync root could not be made: {answer}"
+        );
+        eprintln!("skipped: this computer refused a cloud sync root ({answer})");
+        return;
+    }
     tree.file("local notes.txt");
-    let before = (
-        cloud::DATA_FETCHES.load(Ordering::SeqCst),
-        cloud::LISTING_FETCHES.load(Ordering::SeqCst),
-    );
+    eprintln!("as listed: {:?}", listed_attributes(tree.path()));
 
     let core = watching(&tree);
 
@@ -509,21 +593,22 @@ fn cloud_files_are_indexed_by_name_and_nothing_is_fetched() {
     );
     assert_eq!(found(&core, "notes"), [file(tree.at("local notes.txt"))]);
     assert_eq!(
-        (
-            cloud::DATA_FETCHES.load(Ordering::SeqCst),
-            cloud::LISTING_FETCHES.load(Ordering::SeqCst),
-        ),
-        before,
-        "indexing fetched: {:?}",
-        cloud::fetched()
+        fetches(&log),
+        Vec::<String>::new(),
+        "indexing fetched something"
     );
 
-    // The count is real: listing the cloud folder directly asks for its listing.
-    let _ = std::fs::read_dir(tree.at("Cloud Photos")).map(|entries| entries.count());
-    assert!(
-        cloud::LISTING_FETCHES.load(Ordering::SeqCst) > before.1,
-        "listing the cloud folder fetched nothing, so the counts prove nothing"
-    );
+    // The log is real: another program listing the cloud folder makes Windows ask for its listing.
+    let listed = Command::new("cmd")
+        .arg("/C")
+        .arg("dir")
+        .arg("/B")
+        .arg(tree.at("Cloud Photos"))
+        .output()
+        .unwrap();
+    eventually("listing the cloud folder fetches its listing", || {
+        fetches(&log).iter().any(|line| line.starts_with("listing"))
+    });
     drop(core);
-    drop(root);
+    let _ = listed;
 }

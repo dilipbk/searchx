@@ -33,6 +33,29 @@ public class RowTextTests
     }
 
     [Fact]
+    public void A_file_or_folder_shows_the_folder_it_is_in()
+    {
+        var report = new Result("Tax Report.pdf", @"C:\Users\dilip\Documents\Taxes\Tax Report.pdf", Kind.File, Tier.NamePrefix);
+        Assert.Equal(@"C:\Users\dilip\Documents\Taxes", RowText.Subtitle(report));
+        var taxes = new Result("Taxes", @"C:\Users\dilip\Documents\Taxes", Kind.Folder, Tier.NamePrefix);
+        Assert.Equal(@"C:\Users\dilip\Documents", RowText.Subtitle(taxes));
+    }
+
+    [Fact]
+    public void A_file_at_the_top_of_a_drive_shows_the_drive()
+    {
+        var file = new Result("notes.txt", @"D:\notes.txt", Kind.File, Tier.NamePrefix);
+        Assert.Equal(@"D:\", RowText.Subtitle(file));
+    }
+
+    [Fact]
+    public void A_file_row_is_read_out_with_the_folder_it_is_in()
+    {
+        var report = new Result("Tax Report.pdf", @"C:\Users\dilip\Tax Report.pdf", Kind.File, Tier.NamePrefix);
+        Assert.Equal(@"Tax Report.pdf, C:\Users\dilip, File, 2 of 5", RowText.Spoken(report, index: 1, count: 5));
+    }
+
+    [Fact]
     public void A_row_is_read_out_as_its_name_its_kind_and_where_it_is_in_the_list()
     {
         Assert.Equal("Bluetooth & devices, Settings, 1 of 3", RowText.Spoken(Bluetooth, index: 0, count: 3));
