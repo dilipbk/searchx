@@ -255,7 +255,8 @@ jobs:
           $report = "$env:RUNNER_TEMP/self-check.txt"
           $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
           $null = $process.Handle
-          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'the self-check did not finish in two minutes' }
+          # About two minutes, most of it waiting: for apps to appear and go, and while idle.
+          if (-not $process.WaitForExit(240000)) { $process.Kill(); throw 'the self-check did not finish in four minutes' }
           if (Test-Path $report) { Get-Content $report } else { Write-Host 'no report was written' }
           if ($process.ExitCode -ne 0) { throw "the self-check failed (exit code $($process.ExitCode))" }
       - name: Render screenshots

@@ -188,10 +188,13 @@ internal static class SelfCheck
         // follow-up reading of the list to pass first. Something else on the
         // machine can change the Start menu meanwhile, and reading the list again
         // then is the app working, not idling, so a window in which the list was
-        // read is tried again, up to three times, naming what changed.
+        // read is tried again, once, naming what changed. Windows counts processor
+        // time in ticks of about 15.6 ms, so the window is 30 s long: 0.1% of it is
+        // 30 ms, which one stray tick does not reach and steady work does.
         await Task.Delay(AppWatcher.SettleDelay + AppWatcher.ConfirmDelay + 1000);
-        var idleFor = TimeSpan.FromSeconds(10);
-        for (var attempt = 1; attempt <= 3; attempt++)
+        var idleFor = TimeSpan.FromSeconds(30);
+        const int attempts = 2;
+        for (var attempt = 1; attempt <= attempts; attempt++)
         {
             var me = Process.GetCurrentProcess();
             var before = me.TotalProcessorTime;
@@ -215,7 +218,7 @@ internal static class SelfCheck
                 .OrderByDescending(t => t.Used)
                 .Select(t => $"{names.GetValueOrDefault(t.Key, $"thread {t.Key}")} {t.Used.TotalMilliseconds:0} ms");
             lines.Add($"note  idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
-            if (read == 0 || attempt == 3)
+            if (read == 0 || attempt == attempts)
             {
                 check(read == 0 && share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes{(read > 0 ? $", but the list was read {read} times as {app.Apps.LastChange} kept changing" : "")})");
                 break;
