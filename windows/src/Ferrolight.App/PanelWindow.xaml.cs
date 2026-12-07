@@ -16,7 +16,6 @@ using Microsoft.UI.Xaml.Shapes;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.System;
-using Windows.UI.Core;
 using Windows.UI.ViewManagement;
 using WinRT;
 
@@ -548,7 +547,7 @@ public sealed partial class PanelWindow : Window
     }
 
     private static bool IsDown(VirtualKey key) =>
-        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
     {
