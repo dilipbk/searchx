@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ferrolight.Boundary/Ferrolight.Boundary.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Ferrolight.Boundary.Tests/Ferrolight.Boundary.Tests.csproj" />
+  </Folder>
+</Solution>

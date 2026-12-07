@@ -69,6 +69,76 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: cargo test --release -p ferrolight-core --test crawl -- --ignored --nocapture
 
+  # The core as the Windows app loads it: a DLL, called through C# declarations
+  # generated from the C header, tested under the JIT and compiled ahead of time.
+  windows-core:
+    name: Windows core (${{ matrix.arch }})
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+      - name: Show versions
+        run: |
+          [System.Environment]::OSVersion.VersionString
+          [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          dotnet --version
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -format text -property displayName,installationVersion
+      - name: Build the core as a DLL
+        run: scripts/build-core-windows.ps1 -Arch ${{ matrix.arch }}
+      - name: Check the DLL's exports and imports
+        run: scripts/check-core-dll.ps1 -Arch ${{ matrix.arch }}
+      - name: Check the generated C# declarations are current
+        id: declarations
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool restore
+          dotnet tool run ClangSharpPInvokeGenerator -- "@interop/generate.rsp"
+          git status --short -- .
+          git diff --exit-code -- src/Ferrolight.Boundary/Generated
+      # Only when the check itself failed: after an earlier failure, nothing was regenerated.
+      - name: Upload the regenerated declarations
+        if: failure() && steps.declarations.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-declarations-${{ matrix.arch }}
+          path: windows/src/Ferrolight.Boundary/Generated/
+      - name: Test (JIT)
+        working-directory: windows
+        run: dotnet run --project tests/Ferrolight.Boundary.Tests -c Release
+      - name: Test (compiled ahead of time)
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish tests/Ferrolight.Boundary.Tests -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o "$env:RUNNER_TEMP/aot-tests"
+          if (Test-Path "$env:RUNNER_TEMP/aot-tests/Ferrolight.Boundary.Tests.dll") { throw "the published tests are not compiled ahead of time" }
+          & "$env:RUNNER_TEMP/aot-tests/Ferrolight.Boundary.Tests.exe"
+      - name: Upload the core's DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrolight-core-win-${{ matrix.arch }}
+          path: windows/native/win-${{ matrix.arch }}/
+          if-no-files-found: error
+
   macos-app:
     name: macOS app
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository

@@ -1,0 +1,83 @@
+using System.Runtime.CompilerServices;
+using Ferrolight.Boundary.Interop;
+using Xunit;
+
+namespace Ferrolight.Boundary.Tests;
+
+/// <summary>
+/// The generated structs have the size and field offsets the core lays them out
+/// with on 64-bit Windows (the numbers clang gives for the header; crates/ferrolight-ffi/tests/abi.rs
+/// checks the header against Rust's layout), and C bool is one byte.
+/// </summary>
+public unsafe class LayoutTests
+{
+    private static int Offset<T>(ref T start, ref byte field) =>
+        (int)Unsafe.ByteOffset(ref Unsafe.As<T, byte>(ref start), ref field);
+
+    [Fact]
+    public void Pointers_are_eight_bytes_as_on_x64_and_ARM64()
+    {
+        Assert.Equal(8, sizeof(nuint));
+        Assert.Equal(8, sizeof(byte*));
+    }
+
+    [Fact]
+    public void Bool_is_one_byte() => Assert.Equal(1, sizeof(bool));
+
+    [Fact]
+    public void Item() => Assert.Equal(32, sizeof(FerrolightItem));
+
+    [Fact]
+    public void Text() => Assert.Equal(16, sizeof(FerrolightText));
+
+    [Fact]
+    public void Result()
+    {
+        Assert.Equal(128, sizeof(FerrolightResult));
+        var r = new FerrolightResult();
+        Assert.Equal(32, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.kind)));
+        Assert.Equal(36, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.tier)));
+        Assert.Equal(88, Offset(ref r, ref Unsafe.As<long, byte>(ref r.entry_id)));
+        Assert.Equal(96, Offset(ref r, ref Unsafe.As<long, byte>(ref r.copied_at_ms)));
+        Assert.Equal(120, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.content_kind)));
+        Assert.Equal(124, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.pinned)));
+        Assert.Equal(125, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.forgettable)));
+    }
+
+    [Fact]
+    public void IndexStatus()
+    {
+        Assert.Equal(40, sizeof(FerrolightIndexStatus));
+        var s = new FerrolightIndexStatus();
+        Assert.Equal(32, Offset(ref s, ref Unsafe.As<uint, byte>(ref s.state)));
+        Assert.Equal(36, Offset(ref s, ref Unsafe.As<bool, byte>(ref s.loaded_saved_index)));
+    }
+
+    [Fact]
+    public void ReleaseOutcome()
+    {
+        Assert.Equal(56, sizeof(FerrolightReleaseOutcome));
+        var o = new FerrolightReleaseOutcome();
+        Assert.Equal(48, Offset(ref o, ref Unsafe.As<uint, byte>(ref o.outcome)));
+    }
+
+    [Fact]
+    public void SettingsProblem()
+    {
+        Assert.Equal(40, sizeof(FerrolightSettingsProblem));
+        var p = new FerrolightSettingsProblem();
+        Assert.Equal(32, Offset(ref p, ref Unsafe.As<uint, byte>(ref p.line)));
+    }
+
+    [Fact]
+    public void Copied()
+    {
+        Assert.Equal(152, sizeof(FerrolightCopied));
+        var c = new FerrolightCopied();
+        Assert.Equal(72, Offset(ref c, ref Unsafe.As<uint, byte>(ref c.image_format)));
+        Assert.Equal(80, Offset(ref c, ref Unsafe.As<uint, byte>(ref c.image_height)));
+        Assert.Equal(136, Offset(ref c, ref Unsafe.As<long, byte>(ref c.copied_at_ms)));
+        Assert.Equal(144, Offset(ref c, ref Unsafe.As<bool, byte>(ref c.concealed)));
+        Assert.Equal(145, Offset(ref c, ref Unsafe.As<bool, byte>(ref c.transient)));
+    }
+}

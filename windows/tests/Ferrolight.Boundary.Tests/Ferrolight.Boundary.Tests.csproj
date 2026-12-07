@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- The tests format nothing for a person to read, so they need no culture data. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.aot.mtp-off" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ferrolight.Boundary/Ferrolight.Boundary.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The core itself, and the two files the coverage tests compare. -->
+    <None Include="$(FerrolightNativeDir)*ferrolight_ffi.*" Exclude="$(FerrolightNativeDir)*.pdb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="../../../crates/ferrolight-ffi/include/ferrolight.h" Link="ferrolight.h" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../src/Ferrolight.Boundary/Generated/Ferrolight.g.cs" Link="Ferrolight.g.cs.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

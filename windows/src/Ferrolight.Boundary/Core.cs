@@ -1,0 +1,268 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using Ferrolight.Boundary.Interop;
+
+// The core's DLL is looked for beside the app and in System32, and nowhere else:
+// if it were missing beside the app, Windows would otherwise go on to the current
+// folder and PATH, where another file of that name could have been put.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+
+namespace Ferrolight.Boundary;
+
+/// <summary>The category an <see cref="Item"/> or <see cref="Result"/> belongs to: a FERROLIGHT_KIND_ code.</summary>
+public enum Kind : uint
+{
+    App = Native.FERROLIGHT_KIND_APP,
+    File = Native.FERROLIGHT_KIND_FILE,
+    Folder = Native.FERROLIGHT_KIND_FOLDER,
+    Answer = Native.FERROLIGHT_KIND_ANSWER,
+    Clipboard = Native.FERROLIGHT_KIND_CLIPBOARD,
+    Settings = Native.FERROLIGHT_KIND_SETTINGS,
+    Suggestion = Native.FERROLIGHT_KIND_SUGGESTION,
+    Command = Native.FERROLIGHT_KIND_COMMAND,
+    WebSearch = Native.FERROLIGHT_KIND_WEB_SEARCH,
+}
+
+/// <summary>How a Query matched a Result's name: a FERROLIGHT_TIER_ code.</summary>
+public enum Tier : uint
+{
+    ExactName = Native.FERROLIGHT_TIER_EXACT_NAME,
+    NamePrefix = Native.FERROLIGHT_TIER_NAME_PREFIX,
+    WordPrefix = Native.FERROLIGHT_TIER_WORD_PREFIX,
+    Initials = Native.FERROLIGHT_TIER_INITIALS,
+    Substring = Native.FERROLIGHT_TIER_SUBSTRING,
+    Loose = Native.FERROLIGHT_TIER_LOOSE,
+    /// <summary>Not matched by name, as for an answer.</summary>
+    None = Native.FERROLIGHT_TIER_NONE,
+}
+
+/// <summary>One Item handed to the core: the name a Query is matched against, and where the app finds it to open it.</summary>
+public readonly record struct Item(string Name, string Locator);
+
+/// <summary>One Result read back from the core, its text copied out.</summary>
+public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier);
+
+/// <summary>A call on the core's raw handle, made through <see cref="Core.Call{T}"/>.</summary>
+public unsafe delegate T CoreCall<T>(FerrolightCore* core);
+
+/// <summary>
+/// The Ferrolight core, through its C boundary (ADR 0004). A thin wrapper: it
+/// checks the boundary version, converts text to and from UTF-8 and owns the
+/// core's handle, and decides nothing itself. Any calls may run at the same time
+/// from any threads, <see cref="Dispose"/> included: the core is freed once the
+/// calls running on it have returned, and calls made after that throw
+/// <see cref="ObjectDisposedException"/>.
+/// </summary>
+public sealed unsafe class Core : IDisposable
+{
+    /// <summary>The boundary version this code was written for; the core must report the same.</summary>
+    public const uint ExpectedAbiVersion = 16;
+
+    // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
+    // that both see it unset only read the version twice.
+    private static bool s_abiVersionChecked;
+
+    private readonly CoreHandle _handle;
+
+    /// <summary>The boundary version the loaded core speaks.</summary>
+    public static uint AbiVersion => Native.ferrolight_abi_version();
+
+    /// <summary>The core's version, such as "0.2.0".</summary>
+    /// <exception cref="InvalidOperationException">The loaded core speaks another boundary version.</exception>
+    public static string Version
+    {
+        get
+        {
+            CheckAbiVersion();
+            nuint len;
+            var text = Native.ferrolight_version(&len);
+            return Utf8.Read(text, len);
+        }
+    }
+
+    /// <summary>Makes an empty core, after checking the loaded core speaks <see cref="ExpectedAbiVersion"/>.</summary>
+    /// <exception cref="InvalidOperationException">The core speaks another version, or could not be made.</exception>
+    public Core()
+    {
+        CheckAbiVersion();
+        var handle = new CoreHandle(Native.ferrolight_core_new());
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            throw new InvalidOperationException("The Ferrolight core could not be made.");
+        }
+        _handle = handle;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="call"/> with the core's raw handle, for calls this
+    /// wrapper does not cover yet. The core is not freed while it runs, even if it
+    /// is disposed meanwhile; the handle must not be used once it returns.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public T Call<T>(CoreCall<T> call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        using var core = Hold();
+        return call(core.Pointer);
+    }
+
+    /// <summary>Replaces every Item of one Kind with <paramref name="items"/>. False if the core refused them.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ReplaceItems(Kind kind, IReadOnlyList<Item> items)
+    {
+        using var core = Hold();
+        // Every name and locator, as UTF-8, in one buffer the Items point into.
+        var lengths = new int[items.Count * 2];
+        var total = 0;
+        for (var i = 0; i < items.Count; i++)
+        {
+            lengths[2 * i] = Encoding.UTF8.GetByteCount(items[i].Name);
+            lengths[2 * i + 1] = Encoding.UTF8.GetByteCount(items[i].Locator);
+            total += lengths[2 * i] + lengths[2 * i + 1];
+        }
+        var bytes = new byte[total];
+        var native = new FerrolightItem[items.Count];
+        fixed (byte* start = bytes)
+        fixed (FerrolightItem* first = native)
+        {
+            var at = 0;
+            for (var i = 0; i < items.Count; i++)
+            {
+                Encoding.UTF8.GetBytes(items[i].Name, bytes.AsSpan(at));
+                native[i].name = start + at;
+                native[i].name_len = (nuint)lengths[2 * i];
+                at += lengths[2 * i];
+                Encoding.UTF8.GetBytes(items[i].Locator, bytes.AsSpan(at));
+                native[i].locator = start + at;
+                native[i].locator_len = (nuint)lengths[2 * i + 1];
+                at += lengths[2 * i + 1];
+            }
+            return Native.ferrolight_core_replace_items(core.Pointer, (uint)kind, first, (nuint)items.Count);
+        }
+    }
+
+    /// <summary>The Results for <paramref name="query"/>, at most <paramref name="limit"/> of them, in the core's order.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public IReadOnlyList<Result> Search(string query, int limit)
+    {
+        var text = Encoding.UTF8.GetBytes(query);
+        FerrolightResults* results;
+        // Results outlive their core, so the core is held for the search alone.
+        using (var core = Hold())
+        fixed (byte* start = text)
+        {
+            results = Native.ferrolight_core_search(core.Pointer, start, (nuint)text.Length, (nuint)Math.Max(limit, 0));
+        }
+        if (results == null)
+        {
+            return [];
+        }
+        try
+        {
+            var count = Native.ferrolight_results_count(results);
+            var found = new List<Result>((int)count);
+            for (nuint i = 0; i < count; i++)
+            {
+                FerrolightResult result;
+                if (!Native.ferrolight_results_get(results, i, &result))
+                {
+                    continue;
+                }
+                found.Add(new Result(
+                    Utf8.Read(result.name, result.name_len),
+                    Utf8.Read(result.locator, result.locator_len),
+                    (Kind)result.kind,
+                    (Tier)result.tier));
+            }
+            return found;
+        }
+        finally
+        {
+            Native.ferrolight_results_free(results);
+        }
+    }
+
+    /// <summary>
+    /// Frees the core once no call is running on it: at once if none is, otherwise
+    /// when the last one returns, on its thread. Freeing stops any indexing and saves
+    /// the index if it changed, which can take a while. A core that is never
+    /// disposed is freed when it is collected, but not when the process exits, so
+    /// the app disposes it before quitting.
+    /// </summary>
+    public void Dispose() => _handle.Dispose();
+
+    /// <summary>Holds the core so it is not freed until the hold is disposed.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    private CoreHold Hold()
+    {
+        ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
+        return new CoreHold(_handle);
+    }
+
+    /// <summary>Throws unless the loaded core speaks <see cref="ExpectedAbiVersion"/>; the header asks for this before any other call.</summary>
+    private static void CheckAbiVersion()
+    {
+        if (s_abiVersionChecked)
+        {
+            return;
+        }
+        var version = AbiVersion;
+        if (version != ExpectedAbiVersion)
+        {
+            throw new InvalidOperationException(
+                $"The Ferrolight core speaks boundary version {version}, but this app was written for {ExpectedAbiVersion}.");
+        }
+        s_abiVersionChecked = true;
+    }
+
+    /// <summary>
+    /// Owns one core and frees it exactly once, when it is closed (by
+    /// <see cref="Dispose"/>, or by being collected) and no <see cref="CoreHold"/> is
+    /// left on it.
+    /// </summary>
+    private sealed class CoreHandle : SafeHandle
+    {
+        public CoreHandle(FerrolightCore* core)
+            : base(IntPtr.Zero, ownsHandle: true)
+        {
+            SetHandle((IntPtr)core);
+        }
+
+        public override bool IsInvalid => handle == IntPtr.Zero;
+
+        protected override bool ReleaseHandle()
+        {
+            Native.ferrolight_core_free((FerrolightCore*)handle);
+            return true;
+        }
+    }
+
+    /// <summary>A hold on a core for the length of one call; see <see cref="Core.Hold()"/>.</summary>
+    private readonly ref struct CoreHold
+    {
+        private readonly CoreHandle _handle;
+
+        /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+        public CoreHold(CoreHandle handle)
+        {
+            var added = false;
+            handle.DangerousAddRef(ref added);
+            _handle = handle;
+            Pointer = (FerrolightCore*)handle.DangerousGetHandle();
+        }
+
+        /// <summary>The core, valid until this hold is disposed.</summary>
+        public FerrolightCore* Pointer { get; }
+
+        public void Dispose() => _handle.DangerousRelease();
+    }
+}
+
+/// <summary>Text crossing the boundary: UTF-8 pointer and length pairs, never NUL-terminated.</summary>
+public static unsafe class Utf8
+{
+    /// <summary>Copies <paramref name="len"/> bytes of UTF-8 at <paramref name="text"/> into a string; null reads as empty.</summary>
+    public static string Read(byte* text, nuint len) =>
+        text == null || len == 0 ? string.Empty : Encoding.UTF8.GetString(text, checked((int)len));
+}
