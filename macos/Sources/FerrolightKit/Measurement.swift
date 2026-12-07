@@ -41,6 +41,11 @@ public struct MeasureOptions: Equatable, Sendable {
     public var includes: [String] = []
     /// Where the Markdown report is written; nil prints it only.
     public var report: String?
+    /// Where the call graph of an untimed, profiled pass of typing is written;
+    /// nil skips that pass.
+    public var profile: String?
+    /// How long the profiled pass of typing lasts.
+    public var profileSeconds = 20
     /// Whether only to write the tree, which the script does in a process of
     /// its own so that writing it leaves nothing in the measured app's memory.
     public var writesTreeOnly = false
@@ -74,6 +79,8 @@ public struct MeasureOptions: Equatable, Sendable {
             case "--idle": idleSeconds = try number(option)
             case "--include": includes.append(try value(option))
             case "--report": report = try value(option)
+            case "--profile": profile = try value(option)
+            case "--profile-seconds": profileSeconds = try number(option)
             case "--write-tree": writesTreeOnly = true
             default: throw Problem.unknown(option)
             }
@@ -308,6 +315,27 @@ public enum MeasureProgress {
         let until = format.string(from: start.addingTimeInterval(TimeInterval(seconds)))
         let how = watchingClipboard ? "hidden and watching the clipboard" : "hidden"
         return "idle reading \(reading) of 2, \(how): \(seconds) s, until \(until)"
+    }
+
+    public static func profiling(seconds: Int) -> String {
+        "typing again for \(seconds) s, untimed, while sample records where the time goes"
+    }
+}
+
+/// The untimed pass of typing recorded by macOS's `sample` tool, which needs no
+/// permission to record a process of the same user: where the app's time went,
+/// as a call graph written beside the report.
+public enum KeystrokeProfile {
+    /// The arguments for `/usr/bin/sample`: record process `pid` every
+    /// millisecond for `seconds`, and write the call graph to `file`.
+    public static func sampleArguments(pid: Int32, seconds: Int, file: String) -> [String] {
+        [String(pid), String(seconds), "1", "-file", file]
+    }
+
+    /// `text` with paths inside `home` written from `~`, so the profile names
+    /// no person's folder.
+    public static func scrubbed(_ text: String, home: String) -> String {
+        text.replacingOccurrences(of: home + "/", with: "~/")
     }
 }
 

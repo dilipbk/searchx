@@ -136,6 +136,9 @@ public final class PerformanceMeasurement: NSObject {
         try await index()
         try await pause(2)
         try await showAndType()
+        if let profile = options.profile {
+            await profileTyping(into: profile)
+        }
         try await idle()
     }
 
@@ -313,6 +316,84 @@ public final class PerformanceMeasurement: NSObject {
         if let hz = screen?.maximumFramesPerSecond, hz > 0 {
             values["app.display_hz"] = String(hz)
         }
+    }
+
+    /// Types the Queries again for `options.profileSeconds`, untimed, while
+    /// macOS's `sample` tool records the app every millisecond, and writes its
+    /// call graph to `file` with the home folder written as `~`. It comes after
+    /// the timed runs, so sampling's own cost is in none of the numbers. A
+    /// profile that cannot be taken is noted and left out: it is not one of
+    /// the measured numbers.
+    private func profileTyping(into file: String) async {
+        print(MeasureProgress.profiling(seconds: options.profileSeconds))
+        let sampler = Process()
+        sampler.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+        sampler.arguments = KeystrokeProfile.sampleArguments(
+            pid: getpid(), seconds: options.profileSeconds, file: file)
+        sampler.standardOutput = FileHandle.nullDevice
+        do {
+            try sampler.run()
+        } catch {
+            print("note: could not start sample (\(error)); no profile was taken")
+            return
+        }
+        defer {
+            if sampler.isRunning { sampler.terminate() }
+            panel.hide()
+        }
+        do {
+            // sample attaches before it starts recording.
+            try await pause(1)
+            let end = CACurrentMediaTime() + Double(options.profileSeconds) - 1
+            var run = 0
+            while CACurrentMediaTime() < end {
+                try await typeUntimed(Self.queries[run % Self.queries.count])
+                run += 1
+            }
+            // It writes the call graph once it has looked up the symbols.
+            let deadline = CACurrentMediaTime() + 120
+            while sampler.isRunning, CACurrentMediaTime() < deadline {
+                try await pause(0.2)
+            }
+        } catch {
+            print("note: the profiled typing stopped (\(error)); no profile was taken")
+            return
+        }
+        guard !sampler.isRunning, sampler.terminationStatus == 0,
+            let text = try? String(contentsOfFile: file, encoding: .utf8)
+        else {
+            print("note: sample wrote no profile")
+            return
+        }
+        do {
+            try KeystrokeProfile.scrubbed(text, home: NSHomeDirectory())
+                .write(toFile: file, atomically: true, encoding: .utf8)
+        } catch {
+            print("note: could not write the profile to \(file): \(error)")
+        }
+    }
+
+    /// Shows the panel, types `query` into it a key at a time as the timed runs
+    /// do, waiting for each key's frame, and hides it; nothing is timed.
+    private func typeUntimed(_ query: String) async throws {
+        panel.toggle()
+        guard panel.isVisible else { throw Failure("the panel did not show") }
+        _ = await frameReady()
+        try await pause(0.15)
+        var typed = ""
+        for character in query {
+            guard panel.isVisible else {
+                throw Failure("the panel was hidden while typing: something else took the keyboard")
+            }
+            typed.append(character)
+            if try type(character, expecting: typed) {
+                _ = await frameReady()
+            }
+            try await pause(0.08)
+        }
+        try await pause(0.2)
+        panel.hide()
+        try await pause(0.3)
     }
 
     /// Hands `character` to the panel as a key press; true if the search field

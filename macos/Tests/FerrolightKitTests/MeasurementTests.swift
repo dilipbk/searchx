@@ -19,19 +19,23 @@ final class MeasureOptionsTests: XCTestCase {
         XCTAssertFalse(options.writesTreeOnly)
         XCTAssertEqual(options.includes, [])
         XCTAssertNil(options.report)
+        XCTAssertNil(options.profile)
+        XCTAssertEqual(options.profileSeconds, 20)
     }
 
     func testReadsEveryOption() throws {
         let options = try MeasureOptions(arguments: [
             "--workspace", "/tmp/w", "--files", "20000", "--runs", "5", "--idle", "10",
             "--include", "/tmp/a.txt", "--include", "/tmp/b.txt", "--report", "/tmp/r.md",
-            "--write-tree",
+            "--profile", "/tmp/p.txt", "--profile-seconds", "8", "--write-tree",
         ])
         XCTAssertEqual(options.files, 20_000)
         XCTAssertEqual(options.runs, 5)
         XCTAssertEqual(options.idleSeconds, 10)
         XCTAssertEqual(options.includes, ["/tmp/a.txt", "/tmp/b.txt"])
         XCTAssertEqual(options.report, "/tmp/r.md")
+        XCTAssertEqual(options.profile, "/tmp/p.txt")
+        XCTAssertEqual(options.profileSeconds, 8)
         XCTAssertTrue(options.writesTreeOnly)
     }
 
@@ -580,5 +584,28 @@ final class KeystrokePartsTests: XCTestCase {
         parts.recordIcon(0.004)
         parts.timeResize { now += 0.002 }
         XCTAssertEqual(parts.take().resizeMilliseconds, 2, accuracy: 1e-6)
+    }
+}
+
+/// The untimed pass of typing that macOS's `sample` tool records, so a missed
+/// keystroke target shows which code the time went to.
+final class KeystrokeProfileTests: XCTestCase {
+    func testAsksSampleForEveryMillisecondOfTheGivenSecondsIntoTheFile() {
+        XCTAssertEqual(
+            KeystrokeProfile.sampleArguments(pid: 123, seconds: 20, file: "/tmp/p.txt"),
+            ["123", "20", "1", "-file", "/tmp/p.txt"])
+    }
+
+    func testWritesTheHomeFolderAsATilde() {
+        let text = "Path: /Users/ada/src/searchx/macos/.build/release/Ferrolight\n  /Users/adam/lib.dylib\n"
+        XCTAssertEqual(
+            KeystrokeProfile.scrubbed(text, home: "/Users/ada"),
+            "Path: ~/src/searchx/macos/.build/release/Ferrolight\n  /Users/adam/lib.dylib\n")
+    }
+
+    func testSaysWhatItIsDoing() {
+        XCTAssertEqual(
+            MeasureProgress.profiling(seconds: 20),
+            "typing again for 20 s, untimed, while sample records where the time goes")
     }
 }
