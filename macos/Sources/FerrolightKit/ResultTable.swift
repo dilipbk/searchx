@@ -54,9 +54,6 @@ struct ResultTable: NSViewRepresentable {
         /// The position of the Result the pointer last selected, so the list
         /// does not scroll under the pointer.
         private var pointerSelection: Int?
-        /// Whether rows have been shown yet: the first time, the list starts at
-        /// its top, as the SwiftUI list did, whichever row is selected.
-        private var hasShown = false
 
         func makeScrollView() -> NSScrollView {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("result"))
@@ -128,8 +125,9 @@ struct ResultTable: NSViewRepresentable {
             }
             table.chosenRow = new.firstIndex(where: \.isSelected)
 
-            let previous = hasShown ? selected : newSelected
-            hasShown = true
+            // Rows shown where there were none start at the top, whichever is
+            // selected, as the SwiftUI list did, made afresh each time.
+            let previous = old.isEmpty ? newSelected : selected
             selected = newSelected
             if let row = ResultRows.rowToReveal(
                 selected: newSelected, previousSelected: previous,
