@@ -34,7 +34,8 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     private const uint IconId = 1;
     private const uint QuitCommand = 2;
     private const uint HotKeyCommand = 1;
-    private const uint ForgetLearnedCommand = 3;
+    // 3 is kept for the file index's line, which the files-and-folders piece (#51) adds.
+    private const uint ForgetLearnedCommand = 4;
     // NIN_KEYSELECT: NIN_SELECT with NINF_KEY.
     private const uint KeySelect = PInvoke.NIN_SELECT | 0x1;
 

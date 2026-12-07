@@ -16,13 +16,16 @@ public static class RowText
         _ => null,
     };
 
+    /// <summary>The key that forgets what learning did for a row, as the Mac's "⇧⌘⌫ Forget".</summary>
+    public const string ForgetHint = "Ctrl+Shift+Delete Forget";
+
     /// <summary>
-    /// The key that forgets what learning did for <paramref name="result"/>, shown
-    /// on its row when it is <paramref name="selected"/> and the core marked it
-    /// forgettable; null on every other row. As the Mac's "⇧⌘⌫ Forget".
+    /// Whether the row of <paramref name="result"/> shows <see cref="ForgetHint"/>:
+    /// only while it is <paramref name="selected"/>, and only where the core marked
+    /// it forgettable (a Pick for this Query, an Item listed with nothing typed, or
+    /// a past Query offered as a Suggestion).
     /// </summary>
-    public static string? ForgetHint(Result result, bool selected) =>
-        selected && result.Forgettable ? "Ctrl+Shift+Delete Forget" : null;
+    public static bool ShowsForgetHint(Result result, bool selected) => selected && result.Forgettable;
 
     /// <summary>
     /// What Narrator reads when <paramref name="result"/>, at <paramref name="index"/>

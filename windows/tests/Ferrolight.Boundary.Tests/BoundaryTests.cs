@@ -253,7 +253,11 @@ public unsafe class BoundaryTests
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            // Not there if the test failed before the core first saved, and that failure is the one to see.
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
         }
     }
 
@@ -262,6 +266,14 @@ public unsafe class BoundaryTests
     {
         using var core = new Core();
         Assert.False(core.SetDataDirectory(""));
+    }
+
+    [Fact]
+    public void A_data_folder_whose_name_is_not_text_is_refused_rather_than_changed()
+    {
+        using var core = new Core();
+        // A lone surrogate has no UTF-8 form: written with a stand-in, it would name another folder.
+        Assert.False(core.SetDataDirectory(Path.Combine(Path.GetTempPath(), "ferrolight-\uD800")));
     }
 
     [Fact]

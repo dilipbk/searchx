@@ -48,9 +48,17 @@ public class RowTextTests
     public void Only_the_selected_row_learning_put_there_shows_how_to_forget_it()
     {
         var picked = Bluetooth with { Forgettable = true };
-        Assert.Equal("Ctrl+Shift+Delete Forget", RowText.ForgetHint(picked, selected: true));
-        Assert.Null(RowText.ForgetHint(picked, selected: false));
-        Assert.Null(RowText.ForgetHint(Bluetooth, selected: true));
+        Assert.Equal("Ctrl+Shift+Delete Forget", RowText.ForgetHint);
+        Assert.True(RowText.ShowsForgetHint(picked, selected: true));
+        Assert.False(RowText.ShowsForgetHint(picked, selected: false));
+        Assert.False(RowText.ShowsForgetHint(Bluetooth, selected: true));
+    }
+
+    [Fact]
+    public void A_past_query_offered_again_shows_how_to_forget_it_too()
+    {
+        var past = new Result("calc", "calc", Kind.Suggestion, Tier.None, Forgettable: true);
+        Assert.True(RowText.ShowsForgetHint(past, selected: true));
     }
 
     [Fact]

@@ -30,6 +30,10 @@ public partial class App : Application
 
     public App()
     {
+        // The self-check learns and forgets as a person would, so it never uses the folder a person's Ferrolight keeps that in.
+        DataFolder = _options.SelfCheckReport is null
+            ? UserDataFolder()
+            : Path.Combine(Path.GetTempPath(), $"ferrolight-self-check-{Guid.NewGuid():N}");
         // Set before the first window, which is the only time it can be.
         if (_options.Theme is PanelTheme theme)
         {
@@ -47,10 +51,22 @@ public partial class App : Application
     internal AppIcons Icons => _icons!;
 
     /// <summary>
-    /// Where Ferrolight keeps what it saves on this computer, what it learns among
-    /// it: <c>%LOCALAPPDATA%\Ferrolight</c>; null if Windows has no such folder.
+    /// The folder Ferrolight saves in, what it learns from what is chosen among the
+    /// rest: <c>%LOCALAPPDATA%\Ferrolight</c>, or null if Windows has no such
+    /// folder. For the self-check, a folder of its own under the temporary folder.
     /// </summary>
-    internal string? DataFolder { get; } =
+    internal string? DataFolder { get; }
+
+    /// <summary>The question "Forget what Ferrolight learned…" asks first, in the Mac's words, and the button that forgets.</summary>
+    internal const string ForgetQuestion = "Forget what Ferrolight has learned?";
+    internal const string ForgetExplanation =
+        "Results will be ranked as on the first day: what you chose for each search, and how often you opened things, is forgotten. It cannot be undone.";
+    internal const string ForgetButton = "&Forget";
+
+    /// <summary>Set while that question is asked: its own loop still delivers the icon's messages, so the menu can be opened again meanwhile.</summary>
+    private bool _askingToForget;
+
+    private static string? UserDataFolder() =>
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is { Length: > 0 } local ? Path.Combine(local, "Ferrolight") : null;
 
     /// <summary>Whether Windows reports Store apps being installed and removed; if not, their folder is watched instead.</summary>
@@ -123,6 +139,7 @@ public partial class App : Application
         }
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
         _model = new SearchModel(_core, Open, () => _panel?.HidePanel());
+        _model.NotSaved += () => Log.Error($"what was chosen could not be saved in {DataFolder}, so it is learned only until Ferrolight quits.");
         _icons = new AppIcons();
         _panel = new PanelWindow(_model) { Icons = _icons };
         _model.Edit("");
@@ -245,14 +262,31 @@ public partial class App : Application
         return false;
     }
 
-    /// <summary>Asks first, as on the Mac, then forgets everything learned from what was chosen, so Results rank as on the first day.</summary>
-    private void ForgetLearned()
+    /// <summary>
+    /// "Forget what Ferrolight learned…": asks first, as on the Mac, then forgets
+    /// everything learned from what was chosen, so Results rank as on the first
+    /// day. Chosen again while it is asking, it does nothing.
+    /// </summary>
+    internal void ForgetLearned()
     {
-        var confirmed = ConfirmBox.Ask(_messages!.Handle, "Forget what Ferrolight has learned?",
-            "Results will be ranked as on the first day: what you chose for each search, and how often you opened things, is forgotten. It cannot be undone.");
-        if (confirmed && !_model!.ForgetEverythingLearned())
+        if (_askingToForget)
         {
-            Log.Error("Ferrolight could not save that it forgot what it learned.");
+            return;
+        }
+        _askingToForget = true;
+        try
+        {
+            // In front, as the menu just put it, so the question opens in front with the keyboard in it.
+            var owner = _messages!.Handle;
+            WindowStyle.BringToFront(owner);
+            if (ConfirmBox.Ask(owner, ForgetQuestion, ForgetExplanation, ForgetButton) && !_model!.ForgetEverythingLearned())
+            {
+                Log.Error("Ferrolight could not save that it forgot what it learned.");
+            }
+        }
+        finally
+        {
+            _askingToForget = false;
         }
     }
 

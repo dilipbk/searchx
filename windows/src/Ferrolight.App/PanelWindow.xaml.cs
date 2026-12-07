@@ -360,10 +360,14 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>Reads the newly selected Result out to Narrator, as the keyboard stays in the field.</summary>
+    /// <summary>
+    /// Reads the newly selected Result out to Narrator, as the keyboard stays in
+    /// the field; and the same one again when what is said of it changed, as when
+    /// its Pick was forgotten and it is no longer offered to forget.
+    /// </summary>
     private void Announce()
     {
-        if (!IsShown || _model.SelectedIndex is not int index || _announced?.IsSame(_model.Results[index]) == true)
+        if (!IsShown || _model.SelectedIndex is not int index || _announced == _model.Results[index])
         {
             return;
         }
@@ -399,7 +403,7 @@ public sealed partial class PanelWindow : Window
             text.Children.Add(new TextBlock { Style = _rowSubtitleStyle, Text = subtitle });
         }
         // Narrator reads the key with the row's name, so the hint itself is not read again.
-        var hint = new TextBlock { Style = _forgetHintStyle, Text = RowText.ForgetHint(result, selected: true) ?? "" };
+        var hint = new TextBlock { Style = _forgetHintStyle, Text = RowText.ForgetHint };
         AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
         var label = new Border
         {
@@ -533,9 +537,10 @@ public sealed partial class PanelWindow : Window
             case VirtualKey.Escape:
                 _model.Cancel();
                 break;
-            case VirtualKey.Delete when IsDown(VirtualKey.Control) && IsDown(VirtualKey.Shift):
+            case VirtualKey.Delete when ForgetKey.Read(HeldModifiers(), e.KeyStatus.WasKeyDown) is var press && press != ForgetPress.NotForget:
                 // Forgets what learning did for the selected Result; on any other, the field has the key.
-                if (!_model.ForgetSelection())
+                // Held down, its repeats go nowhere: they would forget the next Item, or edit the field.
+                if (press == ForgetPress.Forget && !_model.ForgetSelection())
                 {
                     return;
                 }
@@ -545,6 +550,13 @@ public sealed partial class PanelWindow : Window
         }
         e.Handled = true;
     }
+
+    /// <summary>The modifier keys held as the key being handled was pressed.</summary>
+    private static Modifiers HeldModifiers() =>
+        (IsDown(VirtualKey.Control) ? Modifiers.Control : Modifiers.None)
+        | (IsDown(VirtualKey.Shift) ? Modifiers.Shift : Modifiers.None)
+        | (IsDown(VirtualKey.Menu) ? Modifiers.Alt : Modifiers.None)
+        | (IsDown(VirtualKey.LeftWindows) || IsDown(VirtualKey.RightWindows) ? Modifiers.Windows : Modifiers.None);
 
     private static bool IsDown(VirtualKey key) =>
         InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
@@ -578,7 +590,7 @@ public sealed partial class PanelWindow : Window
             var visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             fill.Visibility = visibility;
             pill.Visibility = visibility;
-            hint.Visibility = RowText.ForgetHint(result, selected) is null ? Visibility.Collapsed : Visibility.Visible;
+            hint.Visibility = RowText.ShowsForgetHint(result, selected) ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 }

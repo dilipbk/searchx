@@ -343,4 +343,89 @@ public sealed class SearchModelTests : IDisposable
         _model.Edit("");
         Assert.DoesNotContain(_model.Results, r => r.Kind == Kind.App);
     }
+
+    [Fact]
+    public void Reopened_within_a_minute_the_kept_query_is_asked_again_so_what_was_just_chosen_is_first()
+    {
+        var hidden = new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+        _model.Edit("ca");
+        _model.Select(_model.Results.ToList().FindLastIndex(r => r.Kind == Kind.App));
+        var picked = _model.Selected!;
+        _model.OpenSelection();
+        _model.PanelHidden(hidden);
+
+        _model.PanelShowing(hidden + TimeSpan.FromSeconds(10));
+
+        Assert.Equal("ca", _model.Query);
+        Assert.True(_model.Results[0].IsSame(picked));
+        Assert.True(_model.Results[0].Forgettable);
+        Assert.True(_model.Selected!.IsSame(picked));
+    }
+    [Fact]
+    public void Shown_again_with_nothing_new_the_same_list_is_kept_so_the_rows_are_not_made_again()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+        var hidden = new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+        _model.Edit("");
+        var listed = _model.Results;
+        _model.PanelHidden(hidden);
+
+        _model.PanelShowing(hidden + TimeSpan.FromSeconds(1));
+
+        Assert.Same(listed, _model.Results);
+        _model.Refresh();
+        Assert.Same(listed, _model.Results);
+    }
+
+    [Fact]
+    public void Forgetting_a_selected_suggestion_takes_its_query_out_of_the_query_history()
+    {
+        _model.Edit("calc");
+        _model.OpenSelection();
+        _model.Edit("ca");
+        var at = _model.Results.ToList().FindIndex(r => r.Kind == Kind.Suggestion);
+        _model.Select(at);
+        Assert.Equal("calc", _model.Selected!.Name);
+        Assert.True(_model.Selected.Forgettable);
+
+        Assert.True(_model.ForgetSelection());
+
+        Assert.DoesNotContain(_model.Results, r => r.Kind == Kind.Suggestion);
+        Assert.Equal(at, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void A_choice_the_core_could_not_keep_is_reported()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            // A data folder inside a file can never be made, so nothing learned can be saved there.
+            Assert.True(_core.SetDataDirectory(Path.Combine(file, "Ferrolight")));
+            var reported = 0;
+            _model.NotSaved += () => reported++;
+            _model.Edit("calc");
+
+            _model.OpenSelection();
+
+            Assert.Equal(1, reported);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void A_choice_the_core_kept_is_not_reported()
+    {
+        var reported = 0;
+        _model.NotSaved += () => reported++;
+        _model.Edit("calc");
+
+        _model.OpenSelection();
+
+        Assert.Equal(0, reported);
+    }
 }
