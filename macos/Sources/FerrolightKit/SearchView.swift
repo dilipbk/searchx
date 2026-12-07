@@ -1,5 +1,4 @@
 import AppKit
-import CoreText
 import SwiftUI
 
 /// The contents of the search window: the Query field and the ranked Results
@@ -55,9 +54,6 @@ public struct SearchView: View {
     let icons: IconProvider
     /// The home folder, written as `~` in the folder shown under a file or folder.
     let home: String
-    /// The position of the Result the pointer last selected, so the list does
-    /// not scroll under the pointer.
-    @State private var pointerSelection: Int? = nil
 
     /// A view of `model`, with icons from `icons`, writing paths inside `home` from `~`.
     public init(model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory()) {
@@ -294,7 +290,6 @@ public struct SearchView: View {
                 actionListView(actionList)
             } else if !rows.isEmpty {
                 separator
-                resultList(rows)
             } else if Self.showsNoMatches(model) {
                 separator
                 Text("No matches")
@@ -304,6 +299,9 @@ public struct SearchView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: Self.rowHeight)
             }
+            // Always here, with no height while it has no rows, so the table is
+            // made once and kept, not made again each time rows come back.
+            resultTable(shown: model.actionList == nil)
         }
         .frame(
             width: Self.width,
@@ -339,54 +337,21 @@ public struct SearchView: View {
             text: answer.name, note: note, isSelected: model.selectedIndex == 0)
     }
 
-    private func resultList(_ rows: [ListedRow]) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                LazyVStack(spacing: 0) {
-                    ForEach(rows, id: \.offset) { index, result in
-                        let question = Self.question(for: result, confirming: model.confirming)
-                        // A notice that cannot be chosen is never drawn as chosen.
-                        ResultRowView(
-                            result: result,
-                            subtitle: question?.hint ?? Self.subtitle(for: result, home: home),
-                            question: question?.question,
-                            showsShortcuts: model.showsRowShortcuts,
-                            // A notice that cannot be chosen has no shortcut either.
-                            shortcut: model.showsRowShortcuts && result.isChoosable
-                                ? Self.rowShortcut(position: index - (rows.first?.offset ?? 0))
-                                : nil,
-                            icons: icons,
-                            isSelected: index == model.selectedIndex && result.isChoosable
-                        )
-                        .id(index)
-                    }
-                }
-                // Over the rows, to take the pointer and clicks; the scroll wheel
-                // passes through it to the list.
-                .overlay {
-                    RowPointer(
-                        rowCount: rows.count,
-                        moved: { row in pointerMoved(to: rows[row].offset) },
-                        clicked: { row in model.activate(at: rows[row].offset) })
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, Self.listPadding)
-            }
-            // Hidden even with more rows than fit: a scroller would take a gutter
-            // from every row when a mouse is attached; the arrows, the scroll
-            // wheel and the trackpad scroll the list.
-            .scrollIndicators(.never)
-            .frame(height: Self.listHeight(resultCount: rows.count))
-            .onChange(of: model.selectedIndex) { _, selected in
-                let chosenByPointer = selected == pointerSelection
-                pointerSelection = nil
-                // A row the pointer chose is under it already; scrolling would
-                // move it away.
-                guard let selected, !chosenByPointer else { return }
-                // An answer drawn in the field has no row: the list goes to its top.
-                proxy.scrollTo(max(selected, rows.first?.offset ?? 0))
-            }
-        }
+    /// The Results listed as rows, drawn by AppKit's table; none while the
+    /// list Command-K opened is `shown` in their place.
+    private func resultTable(shown isShown: Bool) -> some View {
+        let shown =
+            isShown
+            ? ResultRows.make(
+                results: model.results, query: model.query, selectedIndex: model.selectedIndex,
+                confirming: model.confirming, showsShortcuts: model.showsRowShortcuts, home: home)
+            : []
+        return ResultTable(
+            rows: shown, selectedIndex: model.selectedIndex, icons: icons,
+            select: { [model] in model.select(at: $0) },
+            activate: { [model] in model.activate(at: $0) }
+        )
+        .frame(height: shown.isEmpty ? 0 : Self.listHeight(resultCount: shown.count))
     }
 
     /// The list Command-K opened, in place of the Results: a line naming the
@@ -447,13 +412,6 @@ public struct SearchView: View {
             title: action.title(for: list.result), icon: .symbol(action.symbol), detail: detail,
             isSelected: isSelected)
     }
-
-    /// The pointer moved onto the row of the Result at `index`.
-    private func pointerMoved(to index: Int) {
-        guard model.selectedIndex != index else { return }
-        pointerSelection = index
-        model.select(at: index)
-    }
 }
 
 /// A Scope the Query is narrowed to, drawn before the search field: what it
@@ -471,181 +429,6 @@ private struct ScopeChip: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(Capsule().fill(Color.accentColor.opacity(0.16)))
-    }
-}
-
-private struct ResultRowView: View {
-    /// The symbol beside an answer, as on a calculator's key.
-    static let answerSymbol = "equal.circle.fill"
-
-    /// The symbol beside a Suggestion: a past Query, or a Scope, to type again.
-    static let suggestionSymbol = "arrow.uturn.backward.circle"
-
-    /// The symbol beside a clipboard entry with no picture of its own, by what
-    /// it holds, or beside a notice about the clipboard history.
-    static func clipboardSymbol(_ content: ClipboardContentKind?) -> String {
-        switch content {
-        case .text?: return "text.alignleft"
-        case .richText?: return "doc.richtext"
-        case .image?: return "photo"
-        case .files?: return "doc"
-        case nil: return "doc.on.clipboard"
-        }
-    }
-
-    let result: SearchResult
-    let subtitle: String?
-    /// The question a Command asks before it runs, drawn in place of its name.
-    let question: String?
-    /// Whether Command is held, so the row keeps a column at its right for
-    /// its shortcut.
-    let showsShortcuts: Bool
-    /// The shortcut that opens the row, shown while Command is held; nil
-    /// after the ninth row and for a notice that cannot be chosen.
-    let shortcut: String?
-    let icons: IconProvider
-    let isSelected: Bool
-
-    private var isAnswer: Bool { result.kind == .answer }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            icon
-                .frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                title
-                    .lineLimit(1)
-                    // A file's name keeps its end, where its extension is, as in
-                    // Finder; a long answer keeps both its ends.
-                    .truncationMode(result.kind == .app ? .tail : .middle)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
-                }
-            }
-            Spacer(minLength: 12)
-            // Only on the selected row, the way to undo what was learned, where
-            // learning visibly put the Result; not while a Command asks first,
-            // nor while Command is held and the shortcuts show.
-            if !showsShortcuts && isSelected && result.isForgettable && question == nil {
-                Text(SearchView.forgetHint)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.8))
-                    .layoutPriority(1)
-            }
-            Text(result.kind.label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(
-                    Capsule().fill(isSelected ? Color.white.opacity(0.2) : Color.primary.opacity(0.09))
-                )
-                .layoutPriority(1)
-            // While Command is held, the shortcut that opens the row, at its
-            // right edge as in a menu, in a column every row keeps.
-            if showsShortcuts {
-                Text(shortcut ?? "")
-                    .font(Font(SearchView.shortcutFont as CTFont))
-                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
-                    .frame(width: SearchView.shortcutColumnWidth, alignment: .trailing)
-                    .layoutPriority(1)
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: SearchView.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? Color.accentColor : Color.clear)
-        )
-        .contentShape(Rectangle())
-    }
-
-    /// The row's first line. A live answer is what the person came for: large
-    /// and bold. A recalled calculation is one of a list, at the size of any
-    /// other row: its lead (the Query and an equals sign) quiet, its answer bold.
-    /// The web search reads the same way: "Search the web for" quiet, the Query
-    /// bold. A notice that cannot be chosen is plain text at that size.
-    private var title: Text {
-        let strong = isSelected ? Color.white : Color.primary
-        if let question {
-            return Text(question).font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(strong)
-        }
-        if !result.isChoosable {
-            return Text(result.name).font(.system(size: 15, weight: .medium))
-                .foregroundStyle(strong)
-        }
-        if let lead = result.lead {
-            let quiet = isSelected ? Color.white.opacity(0.85) : Color.secondary
-            return Text(lead + " ").font(.system(size: 15)).foregroundStyle(quiet)
-                + Text(result.name).font(.system(size: 15, weight: .bold)).foregroundStyle(strong)
-        }
-        return Text(result.name)
-            .font(
-                isAnswer
-                    ? Font.system(size: 20, weight: .bold).monospacedDigit()
-                    : Font.system(size: 15)
-            )
-            .foregroundStyle(strong)
-    }
-
-    @ViewBuilder private var icon: some View {
-        if isAnswer {
-            Image(systemName: Self.answerSymbol)
-                .resizable()
-                .scaledToFit()
-                .padding(1)
-                .foregroundStyle(isSelected ? Color.white : Color.accentColor)
-        } else if result.kind == .clipboard {
-            clipboardIcon
-        } else if result.kind == .suggestion {
-            // Drawn here rather than as an image, so it turns white with the
-            // text beside it when the row is selected.
-            Image(systemName: Self.suggestionSymbol)
-                .resizable()
-                .scaledToFit()
-                .padding(1)
-                .foregroundStyle(isSelected ? Color.white : Color.secondary)
-        } else if let command = SystemCommand(result) {
-            symbol(command.symbol)
-        } else if result.kind == .webSearch {
-            symbol(IconProvider.webSearchSymbolName)
-        } else {
-            // Asked for here, as the row is drawn, so only rows on screen fetch icons.
-            Image(nsImage: icons.icon(for: result))
-                .resizable()
-                .interpolation(.high)
-        }
-    }
-}
-
-extension ResultRowView {
-    /// The symbol `name` in place of an icon: white on the selected row, grey
-    /// on any other.
-    fileprivate func symbol(_ name: String) -> some View {
-        Image(systemName: name)
-            .resizable()
-            .scaledToFit()
-            .padding(4)
-            .foregroundStyle(isSelected ? Color.white : Color.secondary)
-    }
-
-    /// A clipboard entry's picture, a thumbnail of an image or its first file's
-    /// icon, asked for as the row is drawn; otherwise a symbol for what it holds.
-    @ViewBuilder fileprivate var clipboardIcon: some View {
-        if let entry = result.clipboard, let picture = icons.clipboardIcon(for: entry) {
-            Image(nsImage: picture)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: entry.content == .image ? 4 : 0))
-        } else {
-            symbol(Self.clipboardSymbol(result.clipboard?.content))
-        }
     }
 }
 
@@ -783,6 +566,8 @@ struct QueryField: NSViewRepresentable {
         // Typing is undone and redone with Command-Z and Shift-Command-Z, which
         // the panel sends to the field.
         field.cell?.allowsUndo = true
+        // Nothing is suggested as the Query is typed: the core's Completion is.
+        field.isAutomaticTextCompletionEnabled = false
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.stringValue = model.fieldText

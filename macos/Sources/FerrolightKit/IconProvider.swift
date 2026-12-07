@@ -25,6 +25,11 @@ public struct IconProvider {
         image(result.kind, result.locator)
     }
 
+    /// The icon of the Result of `kind` at `locator`.
+    func icon(kind: Kind, locator: String) -> NSImage {
+        image(kind, locator)
+    }
+
     /// The picture beside a clipboard entry: a small thumbnail of an image, or
     /// the icon of the first of its files; nil for text, whose row draws a
     /// symbol instead.
