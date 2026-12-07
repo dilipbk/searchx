@@ -195,37 +195,40 @@ internal static class SelfCheck
         var model = app.Model;
         var core = app.Core;
 
-        // A Settings page chosen for "bluetooth", as Enter records it, below the first so the Pick visibly lifts it.
-        var listed = core.Search("bluetooth", 10).Where(r => r.Kind == Kind.Settings).ToList();
-        if (!report.Check(listed.Count >= 2, $"\"bluetooth\" lists {listed.Count} Settings pages, enough to pick the second"))
+        // A Settings page chosen for "network", as Enter records it: Advanced network settings, in a worse Tier than
+        // Network & internet, so only the Pick puts it first, and forgetting the Pick puts the better match back on top.
+        var listed = core.Search("network", 10).Where(r => r.Kind == Kind.Settings).ToList();
+        if (!report.Check(listed.Count >= 2, $"\"network\" lists {listed.Count} Settings pages, enough to pick the second"))
         {
             return;
         }
         var picked = listed[1];
-        report.Check(core.RecordPick("bluetooth", picked), $"choosing {picked.Name} for \"bluetooth\" is recorded");
+        report.Check(core.RecordPick("network", picked), $"choosing {picked.Name} for \"network\" is recorded");
         var learned = app.DataFolder is string data ? Path.Combine(data, "learned.txt") : "no data folder";
         report.Check(File.Exists(learned), $"what is learned is saved in the data folder ({learned})");
 
         panel.ShowPanel();
         await Task.Delay(Settle);
-        Keyboard.Type("bluetooth");
+        Keyboard.Type("network");
         await Task.Delay(Settle);
         report.Check(model.Selected is { Forgettable: true } first && first.IsSame(picked),
-            $"typing \"bluetooth\" again selects {picked.Name} first, which can be forgotten ({model.Selected?.Name ?? "nothing"})");
+            $"typing \"network\" again selects {picked.Name} first, which can be forgotten ({model.Selected?.Name ?? "nothing"})");
         var forgettable = model.Results.Count(r => r.Forgettable);
         report.Check(forgettable == 1, $"no other row can be forgotten ({forgettable} can)");
 
         PressForget();
         await Task.Delay(Settle);
-        report.Check(model.Query == "bluetooth", $"Ctrl+Shift+Delete leaves the search field as it was (\"{model.Query}\")");
+        report.Check(model.Query == "network", $"Ctrl+Shift+Delete leaves the search field as it was (\"{model.Query}\")");
         report.Check(!model.Results.Any(r => r.Forgettable) && model.Results.Any(r => r.IsSame(picked)),
             $"Ctrl+Shift+Delete forgets the Pick: {picked.Name} is still listed, and nothing listed is left to forget");
+        report.Check(model.Selected?.IsSame(picked) == true && model.Results[0].IsSame(listed[0]),
+            $"{picked.Name} stays selected, back below the better match {listed[0].Name} ({model.Results[0].Name} first, {model.Selected?.Name ?? "nothing"} selected)");
 
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
         panel.ShowPanel();
         await Task.Delay(Settle);
-        report.Check(model.Query == "bluetooth", $"reopened within a minute, the Query is still there (\"{model.Query}\")");
+        report.Check(model.Query == "network", $"reopened within a minute, the Query is still there (\"{model.Query}\")");
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
 
@@ -256,12 +259,12 @@ internal static class SelfCheck
         await Task.Delay(Settle);
 
         // "Forget what Ferrolight learned…" in the menu, once confirmed: everything, the apps opened above included.
-        core.RecordPick("bluetooth", picked);
+        core.RecordPick("network", picked);
         report.Check(model.ForgetEverythingLearned(), "forgetting everything learned is saved");
         var stillListed = core.Search("", 20).Where(r => r.Kind is Kind.App or Kind.File or Kind.Folder or Kind.Settings).Select(r => r.Name).ToList();
         report.Check(stillListed.Count == 0, $"after forgetting everything, nothing is listed with nothing typed ({(stillListed.Count == 0 ? "none" : string.Join(", ", stillListed.Take(5)))})");
-        var again = core.Search("bluetooth", 10);
-        report.Check(again.Count > 0 && again[0].IsSame(listed[0]), $"and \"bluetooth\" ranks as on the first day ({(again.Count > 0 ? again[0].Name : "nothing")} first)");
+        var again = core.Search("network", 10);
+        report.Check(again.Count > 0 && again[0].IsSame(listed[0]), $"and \"network\" ranks as on the first day ({(again.Count > 0 ? again[0].Name : "nothing")} first)");
     }
 
     /// <summary>Ctrl+Shift+Delete, held and let go in the order a person presses it.</summary>
