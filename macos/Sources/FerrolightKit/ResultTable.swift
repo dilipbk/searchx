@@ -250,7 +250,7 @@ final class ResultTableView: NSTableView {
 
     override func menu(for event: NSEvent) -> NSMenu? { nil }
 
-    override func accessibilitySelectedRows() -> [Any]? {
+    override func accessibilitySelectedRows() -> [any NSAccessibilityRow]? {
         guard let chosenRow, let rowView = rowView(atRow: chosenRow, makeIfNecessary: false)
         else { return [] }
         return [rowView]

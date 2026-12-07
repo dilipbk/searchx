@@ -337,8 +337,8 @@ public struct SearchView: View {
             text: answer.name, note: note, isSelected: model.selectedIndex == 0)
     }
 
-    /// The Results listed as rows, drawn by AppKit's table; none while the
-    /// list Command-K opened is `shown` in their place.
+    /// The Results listed as rows, drawn by AppKit's table, or no rows when
+    /// not `shown`, as while the list Command-K opened is in their place.
     private func resultTable(shown isShown: Bool) -> some View {
         let shown =
             isShown
