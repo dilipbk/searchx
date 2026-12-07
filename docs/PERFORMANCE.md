@@ -59,7 +59,7 @@ A person's key presses arrive through the window server, and posting key presses
 - **Search core.** The speed gate's own numbers on this Mac: one million file names in 100,000 folders and 200 apps, every **Query** in its tables, with and without as much learned as is ever kept, and after a third of the files changed. The target is met when the slowest **Query**'s median is under 10 ms, as the merge gate judges it. The slowest single run is shown beside it.
 - **Hotkey to window visible.** From the moment the hotkey's handler runs until the display refreshes with the panel on it: the panel is shown, the frame with it is handed to macOS (timed after Core Animation commits it), and the time is taken at the next display refresh after that, read from a display link. Shown 30 times by default, each time after the panel was hidden. The report also gives the time to the first frame being ready, and to macOS reporting the panel visible, as cross-checks.
 - **Keystroke to Results updated.** From handing a key press to the panel until the frame with the new **Results** is ready and handed to macOS: the search field takes the key, the core searches the whole index, the list is updated and drawn. This is what the 16 ms target is about: a frame ready within one frame's time is shown at the very next refresh. The time until that refresh is shown in its own row for context; it adds the wait for the display, up to one refresh (16.7 ms at 60 Hz, 8.3 ms at 120 Hz). Each run types one of eight **Queries** into the index a key at a time, such as "report", "budget plan" and "saf"; each run's first key replaces the **Query** left from the run before, as it does when a person reopens Ferrolight.
-- **Where a keystroke's time went**, a line under the table, splits each timed keystroke into three parts: the core's search for the **Query** typed, timed again with the same **Query** once the frame is on screen; the icons the list asked for as it drew its rows, timed as each was fetched (Finder's icon for the path, as a normal launch shows); and the rest, updating and drawing the list. It gives the median of each part, and their average over the slowest 1 in 20 keys, the ones a missed 95th percentile is about.
+- **Where a keystroke's time went**, three lines under the table. The first splits each timed keystroke into four parts: the core's search for the **Query** typed, timed again with the same **Query** once the frame is on screen; the icons the list asked for as it drew its rows, timed as each was fetched (Finder's icon for the path, as a normal launch shows); resizing the window to fit its rows, timed around the resize itself less any icons fetched during it, with the share of keys that resized it; and the rest, updating and drawing the list. It gives the median of each part, and their average over the slowest 1 in 20 keys, the ones a missed 95th percentile is about. The second splits the same time at the moment the panel had handled the key (the search field took it, the core searched, the **Results** changed and the window was resized if its height changed): the time handling it, and the time after that until its frame was ready. The third compares the keys that resized the window with those that did not, from the key to its frame being ready.
 - **Latency targets** are met when 95 in 100 of the times are within the target. The median and the worst are shown too.
 - **Memory.** What Activity Monitor shows in its Memory column (the physical footprint, which counts memory the app owns whether in RAM, compressed or swapped), taken once the index of the 500,000-file tree is built, the panel has been shown and searched, and again after the idle readings; the larger is reported. The report also gives the resident memory.
 - **Processor use while hidden.** The processor time the whole app used, every thread, while it sat hidden for three minutes after the panel was last used, and the times it woke a processor. "None" is taken as under 0.1% of one core, which leaves room for the measurement's own timer and for the kernel's accounting. It is read twice: as the app is by default, and while watching the pasteboard as it does when a clipboard history is kept. macOS sends no notice when something is copied, so the clipboard history looks at the pasteboard's change count twice a second; the second reading shows what that costs. The measurement reads only the change count, never what is on the clipboard.
@@ -71,6 +71,33 @@ GitHub Actions runs `scripts/measure-macos.sh --quick --no-build` on its macOS r
 ## Published results
 
 Each run on a real Mac, newest first. To add one, run `scripts/measure-macos.sh` on a clean checkout of `main` and paste the report here.
+
+### MacBook Pro, 2026-12-04
+
+- Mac: MacBook Pro (Mac16,8), Apple M4 Pro, 24 GB, macOS 27.2 (26B5112a)
+- Ferrolight: commit b1a5d319f5f1
+- Measured with `scripts/measure-macos.sh`: the panel shown 30 times, 180 s for each idle reading
+
+| What | Target | Result | Met |
+| --- | --- | --- | --- |
+| Search core: a Query over 1,000,000 file names | under 10 ms | slowest Query's median 1.95 ms, slowest single run 4.08 ms | yes |
+| Hotkey to window visible | within 50 ms | median 39.6 ms, 95% 45.0 ms, worst 87.9 ms (30 times) | yes |
+| Keystroke to Results updated (frame ready) | within 16 ms | median 16.1 ms, 95% 34.9 ms, worst 69.4 ms (199 times) | **no** |
+| Keystroke to Results on screen (at the next refresh) | none; shown for context | median 27.9 ms, 95% 53.1 ms, worst 89.5 ms (199 times) | — |
+| Memory with a 500,000-file index | under 150 MB | 86.9 MB with 500,000 files | yes |
+| Processor use while hidden | none (under 0.1% of one core) | 0.035% of one core (64 ms in 180 s), 2.04 wakeups a second | yes |
+| Processor use while hidden, clipboard history on | none (under 0.1% of one core) | 0.072% of one core (130 ms in 180 s), 3.92 wakeups a second | yes |
+
+- Index: 500,000 files and 50,000 folders read from scratch in 2.6 s.
+- Memory in RAM (resident, shared pages included): 206.8 MB.
+- Hotkey to window's first frame ready: median 28.1 ms; to macOS reporting the window visible: median 50.0 ms.
+- Where a keystroke's time went, median of each part: search 2.6 ms, icons 0.0 ms (0 asked for), the rest 13.0 ms; on average over the slowest 1 in 20 keys (10): search 1.6 ms, icons 6.9 ms (8 asked for), the rest 35.0 ms.
+- Display refresh: 120 Hz.
+- Typing: as key events handed to the panel.
+- Reading a real tree of 200,000 files (crawl test): 0.6 s from scratch, 0.5 s again with the tree cached, 0.06 s to load the saved index; 103 bytes a file.
+- Search core's index (speed gate): 124 bytes a file.
+
+Processor use while hidden now meets its target: the index is saved as soon as it is built, so its first save no longer lands in the idle reading ([#44](https://github.com/dilipbk/searchx/issues/44)). Keystroke to **Results** still misses at the 95th percentile, 34.9 ms against 16 ms. On the slowest keys most of the time is in updating and drawing the list (35.0 ms), not the search (1.6 ms) or the icons (6.9 ms) ([#45](https://github.com/dilipbk/searchx/issues/45)).
 
 ### MacBook Pro, 2026-12-04
 

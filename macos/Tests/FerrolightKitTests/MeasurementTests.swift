@@ -396,59 +396,123 @@ final class MeasureProgressTests: XCTestCase {
 
 /// Where a keystroke's time goes, so a missed keystroke target says what to fix.
 final class KeystrokeSplitTests: XCTestCase {
-    private func key(_ total: Double, search: Double, icons: Double, asked: Int) -> KeystrokeTiming {
-        KeystrokeTiming(totalMilliseconds: total, searchMilliseconds: search, iconMilliseconds: icons, iconsAsked: asked)
+    private func key(
+        _ total: Double, search: Double = 0, icons: Double = 0, asked: Int = 0,
+        resize: Double = 0, resizes: Int = 0, handled: Double = 0
+    ) -> KeystrokeTiming {
+        KeystrokeTiming(
+            totalMilliseconds: total, searchMilliseconds: search, iconMilliseconds: icons, iconsAsked: asked,
+            resizeMilliseconds: resize, resizes: resizes, handledMilliseconds: handled)
     }
 
     func testIsNothingWithoutKeys() {
         XCTAssertNil(KeystrokeSplit([]))
     }
 
-    func testTheRestIsWhatSearchAndIconsLeaveOver() {
-        XCTAssertEqual(key(10, search: 2, icons: 3, asked: 4).restMilliseconds, 5)
+    func testTheRestIsWhatSearchIconsAndResizingLeaveOver() {
+        XCTAssertEqual(key(10, search: 2, icons: 3, asked: 4, resize: 1, resizes: 1).restMilliseconds, 4)
         // Never below nothing, should the parts be timed a little apart from the whole.
         XCTAssertEqual(key(4, search: 2, icons: 3, asked: 4).restMilliseconds, 0)
     }
 
+    func testWhatFollowsTheKeysHandlingIsTheWaitForItsFrame() {
+        XCTAssertEqual(key(10, handled: 4).afterHandlingMilliseconds, 6)
+        XCTAssertEqual(key(4, handled: 5).afterHandlingMilliseconds, 0)
+    }
+
     func testTakesTheMedianOfEachPart() throws {
         let split = try XCTUnwrap(KeystrokeSplit([
-            key(10, search: 1, icons: 2, asked: 3),
-            key(12, search: 2, icons: 4, asked: 9),
-            key(30, search: 3, icons: 20, asked: 9),
+            key(10, search: 1, icons: 2, asked: 3, handled: 4),
+            key(12, search: 2, icons: 4, asked: 9, resize: 1, resizes: 1, handled: 5),
+            key(30, search: 3, icons: 20, asked: 9, resize: 2, resizes: 1, handled: 9),
+            key(14, search: 2, icons: 2, asked: 3, handled: 6),
         ]))
-        // Rests of 7, 6 and 7: each part is its own median, not a share of the whole.
-        XCTAssertEqual(split.median, KeystrokeSplit.Part(search: 2, icons: 4, iconsAsked: 9, rest: 7))
+        // Rests of 7, 5, 5 and 10; waits after handling of 6, 7, 21 and 8: each
+        // part is its own median (the upper middle), not a share of the whole.
+        // The window resized on half the keys.
+        XCTAssertEqual(
+            split.median,
+            KeystrokeSplit.Part(
+                search: 2, icons: 4, iconsAsked: 9, resize: 1, resizedShare: 0.5, rest: 7, handling: 6,
+                afterHandling: 8))
     }
 
     func testAveragesTheSlowestTwentiethOfKeysAndAtLeastOne() throws {
-        var keys = (1...38).map { _ in key(10, search: 1, icons: 2, asked: 3) }
-        keys.append(key(40, search: 2, icons: 30, asked: 9))
-        keys.append(key(20, search: 4, icons: 10, asked: 7))
+        var keys = (1...38).map { _ in key(10, search: 1, icons: 2, asked: 3, handled: 3) }
+        keys.append(key(40, search: 2, icons: 30, asked: 9, resize: 4, resizes: 1, handled: 20))
+        keys.append(key(20, search: 4, icons: 10, asked: 7, handled: 10))
         let split = try XCTUnwrap(KeystrokeSplit(keys))
         XCTAssertEqual(split.slowCount, 2)
-        XCTAssertEqual(split.slowest, KeystrokeSplit.Part(search: 3, icons: 20, iconsAsked: 8, rest: 7))
+        XCTAssertEqual(
+            split.slowest,
+            KeystrokeSplit.Part(
+                search: 3, icons: 20, iconsAsked: 8, resize: 2, resizedShare: 0.5, rest: 5, handling: 15,
+                afterHandling: 15))
 
         let one = try XCTUnwrap(KeystrokeSplit([key(10, search: 1, icons: 2, asked: 3), key(20, search: 2, icons: 4, asked: 5)]))
         XCTAssertEqual(one.slowCount, 1)
-        XCTAssertEqual(one.slowest, KeystrokeSplit.Part(search: 2, icons: 4, iconsAsked: 5, rest: 14))
+        XCTAssertEqual(
+            one.slowest,
+            KeystrokeSplit.Part(
+                search: 2, icons: 4, iconsAsked: 5, resize: 0, resizedShare: 0, rest: 14, handling: 0,
+                afterHandling: 20))
+    }
+
+    func testComparesTheKeysThatResizedTheWindowWithTheOthers() throws {
+        let split = try XCTUnwrap(KeystrokeSplit([
+            key(10), key(12), key(11),
+            key(30, resize: 2, resizes: 1), key(20, resize: 1, resizes: 1),
+        ]))
+        XCTAssertEqual(split.resized, LatencySummary([30, 20]))
+        XCTAssertEqual(split.unresized, LatencySummary([10, 12, 11]))
+
+        let none = try XCTUnwrap(KeystrokeSplit([key(10), key(12)]))
+        XCTAssertNil(none.resized)
+        XCTAssertEqual(none.unresized, LatencySummary([10, 12]))
     }
 
     func testWritesItselfAsMeasureValuesTheReportShows() throws {
         let split = try XCTUnwrap(KeystrokeSplit([
-            key(10, search: 1, icons: 2, asked: 3),
-            key(20, search: 2, icons: 12, asked: 9),
+            key(10, search: 1, icons: 2, asked: 3, handled: 4),
+            key(20, search: 2, icons: 12, asked: 9, resize: 3, resizes: 1, handled: 8),
         ]))
         let values = split.values(named: "app.keystroke_split")
         XCTAssertEqual(values["app.keystroke_split.median_search_ms"], "2.000")
         XCTAssertEqual(values["app.keystroke_split.slow_count"], "1")
         XCTAssertEqual(values["app.keystroke_split.slow_icons_asked"], "9.0")
+        XCTAssertEqual(values["app.keystroke_split.median_resized_share"], "0.500")
+        XCTAssertEqual(values["app.keystroke_split.resized_ms.count"], "1")
+        XCTAssertEqual(values["app.keystroke_split.unresized_ms.median"], "10.000")
 
         let markdown = PerformanceReport(values: values).markdown()
         XCTAssertTrue(
             markdown.contains(
-                "- Where a keystroke's time went, median of each part: search 2.0 ms, icons 12.0 ms (9 asked for), the rest 7.0 ms;"
-                    + " on average over the slowest 1 in 20 keys (1): search 2.0 ms, icons 12.0 ms (9 asked for), the rest 6.0 ms."),
+                "- Where a keystroke's time went, median of each part: search 2.0 ms, icons 12.0 ms (9 asked for),"
+                    + " resizing the window 3.0 ms (on 50% of keys), the rest 7.0 ms;"
+                    + " on average over the slowest 1 in 20 keys (1): search 2.0 ms, icons 12.0 ms (9 asked for),"
+                    + " resizing the window 3.0 ms (on 100% of keys), the rest 3.0 ms."),
             markdown)
+        XCTAssertTrue(
+            markdown.contains(
+                "- Before and after the panel handled a key, median: 8.0 ms handling it, 12.0 ms more until its frame was ready;"
+                    + " on average over the slowest 1 in 20 keys: 8.0 ms and 12.0 ms."),
+            markdown)
+        XCTAssertTrue(
+            markdown.contains(
+                "- Keys that resized the window (1 of 2): median 20.0 ms, 95th percentile 20.0 ms to the frame ready;"
+                    + " the others: median 10.0 ms, 95th percentile 10.0 ms."),
+            markdown)
+    }
+
+    func testSaysWhenNoKeyOrEveryKeyResizedTheWindow() throws {
+        let none = try XCTUnwrap(KeystrokeSplit([key(10), key(12)])).values(named: "app.keystroke_split")
+        XCTAssertTrue(PerformanceReport(values: none).markdown().contains("- No key resized the window.\n"))
+
+        let every = try XCTUnwrap(KeystrokeSplit([key(10, resizes: 1), key(12, resizes: 1)]))
+            .values(named: "app.keystroke_split")
+        XCTAssertTrue(
+            PerformanceReport(values: every).markdown().contains(
+                "- Every key resized the window: median 12.0 ms, 95th percentile 12.0 ms to the frame ready.\n"))
     }
 }
 
@@ -474,16 +538,47 @@ final class TimedIconsTests: XCTestCase {
     }
 }
 
-final class IconTimingTests: XCTestCase {
-    func testAddsUpWhatWasRecordedSinceItWasLastTaken() {
-        let timing = IconTiming()
-        timing.record(0.002)
-        timing.record(0.003)
-        let first = timing.take()
-        XCTAssertEqual(first.milliseconds, 5, accuracy: 1e-9)
-        XCTAssertEqual(first.asked, 2)
-        let second = timing.take()
-        XCTAssertEqual(second.milliseconds, 0)
-        XCTAssertEqual(second.asked, 0)
+/// What the measurement times as a keystroke happens: icons fetched and the
+/// panel resized.
+final class KeystrokePartsTests: XCTestCase {
+    func testAddsUpTheIconsRecordedSinceItWasLastTaken() {
+        let parts = KeystrokeParts()
+        parts.recordIcon(0.002)
+        parts.recordIcon(0.003)
+        let first = parts.take()
+        XCTAssertEqual(first.iconMilliseconds, 5, accuracy: 1e-9)
+        XCTAssertEqual(first.iconsAsked, 2)
+        XCTAssertEqual(first.resizes, 0)
+        XCTAssertEqual(parts.take(), KeystrokeParts.Taken(iconMilliseconds: 0, iconsAsked: 0, resizeMilliseconds: 0, resizes: 0))
+    }
+
+    func testTimesEachResizeWithoutTheIconsItAskedFor() {
+        var now = 10.0
+        let parts = KeystrokeParts(clock: { now })
+        var resized = false
+        parts.timeResize {
+            resized = true
+            now += 0.008
+            // Drawing the panel at its new size fetched an icon: that time is the icons'.
+            parts.recordIcon(0.003)
+            now += 0.003
+        }
+        parts.timeResize { now += 0.001 }
+
+        XCTAssertTrue(resized)
+        let taken = parts.take()
+        XCTAssertEqual(taken.resizes, 2)
+        XCTAssertEqual(taken.resizeMilliseconds, 9, accuracy: 1e-6)
+        XCTAssertEqual(taken.iconMilliseconds, 3, accuracy: 1e-6)
+        XCTAssertEqual(taken.iconsAsked, 1)
+        XCTAssertEqual(parts.take().resizes, 0)
+    }
+
+    func testAnIconOutsideAResizeIsNotTakenFromTheNextResize() {
+        var now = 0.0
+        let parts = KeystrokeParts(clock: { now })
+        parts.recordIcon(0.004)
+        parts.timeResize { now += 0.002 }
+        XCTAssertEqual(parts.take().resizeMilliseconds, 2, accuracy: 1e-6)
     }
 }
