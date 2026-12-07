@@ -24,6 +24,9 @@ public final class SearchPanel: NSPanel {
     public var onShow: () -> Void = {}
     /// Called each time the panel is hidden.
     public var onHide: () -> Void = {}
+    /// Runs each change to the panel's height. `--measure` replaces it to time
+    /// them; otherwise it just runs the change.
+    var resizing: (_ resize: () -> Void) -> Void = { $0() }
 
     /// Creates a hidden panel showing `model`, with icons from `icons` and paths
     /// inside `home` written from `~`.
@@ -63,12 +66,17 @@ public final class SearchPanel: NSPanel {
                 SearchView.height(
                     results: results, query: self.model.query, actionList: self.model.actionList))
         }
-        actionListChanges = model.$actionList.sink { [weak self] list in
-            guard let self else { return }
-            self.fitHeight(
-                SearchView.height(
-                    results: self.model.results, query: self.model.query, actionList: list))
-        }
+        // Each search closes the list Command-K opened, before its Results land;
+        // closing a list that was not open changes nothing, and taking it as a
+        // change would size the panel for the old Results and the new Query.
+        actionListChanges = model.$actionList
+            .removeDuplicates(by: { $0 == nil && $1 == nil })
+            .sink { [weak self] list in
+                guard let self else { return }
+                self.fitHeight(
+                    SearchView.height(
+                        results: self.model.results, query: self.model.query, actionList: list))
+            }
     }
 
     // A borderless panel cannot become key unless it says so, and the search
@@ -340,11 +348,13 @@ public final class SearchPanel: NSPanel {
 
     private func fitHeight(_ height: CGFloat) {
         guard frame.height != height else { return }
-        let top = frame.maxY
-        setFrame(
-            NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
-            display: isVisible)
-        invalidateShadow()
+        resizing {
+            let top = frame.maxY
+            setFrame(
+                NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
+                display: isVisible)
+            invalidateShadow()
+        }
     }
 
     private func placeOnPointerScreen() {
