@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -92,11 +93,9 @@ internal static class Snapshots
             panel.UseAcrylic();
             panel.ShowAt(workArea, scale);
             await Task.Delay(1000);
-            // The panel as seen: its client area, without the window's invisible borders.
-            var area = panel.ClientArea;
-            var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
-            await CheckAndSaveAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
-                covered ? "is not of the panel: another window covers it on screen" : null);
+            report.Note($"the panel's frame: {WindowFrame.Describe(panel.Handle)}");
+            var (seen, problem) = await LookAsync(panel);
+            await CheckAndSaveAsync(folder, $"window-composited-{themeName}.png", seen, scale, panelSize, report, problem);
 
             // The apps this machine has, with their own icons, as Windows drew them.
             core.ReplaceItems(Kind.App, AppRules.Select(await AppsFolder.ReadAsync()));
@@ -106,13 +105,24 @@ internal static class Snapshots
                 model.Edit("c");
                 panel.ShowAt(workArea, scale);
                 await Task.Delay(3000);
-                area = panel.ClientArea;
-                covered = !WindowStyle.IsSeenAt(panel.Handle, area);
-                await CheckAndSaveAsync(folder, $"window-app-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
-                    covered ? "is not of the panel: another window covers it on screen" : null);
+                (seen, problem) = await LookAsync(panel);
+                await CheckAndSaveAsync(folder, $"window-app-icons-{themeName}.png", seen, scale, panelSize, report, problem);
                 panel.Icons = null;
             }
-            panel.HidePanel();
+
+            if (theme == PanelTheme.Light)
+            {
+                // Only to find out why the top row shows what is behind the panel: two changes to its frame, pictured with what is around it.
+                model.Edit("cal");
+                await TryFrameAsync(folder, "as-now", panel, workArea, scale, report, () => { }, beforeShowing: false);
+                await TryFrameAsync(folder, "frame-unextended", panel, workArea, scale, report,
+                    () => report.Note($"frame taken back: {WindowFrame.UnextendFrame(panel.Handle)}"), beforeShowing: false);
+                await TryFrameAsync(folder, "no-border-round", panel, workArea, scale, report, () =>
+                {
+                    ((OverlappedPresenter)panel.AppWindow.Presenter).SetBorderAndTitleBar(false, false);
+                    report.Note($"round corners asked for: {WindowFrame.RoundCorners(panel.Handle)}");
+                }, beforeShowing: true);
+            }
 
             // Windows draws an app's menus in its own light style whatever the app's theme, so they are pictured once.
             if (theme == PanelTheme.Light)
@@ -181,6 +191,54 @@ internal static class Snapshots
         });
         tray.ShowMenu(x, y, hotKeyLine);
         return await picture;
+    }
+
+    /// <summary>
+    /// The panel as seen on screen, its client area, and what is wrong with
+    /// that picture: another window covering it, or an edge showing what is
+    /// behind it once the panel is hidden, which it is afterwards.
+    /// </summary>
+    private static async Task<(BgraImage Seen, string? Problem)> LookAsync(PanelWindow panel)
+    {
+        var area = panel.ClientArea;
+        var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
+        var seen = ScreenCapture.Capture(area);
+        panel.HidePanel();
+        // Past Windows' hiding animation.
+        await Task.Delay(600);
+        var behind = ScreenCapture.Capture(area);
+        return (seen, covered ? "is not of the panel: another window covers it on screen" : SnapshotCheck.SeeThrough(seen, behind));
+    }
+
+    /// <summary>
+    /// Only to find out about the panel's frame: makes <paramref name="change"/>
+    /// before or after showing the panel, then notes its frame and whether an
+    /// edge shows what is behind it, and saves it with 12 pixels round it, with
+    /// and without the panel.
+    /// </summary>
+    private static async Task TryFrameAsync(string folder, string name, PanelWindow panel, PixelRect workArea, double scale,
+        CheckReport report, Action change, bool beforeShowing)
+    {
+        if (beforeShowing)
+        {
+            change();
+        }
+        panel.ShowAt(workArea, scale);
+        if (!beforeShowing)
+        {
+            change();
+        }
+        await Task.Delay(1000);
+        report.Note($"{name}: {WindowFrame.Describe(panel.Handle)}");
+        var client = panel.ClientArea;
+        var around = new PixelRect(client.X - 12, client.Y - 12, client.Width + 24, client.Height + 24);
+        var (seenClient, seenAround) = (ScreenCapture.Capture(client), ScreenCapture.Capture(around));
+        panel.HidePanel();
+        await Task.Delay(600);
+        var (behindClient, behindAround) = (ScreenCapture.Capture(client), ScreenCapture.Capture(around));
+        report.Note($"{name}: {SnapshotCheck.SeeThrough(seenClient, behindClient) ?? "no edge shows what is behind it"}");
+        await File.WriteAllBytesAsync(Path.Combine(folder, $"experiment-{name}-seen.png"), await PngAsync(seenAround, scale));
+        await File.WriteAllBytesAsync(Path.Combine(folder, $"experiment-{name}-behind.png"), await PngAsync(behindAround, scale));
     }
 
     /// <summary>

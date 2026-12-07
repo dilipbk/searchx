@@ -104,3 +104,9 @@ VIRTUAL_KEY
 GetGUIThreadInfo
 GUITHREADINFO
 GetClassName
+// The panel's frame: found out, for the see-through edge.
+DwmGetWindowAttribute
+DwmSetWindowAttribute
+DwmExtendFrameIntoClientArea
+DWMWINDOWATTRIBUTE
+DWM_WINDOW_CORNER_PREFERENCE
