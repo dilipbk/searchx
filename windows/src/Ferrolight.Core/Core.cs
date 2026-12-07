@@ -33,8 +33,17 @@ public enum Tier : uint
 /// <summary>One Item handed to the core: the name a Query is matched against, and where the app finds it to open it.</summary>
 public readonly record struct Item(string Name, string Locator);
 
-/// <summary>One Result read back from the core, its text copied out.</summary>
-public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier);
+/// <summary>
+/// One Result read back from the core, its text copied out. <see cref="Lead"/> is
+/// shown before the name in a quieter style, as "Search the web for" before the
+/// Query; <see cref="Note"/> is shown with it, as the web search's search engine.
+/// Both are empty for an Item.
+/// </summary>
+public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "")
+{
+    /// <summary>Whether this is the same Result as <paramref name="other"/>, wherever either is listed: the same Kind at the same locator.</summary>
+    public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
+}
 
 /// <summary>
 /// The Ferrolight core, through its C boundary (ADR 0004). A thin wrapper: it
@@ -153,7 +162,9 @@ public sealed unsafe class Core : IDisposable
                     Utf8.Read(result.name, result.name_len),
                     Utf8.Read(result.locator, result.locator_len),
                     (Kind)result.kind,
-                    (Tier)result.tier));
+                    (Tier)result.tier,
+                    Utf8.Read(result.lead, result.lead_len),
+                    Utf8.Read(result.note, result.note_len)));
             }
             return found;
         }

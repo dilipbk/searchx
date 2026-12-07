@@ -46,16 +46,6 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         Changed?.Invoke();
     }
 
-    /// <summary>Asks the core again for the same Query, as when its Items changed, keeping the selected Result selected.</summary>
-    public void Refresh()
-    {
-        var selected = Selected;
-        Results = core.Search(Query, ResultLimit);
-        var kept = selected is null ? -1 : IndexOf(selected);
-        SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? 0 : null;
-        Changed?.Invoke();
-    }
-
     /// <summary>The down arrow: selects the next Result, staying on the last.</summary>
     public void SelectNext()
     {
@@ -88,7 +78,8 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// folder or settings page is first recorded with the core as chosen for the
     /// Query; the web search is not an Item, so nothing is learned from it. A
     /// Suggestion, a past Query, is put in the field as if typed.
-    /// Kinds this interface does not handle yet are left alone.
+    /// Kinds this interface does not handle yet are left alone: an answer, for
+    /// one, is copied once Instant Answers come to Windows (#53).
     /// </summary>
     public void OpenSelection()
     {
@@ -151,17 +142,5 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
             SelectedIndex = index;
             Changed?.Invoke();
         }
-    }
-
-    private int IndexOf(Result result)
-    {
-        for (var i = 0; i < Results.Count; i++)
-        {
-            if (Results[i].Kind == result.Kind && Results[i].Locator == result.Locator)
-            {
-                return i;
-            }
-        }
-        return -1;
     }
 }

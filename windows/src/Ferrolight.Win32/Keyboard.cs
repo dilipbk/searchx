@@ -1,0 +1,80 @@
+using System.Runtime.InteropServices;
+using Windows.Win32;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+
+namespace Ferrolight.Win32;
+
+/// <summary>A key the self-check presses.</summary>
+public enum Key
+{
+    Alt,
+    Space,
+    Escape,
+    DownArrow,
+}
+
+/// <summary>
+/// Keys pressed as a person presses them, through Windows' own input queue, so
+/// the self-check goes through the hotkey and the search field as they are
+/// used rather than calling past them. Windows hands each to the window in
+/// front; when that is one of this thread's own, it sees the key only once the
+/// thread handles its messages again.
+/// </summary>
+public static unsafe class Keyboard
+{
+    /// <summary>Presses and releases <paramref name="key"/>.</summary>
+    public static void Press(Key key) => Send([Virtual(key, up: false), Virtual(key, up: true)]);
+
+    /// <summary>Presses <paramref name="key"/> and keeps it down, as Alt is held for Alt+Space.</summary>
+    public static void Hold(Key key) => Send([Virtual(key, up: false)]);
+
+    /// <summary>Lets go of <paramref name="key"/>.</summary>
+    public static void Release(Key key) => Send([Virtual(key, up: true)]);
+
+    /// <summary>Types <paramref name="text"/>, one character at a time.</summary>
+    public static void Type(string text)
+    {
+        var inputs = new INPUT[text.Length * 2];
+        for (var i = 0; i < text.Length; i++)
+        {
+            inputs[2 * i] = Unicode(text[i], up: false);
+            inputs[2 * i + 1] = Unicode(text[i], up: true);
+        }
+        Send(inputs);
+    }
+
+    private static INPUT Virtual(Key key, bool up)
+    {
+        var code = key switch
+        {
+            Key.Alt => VIRTUAL_KEY.VK_MENU,
+            Key.Space => VIRTUAL_KEY.VK_SPACE,
+            Key.Escape => VIRTUAL_KEY.VK_ESCAPE,
+            Key.DownArrow => VIRTUAL_KEY.VK_DOWN,
+            _ => throw new ArgumentOutOfRangeException(nameof(key)),
+        };
+        var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+        input.Anonymous.ki = new KEYBDINPUT { wVk = code, dwFlags = up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0 };
+        return input;
+    }
+
+    private static INPUT Unicode(char character, bool up)
+    {
+        var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+        input.Anonymous.ki = new KEYBDINPUT
+        {
+            wScan = character,
+            dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE | (up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0),
+        };
+        return input;
+    }
+
+    private static void Send(ReadOnlySpan<INPUT> inputs)
+    {
+        var sent = PInvoke.SendInput(inputs, sizeof(INPUT));
+        if (sent != inputs.Length)
+        {
+            throw new InvalidOperationException($"Windows took {sent} of {inputs.Length} key events (error {Marshal.GetLastPInvokeError()}).");
+        }
+    }
+}

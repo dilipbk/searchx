@@ -26,6 +26,14 @@ DestroyMenu
 SetForegroundWindow
 PostMessage
 WM_NULL
+TRACK_POPUP_MENU_FLAGS
+// One Ferrolight at a time: the first is found by its message window and asked to show its panel.
+FindWindow
+GetWindowThreadProcessId
+AllowSetForegroundWindow
+// Telling of failures: a debugger's output for the log, a message box when the app cannot start.
+OutputDebugString
+MessageBox
 // The panel's window.
 GetWindowLong
 SetWindowLong
@@ -37,6 +45,7 @@ ClientToScreen
 GetClientRect
 WindowFromPoint
 GetAncestor
+GetForegroundWindow
 // Opening a Result.
 ShellExecuteEx
 // The self-check: the app's own network connections.
@@ -53,3 +62,12 @@ BitBlt
 GetDIBits
 DeleteObject
 DeleteDC
+// The snapshot mode's pictures of the notification-area menu.
+FindWindowEx
+IsWindowVisible
+GetWindowRect
+SendMessage
+WM_CANCELMODE
+// The self-check's keys, pressed as a person would.
+SendInput
+VIRTUAL_KEY

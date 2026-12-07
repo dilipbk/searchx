@@ -8,5 +8,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Ferrolight.Core.Tests/Ferrolight.Core.Tests.csproj" />
     <Project Path="tests/Ferrolight.Shell.Tests/Ferrolight.Shell.Tests.csproj" />
+    <Project Path="tests/Ferrolight.Win32.Tests/Ferrolight.Win32.Tests.csproj" />
   </Folder>
 </Solution>

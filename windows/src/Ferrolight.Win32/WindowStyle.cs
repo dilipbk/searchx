@@ -45,6 +45,6 @@ public static class WindowStyle
     public static bool IsToolWindow(nint hwnd) =>
         ((WINDOW_EX_STYLE)PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)).HasFlag(WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);
 
-    public static bool IsTopmost(nint hwnd) =>
-        ((WINDOW_EX_STYLE)PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)).HasFlag(WINDOW_EX_STYLE.WS_EX_TOPMOST);
+    /// <summary>Whether the window is the one in front, the one the keyboard types into.</summary>
+    public static bool IsInFront(nint hwnd) => PInvoke.GetForegroundWindow() == (HWND)hwnd;
 }

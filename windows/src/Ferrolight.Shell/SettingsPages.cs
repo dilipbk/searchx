@@ -47,7 +47,7 @@ public static class SettingsPages
         Page("Cameras", "camera"),
         Page("AutoPlay", "autoplay"),
         Page("USB", "usb"),
-        Page("Phone Link", "mobile-devices"),
+        Page("Mobile devices", "mobile-devices"),
 
         // Network & internet
         Page("Network & internet", "network-status"),

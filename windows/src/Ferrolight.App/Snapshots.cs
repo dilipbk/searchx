@@ -2,7 +2,6 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Core;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -16,7 +15,8 @@ namespace Ferrolight.App;
 /// over a real core filled with sample Items. The pictures use placeholder
 /// icons and a solid background, so they are the same on every machine; one
 /// more, of the real window as Windows composited it, shows the backdrop and
-/// corners. A picture that comes out blank or too small fails the run.
+/// corners, and two show the notification-area menu, with the hotkey working
+/// and taken. A picture that comes out blank or too small fails the run.
 /// </summary>
 internal static class Snapshots
 {
@@ -48,14 +48,14 @@ internal static class Snapshots
         ("no-matches", model => model.Edit("zzqqxx")),
         ("long-name", model => model.Edit("windows media")),
         ("many-results", model => model.Edit("e")),
+        ("many-results-ninth-selected", model => { model.Edit("e"); for (var i = 0; i < 8; i++) { model.SelectNext(); } }),
         ("settings-pages", model => model.Edit("bluetooth")),
     ];
 
-    public static async Task RunAsync(string folder, ApplicationTheme theme)
+    public static async Task RunAsync(string folder, PanelTheme theme)
     {
-        var themeName = theme == ApplicationTheme.Dark ? "dark" : "light";
-        var lines = new List<string>();
-        var passed = true;
+        var themeName = theme == PanelTheme.Dark ? "dark" : "light";
+        var report = new CheckReport(Path.Combine(folder, $"snapshots-{themeName}.txt"));
         try
         {
             Directory.CreateDirectory(folder);
@@ -73,6 +73,7 @@ internal static class Snapshots
             panel.UseSolidBackground();
             var (workArea, scale) = Monitors.UnderPointer();
             panel.ShowAt(workArea, scale);
+            var panelSize = (Width: (int)(PanelLayout.Width * scale * 0.9), Height: (int)(PanelLayout.FieldHeight * scale * 0.9));
 
             foreach (var (name, apply) in States)
             {
@@ -80,8 +81,8 @@ internal static class Snapshots
                 await Task.Delay(400);
                 var bitmap = new RenderTargetBitmap();
                 await bitmap.RenderAsync(panel.Contents);
-                var pixels = (await bitmap.GetPixelsAsync()).ToArray();
-                passed &= await KeepAsync(folder, $"search-{name}-{themeName}.png", pixels, bitmap.PixelWidth, bitmap.PixelHeight, scale, lines);
+                var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
+                await CheckAndSaveAsync(folder, $"search-{name}-{themeName}.png", image, scale, panelSize, report);
             }
 
             // The real window, acrylic and corners, as Windows drew it on screen.
@@ -91,36 +92,95 @@ internal static class Snapshots
             await Task.Delay(1000);
             // The panel as seen: its client area, without the window's invisible borders.
             var area = panel.ClientArea;
-            var file = $"window-composited-{themeName}.png";
             var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
-            passed &= await KeepAsync(folder, file, ScreenCapture.Capture(area), area.Width, area.Height, scale, lines,
+            await CheckAndSaveAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
                 covered ? "is not of the panel: another window covers it on screen" : null);
+            panel.HidePanel();
+
+            // Windows draws an app's menus in its own light style whatever the app's theme, so they are pictured once.
+            if (theme == PanelTheme.Light)
+            {
+                using var messages = new MessageWindow((_, _, _) => false);
+                using var tray = new TrayIcon(messages.Handle);
+                var menuSize = (Width: (int)(120 * scale), Height: (int)(40 * scale));
+                foreach (var (name, status) in new[]
+                {
+                    ("hotkey-registered", HotKeyStatus.Registered),
+                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered)),
+                })
+                {
+                    var file = $"tray-menu-{name}.png";
+                    // By the notification area, at the work area's bottom right; Windows keeps the menu on screen.
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width - 1, workArea.Bottom - 1, status.MenuText);
+                    if (menu is BgraImage image)
+                    {
+                        await CheckAndSaveAsync(folder, file, image, scale, menuSize, report);
+                    }
+                    else
+                    {
+                        report.Fail($"{file}: the menu was not found on screen");
+                    }
+                }
+            }
         }
         catch (Exception exception)
         {
-            lines.Add($"FAIL  the snapshots stopped: {exception}");
-            passed = false;
+            report.Fail($"the snapshots stopped: {exception}");
         }
 
-        File.WriteAllLines(Path.Combine(folder, $"snapshots-{themeName}.txt"), lines);
-        Environment.Exit(passed ? 0 : 1);
+        report.WriteAndExit();
     }
 
-    /// <summary>Checks one picture and, whatever it shows, writes it, so a failed one can be looked at too.</summary>
-    private static async Task<bool> KeepAsync(string folder, string file, byte[] bgra, int width, int height, double scale, List<string> lines, string? knownProblem = null)
+    /// <summary>
+    /// Opens the notification-area menu saying <paramref name="hotKeyLine"/>
+    /// and copies it off the screen. The menu holds this thread in its own loop
+    /// until it closes, so a task on another thread waits for it to show, copies
+    /// it and closes it; null when it never showed.
+    /// </summary>
+    private static async Task<BgraImage?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine)
     {
-        var problem = knownProblem ?? SnapshotCheck.Problem(bgra, width, height,
-            minimumWidth: (int)(PanelLayout.Width * scale * 0.9), minimumHeight: (int)(PanelLayout.FieldHeight * scale * 0.9));
-        await File.WriteAllBytesAsync(Path.Combine(folder, file), await PngAsync(bgra, width, height, scale));
-        lines.Add(problem is null ? $"ok    {file} ({width}×{height})" : $"FAIL  {file} {problem}");
-        return problem is null;
+        var picture = Task.Run(async () =>
+        {
+            try
+            {
+                for (var tries = 0; tries < 50; tries++)
+                {
+                    await Task.Delay(100);
+                    if (OpenMenus.Find() is PixelRect menu)
+                    {
+                        // Past the menu's fade-in.
+                        await Task.Delay(400);
+                        return (BgraImage?)ScreenCapture.Capture(menu);
+                    }
+                }
+                return null;
+            }
+            finally
+            {
+                OpenMenus.Close(owner);
+            }
+        });
+        tray.ShowMenu(x, y, hotKeyLine);
+        return await picture;
     }
 
-    private static async Task<byte[]> PngAsync(byte[] bgra, int width, int height, double scale)
+    /// <summary>
+    /// Checks one picture, unless its problem is already known, and whatever it
+    /// shows writes it, so a failed one can be looked at too.
+    /// </summary>
+    private static async Task CheckAndSaveAsync(string folder, string file, BgraImage image, double scale,
+        (int Width, int Height) minimum, CheckReport report, string? knownProblem = null)
+    {
+        var problem = knownProblem ?? SnapshotCheck.Problem(image, minimum.Width, minimum.Height);
+        await File.WriteAllBytesAsync(Path.Combine(folder, file), await PngAsync(image, scale));
+        report.Check(problem is null, problem is null ? $"{file} ({image.Width}×{image.Height})" : $"{file} {problem}");
+    }
+
+    private static async Task<byte[]> PngAsync(BgraImage image, double scale)
     {
         using var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)width, (uint)height, 96 * scale, 96 * scale, bgra);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)image.Width, (uint)image.Height, 96 * scale, 96 * scale, image.Pixels);
         await encoder.FlushAsync();
         var png = new byte[stream.Size];
         using var reader = new DataReader(stream.GetInputStreamAt(0));
