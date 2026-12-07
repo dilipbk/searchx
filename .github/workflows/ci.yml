@@ -370,6 +370,8 @@ jobs:
           profile="$(ls "$RUNNER_TEMP"/performance/ferrolight-keystroke-profile-*.txt)"
           grep -q "Call graph" "$profile"
           grep -q "SearchPanel" "$profile"
+          # The Results table's work on each key is in the profile too.
+          grep -q "ResultTable" "$profile"
           if grep -q "$HOME/" "$profile"; then echo "the profile names the home folder"; exit 1; fi
       - name: Check the measurement says which threads used the processor while hidden
         run: |
