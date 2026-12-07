@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Shapes;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI.ViewManagement;
+using WinRT;
 
 namespace Ferrolight.App;
 
@@ -45,17 +46,17 @@ public sealed partial class PanelWindow : Window
         Handle = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
 
         var styles = Root.Resources;
-        _rowStyle = (Style)styles["RowStyle"];
-        _selectionFillStyle = (Style)styles["SelectionFillStyle"];
-        _selectionPillStyle = (Style)styles["SelectionPillStyle"];
-        _rowContentStyle = (Style)styles["RowContentStyle"];
-        _rowIconStyle = (Style)styles["RowIconStyle"];
-        _rowLeadStyle = (Style)styles["RowLeadStyle"];
-        _rowNameStyle = (Style)styles["RowNameStyle"];
-        _rowLedNameStyle = (Style)styles["RowLedNameStyle"];
-        _rowSubtitleStyle = (Style)styles["RowSubtitleStyle"];
-        _kindLabelStyle = (Style)styles["KindLabelStyle"];
-        _kindLabelTextStyle = (Style)styles["KindLabelTextStyle"];
+        _rowStyle = Resource<Style>(styles, "RowStyle");
+        _selectionFillStyle = Resource<Style>(styles, "SelectionFillStyle");
+        _selectionPillStyle = Resource<Style>(styles, "SelectionPillStyle");
+        _rowContentStyle = Resource<Style>(styles, "RowContentStyle");
+        _rowIconStyle = Resource<Style>(styles, "RowIconStyle");
+        _rowLeadStyle = Resource<Style>(styles, "RowLeadStyle");
+        _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
+        _rowLedNameStyle = Resource<Style>(styles, "RowLedNameStyle");
+        _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
+        _kindLabelStyle = Resource<Style>(styles, "KindLabelStyle");
+        _kindLabelTextStyle = Resource<Style>(styles, "KindLabelTextStyle");
 
         AppWindow.Title = "Ferrolight";
         var presenter = OverlappedPresenter.Create();
@@ -177,7 +178,7 @@ public sealed partial class PanelWindow : Window
     public void UseSolidBackground()
     {
         SystemBackdrop = null;
-        Root.Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"];
+        Root.Background = Resource<Brush>(Application.Current.Resources, "SolidBackgroundFillColorBaseBrush");
     }
 
     /// <summary>The acrylic backdrop, as the panel normally has.</summary>
@@ -198,6 +199,14 @@ public sealed partial class PanelWindow : Window
         _hiddenByClickingAwayAt = clickedAway ? now : null;
         _model.PanelHidden(now);
     }
+
+    /// <summary>
+    /// The resource <paramref name="key"/> as a <typeparamref name="T"/>. It is
+    /// converted as the XAML compiler's own code converts, with As: in the app as
+    /// published, compiled ahead of time, a C# cast of a WinRT object read back as
+    /// an object fails when nothing else in the app made its class known.
+    /// </summary>
+    private static T Resource<T>(ResourceDictionary resources, string key) => resources[key].As<T>();
 
     /// <summary>The panel's place for the Results it lists now, on the monitor it was last shown on.</summary>
     private PixelRect Place() => PanelLayout.Place(_workArea, _scale, _model.Results.Count, TextScale);
