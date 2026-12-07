@@ -287,10 +287,14 @@ internal static class SelfCheck
         await Task.Delay(Settle);
         if (at >= 0 && model.Selected?.IsSame(picked) == true)
         {
-            PressForget(repeats: 2);
+            var repeatsBefore = panel.DeleteRepeatsSeen;
+            await HoldForgetAsync(repeats: 3);
             await Task.Delay(Settle);
+            var repeats = panel.DeleteRepeatsSeen - repeatsBefore;
             report.Note($"the panel read the last Delete as: {panel.LastDeleteKey}");
             report.Check(!model.Results.Any(r => r.IsSame(picked)), $"Ctrl+Shift+Delete takes {picked.Name} off the list shown with nothing typed");
+            // Unless the repeats reached the panel, forgetting only one would prove nothing.
+            report.Check(repeats > 0, $"the key, held down, reached the panel as repeats ({repeats} of 3)");
             var left = model.Results.Count(r => r.Forgettable);
             report.Check(left == opened - 1, $"held down, it forgets only the selected one, not the ones that took its place ({opened} listed, {left} left)");
         }
@@ -357,20 +361,33 @@ internal static class SelfCheck
         return (true, answered);
     });
 
+    /// <summary>Ctrl+Shift+Delete, held and let go in the order a person presses it.</summary>
+    private static void PressForget()
+    {
+        Keyboard.Hold(Key.Control);
+        Keyboard.Hold(Key.Shift);
+        Keyboard.Press(Key.Delete);
+        Keyboard.Release(Key.Shift);
+        Keyboard.Release(Key.Control);
+    }
+
     /// <summary>
-    /// Ctrl+Shift+Delete, held and let go in the order a person presses it; Delete
-    /// sent down <paramref name="repeats"/> more times before it is let go, as a
-    /// key held down repeats.
+    /// Ctrl+Shift+Delete held down: Delete is sent down <paramref name="repeats"/>
+    /// more times before it is let go, apart as a held key repeats, which Windows
+    /// marks as repeats since the key is already down.
     /// </summary>
-    private static void PressForget(int repeats = 0)
+    private static async Task HoldForgetAsync(int repeats)
     {
         Keyboard.Hold(Key.Control);
         Keyboard.Hold(Key.Shift);
         Keyboard.Hold(Key.Delete);
         for (var i = 0; i < repeats; i++)
         {
+            // Windows' fastest repeat is about 33 ms apart, after a first delay of at least 250 ms.
+            await Task.Delay(i == 0 ? 300 : 50);
             Keyboard.Hold(Key.Delete);
         }
+        await Task.Delay(50);
         Keyboard.Release(Key.Delete);
         Keyboard.Release(Key.Shift);
         Keyboard.Release(Key.Control);
