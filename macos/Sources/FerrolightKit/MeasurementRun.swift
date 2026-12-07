@@ -483,6 +483,7 @@ public final class PerformanceMeasurement: NSObject {
         let quiet = try await idleReading()
         values["app.idle_processor_ms"] = String(format: "%.1f", quiet.processorMilliseconds)
         values["app.idle_wakeups"] = String(quiet.wakeups)
+        if let threads = quiet.threads { values["app.idle_threads"] = threads.value }
 
         let watcher = ClipboardWatcher(
             pasteboard: ChangeCountOnly(), frontmostApp: { ClipboardSourceApp() }, record: { _ in })
@@ -493,6 +494,7 @@ public final class PerformanceMeasurement: NSObject {
         watcher.stop()
         values["app.idle_clipboard_processor_ms"] = String(format: "%.1f", watching.processorMilliseconds)
         values["app.idle_clipboard_wakeups"] = String(watching.wakeups)
+        if let threads = watching.threads { values["app.idle_clipboard_threads"] = threads.value }
         values["app.idle_seconds"] = String(options.idleSeconds)
 
         let after = try reading()
@@ -506,15 +508,22 @@ public final class PerformanceMeasurement: NSObject {
         return usage
     }
 
-    /// The processor time and wakeups over `idleSeconds` of doing nothing.
-    private func idleReading() async throws -> (processorMilliseconds: Double, wakeups: UInt64) {
+    /// The processor time and wakeups over `idleSeconds` of doing nothing, and
+    /// which threads used the time, if macOS would say.
+    private func idleReading() async throws -> (
+        processorMilliseconds: Double, wakeups: UInt64, threads: ThreadSplit?
+    ) {
         let before = try reading()
+        let threadsBefore = ThreadUsage.all()
         try await pause(Double(options.idleSeconds))
+        let threadsAfter = ThreadUsage.all()
         let after = try reading()
-        return (
-            (after.processorSeconds - before.processorSeconds) * 1000,
-            after.wakeups >= before.wakeups ? after.wakeups - before.wakeups : 0
-        )
+        let milliseconds = (after.processorSeconds - before.processorSeconds) * 1000
+        var threads: ThreadSplit?
+        if let threadsBefore, let threadsAfter {
+            threads = ThreadSplit(before: threadsBefore, after: threadsAfter, processorMilliseconds: milliseconds)
+        }
+        return (milliseconds, after.wakeups >= before.wakeups ? after.wakeups - before.wakeups : 0, threads)
     }
 }
 

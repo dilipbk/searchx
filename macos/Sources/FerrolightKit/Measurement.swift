@@ -289,6 +289,156 @@ public struct ProcessUsage: Equatable, Sendable {
     }
 }
 
+/// One thread of this process, and the processor time it has used since it
+/// started.
+public struct ThreadUsage: Equatable, Sendable {
+    /// What the main thread is called, as it names itself nothing.
+    public static let mainThread = "main thread"
+
+    /// macOS's id for the thread, never used again while the process runs.
+    public let id: UInt64
+    /// The name the thread gave itself, `mainThread` for the main thread, or
+    /// empty for a thread with none.
+    public let name: String
+    /// In user and system mode.
+    public let processorSeconds: Double
+
+    /// Every thread of this process now; nil if macOS would not say. A thread
+    /// that ends while they are read is left out.
+    public static func all() -> [ThreadUsage]? {
+        var threads: thread_act_array_t?
+        var count: mach_msg_type_number_t = 0
+        guard task_threads(mach_task_self_, &threads, &count) == KERN_SUCCESS, let threads else { return nil }
+        defer {
+            for n in 0..<Int(count) { mach_port_deallocate(mach_task_self_, threads[n]) }
+            vm_deallocate(
+                mach_task_self_, vm_address_t(bitPattern: threads),
+                vm_size_t(Int(count) * MemoryLayout<thread_act_t>.stride))
+        }
+        let main: pthread_t? = pthread_main_np() != 0 ? pthread_self() : nil
+        func seconds(_ time: time_value_t) -> Double {
+            Double(time.seconds) + Double(time.microseconds) / 1_000_000
+        }
+
+        var usages: [ThreadUsage] = []
+        for n in 0..<Int(count) {
+            let thread = threads[n]
+            var identity = thread_identifier_info_data_t()
+            var identityCount = mach_msg_type_number_t(
+                MemoryLayout<thread_identifier_info_data_t>.size / MemoryLayout<natural_t>.size)
+            let identified = withUnsafeMutablePointer(to: &identity) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(identityCount)) {
+                    thread_info(thread, thread_flavor_t(THREAD_IDENTIFIER_INFO), $0, &identityCount)
+                }
+            }
+            var basic = thread_basic_info_data_t()
+            var basicCount = mach_msg_type_number_t(
+                MemoryLayout<thread_basic_info_data_t>.size / MemoryLayout<natural_t>.size)
+            let timed = withUnsafeMutablePointer(to: &basic) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(basicCount)) {
+                    thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &basicCount)
+                }
+            }
+            guard identified == KERN_SUCCESS, timed == KERN_SUCCESS else { continue }
+
+            var name = ""
+            if let pthread = pthread_from_mach_thread_np(thread) {
+                if let main, pthread == main {
+                    name = mainThread
+                } else {
+                    // macOS keeps up to 63 bytes of a thread's name.
+                    var buffer = [CChar](repeating: 0, count: 64)
+                    let read = buffer.withUnsafeMutableBufferPointer { bytes -> String? in
+                        pthread_getname_np(pthread, bytes.baseAddress!, bytes.count) == 0
+                            ? String(cString: bytes.baseAddress!) : nil
+                    }
+                    name = read ?? ""
+                }
+            }
+            usages.append(
+                ThreadUsage(
+                    id: identity.thread_id, name: name,
+                    processorSeconds: seconds(basic.user_time) + seconds(basic.system_time)))
+        }
+        return usages
+    }
+}
+
+/// Where an idle reading's processor time went: what each thread used during
+/// it, most first, to a tenth of a millisecond. Threads with the same name are
+/// put together, and so are unnamed ones, counting those that ran; what is left
+/// of the process's time was used by threads that ended during the reading.
+public struct ThreadSplit: Equatable, Sendable {
+    public struct Part: Equatable, Sendable {
+        public let name: String
+        public let milliseconds: Double
+    }
+
+    /// What the time of threads that ended during the reading is called.
+    public static let ended = "threads that ended during the reading"
+
+    public let parts: [Part]
+
+    init(parts: [Part]) {
+        self.parts = parts
+    }
+
+    /// From every thread read at the start of the reading and at its end, and
+    /// the process's processor time over it, read just outside them.
+    public init(before: [ThreadUsage], after: [ThreadUsage], processorMilliseconds: Double) {
+        let started = Dictionary(before.map { ($0.id, $0.processorSeconds) }, uniquingKeysWith: max)
+        var groups: [String: (milliseconds: Double, threads: Int)] = [:]
+        var counted = 0.0
+        for thread in after {
+            let milliseconds = max(thread.processorSeconds - (started[thread.id] ?? 0), 0) * 1000
+            guard milliseconds > 0 else { continue }
+            counted += milliseconds
+            let name = thread.name
+                .replacingOccurrences(of: ";", with: ",")
+                .components(separatedBy: .newlines).joined(separator: " ")
+            let group = groups[name, default: (0, 0)]
+            groups[name] = (group.milliseconds + milliseconds, group.threads + 1)
+        }
+        var parts: [Part] = groups.map { name, group in
+            let label: String
+            if name.isEmpty {
+                label = group.threads == 1 ? "1 unnamed thread" : "\(group.threads) unnamed threads"
+            } else {
+                label = group.threads == 1 ? name : "\(name) (\(group.threads) threads)"
+            }
+            return Part(name: label, milliseconds: group.milliseconds)
+        }
+        parts.append(Part(name: Self.ended, milliseconds: processorMilliseconds - counted))
+        self.parts = parts
+            .map { Part(name: $0.name, milliseconds: ($0.milliseconds * 10).rounded() / 10) }
+            .filter { $0.milliseconds >= 0.1 }
+            .sorted { ($0.milliseconds, $1.name) > ($1.milliseconds, $0.name) }
+    }
+
+    /// "5.0 notify-rs fsevents loop; 1.2 main thread": how `--measure` writes it.
+    public var value: String {
+        parts.map { String(format: "%.1f ", $0.milliseconds) + $0.name }.joined(separator: "; ")
+    }
+
+    /// From its `value`; nil if that is not one.
+    public init?(value: String) {
+        var parts: [Part] = []
+        for entry in value.components(separatedBy: "; ") where !entry.isEmpty {
+            guard let space = entry.firstIndex(of: " "), let milliseconds = Double(entry[..<space]) else {
+                return nil
+            }
+            parts.append(Part(name: String(entry[entry.index(after: space)...]), milliseconds: milliseconds))
+        }
+        self.parts = parts
+    }
+
+    /// "notify-rs fsevents loop 5.0 ms, main thread 1.2 ms", as the report says it.
+    var text: String {
+        guard !parts.isEmpty else { return "no thread used 0.1 ms or more" }
+        return parts.map { $0.name + String(format: " %.1f ms", $0.milliseconds) }.joined(separator: ", ")
+    }
+}
+
 /// What `--measure` prints while it runs: which step it is on, and when a
 /// long wait ends, so that a run that is only waiting can be told from one
 /// that is stuck, and a stuck one says where.
@@ -621,6 +771,14 @@ public struct PerformanceReport {
             lines.append(line + ".")
         }
         lines.append(contentsOf: keystrokeSplit)
+        for (key, when) in [
+            ("app.idle_threads", "while hidden"),
+            ("app.idle_clipboard_threads", "while hidden with clipboard history on"),
+        ] {
+            if let split = values[key].flatMap(ThreadSplit.init(value:)) {
+                lines.append("Processor time \(when), by thread: \(split.text).")
+            }
+        }
         if let hz = values["app.display_hz"] {
             lines.append("Display refresh: \(hz) Hz.")
         }
