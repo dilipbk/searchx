@@ -46,6 +46,20 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Asks the core again for the same Query, as when the apps it holds changed,
+    /// keeping the selected Result selected if it is still listed, and the first
+    /// one selected otherwise.
+    /// </summary>
+    public void Refresh()
+    {
+        var selected = Selected;
+        Results = core.Search(Query, ResultLimit);
+        var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
+        SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? 0 : null;
+        Changed?.Invoke();
+    }
+
     /// <summary>The down arrow: selects the next Result, staying on the last.</summary>
     public void SelectNext()
     {
