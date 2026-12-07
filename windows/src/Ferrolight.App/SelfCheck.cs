@@ -206,7 +206,8 @@ internal static class SelfCheck
         Process? started = null;
         await Until(() => (started = Process.GetProcessesByName(process).FirstOrDefault(p => !running.Contains(p.Id))) is not null, TimeSpan.FromSeconds(15));
         report.Check(started is not null, $"opening {found.Name} started it (a new {process} process)");
-        report.Check(!panel.IsShown, "the panel hid as the app opened");
+        var hid = await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2));
+        report.Check(hid, "the panel hid as the app opened");
         if (started is not null)
         {
             await Task.Delay(1500);
