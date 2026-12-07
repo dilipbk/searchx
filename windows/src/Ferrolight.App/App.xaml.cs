@@ -225,9 +225,14 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    if (_tray.ShowMenu(x, y, HotKeyStatus.MenuText) == TrayChoice.Quit)
+                    switch (_tray.ShowMenu(x, y, HotKeyStatus.MenuText))
                     {
-                        Quit();
+                        case TrayChoice.ForgetLearned:
+                            ForgetLearned();
+                            break;
+                        case TrayChoice.Quit:
+                            Quit();
+                            break;
                     }
                     break;
             }
@@ -238,6 +243,17 @@ public partial class App : Application
             _tray?.Add();
         }
         return false;
+    }
+
+    /// <summary>Asks first, as on the Mac, then forgets everything learned from what was chosen, so Results rank as on the first day.</summary>
+    private void ForgetLearned()
+    {
+        var confirmed = ConfirmBox.Ask(_messages!.Handle, "Forget what Ferrolight has learned?",
+            "Results will be ranked as on the first day: what you chose for each search, and how often you opened things, is forgotten. It cannot be undone.");
+        if (confirmed && !_model!.ForgetEverythingLearned())
+        {
+            Log.Error("Ferrolight could not save that it forgot what it learned.");
+        }
     }
 
     /// <summary>Removes the icon, gives up the hotkey, frees the core, lets another Ferrolight start, and ends the app.</summary>

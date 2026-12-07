@@ -323,4 +323,24 @@ public sealed class SearchModelTests : IDisposable
 
         Assert.Same(results, _model.Results);
     }
+
+    [Fact]
+    public void Forgetting_everything_learned_ranks_as_on_the_first_day_and_redraws()
+    {
+        _model.Edit("ca");
+        var firstDay = _model.Results;
+        _model.Select(_model.Results.ToList().FindLastIndex(r => r.Kind == Kind.App));
+        _model.OpenSelection();
+        _model.Edit("ca");
+        Assert.True(_model.Selected!.Forgettable);
+        var changes = 0;
+        _model.Changed += () => changes++;
+
+        _model.ForgetEverythingLearned();
+
+        Assert.Equal(firstDay, _model.Results);
+        Assert.Equal(1, changes);
+        _model.Edit("");
+        Assert.DoesNotContain(_model.Results, r => r.Kind == Kind.App);
+    }
 }

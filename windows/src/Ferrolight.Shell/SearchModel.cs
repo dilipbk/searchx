@@ -151,6 +151,18 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         return true;
     }
 
+    /// <summary>
+    /// Forgets everything learned from what was chosen, so Results rank as on the
+    /// first day, and asks the core again for the same Query. False if the core
+    /// could not save that it forgot.
+    /// </summary>
+    public bool ForgetEverythingLearned()
+    {
+        var forgotten = core.ForgetLearned();
+        Refresh();
+        return forgotten;
+    }
+
     /// <summary>Esc: asks to be dismissed without opening anything.</summary>
     public void Cancel() => dismiss();
 

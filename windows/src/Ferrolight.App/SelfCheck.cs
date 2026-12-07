@@ -186,7 +186,8 @@ internal static class SelfCheck
     /// What is learned, through the panel's keys: a Pick saved in the data folder
     /// and put first for its Query; Ctrl+Shift+Delete forgetting it and leaving the
     /// field alone; the Query kept when reopened within a minute; and, with nothing
-    /// typed after a minute, what was opened listed and forgotten the same way.
+    /// typed after a minute, what was opened listed and forgotten the same way;
+    /// then everything learned forgotten, as the menu does.
     /// </summary>
     private static async Task CheckLearningAsync(App app, CheckReport report)
     {
@@ -253,6 +254,14 @@ internal static class SelfCheck
         }
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
+
+        // "Forget what Ferrolight learned…" in the menu, once confirmed: everything, the apps opened above included.
+        core.RecordPick("bluetooth", picked);
+        report.Check(model.ForgetEverythingLearned(), "forgetting everything learned is saved");
+        var stillListed = core.Search("", 20).Where(r => r.Kind is Kind.App or Kind.File or Kind.Folder or Kind.Settings).Select(r => r.Name).ToList();
+        report.Check(stillListed.Count == 0, $"after forgetting everything, nothing is listed with nothing typed ({(stillListed.Count == 0 ? "none" : string.Join(", ", stillListed.Take(5)))})");
+        var again = core.Search("bluetooth", 10);
+        report.Check(again.Count > 0 && again[0].IsSame(listed[0]), $"and \"bluetooth\" ranks as on the first day ({(again.Count > 0 ? again[0].Name : "nothing")} first)");
     }
 
     /// <summary>Ctrl+Shift+Delete, held and let go in the order a person presses it.</summary>

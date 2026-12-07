@@ -83,6 +83,7 @@ The core learns from what is chosen and decides everything about it (ADR 0004); 
 - **Picks:** Enter on an app, file, folder or Settings page tells the core it was chosen for the Query (`ferrolight_core_record_pick`). The core then puts it first for that Query, orders the rest within a Tier by Frecency and Affinity, and keeps the Query in the Query History.
 - **Nothing typed:** the panel opens on what was opened most. Shown again within a minute it keeps the last Query, selected so typing replaces it; after that it asks the core again with nothing typed.
 - **Forgetting:** the core marks a Result forgettable when learning put it where it is: first because of a Pick for this Query, or listed with nothing typed. Only the selected one of those shows "Ctrl+Shift+Delete Forget", and Narrator reads ", Ctrl+Shift+Delete forgets it" after its place in the list. Ctrl+Shift+Delete then asks the core to forget it (`ferrolight_core_forget`): for a Query, its Pick, and it stays selected wherever it now ranks; with nothing typed, everything learned about it, so it leaves the list. On any other row the key goes to the search field as usual.
+- **Forgetting everything:** "Forget what Ferrolight learned…" in the icon's menu asks first, in a message box whose Cancel is chosen until the person moves to OK, then asks the core to forget every Pick and all Frecency and Affinity (`ferrolight_core_forget_learned`), so Results rank as on the first day. The Query History is kept.
 - **Kept:** the core keeps what it learns in `%LOCALAPPDATA%\Ferrolight\learned.txt`, a plain-text file, with the Query History beside it in `queries.txt`, so both survive a restart. Setting that folder also writes `settings.toml` there with every setting at its default.
 
 ## Check on a real PC
@@ -115,6 +116,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - Ctrl+Shift+Delete on a row with no hint does what it does in any text box, and forgets nothing.
 - After Quit and starting Ferrolight again, a Pick is still first for its Query and the list with nothing typed is the same; `%LOCALAPPDATA%\Ferrolight\learned.txt` exists and is readable text.
 - With Narrator on, a selected row that can be forgotten is read with ", Ctrl+Shift+Delete forgets it" at the end.
+- Right-clicking the icon shows "Forget what Ferrolight learned…" between the hotkey line and Quit, and F chooses it. It asks first, with Cancel chosen; Cancel or Esc changes nothing. OK forgets: with nothing typed the panel lists nothing, and a Pick is no longer first for its Query.
 - On a second monitor with a different scale, the panel opens there, sharp and the right size.
 - On a 1366×768 screen at 150%, typing "e" lists fewer rows so the panel ends above the taskbar, and the arrows scroll the selected row into view.
 - With Text size at 200% (Settings, Accessibility, Text size), the field and rows grow with the text and no name is cut off at the top or bottom.
@@ -122,7 +124,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - With Narrator on, Alt+Space reads the search field, and each selected row is read as typing and the arrows change it, for example "Bluetooth & devices, Settings, 1 of 1".
 - With a Japanese or Chinese input method, Enter and the arrows work in its candidate list while composing, and Enter opens the selected row only once the text is committed.
 - The panel appears within 50 ms of Alt+Space, checked by hand: no delay is visible between pressing the keys and the panel being there, also right after the PC wakes and after Ferrolight has been hidden for an hour. Piece 8 measures it.
-- Right-clicking the icon shows "Hotkey: Alt+Space" and "Quit Ferrolight"; Quit removes the icon and ends the app.
+- Right-clicking the icon shows "Hotkey: Alt+Space", "Forget what Ferrolight learned…" and "Quit Ferrolight"; Quit removes the icon and ends the app.
 - With another app holding Alt+Space (PowerToys Run, for example, started first), the menu says "Alt+Space is used by another app", and Ferrolight does not take the keys.
 - Windows SmartScreen warns on first run, as the app is not signed yet (ADR 0007); "More info", then "Run anyway", starts it.
 
