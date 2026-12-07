@@ -15,28 +15,30 @@ namespace Ferrolight.App;
 /// over a real core filled with sample Items. The pictures use placeholder
 /// icons and a solid background, so they are the same on every machine; one
 /// more, of the real window as Windows composited it, shows the backdrop and
-/// corners, and two show the notification-area menu, with the hotkey working
-/// and taken. A picture that comes out blank or too small fails the run.
+/// corners, one lists the apps the machine really has, with their own icons, to
+/// see the icons drawn, and two show the notification-area menu, with the
+/// hotkey working and taken. A picture that comes out blank or too small fails
+/// the run.
 /// </summary>
 internal static class Snapshots
 {
-    /// <summary>Sample apps, with Windows-style locators. Only data for the pictures: this piece does not find apps yet.</summary>
+    /// <summary>Sample apps, with locators as Start's app list gives them (AppUserModelIDs). Only data for the pictures.</summary>
     private static readonly Item[] SampleApps =
     [
-        new("Calculator", @"C:\Windows\System32\calc.exe"),
+        new("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
         new("Calendar", "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar"),
         new("Camera", "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"),
         new("Clock", "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"),
-        new("File Explorer", @"C:\Windows\explorer.exe"),
-        new("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        new("File Explorer", "Microsoft.Windows.Explorer"),
+        new("Microsoft Edge", "MSEdge"),
         new("Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
         new("Paint", "Microsoft.Paint_8wekyb3d8bbwe!App"),
         new("Photos", "Microsoft.Windows.Photos_8wekyb3d8bbwe!App"),
         new("Snipping Tool", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App"),
         new("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
-        new("Visual Studio Code", @"C:\Users\person\AppData\Local\Programs\Microsoft VS Code\Code.exe"),
+        new("Visual Studio Code", "Microsoft.VisualStudioCode"),
         new("Weather", "Microsoft.BingWeather_8wekyb3d8bbwe!App"),
-        new("Windows Media Player Legacy Edition with Visualizations, Plug-ins and Enhancements for Home and Pro", @"C:\Program Files\Windows Media Player\wmplayer.exe"),
+        new("Windows Media Player Legacy Edition with Visualizations, Plug-ins and Enhancements for Home and Pro", @"{6D809377-6AF0-444B-8957-A3773F02200E}\Windows Media Player\wmplayer.exe"),
     ];
 
     /// <summary>Each screen state: its name, and how to put the model in it.</summary>
@@ -95,6 +97,21 @@ internal static class Snapshots
             var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
             await CheckAndSaveAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
                 covered ? "is not of the panel: another window covers it on screen" : null);
+
+            // The apps this machine has, with their own icons, as Windows drew them.
+            core.ReplaceItems(Kind.App, AppRules.Select(await AppsFolder.ReadAsync()));
+            using (var icons = new AppIcons())
+            {
+                panel.Icons = icons;
+                model.Edit("c");
+                panel.ShowAt(workArea, scale);
+                await Task.Delay(3000);
+                area = panel.ClientArea;
+                covered = !WindowStyle.IsSeenAt(panel.Handle, area);
+                await CheckAndSaveAsync(folder, $"window-app-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
+                    covered ? "is not of the panel: another window covers it on screen" : null);
+                panel.Icons = null;
+            }
             panel.HidePanel();
 
             // Windows draws an app's menus in its own light style whatever the app's theme, so they are pictured once.
@@ -110,11 +127,12 @@ internal static class Snapshots
                 })
                 {
                     var file = $"tray-menu-{name}.png";
-                    // By the notification area, at the work area's bottom right; Windows keeps the menu on screen.
-                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width - 1, workArea.Bottom - 1, status.MenuText);
-                    if (menu is BgraImage image)
+                    // In the middle of the screen, not by the notification area: Windows' notifications appear over that corner.
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText);
+                    if (menu is { } picture)
                     {
-                        await CheckAndSaveAsync(folder, file, image, scale, menuSize, report);
+                        await CheckAndSaveAsync(folder, file, picture.Image, scale, menuSize, report,
+                            picture.Seen ? null : "is not of the menu: another window covers it on screen", SnapshotCheck.MenuInset);
                     }
                     else
                     {
@@ -133,11 +151,12 @@ internal static class Snapshots
 
     /// <summary>
     /// Opens the notification-area menu saying <paramref name="hotKeyLine"/>
-    /// and copies it off the screen. The menu holds this thread in its own loop
-    /// until it closes, so a task on another thread waits for it to show, copies
-    /// it and closes it; null when it never showed.
+    /// and copies it off the screen, with whether it was the window seen there.
+    /// The menu holds this thread in its own loop until it closes, so a task on
+    /// another thread waits for it to show, copies it and closes it; null when
+    /// it never showed.
     /// </summary>
-    private static async Task<BgraImage?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine)
+    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine)
     {
         var picture = Task.Run(async () =>
         {
@@ -146,11 +165,11 @@ internal static class Snapshots
                 for (var tries = 0; tries < 50; tries++)
                 {
                     await Task.Delay(100);
-                    if (OpenMenus.Find() is PixelRect menu)
+                    if (OpenMenus.Find() is OpenMenu menu)
                     {
                         // Past the menu's fade-in.
                         await Task.Delay(400);
-                        return (BgraImage?)ScreenCapture.Capture(menu);
+                        return ((BgraImage Image, bool Seen)?)(ScreenCapture.Capture(menu.Area), WindowStyle.IsSeenAt(menu.Handle, menu.Area));
                     }
                 }
                 return null;
@@ -169,9 +188,9 @@ internal static class Snapshots
     /// shows writes it, so a failed one can be looked at too.
     /// </summary>
     private static async Task CheckAndSaveAsync(string folder, string file, BgraImage image, double scale,
-        (int Width, int Height) minimum, CheckReport report, string? knownProblem = null)
+        (int Width, int Height) minimum, CheckReport report, string? knownProblem = null, int inset = SnapshotCheck.Inset)
     {
-        var problem = knownProblem ?? SnapshotCheck.Problem(image, minimum.Width, minimum.Height);
+        var problem = knownProblem ?? SnapshotCheck.Problem(image, minimum.Width, minimum.Height, inset);
         await File.WriteAllBytesAsync(Path.Combine(folder, file), await PngAsync(image, scale));
         report.Check(problem is null, problem is null ? $"{file} ({image.Width}×{image.Height})" : $"{file} {problem}");
     }
