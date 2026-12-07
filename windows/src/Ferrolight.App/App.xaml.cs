@@ -146,7 +146,7 @@ public partial class App : Application
         return false;
     }
 
-    /// <summary>Removes the icon, gives up the hotkey, lets another Ferrolight start, and ends the app.</summary>
+    /// <summary>Removes the icon, gives up the hotkey, frees the core, lets another Ferrolight start, and ends the app.</summary>
     internal void Quit()
     {
         if (_messages is not null)
@@ -160,6 +160,8 @@ public partial class App : Application
             _panel.AllowsClosing = true;
             _panel.Close();
         }
+        // The core is not freed when the process ends, so it is freed here, as the boundary asks.
+        _core?.Dispose();
         _instance?.Dispose();
         Exit();
     }
