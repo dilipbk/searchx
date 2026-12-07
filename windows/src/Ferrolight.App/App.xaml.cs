@@ -1,15 +1,18 @@
 using Ferrolight.Core;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Windows.ApplicationModel;
 using CoreLibrary = Ferrolight.Core.Core;
 
 namespace Ferrolight.App;
 
 /// <summary>
 /// Ferrolight on Windows: an icon in the notification area and a panel shown
-/// by Alt+Space. It hands the core what Windows has (for now, the Settings
-/// pages), shows what the core returns, and opens what is chosen (ADR 0004).
+/// by Alt+Space. It hands the core what Windows has (the apps Start shows and
+/// the Settings pages), shows what the core returns, and opens what is chosen
+/// (ADR 0004).
 /// </summary>
 public partial class App : Application
 {
@@ -19,6 +22,10 @@ public partial class App : Application
     private PanelWindow? _panel;
     private MessageWindow? _messages;
     private TrayIcon? _tray;
+    private AppWatcher? _apps;
+    private AppIcons? _icons;
+    private PackageCatalog? _packages;
+    private DispatcherQueue? _dispatcher;
 
     public App()
     {
@@ -35,6 +42,17 @@ public partial class App : Application
     internal PanelWindow Panel => _panel!;
     internal TrayIcon Tray => _tray!;
     internal HotKeyStatus HotKeyStatus { get; private set; }
+    internal AppWatcher Apps => _apps!;
+    internal AppIcons Icons => _icons!;
+
+    /// <summary>Whether Windows reports Store apps being installed and removed; if not, their folder is watched instead.</summary>
+    internal bool WatchesPackages => _packages is not null;
+
+    /// <summary>The last reading of Start's app list, every entry, and the apps among them handed to the core.</summary>
+    internal (IReadOnlyList<ShellApp> Entries, IReadOnlyList<Item> Apps) AppList { get; private set; } = ([], []);
+
+    /// <summary>The app list was read and the panel's Results refreshed. Raised on the UI thread.</summary>
+    internal event Action? AppsListed;
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -64,8 +82,19 @@ public partial class App : Application
         _core = new CoreLibrary();
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
         _model = new SearchModel(_core, Open, () => _panel?.HidePanel());
-        _panel = new PanelWindow(_model);
+        _icons = new AppIcons();
+        _panel = new PanelWindow(_model) { Icons = _icons };
         _model.Edit("");
+        _dispatcher = DispatcherQueue.GetForCurrentThread();
+
+        var folders = AppWatcher.StartMenuFolders.ToList();
+        if (!WatchPackages())
+        {
+            folders.Add(AppWatcher.PackagesFolder);
+        }
+        _apps = new AppWatcher(folders, OnAppsRead,
+            exception => Console.Error.WriteLine($"Ferrolight: Start's app list could not be read: {exception}"));
+        _apps.Start();
 
         _messages = new MessageWindow(OnMessage);
         _tray = new TrayIcon(_messages.Handle);
@@ -73,9 +102,48 @@ public partial class App : Application
         HotKeyStatus = HotKey.Register(_messages.Handle);
     }
 
+    /// <summary>A reading of Start's app list, on the apps thread: hands the apps to the core, then refreshes the panel.</summary>
+    private void OnAppsRead(List<ShellApp> entries)
+    {
+        var apps = AppRules.Select(entries);
+        _core!.ReplaceItems(Kind.App, apps);
+        _icons!.Clear();
+        _dispatcher!.TryEnqueue(() =>
+        {
+            AppList = (entries, apps);
+            _panel!.ForgetIcons();
+            _model!.Refresh();
+            AppsListed?.Invoke();
+        });
+    }
+
+    /// <summary>
+    /// Asks Windows to report Store apps installed, updated and removed for this
+    /// person, which it does for an app without package identity. False if it
+    /// cannot, and their folder is watched instead.
+    /// </summary>
+    private bool WatchPackages()
+    {
+        try
+        {
+            var catalog = PackageCatalog.OpenForCurrentUser();
+            catalog.PackageInstalling += (_, args) => { if (args.IsComplete) _apps?.Signal(); };
+            catalog.PackageUninstalling += (_, args) => { if (args.IsComplete) _apps?.Signal(); };
+            catalog.PackageUpdating += (_, args) => { if (args.IsComplete) _apps?.Signal(); };
+            catalog.PackageStatusChanged += (_, _) => _apps?.Signal();
+            _packages = catalog;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"Ferrolight: Windows does not report Store apps installed or removed ({exception.Message}); watching their folder instead.");
+            return false;
+        }
+    }
+
     private static void Open(Result result)
     {
-        var error = Opener.Open(result.Locator);
+        var error = result.Kind == Kind.App ? Opener.OpenApp(result.Locator) : Opener.Open(result.Locator);
         if (error != 0)
         {
             Console.Error.WriteLine($"Ferrolight: {result.Locator} could not be opened (error {error}).");
@@ -121,6 +189,8 @@ public partial class App : Application
         }
         _tray?.Dispose();
         _messages?.Dispose();
+        _apps?.Dispose();
+        _icons?.Dispose();
         if (_panel is not null)
         {
             _panel.AllowsClosing = true;

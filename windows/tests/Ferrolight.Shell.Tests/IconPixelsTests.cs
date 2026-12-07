@@ -2,18 +2,9 @@ using Xunit;
 
 namespace Ferrolight.Shell.Tests;
 
-/// <summary>An icon's pixels made ready to show: top-down BGRA with premultiplied alpha.</summary>
+/// <summary>An icon's pixels made ready to show: BGRA with premultiplied alpha.</summary>
 public class IconPixelsTests
 {
-    [Fact]
-    public void Rows_stored_bottom_up_are_turned_top_down()
-    {
-        // Two rows of one pixel: the bottom row first, as a bottom-up bitmap stores it.
-        byte[] bottomUp = [1, 1, 1, 255, 2, 2, 2, 255];
-        Assert.Equal([2, 2, 2, 255, 1, 1, 1, 255], IconPixels.TopDown(bottomUp, 1, 2, bottomUp: true));
-        Assert.Equal(bottomUp, IconPixels.TopDown(bottomUp, 1, 2, bottomUp: false));
-    }
-
     [Fact]
     public void An_icon_with_no_alpha_at_all_is_made_opaque()
     {

@@ -53,3 +53,35 @@ BitBlt
 GetDIBits
 DeleteObject
 DeleteDC
+// Start's app list, read on a thread of its own in a single-threaded apartment, as the shell needs.
+SHCreateItemFromParsingName
+IShellItem2
+IEnumShellItems
+BHID_EnumItems
+SIGDN
+PKEY_Link_TargetParsingPath
+PKEY_Link_Arguments
+PropVariantClear
+CoTaskMemFree
+// Keeping the list current: waiting on the Start menu folders and on a signal for Store apps.
+FindFirstChangeNotification
+FindNextChangeNotification
+FindCloseChangeNotification
+MsgWaitForMultipleObjectsEx
+INFINITE
+PeekMessage
+TranslateMessage
+DispatchMessage
+// An app's icon.
+IShellItemImageFactory
+GetObject
+BITMAP
+// Opening an app and letting it take the foreground.
+AllowSetForegroundWindow
+ASFW_ANY
+// The self-check: which app has the foreground, and a shortcut made and removed.
+GetForegroundWindow
+GetWindowThreadProcessId
+ShellLink
+IShellLinkW
+IPersistFile

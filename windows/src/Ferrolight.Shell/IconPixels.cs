@@ -2,28 +2,11 @@ namespace Ferrolight.Shell;
 
 /// <summary>
 /// An icon's pixels, as Windows draws them into a 32-bit bitmap, made ready for
-/// WinUI: top-down rows of BGRA with premultiplied alpha. Windows documents
-/// neither the row order nor the alpha of the icon it hands back, so both are
-/// read from the pixels themselves.
+/// WinUI: BGRA with premultiplied alpha. Windows does not document the alpha
+/// of the icon it hands back, so it is read from the pixels themselves.
 /// </summary>
 public static class IconPixels
 {
-    /// <summary>Rows of <paramref name="width"/> BGRA pixels, top row first.</summary>
-    public static byte[] TopDown(byte[] bgra, int width, int height, bool bottomUp)
-    {
-        if (!bottomUp)
-        {
-            return bgra;
-        }
-        var stride = width * 4;
-        var flipped = new byte[bgra.Length];
-        for (var row = 0; row < height; row++)
-        {
-            Array.Copy(bgra, row * stride, flipped, (height - 1 - row) * stride, stride);
-        }
-        return flipped;
-    }
-
     /// <summary>
     /// Makes <paramref name="bgra"/> premultiplied, in place. An icon with no alpha
     /// at all (all zero) is opaque; one with a colour above its pixel's alpha
