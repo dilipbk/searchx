@@ -53,6 +53,8 @@ internal static class SelfCheck
                 $"\"bluetooth\" puts Bluetooth & devices first ({(found.Count > 0 ? found[0].Name : "nothing")})");
             report.Note($"hotkey: {app.HotKeyStatus.MenuText}");
             report.Note($"text size: {panel.TextScale:0.##}×");
+            // What had the keys before the panel was asked for, in case it keeps them.
+            NoteKeyboard(report, panel, "before Alt+Space");
 
             if (app.HotKeyStatus.State == HotKeyState.Registered)
             {
