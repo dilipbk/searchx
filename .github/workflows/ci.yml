@@ -136,6 +136,12 @@ jobs:
       # machine: its numbers are not published, and a missed target fails nothing.
       - name: Measure speed, memory and idle (quick)
         run: scripts/measure-macos.sh --quick --no-build --output "$RUNNER_TEMP/performance"
+      - name: Check the measurement profiled the typing
+        run: |
+          profile="$(ls "$RUNNER_TEMP"/performance/ferrolight-keystroke-profile-*.txt)"
+          grep -q "Call graph" "$profile"
+          grep -q "SearchPanel" "$profile"
+          if grep -q "$HOME/" "$profile"; then echo "the profile names the home folder"; exit 1; fi
       # If the measurement hangs on someone's Mac, its watchdog stops the app and
       # records where it was stuck. Checked here on a program that never ends,
       # signed ad hoc like the app, as Apple's own programs cannot be sampled.
@@ -155,7 +161,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-performance
-          path: ${{ runner.temp }}/performance/*.md
+          path: |
+            ${{ runner.temp }}/performance/*.md
+            ${{ runner.temp }}/performance/ferrolight-keystroke-profile-*.txt
           if-no-files-found: error
       - name: Zip the app
         run: ditto -c -k --keepParent macos/build/Ferrolight.app "$RUNNER_TEMP/Ferrolight.app.zip"
