@@ -76,9 +76,18 @@ Apps are what Start shows: the entries of Start's app list, `shell:AppsFolder`, 
 - **Staying current:** the list is read again a second after the per-user or all-users Start menu folder changes, or after Windows reports a Store app installed, updated or removed (`PackageCatalog`). It is read once more four seconds later, as the shell catalogues a new shortcut on its own schedule. Between changes the thread waits, using no processor.
 - **Icons:** they are fetched with `IShellItemImageFactory` on another such thread, at 24 points for the monitor's scale, and kept, 256 at most.
 
+## What is learned
+
+The core learns from what is chosen and decides everything about it (ADR 0004); the panel only reports what was chosen and draws what the core returns.
+
+- **Picks:** Enter on an app, file, folder or Settings page tells the core it was chosen for the Query (`ferrolight_core_record_pick`). The core then puts it first for that Query, orders the rest within a Tier by Frecency and Affinity, and keeps the Query in the Query History.
+- **Nothing typed:** the panel opens on what was opened most. Shown again within a minute it keeps the last Query, selected so typing replaces it; after that it asks the core again with nothing typed.
+- **Forgetting:** the core marks a Result forgettable when learning put it where it is: first because of a Pick for this Query, or listed with nothing typed. Only the selected one of those shows "Ctrl+Shift+Delete Forget", and Narrator reads ", Ctrl+Shift+Delete forgets it" after its place in the list. Ctrl+Shift+Delete then asks the core to forget it (`ferrolight_core_forget`): for a Query, its Pick, and it stays selected wherever it now ranks; with nothing typed, everything learned about it, so it leaves the list. On any other row the key goes to the search field as usual.
+- **Kept:** the core keeps what it learns in `%LOCALAPPDATA%\Ferrolight\learned.txt`, a plain-text file, with the Query History beside it in `queries.txt`, so both survive a restart. Setting that folder also writes `settings.toml` there with every setting at its default.
+
 ## Check on a real PC
 
-GitHub Actions builds, tests, self-checks and screenshots the app, and its self-check presses Alt+Space, types, and presses the arrows and Esc as a person would. It cannot see acrylic, watch a window come and go, listen to Narrator, or use a pointer, an input method, a second monitor or a person's own display settings. A person checks those, on Windows 11 with the app from a CI run (`Ferrolight-Windows-x64`, unzipped):
+GitHub Actions builds, tests, self-checks and screenshots the app, and its self-check presses Alt+Space, types, and presses the arrows, Esc and Ctrl+Shift+Delete as a person would. It cannot see acrylic, watch a window come and go, listen to Narrator, or use a pointer, an input method, a second monitor or a person's own display settings. A person checks those, on Windows 11 with the app from a CI run (`Ferrolight-Windows-x64`, unzipped):
 
 - Ferrolight.exe starts with no window, and its icon appears in the notification area (perhaps under the arrow).
 - Alt+Space shows the panel centred near the top of the monitor the pointer is on, with the search field ready to type in; pressing Alt+Space again hides it.
@@ -99,6 +108,13 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - With the panel hidden and nothing being installed, Task Manager shows Ferrolight at 0% CPU.
 - The arrow keys move the selection and stop at the first and last rows; pointing at a row selects it and clicking opens it.
 - Shown again within a minute, the panel still has the last Query, selected so typing replaces it; after a minute it is empty.
+- After opening a few apps and Settings pages, Alt+Space with nothing typed lists them, the most used first; with nothing opened yet it lists nothing.
+- Typing "ca", choosing Camera (or any app that is not first) with the arrows and Enter, then typing "ca" again puts it first. Its row, selected, shows "Ctrl+Shift+Delete Forget" in light and dark mode, and no other row does, even when selected.
+- Ctrl+Shift+Delete on that row takes away the hint and leaves "ca" in the field; the app goes back below the better matches, or stays first among equals as it was opened before.
+- With nothing typed, Ctrl+Shift+Delete on a listed app takes it off the list, and the row below it is selected.
+- Ctrl+Shift+Delete on a row with no hint does what it does in any text box, and forgets nothing.
+- After Quit and starting Ferrolight again, a Pick is still first for its Query and the list with nothing typed is the same; `%LOCALAPPDATA%\Ferrolight\learned.txt` exists and is readable text.
+- With Narrator on, a selected row that can be forgotten is read with ", Ctrl+Shift+Delete forgets it" at the end.
 - On a second monitor with a different scale, the panel opens there, sharp and the right size.
 - On a 1366×768 screen at 150%, typing "e" lists fewer rows so the panel ends above the taskbar, and the arrows scroll the selected row into view.
 - With Text size at 200% (Settings, Accessibility, Text size), the field and rows grow with the text and no name is cut off at the top or bottom.

@@ -129,6 +129,28 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         }
     }
 
+    /// <summary>
+    /// Ctrl+Shift+Delete: forgets what was learned that put the selected Result
+    /// where it is, and asks the core again. For a Query, that is its Pick for the
+    /// Query, and the Result stays selected wherever it now ranks; with nothing
+    /// typed, it is everything learned about it, so it leaves the list and the one
+    /// that took its place is selected. Returns false, doing nothing, when the
+    /// selected Result is not forgettable.
+    /// </summary>
+    public bool ForgetSelection()
+    {
+        if (SelectedIndex is not int index || Selected is not { Forgettable: true } result)
+        {
+            return false;
+        }
+        core.Forget(Query, result);
+        Results = core.Search(Query, ResultLimit);
+        var kept = Results.ToList().FindIndex(result.IsSame);
+        SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? Math.Min(index, Results.Count - 1) : null;
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>Esc: asks to be dismissed without opening anything.</summary>
     public void Cancel() => dismiss();
 
@@ -138,11 +160,12 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// <summary>
     /// The panel is about to be shown at <paramref name="time"/>. Within
     /// <see cref="KeepsQueryFor"/> of being hidden the Query is kept, for the
-    /// panel to select so typing replaces it; later, it is cleared.
+    /// panel to select so typing replaces it; later, it is cleared. With nothing
+    /// typed, the core is asked again, so the panel opens on what was opened most.
     /// </summary>
     public void PanelShowing(DateTimeOffset time)
     {
-        if (_hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor)
+        if (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor)
         {
             Edit("");
         }

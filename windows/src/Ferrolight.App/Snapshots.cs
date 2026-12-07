@@ -52,6 +52,9 @@ internal static class Snapshots
         ("many-results", model => model.Edit("e")),
         ("many-results-ninth-selected", model => { model.Edit("e"); for (var i = 0; i < 8; i++) { model.SelectNext(); } }),
         ("settings-pages", model => model.Edit("bluetooth")),
+        ("empty-query-second-selected", model => { model.Edit(""); model.SelectNext(); }),
+        ("query-ca-picked", model => model.Edit("ca")),
+        ("query-ca-forgotten", model => { model.Edit("ca"); model.ForgetSelection(); }),
     ];
 
     public static async Task RunAsync(string folder, PanelTheme theme)
@@ -65,7 +68,8 @@ internal static class Snapshots
             core.ReplaceItems(Kind.App, SampleApps);
             core.ReplaceItems(Kind.Settings, SettingsPages.Items);
             // A few apps opened before, so the empty Query lists them as it would on a used PC.
-            foreach (var (query, name) in new[] { ("calc", "Calculator"), ("term", "Terminal"), ("code", "Visual Studio Code") })
+            // Camera chosen for "ca", so it comes first for it, above Calculator and Calendar, until forgotten.
+            foreach (var (query, name) in new[] { ("calc", "Calculator"), ("term", "Terminal"), ("code", "Visual Studio Code"), ("ca", "Camera") })
             {
                 core.RecordPick(query, core.Search(query, 10).First(r => r.Name == name));
             }

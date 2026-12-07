@@ -117,6 +117,7 @@ internal static class SelfCheck
             await CheckSecondCopyAsync(report, panel);
 
             await CheckAppsAsync(app, report);
+            await CheckLearningAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
@@ -180,6 +181,89 @@ internal static class SelfCheck
         ("Character Map", "charmap"),
         ("Command Prompt", "cmd"),
     ];
+
+    /// <summary>
+    /// What is learned, through the panel's keys: a Pick saved in the data folder
+    /// and put first for its Query; Ctrl+Shift+Delete forgetting it and leaving the
+    /// field alone; the Query kept when reopened within a minute; and, with nothing
+    /// typed after a minute, what was opened listed and forgotten the same way.
+    /// </summary>
+    private static async Task CheckLearningAsync(App app, CheckReport report)
+    {
+        var panel = app.Panel;
+        var model = app.Model;
+        var core = app.Core;
+
+        // A Settings page chosen for "bluetooth", as Enter records it, below the first so the Pick visibly lifts it.
+        var listed = core.Search("bluetooth", 10).Where(r => r.Kind == Kind.Settings).ToList();
+        if (!report.Check(listed.Count >= 2, $"\"bluetooth\" lists {listed.Count} Settings pages, enough to pick the second"))
+        {
+            return;
+        }
+        var picked = listed[1];
+        report.Check(core.RecordPick("bluetooth", picked), $"choosing {picked.Name} for \"bluetooth\" is recorded");
+        var learned = app.DataFolder is string data ? Path.Combine(data, "learned.txt") : "no data folder";
+        report.Check(File.Exists(learned), $"what is learned is saved in the data folder ({learned})");
+
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        Keyboard.Type("bluetooth");
+        await Task.Delay(Settle);
+        report.Check(model.Selected is { Forgettable: true } first && first.IsSame(picked),
+            $"typing \"bluetooth\" again selects {picked.Name} first, which can be forgotten ({model.Selected?.Name ?? "nothing"})");
+        var forgettable = model.Results.Count(r => r.Forgettable);
+        report.Check(forgettable == 1, $"no other row can be forgotten ({forgettable} can)");
+
+        PressForget();
+        await Task.Delay(Settle);
+        report.Check(model.Query == "bluetooth", $"Ctrl+Shift+Delete leaves the search field as it was (\"{model.Query}\")");
+        report.Check(!model.Results.Any(r => r.Forgettable) && model.Results.Any(r => r.IsSame(picked)),
+            $"Ctrl+Shift+Delete forgets the Pick: {picked.Name} is still listed, and nothing listed is left to forget");
+
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        report.Check(model.Query == "bluetooth", $"reopened within a minute, the Query is still there (\"{model.Query}\")");
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+
+        // As if a minute had passed since the panel was hidden.
+        model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        report.Check(model.Query.Length == 0, $"reopened after a minute, nothing is typed (\"{model.Query}\")");
+        var at = model.Results.ToList().FindIndex(r => r.IsSame(picked));
+        report.Check(at >= 0 && model.Results[at].Forgettable,
+            $"with nothing typed, {picked.Name}, opened before, is listed and can be forgotten (listed: {string.Join(", ", model.Results.Take(5).Select(r => r.Name))})");
+        for (var i = 0; i < at; i++)
+        {
+            Keyboard.Press(Key.DownArrow);
+        }
+        await Task.Delay(Settle);
+        if (at >= 0 && model.Selected?.IsSame(picked) == true)
+        {
+            PressForget();
+            await Task.Delay(Settle);
+            report.Check(!model.Results.Any(r => r.IsSame(picked)), $"Ctrl+Shift+Delete takes {picked.Name} off the list shown with nothing typed");
+        }
+        else
+        {
+            report.Fail($"{picked.Name} could not be selected to forget it ({model.Selected?.Name ?? "nothing"} is selected)");
+        }
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+    }
+
+    /// <summary>Ctrl+Shift+Delete, held and let go in the order a person presses it.</summary>
+    private static void PressForget()
+    {
+        Keyboard.Hold(Key.Control);
+        Keyboard.Hold(Key.Shift);
+        Keyboard.Press(Key.Delete);
+        Keyboard.Release(Key.Shift);
+        Keyboard.Release(Key.Control);
+    }
 
     private static async Task CheckAppsAsync(App app, CheckReport report)
     {

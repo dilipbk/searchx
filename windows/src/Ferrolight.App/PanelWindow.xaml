@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The panel: the search field, and the Results below it, one row each with an
-  icon, the name and the Kind's label. Nothing in it opens a popup, so every
+  icon, the name, the key that forgets what was learned (on the selected row
+  that learning put where it is), and the Kind's label. Nothing in it opens a popup, so every
   state can be rendered to a picture. The rows are built in code from the styles
   here, whose theme resources follow light, dark and contrast themes.
 -->
@@ -63,6 +64,13 @@
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <!-- On the selected row that learning put where it is: the key that forgets that. -->
+            <Style x:Key="ForgetHintStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="Visibility" Value="Collapsed" />
             </Style>
             <Style x:Key="KindLabelStyle" TargetType="Border">
                 <Setter Property="CornerRadius" Value="10" />

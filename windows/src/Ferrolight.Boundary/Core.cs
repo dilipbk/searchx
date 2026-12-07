@@ -43,9 +43,11 @@ public readonly record struct Item(string Name, string Locator);
 /// One Result read back from the core, its text copied out. <see cref="Lead"/> is
 /// shown before the name in a quieter style, as "Search the web for" before the
 /// Query; <see cref="Note"/> is shown with it, as the web search's search engine.
-/// Both are empty for an Item.
+/// Both are empty for an Item. <see cref="Forgettable"/> is set where what was
+/// learned put it, so the selected row can offer to forget that: first for a
+/// Query because of a Pick, or listed with nothing typed.
 /// </summary>
-public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "")
+public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false)
 {
     /// <summary>Whether this is the same Result as <paramref name="other"/>, wherever either is listed: the same Kind at the same locator.</summary>
     public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
@@ -184,7 +186,8 @@ public sealed unsafe class Core : IDisposable
                     (Kind)result.kind,
                     (Tier)result.tier,
                     Utf8.Read(result.lead, result.lead_len),
-                    Utf8.Read(result.note, result.note_len)));
+                    Utf8.Read(result.note, result.note_len),
+                    result.forgettable));
             }
             return found;
         }
@@ -211,6 +214,49 @@ public sealed unsafe class Core : IDisposable
             return Native.ferrolight_core_record_pick(
                 core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
         }
+    }
+
+    /// <summary>
+    /// Keeps the core's settings and what it learns from what is chosen in
+    /// <paramref name="folder"/>, loading what is saved there, so it survives a
+    /// restart. False, changing nothing, if <paramref name="folder"/> is empty.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool SetDataDirectory(string folder)
+    {
+        var bytes = Encoding.UTF8.GetBytes(folder);
+        using var core = Hold();
+        fixed (byte* start = bytes)
+        {
+            return Native.ferrolight_core_set_data_directory(core.Pointer, start, (nuint)bytes.Length);
+        }
+    }
+
+    /// <summary>
+    /// Forgets what put <paramref name="result"/> where it is among the Results for
+    /// <paramref name="query"/>: its Pick for that Query, or, with nothing typed,
+    /// everything learned about it. False if there was nothing to forget.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool Forget(string query, Result result)
+    {
+        var queryBytes = Encoding.UTF8.GetBytes(query);
+        var locatorBytes = Encoding.UTF8.GetBytes(result.Locator);
+        using var core = Hold();
+        fixed (byte* queryStart = queryBytes)
+        fixed (byte* locatorStart = locatorBytes)
+        {
+            return Native.ferrolight_core_forget(
+                core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
+        }
+    }
+
+    /// <summary>Forgets everything learned from what was chosen. False if that could not be saved.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ForgetLearned()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_forget_learned(core.Pointer);
     }
 
     /// <summary>

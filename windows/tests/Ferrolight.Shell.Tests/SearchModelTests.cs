@@ -261,4 +261,66 @@ public sealed class SearchModelTests : IDisposable
         Assert.Equal("", _model.Query);
         Assert.Equal(TimeSpan.FromSeconds(60), SearchModel.KeepsQueryFor);
     }
+
+    [Fact]
+    public void Shown_with_nothing_typed_the_panel_lists_what_was_opened_before()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+
+        var model = new SearchModel(_core, _ => { }, () => { });
+        model.PanelShowing(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal("", model.Query);
+        Assert.Equal("Paint", model.Results[0].Name);
+        Assert.Equal(0, model.SelectedIndex);
+    }
+
+    [Fact]
+    public void Forgetting_the_selected_pick_keeps_it_selected_wherever_it_now_ranks()
+    {
+        _model.Edit("ca");
+        _model.Select(_model.Results.ToList().FindLastIndex(r => r.Kind == Kind.App));
+        var picked = _model.Selected!;
+        _model.OpenSelection();
+        _model.Edit("ca");
+        Assert.True(_model.Selected!.IsSame(picked));
+        Assert.True(_model.Selected.Forgettable);
+        var changes = 0;
+        _model.Changed += () => changes++;
+
+        Assert.True(_model.ForgetSelection());
+
+        Assert.True(_model.Selected!.IsSame(picked));
+        Assert.False(_model.Selected.Forgettable);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public void With_nothing_typed_forgetting_takes_the_item_off_the_list_and_selects_the_one_in_its_place()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+        _model.Edit("calc");
+        _model.OpenSelection();
+        _model.Edit("");
+        var first = _model.Selected!;
+        Assert.True(first.Forgettable);
+
+        Assert.True(_model.ForgetSelection());
+
+        Assert.DoesNotContain(_model.Results, r => r.IsSame(first));
+        Assert.Equal(0, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void A_result_nothing_learned_put_there_is_not_forgotten()
+    {
+        _model.Edit("ca");
+        var results = _model.Results;
+
+        Assert.False(_model.ForgetSelection());
+
+        Assert.Same(results, _model.Results);
+    }
 }

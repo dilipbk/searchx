@@ -17,14 +17,24 @@ public static class RowText
     };
 
     /// <summary>
+    /// The key that forgets what learning did for <paramref name="result"/>, shown
+    /// on its row when it is <paramref name="selected"/> and the core marked it
+    /// forgettable; null on every other row. As the Mac's "⇧⌘⌫ Forget".
+    /// </summary>
+    public static string? ForgetHint(Result result, bool selected) =>
+        selected && result.Forgettable ? "Ctrl+Shift+Delete Forget" : null;
+
+    /// <summary>
     /// What Narrator reads when <paramref name="result"/>, at <paramref name="index"/>
     /// of <paramref name="count"/> rows, is selected: its lead and name, the line
-    /// under them, its Kind's label and where it is in the list.
+    /// under them, its Kind's label, where it is in the list, and, where learning
+    /// put it, the key that forgets that.
     /// </summary>
     public static string Spoken(Result result, int index, int count)
     {
         var title = result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : result.Name;
         var subtitle = Subtitle(result) is string line ? $", {line}" : "";
-        return $"{title}{subtitle}, {KindLabel.For(result.Kind)}, {index + 1} of {count}";
+        var forget = result.Forgettable ? ", Ctrl+Shift+Delete forgets it" : "";
+        return $"{title}{subtitle}, {KindLabel.For(result.Kind)}, {index + 1} of {count}{forget}";
     }
 }

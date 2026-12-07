@@ -46,6 +46,13 @@ public partial class App : Application
     internal AppWatcher Apps => _apps!;
     internal AppIcons Icons => _icons!;
 
+    /// <summary>
+    /// Where Ferrolight keeps what it saves on this computer, what it learns among
+    /// it: <c>%LOCALAPPDATA%\Ferrolight</c>; null if Windows has no such folder.
+    /// </summary>
+    internal string? DataFolder { get; } =
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is { Length: > 0 } local ? Path.Combine(local, "Ferrolight") : null;
+
     /// <summary>Whether Windows reports Store apps being installed and removed; if not, their folder is watched instead.</summary>
     internal bool WatchesPackages => _packages is not null;
 
@@ -109,6 +116,11 @@ public partial class App : Application
     private void Start()
     {
         _core = new CoreLibrary();
+        // What is learned from what is chosen is kept there, so it survives a restart.
+        if (DataFolder is null || !_core.SetDataDirectory(DataFolder))
+        {
+            Log.Error($"what Ferrolight learns will not be kept: the data folder ({DataFolder ?? "none"}) could not be used.");
+        }
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
         _model = new SearchModel(_core, Open, () => _panel?.HidePanel());
         _icons = new AppIcons();
