@@ -69,6 +69,7 @@ public sealed partial class PanelWindow : Window
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
         WindowStyle.MakeToolWindow(Handle);
+        WindowStyle.RemoveWindowMenu(Handle);
         SystemBackdrop = new DesktopAcrylicBackdrop();
 
         // Settings, Accessibility, Text size: the words grow, so the field and rows grow with them.
@@ -103,6 +104,9 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>How many times its usual size Windows draws text, as set in Settings, Accessibility, Text size (1 to 2.25).</summary>
     public double TextScale { get; private set; }
+
+    /// <summary>Whether the search field has the keyboard, for the self-check's report.</summary>
+    public bool SearchFieldHasKeyboard => SearchBox.FocusState != FocusState.Unfocused;
 
     /// <summary>The root of the panel's contents, which the snapshot mode renders.</summary>
     public FrameworkElement Contents => Root;
