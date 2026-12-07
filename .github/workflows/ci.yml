@@ -340,6 +340,11 @@ jobs:
           grep -q "Call graph" "$profile"
           grep -q "SearchPanel" "$profile"
           if grep -q "$HOME/" "$profile"; then echo "the profile names the home folder"; exit 1; fi
+      - name: Check the measurement says which threads used the processor while hidden
+        run: |
+          report="$(ls "$RUNNER_TEMP"/performance/*.md)"
+          grep -q "^- Processor time while hidden, by thread: " "$report"
+          grep -q "^- Processor time while hidden with clipboard history on, by thread: " "$report"
       # If the measurement hangs on someone's Mac, its watchdog stops the app and
       # records where it was stuck. Checked here on a program that never ends,
       # signed ad hoc like the app, as Apple's own programs cannot be sampled.
