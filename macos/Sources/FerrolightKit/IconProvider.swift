@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import UniformTypeIdentifiers
 import QuartzCore
 
 /// Gives the icon shown beside a Result, by the Result's Kind and locator, and
@@ -62,13 +63,47 @@ public struct IconProvider {
     /// Finder, and for a clipboard entry, a thumbnail of its image or the
     /// Finder icon of its first file, made from the entry `core` gives back.
     public static func workspace(clipboardEntries core: Core?) -> IconProvider {
+        workspace(
+            clipboardEntries: core,
+            byPath: { NSWorkspace.shared.icon(forFile: $0) },
+            byExtension: { UTType(filenameExtension: $0).map { NSWorkspace.shared.icon(for: $0) } },
+            takesTypeIcon: takesTypeIcon)
+    }
+
+    /// The workspace icons, with how each is looked up given: `byPath` for the
+    /// icon Finder shows at a path, `byExtension` for a type's icon (nil if
+    /// there is none), and `takesTypeIcon` for whether a file shows just its
+    /// type's icon.
+    ///
+    /// A plain file shows the icon of its type, so every file of one type
+    /// shares one lookup, which costs as much as looking up each of them would.
+    /// Apps, folders, files without an extension, and files with an icon of
+    /// their own are looked up by path. Either way, the icon is kept by path.
+    static func workspace(
+        clipboardEntries core: Core?, byPath: @escaping (String) -> NSImage,
+        byExtension: @escaping (String) -> NSImage?, takesTypeIcon: @escaping (String) -> Bool
+    ) -> IconProvider {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = cachedIcons
+        let typeIcons = NSCache<NSString, NSImage>()
         let icon = { (path: String) -> NSImage in
             if let icon = cache.object(forKey: path as NSString) { return icon }
-            let icon = NSWorkspace.shared.icon(forFile: path)
+            let icon = byPath(path)
             cache.setObject(icon, forKey: path as NSString)
             return icon
+        }
+        let fileIcon = { (path: String) -> NSImage in
+            if let icon = cache.object(forKey: path as NSString) { return icon }
+            let type = (path as NSString).pathExtension.lowercased()
+            guard !type.isEmpty, takesTypeIcon(path) else { return icon(path) }
+            if let shared = typeIcons.object(forKey: type as NSString) {
+                cache.setObject(shared, forKey: path as NSString)
+                return shared
+            }
+            guard let shared = byExtension(type) else { return icon(path) }
+            typeIcons.setObject(shared, forKey: type as NSString)
+            cache.setObject(shared, forKey: path as NSString)
+            return shared
         }
         let pictures = ClipboardPictures(core: core, fileIcon: icon)
         let suggestion = suggestionSymbol
@@ -83,9 +118,28 @@ public struct IconProvider {
                 case .command: return IconProvider.commandSymbol(path)
                 // A web search's locator is an address; it takes a globe.
                 case .webSearch: return IconProvider.webSearchSymbol
-                case .app, .file, .folder, .answer, .clipboard: return icon(path)
+                case .file: return fileIcon(path)
+                case .app, .folder, .answer, .clipboard: return icon(path)
                 }
             }, clipboard: pictures.picture(for:))
+    }
+
+    /// The Finder flags that give a file an icon other than its type's: a
+    /// custom icon, and being a Finder alias, which shows its original's icon.
+    static let ownIconFlags: UInt16 = 0x0400 | 0x8000
+
+    /// Whether the file at `path` shows just its type's icon: a plain file (not
+    /// a link, folder or package) whose Finder info gives it no icon of its
+    /// own. One `lstat` and one read of 32 bytes of Finder info.
+    static func takesTypeIcon(_ path: String) -> Bool {
+        var status = stat()
+        guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG else { return false }
+        var info = [UInt8](repeating: 0, count: 32)
+        let read = getxattr(path, "com.apple.FinderInfo", &info, info.count, 0, XATTR_NOFOLLOW)
+        // No Finder info at all is the usual case: nothing marks the file.
+        guard read >= 10 else { return true }
+        let flags = UInt16(info[8]) << 8 | UInt16(info[9])
+        return flags & ownIconFlags == 0
     }
 
     /// Where System Settings is, whose icon every settings page takes.

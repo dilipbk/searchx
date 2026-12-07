@@ -1,8 +1,8 @@
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Xaml;
-using CoreLibrary = Ferrolight.Core.Core;
+using CoreLibrary = Ferrolight.Boundary.Core;
 
 namespace Ferrolight.App;
 

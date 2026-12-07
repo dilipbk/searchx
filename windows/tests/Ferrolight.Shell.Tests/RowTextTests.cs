@@ -1,4 +1,4 @@
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Xunit;
 
 namespace Ferrolight.Shell.Tests;

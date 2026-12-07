@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 
 [assembly: DisableRuntimeMarshalling]
 
-namespace Ferrolight.Core.Interop;
+namespace Ferrolight.Boundary.Interop;
 
 public partial struct FerrolightCore
 {

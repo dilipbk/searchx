@@ -1,8 +1,8 @@
 using System.Runtime.CompilerServices;
-using Ferrolight.Core.Interop;
+using Ferrolight.Boundary.Interop;
 using Xunit;
 
-namespace Ferrolight.Core.Tests;
+namespace Ferrolight.Boundary.Tests;
 
 /// <summary>
 /// The generated structs have the size and field offsets the core lays them out

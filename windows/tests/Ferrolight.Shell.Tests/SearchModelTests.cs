@@ -1,4 +1,4 @@
-using Ferrolight.Core;
+using Ferrolight.Boundary;
 using Xunit;
 
 namespace Ferrolight.Shell.Tests;
@@ -6,7 +6,7 @@ namespace Ferrolight.Shell.Tests;
 /// <summary>What the panel shows and what its keys do, over a real core, as the Mac's SearchModelTests.</summary>
 public sealed class SearchModelTests : IDisposable
 {
-    private readonly Core.Core _core = new();
+    private readonly Boundary.Core _core = new();
     private readonly List<Result> _opened = [];
     private int _dismissed;
     private readonly SearchModel _model;
@@ -85,7 +85,7 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void With_no_results_nothing_is_selected_and_the_keys_do_nothing()
     {
-        using var nothing = new Core.Core();
+        using var nothing = new Boundary.Core();
         var empty = new SearchModel(nothing, _opened.Add, () => _dismissed++);
         Assert.Null(empty.SelectedIndex);
         empty.SelectNext();
