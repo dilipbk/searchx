@@ -69,10 +69,12 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: cargo test --release -p ferrolight-core --test crawl -- --ignored --nocapture
 
-  # The core as the Windows app loads it: a DLL, called through C# declarations
-  # generated from the C header, tested under the JIT and compiled ahead of time.
-  windows-core:
-    name: Windows core (${{ matrix.arch }})
+  # The Windows app and the core under it: the core as a DLL, called through C#
+  # declarations generated from the C header; the tests, under the JIT and
+  # compiled ahead of time; then the app published as it ships, checked by its
+  # own self-check, and each screen state rendered to a picture.
+  windows:
+    name: Windows (${{ matrix.arch }})
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -124,19 +126,145 @@ jobs:
           path: windows/src/Ferrolight.Boundary/Generated/
       - name: Test (JIT)
         working-directory: windows
-        run: dotnet run --project tests/Ferrolight.Boundary.Tests -c Release
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($tests in 'Ferrolight.Boundary.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
+            dotnet run --project "tests/$tests" -c Release
+          }
       - name: Test (compiled ahead of time)
         working-directory: windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          dotnet publish tests/Ferrolight.Boundary.Tests -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o "$env:RUNNER_TEMP/aot-tests"
-          if (Test-Path "$env:RUNNER_TEMP/aot-tests/Ferrolight.Boundary.Tests.dll") { throw "the published tests are not compiled ahead of time" }
-          & "$env:RUNNER_TEMP/aot-tests/Ferrolight.Boundary.Tests.exe"
+          foreach ($tests in 'Ferrolight.Boundary.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
+            $out = "$env:RUNNER_TEMP/aot/$tests"
+            dotnet publish "tests/$tests" -c Release -r win-${{ matrix.arch }} -p:PublishAot=true -o $out
+            if (Test-Path "$out/$tests.dll") { throw "$tests is not compiled ahead of time" }
+            & "$out/$tests.exe"
+          }
       - name: Upload the core's DLL
         uses: actions/upload-artifact@v4
         with:
           name: ferrolight-core-win-${{ matrix.arch }}
           path: windows/native/win-${{ matrix.arch }}/
+          if-no-files-found: error
+      - name: Publish the app
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish src/Ferrolight.App -c Release -r win-${{ matrix.arch }} -o "$env:RUNNER_TEMP/app"
+      - name: Check the published app
+        run: |
+          $app = "$env:RUNNER_TEMP/app"
+          Get-ChildItem $app -Recurse -Include *.exe, *.dll, *.pri, *.xbf | Measure-Object -Property Length -Sum | Select-Object Count, Sum
+          foreach ($file in 'Ferrolight.exe', 'ferrolight_ffi.dll') {
+            if (-not (Test-Path "$app/$file")) { throw "$file is missing from the published app" }
+          }
+          # The compiled XAML and its resources: without them the app exits at start without a word
+          # (WindowsAppSDK#6394). The app's resources are in Ferrolight.pri; its compiled XAML is
+          # either beside it as .xbf files or embedded in it, which the MSIX tooling now does.
+          $pri = @(Get-ChildItem $app -Recurse -Filter *.pri)
+          $xbf = @(Get-ChildItem $app -Recurse -Filter *.xbf)
+          Write-Host ".pri: $($pri.Name -join ', ')"
+          Write-Host ".xbf: $($xbf.Name -join ', ')"
+          if (-not (Test-Path "$app/Ferrolight.pri")) { throw "the app's own Ferrolight.pri is missing" }
+          $bytes = [System.IO.File]::ReadAllBytes("$app/Ferrolight.pri")
+          foreach ($page in 'App', 'PanelWindow') {
+            $loose = $xbf.Name -contains "$page.xbf"
+            $name = "$page.xbf"
+            $embedded = ([System.Text.Encoding]::Unicode.GetString($bytes).Contains($name)) -or ([System.Text.Encoding]::ASCII.GetString($bytes).Contains($name))
+            Write-Host "$name`: $(if ($loose) { 'beside the exe' } elseif ($embedded) { 'embedded in Ferrolight.pri' } else { 'MISSING' })"
+            if (-not ($loose -or $embedded)) { throw "the compiled $page.xaml is in neither a .xbf file nor Ferrolight.pri" }
+          }
+          # Compiled ahead of time: no managed copy of the app beside the exe.
+          if (Test-Path "$app/Ferrolight.dll") { throw 'the app is not compiled ahead of time' }
+          $size = (Get-ChildItem $app -Recurse | Measure-Object -Property Length -Sum).Sum
+          Write-Host ("Published app: {0:N1} MB" -f ($size / 1MB))
+      - name: Prepare the desktop for the app
+        run: |
+          if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) {
+            Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          } else {
+            # Not on every image (the ARM64 one lacks it): ask Windows directly.
+            Add-Type -TypeDefinition @'
+          using System.Runtime.InteropServices;
+          public static class Display {
+              [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+              struct DEVMODE {
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+                  public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+                  public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+                  public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+                  public short dmLogPixels;
+                  public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+                  public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+              }
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE devMode);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags);
+              public static int Set(int width, int height) {
+                  var mode = new DEVMODE();
+                  mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+                  EnumDisplaySettings(null, -1, ref mode);
+                  mode.dmPelsWidth = width;
+                  mode.dmPelsHeight = height;
+                  mode.dmFields = 0x80000 | 0x100000; // DM_PELSWIDTH | DM_PELSHEIGHT
+                  return ChangeDisplaySettings(ref mode, 0);
+              }
+          }
+          '@
+            $result = [Display]::Set(1920, 1080)
+            Write-Host "ChangeDisplaySettings: $result (0 is done)"
+            if ($result -ne 0) { throw "the display could not be set to 1920x1080 (ChangeDisplaySettings: $result)" }
+          }
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Display: $bounds"
+          # The pictures and the self-check's layout are of a 1920x1080 screen.
+          if ($bounds.Width -ne 1920 -or $bounds.Height -ne 1080) { throw "the display is $($bounds.Width)x$($bounds.Height), not 1920x1080" }
+          if ('${{ matrix.arch }}' -eq 'arm64') {
+            # First-run screens take the foreground on the ARM64 image (actions/runner-images#14069).
+            reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f | Out-Null
+            Stop-Process -Name WWAHost -ErrorAction SilentlyContinue
+            # The Start menu has been found open over the panel there; restarting its process closes it.
+            Stop-Process -Name StartMenuExperienceHost -ErrorAction SilentlyContinue
+          }
+      - name: Self-check
+        run: |
+          $report = "$env:RUNNER_TEMP/self-check.txt"
+          $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
+          $null = $process.Handle
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'the self-check did not finish in two minutes' }
+          if (Test-Path $report) { Get-Content $report } else { Write-Host 'no report was written' }
+          if ($process.ExitCode -ne 0) { throw "the self-check failed (exit code $($process.ExitCode))" }
+      - name: Render screenshots
+        # On ARM64 they are tried, but the runner cannot always bring a window to the front (#50).
+        continue-on-error: ${{ matrix.arch == 'arm64' }}
+        run: |
+          $folder = "$env:RUNNER_TEMP/screenshots"
+          $failed = $false
+          foreach ($theme in 'light', 'dark') {
+            $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--snapshots', $folder, '--theme', $theme -PassThru
+            $null = $process.Handle
+            if (-not $process.WaitForExit(180000)) { $process.Kill(); Write-Host "the $theme snapshots did not finish"; $failed = $true; continue }
+            $report = "$folder/snapshots-$theme.txt"
+            if (Test-Path $report) { Get-Content $report } else { Write-Host "no $theme report was written" }
+            if ($process.ExitCode -ne 0) { $failed = $true }
+          }
+          if ($failed) { throw 'some screenshots failed' }
+      - name: Upload screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-screenshots-${{ matrix.arch }}
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: warn
+      - name: Zip the app
+        run: Compress-Archive -Path "$env:RUNNER_TEMP/app/*" -DestinationPath "$env:RUNNER_TEMP/Ferrolight-Windows-${{ matrix.arch }}.zip"
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ferrolight-Windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/Ferrolight-Windows-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   macos-app:

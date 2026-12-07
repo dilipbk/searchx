@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The panel: the search field, and the Results below it, one row each with an
+  icon, the name and the Kind's label. Nothing in it opens a popup, so every
+  state can be rendered to a picture. The rows are built in code from the styles
+  here, whose theme resources follow light, dark and contrast themes.
+-->
+<Window
+    x:Class="Ferrolight.App.PanelWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid x:Name="Root">
+        <Grid.Resources>
+            <!--
+              A row. The selected one shows Windows' own list selection: a subtle
+              fill and an accent pill, which stands out against the panel.
+            -->
+            <Style x:Key="RowStyle" TargetType="Grid">
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Background" Value="Transparent" />
+            </Style>
+            <Style x:Key="SelectionFillStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="SelectionPillStyle" TargetType="Rectangle">
+                <Setter Property="Width" Value="3" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="RadiusX" Value="1.5" />
+                <Setter Property="RadiusY" Value="1.5" />
+                <Setter Property="Margin" Value="3,0,0,0" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            </Style>
+            <Style x:Key="RowContentStyle" TargetType="Grid">
+                <Setter Property="Padding" Value="10,0,10,0" />
+                <Setter Property="ColumnSpacing" Value="12" />
+            </Style>
+            <!-- A glyph, the same size whatever the text size: only words grow with it. -->
+            <Style x:Key="RowIconStyle" TargetType="FontIcon">
+                <Setter Property="FontSize" Value="20" />
+                <Setter Property="Width" Value="28" />
+                <Setter Property="Height" Value="28" />
+                <Setter Property="IsTextScaleFactorEnabled" Value="False" />
+            </Style>
+            <Style x:Key="RowLeadStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="Margin" Value="0,0,5,0" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="RowNameStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="TextWrapping" Value="NoWrap" />
+            </Style>
+            <!-- After a lead, the name is what was typed: bold, as on the Mac. -->
+            <Style x:Key="RowLedNameStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style x:Key="RowSubtitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="TextWrapping" Value="NoWrap" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="KindLabelStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="8,2,8,2" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="KindLabelTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="FieldRow" Height="56" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0" Padding="18,0,12,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <FontIcon Glyph="&#xE721;" FontSize="18" VerticalAlignment="Center" IsTextScaleFactorEnabled="False"
+                      AutomationProperties.AccessibilityView="Raw"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBox x:Name="SearchBox" Grid.Column="1" VerticalAlignment="Center"
+                     PlaceholderText="Search apps and settings" FontSize="20"
+                     AutomationProperties.Name="Search apps and settings"
+                     BorderThickness="0" Background="Transparent"
+                     IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                     ContextFlyout="{x:Null}" SelectionFlyout="{x:Null}"
+                     TextChanged="OnTextChanged" PreviewKeyDown="OnPreviewKeyDown"
+                     TextCompositionStarted="OnTextCompositionStarted" TextCompositionEnded="OnTextCompositionEnded">
+                <TextBox.Resources>
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                    <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                </TextBox.Resources>
+            </TextBox>
+        </Grid>
+        <Rectangle x:Name="Separator" Grid.Row="1" Height="1" Visibility="Collapsed"
+                   Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        <ScrollViewer x:Name="Scroller" Grid.Row="2" Visibility="Collapsed"
+                      VerticalScrollBarVisibility="Auto" Padding="6">
+            <StackPanel x:Name="Rows" AutomationProperties.Name="Results" />
+        </ScrollViewer>
+    </Grid>
+</Window>

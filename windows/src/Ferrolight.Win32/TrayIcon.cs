@@ -1,0 +1,132 @@
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace Ferrolight.Win32;
+
+/// <summary>What happened to the notification-area icon.</summary>
+public enum TrayEvent
+{
+    None,
+    /// <summary>Clicked, or chosen with the keyboard: show or hide the panel.</summary>
+    Activate,
+    /// <summary>Right-clicked, or its menu asked for with the keyboard: show the menu at the given point.</summary>
+    Menu,
+}
+
+/// <summary>The menu entry chosen.</summary>
+public enum TrayChoice
+{
+    None,
+    Quit,
+}
+
+/// <summary>
+/// Ferrolight's icon in the notification area, the only place it shows itself
+/// while the panel is hidden: no taskbar button and no Alt+Tab entry. Its menu
+/// says whether the hotkey works, and quits.
+/// </summary>
+public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
+{
+    private const uint IconId = 1;
+    private const uint QuitCommand = 2;
+    private const uint HotKeyCommand = 1;
+    // NIN_KEYSELECT: NIN_SELECT with NINF_KEY.
+    private const uint KeySelect = PInvoke.NIN_SELECT | 0x1;
+
+    private HICON _icon;
+
+    /// <summary>Whether the icon is in the notification area.</summary>
+    public bool IsAdded { get; private set; }
+
+    /// <summary>Adds the icon, or adds it again after Explorer restarted. Returns whether Windows took it.</summary>
+    public bool Add()
+    {
+        if (_icon.IsNull)
+        {
+            // Windows' own search icon until Ferrolight has artwork of its own.
+            var stock = new SHSTOCKICONINFO { cbSize = (uint)sizeof(SHSTOCKICONINFO) };
+            if (PInvoke.SHGetStockIconInfo(SHSTOCKICONID.SIID_FIND, SHGSI_FLAGS.SHGSI_ICON | SHGSI_FLAGS.SHGSI_SMALLICON, ref stock).Succeeded)
+            {
+                _icon = stock.hIcon;
+            }
+        }
+        var data = IconIdentity();
+        data.uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP | NOTIFY_ICON_DATA_FLAGS.NIF_SHOWTIP;
+        data.uCallbackMessage = Messages.TrayIcon;
+        data.hIcon = _icon;
+        data.szTip = "Ferrolight";
+        IsAdded = PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in data);
+        if (IsAdded)
+        {
+            data.uVersion = PInvoke.NOTIFYICON_VERSION_4;
+            PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_SETVERSION, in data);
+        }
+        return IsAdded;
+    }
+
+    /// <summary>Reads the icon's callback message: what happened, and where (for the menu), in screen pixels.</summary>
+    public static TrayEvent Read(nuint wParam, nint lParam, out int x, out int y)
+    {
+        // With NOTIFYICON_VERSION_4 the event is in lParam's low word and the point in wParam.
+        x = (short)(wParam & 0xFFFF);
+        y = (short)((wParam >> 16) & 0xFFFF);
+        return (uint)(lParam & 0xFFFF) switch
+        {
+            PInvoke.NIN_SELECT or KeySelect => TrayEvent.Activate,
+            PInvoke.WM_CONTEXTMENU => TrayEvent.Menu,
+            _ => TrayEvent.None,
+        };
+    }
+
+    /// <summary>Shows the menu at (<paramref name="x"/>, <paramref name="y"/>) and returns what was chosen.</summary>
+    public TrayChoice ShowMenu(int x, int y, string hotKeyLine)
+    {
+        var menu = PInvoke.CreatePopupMenu();
+        try
+        {
+            fixed (char* hotKeyText = hotKeyLine)
+            // Q chooses it from the keyboard.
+            fixed (char* quitText = "&Quit Ferrolight")
+            {
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, HotKeyCommand, hotKeyText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, QuitCommand, quitText);
+            }
+            // The menu closes when clicked away only if its window is in front.
+            PInvoke.SetForegroundWindow((HWND)hwnd);
+            const TRACK_POPUP_MENU_FLAGS flags = TRACK_POPUP_MENU_FLAGS.TPM_RETURNCMD | TRACK_POPUP_MENU_FLAGS.TPM_RIGHTBUTTON | TRACK_POPUP_MENU_FLAGS.TPM_NONOTIFY;
+            var chosen = PInvoke.TrackPopupMenuEx(menu, (uint)flags, x, y, (HWND)hwnd, null);
+            PInvoke.PostMessage((HWND)hwnd, PInvoke.WM_NULL, default, default);
+            return (uint)chosen.Value == QuitCommand ? TrayChoice.Quit : TrayChoice.None;
+        }
+        finally
+        {
+            PInvoke.DestroyMenu(menu);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (IsAdded)
+        {
+            var data = IconIdentity();
+            PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_DELETE, in data);
+            IsAdded = false;
+        }
+        if (!_icon.IsNull)
+        {
+            PInvoke.DestroyIcon(_icon);
+            _icon = HICON.Null;
+        }
+    }
+
+    /// <summary>What names this icon to Windows, its window and id, which every change to it starts from.</summary>
+    private NOTIFYICONDATAW IconIdentity() => new()
+    {
+        cbSize = (uint)sizeof(NOTIFYICONDATAW),
+        hWnd = (HWND)hwnd,
+        uID = IconId,
+    };
+}

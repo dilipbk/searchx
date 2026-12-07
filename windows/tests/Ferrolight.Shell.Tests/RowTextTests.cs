@@ -1,0 +1,46 @@
+using Ferrolight.Boundary;
+using Xunit;
+
+namespace Ferrolight.Shell.Tests;
+
+/// <summary>What a row says beyond its name, and what Narrator reads out for it, as on the Mac.</summary>
+public class RowTextTests
+{
+    private static readonly Result Bluetooth = new("Bluetooth & devices", "ms-settings:bluetooth", Kind.Settings, Tier.NamePrefix);
+    private static readonly Result Web = new("zzqqxx", "https://www.google.com/search?q=zzqqxx", Kind.WebSearch, Tier.None, Lead: "Search the web for", Note: "Google");
+
+    [Fact]
+    public void An_item_has_no_line_under_its_name()
+    {
+        Assert.Null(RowText.Subtitle(Bluetooth));
+        Assert.Null(RowText.Subtitle(Bluetooth with { Kind = Kind.App, Note = "ignored" }));
+    }
+
+    [Fact]
+    public void The_web_search_names_its_search_engine_under_the_query()
+    {
+        Assert.Equal("Google", RowText.Subtitle(Web));
+    }
+
+    [Fact]
+    public void An_answer_or_a_suggestion_shows_its_note_when_it_has_one()
+    {
+        var answer = new Result("4", "2+2", Kind.Answer, Tier.None, Note: "Exact");
+        Assert.Equal("Exact", RowText.Subtitle(answer));
+        Assert.Null(RowText.Subtitle(answer with { Note = "" }));
+        var scope = new Result("/files", "/files ", Kind.Suggestion, Tier.None, Note: "Files and folders");
+        Assert.Equal("Files and folders", RowText.Subtitle(scope));
+    }
+
+    [Fact]
+    public void A_row_is_read_out_as_its_name_its_kind_and_where_it_is_in_the_list()
+    {
+        Assert.Equal("Bluetooth & devices, Settings, 1 of 3", RowText.Spoken(Bluetooth, index: 0, count: 3));
+    }
+
+    [Fact]
+    public void The_web_search_is_read_out_with_its_lead_and_its_search_engine()
+    {
+        Assert.Equal("Search the web for zzqqxx, Google, Web, 1 of 1", RowText.Spoken(Web, index: 0, count: 1));
+    }
+}

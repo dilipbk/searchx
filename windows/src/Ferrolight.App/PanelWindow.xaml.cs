@@ -1,0 +1,470 @@
+using Ferrolight.Boundary;
+using Ferrolight.Shell;
+using Ferrolight.Win32;
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Graphics;
+using Windows.System;
+using Windows.UI.ViewManagement;
+using WinRT;
+
+namespace Ferrolight.App;
+
+/// <summary>
+/// The panel's window: made once and kept hidden, so it shows at once. It has
+/// no taskbar button and no Alt+Tab entry, stays on top, shows on the monitor
+/// the pointer is on, and hides on Esc or when clicked away. It draws what the
+/// SearchModel holds and hands it every key; it decides nothing itself.
+/// </summary>
+public sealed partial class PanelWindow : Window
+{
+    private readonly SearchModel _model;
+    private readonly UISettings _uiSettings = new();
+    private readonly List<RowView> _rows = [];
+    private readonly Style _rowStyle, _selectionFillStyle, _selectionPillStyle, _rowContentStyle, _rowIconStyle;
+    private readonly Style _rowLeadStyle, _rowNameStyle, _rowLedNameStyle, _rowSubtitleStyle, _kindLabelStyle, _kindLabelTextStyle;
+    private PixelRect _workArea;
+    private double _scale = 1.0;
+    private IReadOnlyList<Result>? _listed;
+    private int? _selectedRow;
+    private Result? _announced;
+    private DateTimeOffset? _hiddenByClickingAwayAt;
+    private bool _composing;
+
+    public PanelWindow(SearchModel model)
+    {
+        InitializeComponent();
+        _model = model;
+        _model.Changed += Render;
+        Handle = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
+
+        var styles = Root.Resources;
+        _rowStyle = Resource<Style>(styles, "RowStyle");
+        _selectionFillStyle = Resource<Style>(styles, "SelectionFillStyle");
+        _selectionPillStyle = Resource<Style>(styles, "SelectionPillStyle");
+        _rowContentStyle = Resource<Style>(styles, "RowContentStyle");
+        _rowIconStyle = Resource<Style>(styles, "RowIconStyle");
+        _rowLeadStyle = Resource<Style>(styles, "RowLeadStyle");
+        _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
+        _rowLedNameStyle = Resource<Style>(styles, "RowLedNameStyle");
+        _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
+        _kindLabelStyle = Resource<Style>(styles, "KindLabelStyle");
+        _kindLabelTextStyle = Resource<Style>(styles, "KindLabelTextStyle");
+
+        AppWindow.Title = "Ferrolight";
+        var presenter = OverlappedPresenter.Create();
+        presenter.IsResizable = false;
+        presenter.IsMaximizable = false;
+        presenter.IsMinimizable = false;
+        presenter.IsAlwaysOnTop = true;
+        // A thin border and no title bar keep Windows 11's rounded corners and shadow.
+        presenter.SetBorderAndTitleBar(true, false);
+        AppWindow.SetPresenter(presenter);
+        AppWindow.IsShownInSwitchers = false;
+        WindowStyle.MakeToolWindow(Handle);
+        SystemBackdrop = new DesktopAcrylicBackdrop();
+
+        // Settings, Accessibility, Text size: the words grow, so the field and rows grow with them.
+        TextScale = _uiSettings.TextScaleFactor;
+        FieldRow.Height = new GridLength(PanelLayout.FieldHeightAt(TextScale));
+        _uiSettings.TextScaleFactorChanged += (settings, _) => DispatcherQueue.TryEnqueue(() => ChangeTextScale(settings.TextScaleFactor));
+
+        // Shown the first time, the panel's contents load only after the window is
+        // activated, and a field not yet loaded refuses the keyboard: it takes it then.
+        SearchBox.Loaded += (_, _) => FocusSearchField();
+        Activated += OnActivated;
+        // Alt+F4 hides the panel; quitting is in the notification-area menu.
+        AppWindow.Closing += (_, args) =>
+        {
+            if (!AllowsClosing)
+            {
+                args.Cancel = true;
+                HidePanel();
+            }
+        };
+        Render();
+    }
+
+    /// <summary>The window's handle.</summary>
+    public nint Handle { get; }
+
+    /// <summary>Whether the panel is on screen.</summary>
+    public bool IsShown => AppWindow.IsVisible;
+
+    /// <summary>Whether clicking away hides the panel: off while it is being checked or rendered to pictures.</summary>
+    public bool HidesWhenDeactivated { get; set; } = true;
+
+    /// <summary>Set when the app quits, so closing the window is not turned into hiding it.</summary>
+    public bool AllowsClosing { get; set; }
+
+    /// <summary>How many times its usual size Windows draws text, as set in Settings, Accessibility, Text size (1 to 2.25).</summary>
+    public double TextScale { get; private set; }
+
+    /// <summary>Whether the search field has the keyboard.</summary>
+    public bool SearchFieldHasKeyboard => SearchBox.FocusState != FocusState.Unfocused;
+
+    /// <summary>Whether the search field is loaded, as it is once the window has first been activated.</summary>
+    public bool SearchFieldIsLoaded => SearchBox.IsLoaded;
+
+    /// <summary>Gives the search field the keyboard; false when WinUI refuses, as it does before the field is loaded.</summary>
+    public bool FocusSearchField() => SearchBox.Focus(FocusState.Programmatic);
+
+    /// <summary>The root of the panel's contents, which the snapshot mode renders.</summary>
+    public FrameworkElement Contents => Root;
+
+    /// <summary>Where the panel is on screen as seen, without the window's invisible borders.</summary>
+    public PixelRect ClientArea => WindowStyle.ClientArea(Handle);
+
+    /// <summary>The hotkey: shows the panel if hidden, hides it if shown.</summary>
+    public void Toggle()
+    {
+        if (IsShown)
+        {
+            HidePanel();
+        }
+        else
+        {
+            ShowPanel();
+        }
+    }
+
+    /// <summary>
+    /// A click on the notification-area icon: toggles the panel as the hotkey
+    /// does, except that the click which hid the panel by taking it away does
+    /// not show it again (<see cref="IconClick"/>).
+    /// </summary>
+    public void ToggleFromIcon()
+    {
+        if (IsShown)
+        {
+            HidePanel();
+        }
+        else if (IconClick.ShowsPanel(_hiddenByClickingAwayAt, DateTimeOffset.Now))
+        {
+            ShowPanel();
+        }
+    }
+
+    /// <summary>Shows the panel on the monitor the pointer is on, with the keyboard in its search field.</summary>
+    public void ShowPanel()
+    {
+        _model.PanelShowing(DateTimeOffset.Now);
+        var (workArea, scale) = Monitors.UnderPointer();
+        ShowAt(workArea, scale);
+    }
+
+    /// <summary>Shows the panel placed for the monitor work area <paramref name="workArea"/> at <paramref name="scale"/>.</summary>
+    public void ShowAt(PixelRect workArea, double scale)
+    {
+        _workArea = workArea;
+        _scale = scale;
+        var place = Place();
+        // The layout is the panel as seen: its client area, which the window's
+        // invisible resize borders surround. It goes onto the monitor first, as
+        // Windows rescales a window arriving on a monitor at another scale; it
+        // is then sized, and moved so that its client area lands on the layout.
+        AppWindow.Move(new PointInt32(place.X, place.Y));
+        SetClientSize(place.Width, place.Height);
+        MoveClientTo(place.X, place.Y);
+        AppWindow.Show(true);
+        Activate();
+        WindowStyle.BringToFront(Handle);
+        // Shown again while already in front, the window is not activated again, so the field is given the keyboard here too.
+        FocusSearchField();
+        SearchBox.SelectAll();
+        // Narrator reads the field as it gets the keyboard; the selected row is read from the first change on.
+        _announced = _model.Selected;
+        BringSelectedIntoView();
+    }
+
+    /// <summary>Hides the panel, keeping it ready to show again.</summary>
+    public void HidePanel() => Hide(clickedAway: false);
+
+    /// <summary>A solid background in place of the acrylic, for pictures that are the same on every machine.</summary>
+    public void UseSolidBackground()
+    {
+        SystemBackdrop = null;
+        Root.Background = Resource<Brush>(Application.Current.Resources, "SolidBackgroundFillColorBaseBrush");
+    }
+
+    /// <summary>The acrylic backdrop, as the panel normally has.</summary>
+    public void UseAcrylic()
+    {
+        Root.Background = null;
+        SystemBackdrop = new DesktopAcrylicBackdrop();
+    }
+
+    private void Hide(bool clickedAway)
+    {
+        if (!IsShown)
+        {
+            return;
+        }
+        var now = DateTimeOffset.Now;
+        AppWindow.Hide();
+        _hiddenByClickingAwayAt = clickedAway ? now : null;
+        _model.PanelHidden(now);
+    }
+
+    /// <summary>
+    /// The resource <paramref name="key"/> as a <typeparamref name="T"/>. It is
+    /// converted as the XAML compiler's own code converts, with As: in the app as
+    /// published, compiled ahead of time, a C# cast of a WinRT object read back as
+    /// an object fails when nothing else in the app made its class known.
+    /// </summary>
+    private static T Resource<T>(ResourceDictionary resources, string key) => resources[key].As<T>();
+
+    /// <summary>The panel's place for the Results it lists now, on the monitor it was last shown on.</summary>
+    private PixelRect Place() => PanelLayout.Place(_workArea, _scale, _model.Results.Count, TextScale);
+
+    /// <summary>
+    /// Makes the client area, the panel as seen, <paramref name="width"/> by
+    /// <paramref name="height"/> physical pixels. The outer window is resized by
+    /// the difference Windows itself reports, rather than by AppWindow.ResizeClient,
+    /// which counts a title bar this window does not have.
+    /// </summary>
+    private void SetClientSize(int width, int height)
+    {
+        var client = ClientArea;
+        var outer = AppWindow.Size;
+        AppWindow.Resize(new SizeInt32(outer.Width + width - client.Width, outer.Height + height - client.Height));
+    }
+
+    /// <summary>Moves the window so that its client area's top left is at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    private void MoveClientTo(int x, int y)
+    {
+        var client = ClientArea;
+        var position = AppWindow.Position;
+        AppWindow.Move(new PointInt32(x - (client.X - position.X), y - (client.Y - position.Y)));
+    }
+
+    private void ChangeTextScale(double textScale)
+    {
+        TextScale = textScale;
+        FieldRow.Height = new GridLength(PanelLayout.FieldHeightAt(TextScale));
+        // Every row is made again at its new height.
+        _listed = null;
+        Render();
+    }
+
+    /// <summary>Draws what the model holds: the Query in the field, and the rows, made again only when the Results are new.</summary>
+    private void Render()
+    {
+        if (SearchBox.Text != _model.Query)
+        {
+            SearchBox.Text = _model.Query;
+            SearchBox.SelectionStart = SearchBox.Text.Length;
+        }
+        if (!ReferenceEquals(_listed, _model.Results))
+        {
+            ListResults();
+        }
+        ShowSelection();
+    }
+
+    private void ListResults()
+    {
+        _listed = _model.Results;
+        _selectedRow = null;
+        _rows.Clear();
+        Rows.Children.Clear();
+        for (var i = 0; i < _listed.Count; i++)
+        {
+            var row = Row(_listed[i], i, _listed.Count);
+            _rows.Add(row);
+            Rows.Children.Add(row.Root);
+        }
+        var listed = _listed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Separator.Visibility = listed;
+        Scroller.Visibility = listed;
+        Scroller.ChangeView(null, 0, null, disableAnimation: true);
+
+        if (IsShown)
+        {
+            // Grows or shrinks downwards: the top stays where it is.
+            var place = Place();
+            SetClientSize(place.Width, place.Height);
+        }
+    }
+
+    /// <summary>Marks the selected row, keeps it in view and tells Narrator about it; only the rows that change are touched.</summary>
+    private void ShowSelection()
+    {
+        if (_selectedRow == _model.SelectedIndex)
+        {
+            return;
+        }
+        if (_selectedRow is int previous)
+        {
+            _rows[previous].Select(false);
+        }
+        _selectedRow = _model.SelectedIndex;
+        if (_selectedRow is int selected)
+        {
+            _rows[selected].Select(true);
+            BringSelectedIntoView();
+        }
+        Announce();
+    }
+
+    private void BringSelectedIntoView()
+    {
+        if (_selectedRow is int selected)
+        {
+            // A row just made has no place yet to scroll to.
+            Scroller.UpdateLayout();
+            _rows[selected].Root.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        }
+    }
+
+    /// <summary>Reads the newly selected Result out to Narrator, as the keyboard stays in the field.</summary>
+    private void Announce()
+    {
+        if (!IsShown || _model.SelectedIndex is not int index || _announced?.IsSame(_model.Results[index]) == true)
+        {
+            return;
+        }
+        _announced = _model.Results[index];
+        var peer = FrameworkElementAutomationPeer.FromElement(SearchBox) ?? FrameworkElementAutomationPeer.CreatePeerForElement(SearchBox);
+        peer?.RaiseNotificationEvent(
+            AutomationNotificationKind.Other,
+            AutomationNotificationProcessing.ImportantMostRecent,
+            RowText.Spoken(_announced, index, _model.Results.Count),
+            "Ferrolight.Selection");
+    }
+
+    /// <summary>One row: its icon, its name (after its lead, if it has one) with the line under it, and its Kind's label.</summary>
+    private RowView Row(Result result, int index, int count)
+    {
+        var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
+        var pill = new Rectangle { Style = _selectionPillStyle, Visibility = Visibility.Collapsed };
+
+        var icon = new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result.Kind) };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(RowTitle(result));
+        if (RowText.Subtitle(result) is string subtitle)
+        {
+            text.Children.Add(new TextBlock { Style = _rowSubtitleStyle, Text = subtitle });
+        }
+        var label = new Border
+        {
+            Style = _kindLabelStyle,
+            Child = new TextBlock { Style = _kindLabelTextStyle, Text = KindLabel.For(result.Kind) },
+        };
+        var content = new Grid { Style = _rowContentStyle };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(text, 1);
+        Grid.SetColumn(label, 2);
+        content.Children.Add(icon);
+        content.Children.Add(text);
+        content.Children.Add(label);
+
+        var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
+        root.Children.Add(fill);
+        root.Children.Add(pill);
+        root.Children.Add(content);
+        AutomationProperties.SetName(root, RowText.Spoken(result, index, count));
+        root.PointerEntered += (_, _) => _model.Select(index);
+        root.Tapped += (_, _) => _model.Activate(index);
+        return new RowView(root, fill, pill);
+    }
+
+    /// <summary>The row's name; after a lead, such as "Search the web for", the lead quiet and the name bold.</summary>
+    private FrameworkElement RowTitle(Result result)
+    {
+        if (result.Lead.Length == 0)
+        {
+            return new TextBlock { Style = _rowNameStyle, Text = result.Name };
+        }
+        var title = new Grid();
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var name = new TextBlock { Style = _rowLedNameStyle, Text = result.Name };
+        Grid.SetColumn(name, 1);
+        title.Children.Add(new TextBlock { Style = _rowLeadStyle, Text = result.Lead });
+        title.Children.Add(name);
+        return title;
+    }
+
+    private void OnTextChanged(object sender, TextChangedEventArgs e)
+    {
+        // Raised after the text changed, also when Render set it; only a change the model has not seen is passed on.
+        if (SearchBox.Text != _model.Query)
+        {
+            _model.Edit(SearchBox.Text);
+        }
+    }
+
+    private void OnTextCompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) => _composing = true;
+
+    private void OnTextCompositionEnded(TextBox sender, TextCompositionEndedEventArgs args) => _composing = false;
+
+    private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        // While an input method is composing, its keys are its own: Enter commits, the arrows choose.
+        if (_composing)
+        {
+            return;
+        }
+        switch (e.Key)
+        {
+            case VirtualKey.Down:
+                _model.SelectNext();
+                break;
+            case VirtualKey.Up:
+                _model.SelectPrevious();
+                break;
+            case VirtualKey.Enter:
+                _model.OpenSelection();
+                break;
+            case VirtualKey.Escape:
+                _model.Cancel();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    private void OnActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            // The field can take the keyboard only once the window has it: asked for
+            // as the window is shown, before WinUI has activated its contents, the
+            // focus is lost, and what is typed reaches no control. Refused even now,
+            // it is asked for again once the activation has been handled.
+            if (!FocusSearchField())
+            {
+                DispatcherQueue.TryEnqueue(() => FocusSearchField());
+            }
+        }
+        else if (HidesWhenDeactivated)
+        {
+            Hide(clickedAway: true);
+        }
+    }
+
+    /// <summary>A row as drawn, with the two parts that show it is selected.</summary>
+    private sealed class RowView(Grid root, Border fill, Rectangle pill)
+    {
+        public Grid Root { get; } = root;
+
+        public void Select(bool selected)
+        {
+            var visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+            fill.Visibility = visibility;
+            pill.Visibility = visibility;
+        }
+    }
+}

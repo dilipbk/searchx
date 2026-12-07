@@ -1,0 +1,191 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using Ferrolight.Boundary;
+using Ferrolight.Shell;
+using Ferrolight.Win32;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+using CoreLibrary = Ferrolight.Boundary.Core;
+
+namespace Ferrolight.App;
+
+/// <summary>
+/// <c>Ferrolight.exe --snapshots folder --theme light|dark</c>: renders each
+/// screen state of the panel to a PNG, as the Mac's FerrolightSnapshots does,
+/// over a real core filled with sample Items. The pictures use placeholder
+/// icons and a solid background, so they are the same on every machine; one
+/// more, of the real window as Windows composited it, shows the backdrop and
+/// corners, and two show the notification-area menu, with the hotkey working
+/// and taken. A picture that comes out blank or too small fails the run.
+/// </summary>
+internal static class Snapshots
+{
+    /// <summary>Sample apps, with Windows-style locators. Only data for the pictures: this piece does not find apps yet.</summary>
+    private static readonly Item[] SampleApps =
+    [
+        new("Calculator", @"C:\Windows\System32\calc.exe"),
+        new("Calendar", "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar"),
+        new("Camera", "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"),
+        new("Clock", "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"),
+        new("File Explorer", @"C:\Windows\explorer.exe"),
+        new("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        new("Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
+        new("Paint", "Microsoft.Paint_8wekyb3d8bbwe!App"),
+        new("Photos", "Microsoft.Windows.Photos_8wekyb3d8bbwe!App"),
+        new("Snipping Tool", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App"),
+        new("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+        new("Visual Studio Code", @"C:\Users\person\AppData\Local\Programs\Microsoft VS Code\Code.exe"),
+        new("Weather", "Microsoft.BingWeather_8wekyb3d8bbwe!App"),
+        new("Windows Media Player Legacy Edition with Visualizations, Plug-ins and Enhancements for Home and Pro", @"C:\Program Files\Windows Media Player\wmplayer.exe"),
+    ];
+
+    /// <summary>Each screen state: its name, and how to put the model in it.</summary>
+    private static readonly (string Name, Action<SearchModel> Apply)[] States =
+    [
+        ("empty-query", model => model.Edit("")),
+        ("query-cal", model => model.Edit("cal")),
+        ("query-cal-second-selected", model => { model.Edit("cal"); model.SelectNext(); }),
+        ("no-matches", model => model.Edit("zzqqxx")),
+        ("long-name", model => model.Edit("windows media")),
+        ("many-results", model => model.Edit("e")),
+        ("many-results-ninth-selected", model => { model.Edit("e"); for (var i = 0; i < 8; i++) { model.SelectNext(); } }),
+        ("settings-pages", model => model.Edit("bluetooth")),
+    ];
+
+    public static async Task RunAsync(string folder, PanelTheme theme)
+    {
+        var themeName = theme == PanelTheme.Dark ? "dark" : "light";
+        var report = new CheckReport(Path.Combine(folder, $"snapshots-{themeName}.txt"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var core = new CoreLibrary();
+            core.ReplaceItems(Kind.App, SampleApps);
+            core.ReplaceItems(Kind.Settings, SettingsPages.Items);
+            // A few apps opened before, so the empty Query lists them as it would on a used PC.
+            foreach (var (query, name) in new[] { ("calc", "Calculator"), ("term", "Terminal"), ("code", "Visual Studio Code") })
+            {
+                core.RecordPick(query, core.Search(query, 10).First(r => r.Name == name));
+            }
+
+            var model = new SearchModel(core, _ => { }, () => { });
+            var panel = new PanelWindow(model) { HidesWhenDeactivated = false };
+            panel.UseSolidBackground();
+            var (workArea, scale) = Monitors.UnderPointer();
+            panel.ShowAt(workArea, scale);
+            var panelSize = (Width: (int)(PanelLayout.Width * scale * 0.9), Height: (int)(PanelLayout.FieldHeight * scale * 0.9));
+
+            foreach (var (name, apply) in States)
+            {
+                apply(model);
+                await Task.Delay(400);
+                var bitmap = new RenderTargetBitmap();
+                await bitmap.RenderAsync(panel.Contents);
+                var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
+                await CheckAndSaveAsync(folder, $"search-{name}-{themeName}.png", image, scale, panelSize, report);
+            }
+
+            // The real window, acrylic and corners, as Windows drew it on screen.
+            model.Edit("cal");
+            panel.UseAcrylic();
+            panel.ShowAt(workArea, scale);
+            await Task.Delay(1000);
+            // The panel as seen: its client area, without the window's invisible borders.
+            var area = panel.ClientArea;
+            var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
+            await CheckAndSaveAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
+                covered ? "is not of the panel: another window covers it on screen" : null);
+            panel.HidePanel();
+
+            // Windows draws an app's menus in its own light style whatever the app's theme, so they are pictured once.
+            if (theme == PanelTheme.Light)
+            {
+                using var messages = new MessageWindow((_, _, _) => false);
+                using var tray = new TrayIcon(messages.Handle);
+                var menuSize = (Width: (int)(120 * scale), Height: (int)(40 * scale));
+                foreach (var (name, status) in new[]
+                {
+                    ("hotkey-registered", HotKeyStatus.Registered),
+                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered)),
+                })
+                {
+                    var file = $"tray-menu-{name}.png";
+                    // By the notification area, at the work area's bottom right; Windows keeps the menu on screen.
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width - 1, workArea.Bottom - 1, status.MenuText);
+                    if (menu is BgraImage image)
+                    {
+                        await CheckAndSaveAsync(folder, file, image, scale, menuSize, report);
+                    }
+                    else
+                    {
+                        report.Fail($"{file}: the menu was not found on screen");
+                    }
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            report.Fail($"the snapshots stopped: {exception}");
+        }
+
+        report.WriteAndExit();
+    }
+
+    /// <summary>
+    /// Opens the notification-area menu saying <paramref name="hotKeyLine"/>
+    /// and copies it off the screen. The menu holds this thread in its own loop
+    /// until it closes, so a task on another thread waits for it to show, copies
+    /// it and closes it; null when it never showed.
+    /// </summary>
+    private static async Task<BgraImage?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine)
+    {
+        var picture = Task.Run(async () =>
+        {
+            try
+            {
+                for (var tries = 0; tries < 50; tries++)
+                {
+                    await Task.Delay(100);
+                    if (OpenMenus.Find() is PixelRect menu)
+                    {
+                        // Past the menu's fade-in.
+                        await Task.Delay(400);
+                        return (BgraImage?)ScreenCapture.Capture(menu);
+                    }
+                }
+                return null;
+            }
+            finally
+            {
+                OpenMenus.Close(owner);
+            }
+        });
+        tray.ShowMenu(x, y, hotKeyLine);
+        return await picture;
+    }
+
+    /// <summary>
+    /// Checks one picture, unless its problem is already known, and whatever it
+    /// shows writes it, so a failed one can be looked at too.
+    /// </summary>
+    private static async Task CheckAndSaveAsync(string folder, string file, BgraImage image, double scale,
+        (int Width, int Height) minimum, CheckReport report, string? knownProblem = null)
+    {
+        var problem = knownProblem ?? SnapshotCheck.Problem(image, minimum.Width, minimum.Height);
+        await File.WriteAllBytesAsync(Path.Combine(folder, file), await PngAsync(image, scale));
+        report.Check(problem is null, problem is null ? $"{file} ({image.Width}×{image.Height})" : $"{file} {problem}");
+    }
+
+    private static async Task<byte[]> PngAsync(BgraImage image, double scale)
+    {
+        using var stream = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)image.Width, (uint)image.Height, 96 * scale, 96 * scale, image.Pixels);
+        await encoder.FlushAsync();
+        var png = new byte[stream.Size];
+        using var reader = new DataReader(stream.GetInputStreamAt(0));
+        await reader.LoadAsync((uint)stream.Size);
+        reader.ReadBytes(png);
+        return png;
+    }
+}

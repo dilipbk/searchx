@@ -1,0 +1,20 @@
+using Ferrolight.Boundary;
+using Xunit;
+
+namespace Ferrolight.Shell.Tests;
+
+/// <summary>The label on each row: the same words as on the Mac.</summary>
+public class KindLabelTests
+{
+    [Theory]
+    [InlineData(Kind.App, "App")]
+    [InlineData(Kind.File, "File")]
+    [InlineData(Kind.Folder, "Folder")]
+    [InlineData(Kind.Answer, "Answer")]
+    [InlineData(Kind.Clipboard, "Clipboard")]
+    [InlineData(Kind.Settings, "Settings")]
+    [InlineData(Kind.Suggestion, "Suggestion")]
+    [InlineData(Kind.Command, "Command")]
+    [InlineData(Kind.WebSearch, "Web")]
+    public void Each_kind_has_its_label(Kind kind, string label) => Assert.Equal(label, KindLabel.For(kind));
+}

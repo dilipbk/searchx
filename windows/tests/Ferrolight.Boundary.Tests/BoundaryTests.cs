@@ -158,6 +158,63 @@ public unsafe class BoundaryTests
     }
 
     [Fact]
+    public void A_pick_puts_the_chosen_item_first_for_its_query()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+        var apps = core.Search("ca", 10).Where(r => r.Kind == Kind.App).ToList();
+        Assert.True(apps.Count >= 2);
+        var last = apps[^1];
+
+        Assert.True(core.RecordPick("ca", last));
+
+        Assert.Equal(last, core.Search("ca", 10)[0]);
+    }
+
+    [Fact]
+    public void A_web_search_is_not_an_item_so_no_pick_is_recorded()
+    {
+        using var core = new Core();
+        Assert.False(core.RecordPick("ca", new Result("ca", "https://example.com/?q=ca", Kind.WebSearch, Tier.None, Lead: "Search the web for")));
+    }
+
+    [Fact]
+    public void The_web_search_reads_with_its_lead_and_names_its_search_engine_in_its_note()
+    {
+        using var core = new Core();
+
+        var web = Assert.Single(core.Search("zzqqxx", 10));
+
+        Assert.Equal(Kind.WebSearch, web.Kind);
+        Assert.Equal("zzqqxx", web.Name);
+        Assert.Equal("Search the web for", web.Lead);
+        Assert.NotEmpty(web.Note);
+    }
+
+    [Fact]
+    public void An_item_has_no_lead_and_no_note()
+    {
+        using var core = new Core();
+        Assert.True(core.ReplaceItems(Kind.App, Apps));
+
+        var app = core.Search("calc", 10)[0];
+
+        Assert.Equal("Calculator", app.Name);
+        Assert.Equal("", app.Lead);
+        Assert.Equal("", app.Note);
+    }
+
+    [Fact]
+    public void A_result_is_the_same_as_another_of_its_kind_at_its_locator()
+    {
+        var app = new Result("Calculator", @"C:\Windows\System32\calc.exe", Kind.App, Tier.NamePrefix);
+
+        Assert.True(app.IsSame(app with { Name = "Calc", Tier = Tier.ExactName }));
+        Assert.False(app.IsSame(app with { Kind = Kind.File }));
+        Assert.False(app.IsSame(app with { Locator = @"C:\Windows\notepad.exe" }));
+    }
+
+    [Fact]
     public void A_disposed_core_refuses_further_calls()
     {
         var core = new Core();
@@ -165,6 +222,7 @@ public unsafe class BoundaryTests
         core.Dispose();
         Assert.Throws<ObjectDisposedException>(() => core.Search("calc", 10));
         Assert.Throws<ObjectDisposedException>(() => core.ReplaceItems(Kind.App, Apps));
+        Assert.Throws<ObjectDisposedException>(() => core.RecordPick("calc", new Result("Calculator", @"C:\Windows\System32\calc.exe", Kind.App, Tier.NamePrefix)));
         Assert.Throws<ObjectDisposedException>(() => core.Call(c => Native.ferrolight_core_query_history_paused(c)));
     }
 

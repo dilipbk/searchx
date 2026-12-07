@@ -1,0 +1,76 @@
+// The hotkey (ADR 0008: registered, never hooked).
+RegisterHotKey
+UnregisterHotKey
+WM_HOTKEY
+// The hidden window that receives the hotkey and the notification-area icon's messages.
+RegisterClassEx
+CreateWindowEx
+DestroyWindow
+DefWindowProc
+RegisterWindowMessage
+GetModuleHandle
+WM_APP
+WM_CONTEXTMENU
+WM_LBUTTONUP
+WM_RBUTTONUP
+NIN_SELECT
+// The notification-area icon and its menu.
+Shell_NotifyIcon
+NOTIFYICON_VERSION_4
+SHGetStockIconInfo
+DestroyIcon
+CreatePopupMenu
+AppendMenu
+TrackPopupMenuEx
+DestroyMenu
+SetForegroundWindow
+PostMessage
+WM_NULL
+TRACK_POPUP_MENU_FLAGS
+// One Ferrolight at a time: the first is found by its message window and asked to show its panel.
+FindWindow
+GetWindowThreadProcessId
+AllowSetForegroundWindow
+// Telling of failures: a debugger's output for the log, a message box when the app cannot start.
+OutputDebugString
+MessageBox
+// The panel's window.
+GetWindowLong
+SetWindowLong
+GetCursorPos
+MonitorFromPoint
+GetMonitorInfo
+GetDpiForMonitor
+ClientToScreen
+GetClientRect
+WindowFromPoint
+GetAncestor
+GetForegroundWindow
+// Opening a Result.
+ShellExecuteEx
+// The self-check: the app's own network connections.
+GetExtendedTcpTable
+MIB_TCPTABLE_OWNER_PID
+MIB_TCP6TABLE_OWNER_PID
+// The snapshot mode's capture of the real window.
+GetDC
+ReleaseDC
+CreateCompatibleDC
+CreateCompatibleBitmap
+SelectObject
+BitBlt
+GetDIBits
+DeleteObject
+DeleteDC
+// The snapshot mode's pictures of the notification-area menu.
+FindWindowEx
+IsWindowVisible
+GetWindowRect
+SendMessage
+WM_CANCELMODE
+// The self-check's keys, pressed as a person would.
+SendInput
+VIRTUAL_KEY
+GetGUIThreadInfo
+GUITHREADINFO
+GetClassName

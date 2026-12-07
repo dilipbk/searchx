@@ -1,0 +1,225 @@
+using Ferrolight.Boundary;
+using Xunit;
+
+namespace Ferrolight.Shell.Tests;
+
+/// <summary>What the panel shows and what its keys do, over a real core, as the Mac's SearchModelTests.</summary>
+public sealed class SearchModelTests : IDisposable
+{
+    private readonly Boundary.Core _core = new();
+    private readonly List<Result> _opened = [];
+    private int _dismissed;
+    private readonly SearchModel _model;
+
+    public SearchModelTests()
+    {
+        _core.ReplaceItems(Kind.App,
+        [
+            new Item("Calculator", @"C:\Windows\System32\calc.exe"),
+            new Item("Calendar", "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar"),
+            new Item("Camera", "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"),
+            new Item("Paint", @"C:\Windows\System32\mspaint.exe"),
+        ]);
+        _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
+        _model = new SearchModel(_core, _opened.Add, () => _dismissed++);
+    }
+
+    public void Dispose() => _core.Dispose();
+
+    [Fact]
+    public void Typing_lists_the_cores_results_in_its_order_and_selects_the_first()
+    {
+        _model.Edit("calc");
+
+        Assert.Equal("calc", _model.Query);
+        Assert.Equal("Calculator", _model.Results[0].Name);
+        Assert.Equal(0, _model.SelectedIndex);
+        Assert.Same(_model.Results[0], _model.Selected);
+    }
+
+    [Fact]
+    public void Each_edit_tells_whoever_draws_the_panel()
+    {
+        var changes = 0;
+        _model.Changed += () => changes++;
+        _model.Edit("c");
+        _model.Edit("ca");
+        Assert.Equal(2, changes);
+    }
+
+    [Fact]
+    public void A_query_that_matches_nothing_here_offers_only_the_web()
+    {
+        _model.Edit("zzqqxx");
+        var only = Assert.Single(_model.Results);
+        Assert.Equal(Kind.WebSearch, only.Kind);
+    }
+
+    [Fact]
+    public void The_core_is_asked_for_at_most_fifty_results()
+    {
+        _core.ReplaceItems(Kind.App, Enumerable.Range(0, 80).Select(i => new Item($"Tool {i}", $@"C:\Tools\tool{i}.exe")).ToList());
+        _model.Edit("tool");
+        Assert.Equal(SearchModel.ResultLimit, _model.Results.Count(r => r.Kind == Kind.App));
+        Assert.Equal(50, SearchModel.ResultLimit);
+    }
+
+    [Fact]
+    public void The_arrows_move_the_selection_and_stop_at_the_ends()
+    {
+        _model.Edit("ca");
+        var last = _model.Results.Count - 1;
+        Assert.True(last >= 2);
+
+        _model.SelectPrevious();
+        Assert.Equal(0, _model.SelectedIndex);
+        _model.SelectNext();
+        Assert.Equal(1, _model.SelectedIndex);
+        for (var i = 0; i < last + 3; i++)
+        {
+            _model.SelectNext();
+        }
+        Assert.Equal(last, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void With_no_results_nothing_is_selected_and_the_keys_do_nothing()
+    {
+        using var nothing = new Boundary.Core();
+        var empty = new SearchModel(nothing, _opened.Add, () => _dismissed++);
+        Assert.Null(empty.SelectedIndex);
+        empty.SelectNext();
+        empty.OpenSelection();
+        Assert.Null(empty.SelectedIndex);
+        Assert.Empty(_opened);
+        Assert.Equal(0, _dismissed);
+    }
+
+    [Fact]
+    public void Enter_records_the_pick_opens_the_item_then_dismisses()
+    {
+        _model.Edit("ca");
+        var second = _model.Results[1];
+        _model.SelectNext();
+
+        _model.OpenSelection();
+
+        Assert.Equal(second, Assert.Single(_opened));
+        Assert.Equal(1, _dismissed);
+        // The core learned it: the same Query now puts it first.
+        _model.Edit("ca");
+        Assert.Equal(second.Name, _model.Results[0].Name);
+    }
+
+    [Fact]
+    public void A_settings_page_opens_by_its_ms_settings_address()
+    {
+        _model.Edit("bluetooth");
+        var page = _model.Results[0];
+        Assert.Equal(Kind.Settings, page.Kind);
+        Assert.Equal("Bluetooth & devices", page.Name);
+
+        _model.OpenSelection();
+
+        Assert.Equal("ms-settings:bluetooth", Assert.Single(_opened).Locator);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void The_web_search_opens_without_teaching_the_core_anything()
+    {
+        _model.Edit("zzqqxx");
+        _model.OpenSelection();
+
+        Assert.Equal(Kind.WebSearch, Assert.Single(_opened).Kind);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void A_past_query_offered_as_a_suggestion_is_put_in_the_field()
+    {
+        // Choosing an app teaches the core the Query, which it then offers as a Suggestion.
+        _model.Edit("calc");
+        _model.OpenSelection();
+        _model.Edit("cal");
+        var index = _model.Results.ToList().FindIndex(r => r.Kind == Kind.Suggestion);
+        Assert.True(index >= 0, "the core offers the past Query");
+        var suggestion = _model.Results[index];
+        _model.Select(index);
+
+        _model.OpenSelection();
+
+        Assert.Equal(suggestion.Locator, _model.Query);
+        Assert.Single(_opened);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void An_answer_is_left_alone_until_this_interface_handles_answers()
+    {
+        // The core lists answers; copying one comes with Instant Answers (#53).
+        _model.Edit("2+2");
+        Assert.Equal(Kind.Answer, _model.Selected!.Kind);
+
+        _model.OpenSelection();
+
+        Assert.Empty(_opened);
+        Assert.Equal(0, _dismissed);
+        Assert.Equal("2+2", _model.Query);
+    }
+
+    [Fact]
+    public void Clicking_a_row_selects_and_opens_it()
+    {
+        _model.Edit("ca");
+        var third = _model.Results[2];
+        _model.Activate(2);
+        Assert.Equal(third, Assert.Single(_opened));
+        Assert.Equal(1, _dismissed);
+
+        _model.Activate(99);
+        Assert.Single(_opened);
+    }
+
+    [Fact]
+    public void Pointing_at_a_row_selects_it_within_the_list()
+    {
+        _model.Edit("ca");
+        _model.Select(2);
+        Assert.Equal(2, _model.SelectedIndex);
+        _model.Select(99);
+        Assert.Equal(_model.Results.Count - 1, _model.SelectedIndex);
+        _model.Select(-4);
+        Assert.Equal(0, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void Esc_dismisses_without_opening()
+    {
+        _model.Edit("calc");
+        _model.Cancel();
+        Assert.Empty(_opened);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void Reopened_within_a_minute_the_query_is_kept()
+    {
+        var hidden = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+        _model.Edit("calc");
+        _model.PanelHidden(hidden);
+        _model.PanelShowing(hidden + TimeSpan.FromSeconds(59));
+        Assert.Equal("calc", _model.Query);
+    }
+
+    [Fact]
+    public void Reopened_after_a_minute_the_query_is_cleared()
+    {
+        var hidden = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+        _model.Edit("calc");
+        _model.PanelHidden(hidden);
+        _model.PanelShowing(hidden + TimeSpan.FromSeconds(61));
+        Assert.Equal("", _model.Query);
+        Assert.Equal(TimeSpan.FromSeconds(60), SearchModel.KeepsQueryFor);
+    }
+}
