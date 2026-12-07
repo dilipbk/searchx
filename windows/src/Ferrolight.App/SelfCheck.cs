@@ -189,12 +189,27 @@ internal static class SelfCheck
         await Task.Delay(AppWatcher.SettleDelay + AppWatcher.ConfirmDelay + 1000);
         var me = Process.GetCurrentProcess();
         var before = me.TotalProcessorTime;
+        var threadsBefore = ThreadTimes(me);
+        var readings = app.Apps.Readings;
         var idleFor = TimeSpan.FromSeconds(10);
         await Task.Delay(idleFor);
         me.Refresh();
         var used = me.TotalProcessorTime - before;
         var share = used / idleFor * 100;
         check(share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes)");
+        // Which threads used it, to find what runs while nothing should.
+        var names = new Dictionary<int, string>
+        {
+            [(int)Foreground.CurrentThreadId] = "interface",
+            [(int)app.Apps.ThreadId] = "apps",
+            [(int)app.Icons.ThreadId] = "icons",
+        };
+        var busy = ThreadTimes(me)
+            .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
+            .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
+            .OrderByDescending(t => t.Used)
+            .Select(t => $"{names.GetValueOrDefault(t.Key, $"thread {t.Key}")} {t.Used.TotalMilliseconds:0} ms");
+        lines.Add($"note  while idle: the list was read {app.Apps.Readings - readings} times; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
     }
 
     /// <summary>Every app found and every entry left out, after the report, to judge what counts as an app on each Windows.</summary>
@@ -207,6 +222,24 @@ internal static class SelfCheck
             var mark = kept.Contains(entry.Aumid) ? "app " : "out ";
             yield return $"{mark}  {entry.Name} | {entry.Aumid} | {entry.Target} {entry.Arguments}".TrimEnd();
         }
+    }
+
+    private static Dictionary<int, TimeSpan> ThreadTimes(Process process)
+    {
+        process.Refresh();
+        var times = new Dictionary<int, TimeSpan>();
+        foreach (ProcessThread thread in process.Threads)
+        {
+            try
+            {
+                times[thread.Id] = thread.TotalProcessorTime;
+            }
+            catch (Exception)
+            {
+                // The thread ended.
+            }
+        }
+        return times;
     }
 
     private static string SafeName(int processId)

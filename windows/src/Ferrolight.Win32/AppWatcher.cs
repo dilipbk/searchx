@@ -64,6 +64,9 @@ public sealed unsafe class AppWatcher : IDisposable
     /// <summary>The folders actually watched (those that exist).</summary>
     public IReadOnlyList<string> Folders => _folders;
 
+    /// <summary>The Windows ID of the apps thread, once started, to tell its processor time apart.</summary>
+    public uint ThreadId { get; private set; }
+
     /// <summary>How many times the list has been read.</summary>
     public int Readings => Volatile.Read(ref _readings);
 
@@ -83,6 +86,7 @@ public sealed unsafe class AppWatcher : IDisposable
 
     private void Run()
     {
+        ThreadId = PInvoke.GetCurrentThreadId();
         var changes = new List<FindCloseChangeNotificationSafeHandle>();
         try
         {

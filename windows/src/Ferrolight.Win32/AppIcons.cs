@@ -36,6 +36,9 @@ public sealed unsafe class AppIcons : IDisposable
         _thread.Start();
     }
 
+    /// <summary>The Windows ID of the icon thread, once started, to tell its processor time apart.</summary>
+    public uint ThreadId { get; private set; }
+
     /// <summary>An icon was fetched, or found missing (null): its locator, size and pixels. Raised on the icon thread.</summary>
     public event Action<string, int, AppIcon?>? Loaded;
 
@@ -62,6 +65,7 @@ public sealed unsafe class AppIcons : IDisposable
 
     private void Run()
     {
+        ThreadId = PInvoke.GetCurrentThreadId();
         foreach (var (locator, size) in _queue.GetConsumingEnumerable())
         {
             AppIcon? icon = null;

@@ -85,3 +85,4 @@ GetWindowThreadProcessId
 ShellLink
 IShellLinkW
 IPersistFile
+GetCurrentThreadId

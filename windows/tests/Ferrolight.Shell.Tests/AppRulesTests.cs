@@ -63,6 +63,10 @@ public class AppRulesTests
     [InlineData("https://www.example.com/support")]
     [InlineData("http://example.com")]
     [InlineData("HTTPS://EXAMPLE.COM")]
+    [InlineData("ftp://ftp.example.com/pub")]
+    // A browser opens these too: PostgreSQL's documentation shortcuts.
+    [InlineData(@"file://C:\Program Files\PostgreSQL\17/doc/installation-notes.html")]
+    [InlineData(@"file://C:\Program Files\PostgreSQL\17/pgAdmin 4/docs/en_US/html/")]
     public void Links_to_web_pages_are_left_out(string target)
     {
         Assert.Empty(Select(new ShellApp("Example website", "Example.Web", target, null)));

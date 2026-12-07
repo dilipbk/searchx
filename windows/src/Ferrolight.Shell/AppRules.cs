@@ -27,6 +27,9 @@ public static partial class AppRules
         ".txt", ".md", ".rtf", ".pdf", ".chm", ".hlp", ".htm", ".html", ".mht", ".log", ".ini", ".xml", ".doc", ".docx", ".url", ".website",
     };
 
+    /// <summary>Link schemes a browser opens: web pages, and local pages such as documentation.</summary>
+    private static readonly HashSet<string> BrowserSchemes = new(StringComparer.OrdinalIgnoreCase) { "http", "https", "ftp", "file" };
+
     /// <summary>
     /// The apps among <paramref name="entries"/>, in the order given. An
     /// AppUserModelID is listed once; two shortcuts that start the same program
@@ -73,9 +76,8 @@ public static partial class AppRules
         var subject = string.IsNullOrEmpty(entry.Target) ? entry.Aumid : entry.Target;
         if (UrlScheme().Match(subject) is { Success: true } url)
         {
-            // A web page is not an app; a link another app handles (steam://) is.
-            var scheme = url.Groups[1].Value;
-            return !scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && !scheme.Equals("https", StringComparison.OrdinalIgnoreCase);
+            // A page a browser opens is not an app; a link another app handles (steam://) is.
+            return !BrowserSchemes.Contains(url.Groups[1].Value);
         }
         var file = FileName(subject);
         if (DocumentExtensions.Contains(Extension(file)) || UninstallerFile().IsMatch(file))
