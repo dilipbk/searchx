@@ -442,4 +442,12 @@ final class QueryFieldEditor: NSTextView {
             writingToolsBehavior = .none
         }
     }
+
+    // Kept off: the field sets up its editor for each edit, Writing Tools
+    // included.
+    @available(macOS 15.0, *)
+    override var writingToolsBehavior: NSWritingToolsBehavior {
+        get { .none }
+        set {}
+    }
 }

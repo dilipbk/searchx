@@ -349,9 +349,21 @@ final class ResultCellView: NSView {
         needsDisplay = true
     }
 
-    /// The height of one line in `font`.
+    private static var lineHeights: [NSFont: CGFloat] = [:]
+    private static let layoutManager = NSLayoutManager()
+
+    /// The height of one line in `font`, as the text system lays it out.
     static func lineHeight(_ font: NSFont) -> CGFloat {
-        font.ascender - font.descender + font.leading
+        if let height = lineHeights[font] { return height }
+        let height = layoutManager.defaultLineHeight(for: font)
+        lineHeights[font] = height
+        return height
+    }
+
+    /// Room given to a line drawn from the top of its rect: more than its
+    /// height, as a line that does not fit its rect entirely is not drawn.
+    static func lineRoom(_ font: NSFont) -> CGFloat {
+        lineHeight(font) + 4
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -423,13 +435,13 @@ final class ResultCellView: NSView {
         let subtitleHeight = subtitle == nil ? 0 : Self.lineSpacing + Self.lineHeight(Self.subtitleFont)
         let top = (height - titleHeight - subtitleHeight) / 2
         title.draw(
-            with: NSRect(x: textLeft, y: top, width: textWidth, height: titleHeight),
+            with: NSRect(x: textLeft, y: top, width: textWidth, height: Self.lineRoom(titleFont)),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         if let subtitle {
             subtitle.draw(
                 with: NSRect(
                     x: textLeft, y: top + titleHeight + Self.lineSpacing, width: textWidth,
-                    height: Self.lineHeight(Self.subtitleFont)),
+                    height: Self.lineRoom(Self.subtitleFont)),
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
     }
@@ -438,7 +450,9 @@ final class ResultCellView: NSView {
     private func drawLine(_ text: NSAttributedString, at point: NSPoint, width: CGFloat, font: NSFont) {
         let lineHeight = Self.lineHeight(font)
         text.draw(
-            with: NSRect(x: point.x, y: (bounds.height - lineHeight) / 2, width: width, height: lineHeight),
+            with: NSRect(
+                x: point.x, y: (bounds.height - lineHeight) / 2, width: width,
+                height: Self.lineRoom(font)),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
