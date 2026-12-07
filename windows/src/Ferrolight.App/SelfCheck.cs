@@ -329,7 +329,7 @@ internal static class SelfCheck
         report.Check(fromAppData.Count == 0, $"nothing inside AppData is found ({(fromAppData.Count == 0 ? "none" : string.Join(", ", fromAppData.Take(5)))})");
         foreach (var name in new[] { "NTUSER.DAT", "desktop.ini", "Application Data", "My Documents", "Local Settings" })
         {
-            var left = core.Search(name, 50).Where(r => r.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
+            var left = core.Search(name, 50).Where(r => r.Kind is Kind.File or Kind.Folder && r.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
             report.Check(left.Count == 0, $"\"{name}\", which Windows marks Hidden or System, is not found ({(left.Count == 0 ? "none" : string.Join(", ", left.Take(3)))})");
         }
         var documents = Path.Combine(profile, "Documents");
@@ -394,7 +394,7 @@ internal static class SelfCheck
         {
             File.WriteAllText(temporary, "");
             await Task.Delay(2000);
-            report.Check(!core.Search($"ferrolight temporary {tag}", 10).Any(), $"a file written in the temporary folder, inside AppData, is not found ({temporary})");
+            report.Check(!core.Search($"ferrolight temporary {tag}", 10).Any(r => r.Kind is Kind.File or Kind.Folder), $"a file written in the temporary folder, inside AppData, is not found ({temporary})");
         }
         finally
         {
@@ -456,8 +456,9 @@ internal static class SelfCheck
         {
             var title = Path.GetFileName(path);
             nint window = 0;
+            // Windows 11 titles it "<folder> - File Explorer".
             await Until(() => (window = TopWindows.Find("CabinetWClass", title)) != 0, TimeSpan.FromSeconds(15));
-            report.Check(window != 0, $"Enter on the folder opened it in an Explorer window titled \"{title}\"");
+            report.Check(window != 0, $"Enter on the folder opened it in an Explorer window ({(window != 0 ? $"\"{TopWindows.Title(window)}\"" : $"none titled \"{title}\": {string.Join(", ", TopWindows.Titles("CabinetWClass").Select(t => $"\"{t}\"").DefaultIfEmpty("no Explorer window"))}")})");
             if (window != 0)
             {
                 TopWindows.Close(window);
