@@ -102,16 +102,31 @@ public partial class App : Application
         HotKeyStatus = HotKey.Register(_messages.Handle);
     }
 
-    /// <summary>A reading of Start's app list, on the apps thread: hands the apps to the core, then refreshes the panel.</summary>
+    /// <summary>The apps last handed to the core; used only on the apps thread.</summary>
+    private IReadOnlyList<Item>? _handed;
+
+    /// <summary>
+    /// A reading of Start's app list, on the apps thread: hands the apps to the
+    /// core and refreshes the panel, unless they are the ones it already has, as
+    /// when a Store app updated or a shortcut was touched without changing.
+    /// </summary>
     private void OnAppsRead(List<ShellApp> entries)
     {
         var apps = AppRules.Select(entries);
-        // Icons are kept by locator: an app read again keeps the icon already fetched.
-        _core!.ReplaceItems(Kind.App, apps);
+        var unchanged = _handed is not null && apps.SequenceEqual(_handed);
+        if (!unchanged)
+        {
+            // Icons are kept by locator: an app read again keeps the icon already fetched.
+            _core!.ReplaceItems(Kind.App, apps);
+            _handed = apps;
+        }
         _dispatcher!.TryEnqueue(() =>
         {
             AppList = (entries, apps);
-            _model!.Refresh();
+            if (!unchanged)
+            {
+                _model!.Refresh();
+            }
             AppsListed?.Invoke();
         });
     }

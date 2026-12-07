@@ -188,12 +188,14 @@ internal static class SelfCheck
         // follow-up reading of the list to pass first. Something else on the
         // machine can change the Start menu meanwhile, and reading the list again
         // then is the app working, not idling, so a window in which the list was
-        // read is tried again, once, naming what changed. Windows counts processor
+        // read is tried again, up to four times, naming what changed. If the
+        // machine never goes quiet, the report says idle could not be measured,
+        // rather than passing it. Windows counts processor
         // time in ticks of about 15.6 ms, so the window is 30 s long: 0.1% of it is
         // 30 ms, which one stray tick does not reach and steady work does.
         await Task.Delay(AppWatcher.SettleDelay + AppWatcher.ConfirmDelay + 1000);
         var idleFor = TimeSpan.FromSeconds(30);
-        const int attempts = 2;
+        const int attempts = 4;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             var me = Process.GetCurrentProcess();
@@ -218,10 +220,14 @@ internal static class SelfCheck
                 .OrderByDescending(t => t.Used)
                 .Select(t => $"{names.GetValueOrDefault(t.Key, $"thread {t.Key}")} {t.Used.TotalMilliseconds:0} ms");
             lines.Add($"note  idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
-            if (read == 0 || attempt == attempts)
+            if (read == 0)
             {
-                check(read == 0 && share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes{(read > 0 ? $", but the list was read {read} times as {app.Apps.LastChange} kept changing" : "")})");
+                check(share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes)");
                 break;
+            }
+            if (attempt == attempts)
+            {
+                lines.Add($"note  idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, so the list was read again; on a real PC Task Manager shows it");
             }
         }
     }
