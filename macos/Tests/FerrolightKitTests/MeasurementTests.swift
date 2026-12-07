@@ -161,7 +161,7 @@ final class ThreadUsageTests: XCTestCase {
         XCTAssertEqual(Set(threads.map(\.id)).count, threads.count, "each thread once")
     }
 
-    func testCallsTheMainThreadSo() throws {
+    func testNamesTheMainThread() throws {
         XCTAssertTrue(Thread.isMainThread)
         let threads = try XCTUnwrap(ThreadUsage.all())
         XCTAssertEqual(threads.filter { $0.name == ThreadUsage.mainThread }.count, 1)

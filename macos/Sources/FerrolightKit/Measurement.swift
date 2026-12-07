@@ -315,7 +315,7 @@ public struct ThreadUsage: Equatable, Sendable {
                 mach_task_self_, vm_address_t(bitPattern: threads),
                 vm_size_t(Int(count) * MemoryLayout<thread_act_t>.stride))
         }
-        let main = pthread_main_np() != 0 ? pthread_self() : nil
+        let main: pthread_t? = pthread_main_np() != 0 ? pthread_self() : nil
         func seconds(_ time: time_value_t) -> Double {
             Double(time.seconds) + Double(time.microseconds) / 1_000_000
         }
@@ -348,7 +348,7 @@ public struct ThreadUsage: Equatable, Sendable {
                 } else {
                     // macOS keeps up to 63 bytes of a thread's name.
                     var buffer = [CChar](repeating: 0, count: 64)
-                    let read = buffer.withUnsafeMutableBufferPointer { bytes in
+                    let read = buffer.withUnsafeMutableBufferPointer { bytes -> String? in
                         pthread_getname_np(pthread, bytes.baseAddress!, bytes.count) == 0
                             ? String(cString: bytes.baseAddress!) : nil
                     }
