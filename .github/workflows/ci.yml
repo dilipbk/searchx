@@ -257,8 +257,38 @@ jobs:
             Stop-Process -Name StartMenuExperienceHost -ErrorAction SilentlyContinue
             # Windows Search has been found in front there from the start, keeping the keys from the panel; this closes it too.
             Stop-Process -Name SearchHost -ErrorAction SilentlyContinue
+            # Windows can start them again at once: until none of them is in front, stop them again.
+            Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Foreground {
+              [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              public static int ProcessId() {
+                  var window = GetForegroundWindow();
+                  if (window == IntPtr.Zero) return -1;
+                  uint id;
+                  GetWindowThreadProcessId(window, out id);
+                  return (int)id;
+              }
+          }
+          '@
+            $shell = 'SearchHost', 'StartMenuExperienceHost', 'WWAHost'
+            $deadline = (Get-Date).AddSeconds(15)
+            while ($true) {
+              Start-Sleep -Seconds 1
+              $id = [Foreground]::ProcessId()
+              $name = if ($id -le 0) { $null } else { (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName }
+              if ($name -notin $shell) { break }
+              if ((Get-Date) -gt $deadline) { throw "$name keeps the foreground; the panel could not take the keys" }
+              Write-Host "$name ($id) is in front; stopping it again"
+              Stop-Process -Id $id -ErrorAction SilentlyContinue
+            }
+            $front = if ($id -lt 0) { 'no window' } elseif ($id -eq 0) { 'a window that has closed' } elseif ($name) { "$name ($id)" } else { "process $id" }
+            Write-Host "In front before the self-check: $front"
           }
       - name: Self-check
+        id: selfcheck
         run: |
           $report = "$env:RUNNER_TEMP/self-check.txt"
           $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
@@ -267,6 +297,13 @@ jobs:
           if (-not $process.WaitForExit(240000)) { $process.Kill(); throw 'the self-check did not finish in four minutes' }
           if (Test-Path $report) { Get-Content $report } else { Write-Host 'no report was written' }
           if ($process.ExitCode -ne 0) { throw "the self-check failed (exit code $($process.ExitCode))" }
+      - name: Upload the self-check report
+        if: failure() && steps.selfcheck.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-check-${{ matrix.arch }}
+          path: ${{ runner.temp }}/self-check.txt
+          if-no-files-found: warn
       - name: Render screenshots
         # On ARM64 they are tried, but the runner cannot always bring a window to the front (#50).
         continue-on-error: ${{ matrix.arch == 'arm64' }}
