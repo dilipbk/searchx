@@ -57,6 +57,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - Ferrolight.exe starts with no window, and its icon appears in the notification area (perhaps under the arrow).
 - Alt+Space shows the panel centred near the top of the monitor the pointer is on, with the search field ready to type in; pressing Alt+Space again hides it.
 - Typing straight after Alt+Space, before letting go of Alt or just after, goes into the field: no window menu opens.
+- With the Start menu or Windows Search open, Alt+Space shows the panel in front of it, and typing goes into the field. (On CI's ARM64 runner, Windows Search open from the start kept the keys, so CI closes it there before the self-check.)
 - Clicking the icon shows the panel; clicking it again while the panel is shown hides it, rather than hiding it and showing it again.
 - Starting Ferrolight.exe again while it runs shows the running one's panel, and there is still only one icon.
 - The panel has the acrylic backdrop and rounded corners, in both light and dark mode.

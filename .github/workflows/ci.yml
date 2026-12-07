@@ -227,6 +227,8 @@ jobs:
             Stop-Process -Name WWAHost -ErrorAction SilentlyContinue
             # The Start menu has been found open over the panel there; restarting its process closes it.
             Stop-Process -Name StartMenuExperienceHost -ErrorAction SilentlyContinue
+            # Windows Search has been found in front there from the start, keeping the keys from the panel; this closes it too.
+            Stop-Process -Name SearchHost -ErrorAction SilentlyContinue
           }
       - name: Self-check
         run: |
