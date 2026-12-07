@@ -53,6 +53,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+        env:
+          # On Windows, the test that cloud files are never fetched must run, not skip.
+          FERROLIGHT_REQUIRE_CLOUD_FILES: "1"
       - name: Speed gate
         run: cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture
       - name: Every character

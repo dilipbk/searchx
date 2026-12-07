@@ -227,6 +227,7 @@ dependencies = [
  "notify",
  "rayon",
  "unicode-normalization",
+ "windows-sys",
 ]
 
 [[package]]

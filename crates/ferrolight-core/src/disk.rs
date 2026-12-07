@@ -20,6 +20,20 @@
 //! - the contents of a folder on another device than the indexed folder (Unix);
 //!   on Windows a volume mounted in a folder is a link, and links are not followed.
 //!
+//! On Windows, what the folder listing says of each entry's attributes counts
+//! too (see [`attribute_rule`]); it is read from the listing itself, so nothing
+//! is opened to learn it:
+//!
+//! - a file or link Windows marks Hidden or System (`NTUSER.DAT`, `desktop.ini`,
+//!   and the old junctions such as `My Documents`) is left out altogether;
+//! - a folder Windows marks Hidden or System, such as `AppData`, is an Item whose
+//!   contents are skipped, as a dot-folder's are; so is any folder named in
+//!   [`WINDOWS_FOLDERS`], even without that mark;
+//! - a cloud folder whose contents are not all on the computer yet (marked to be
+//!   fetched when it is listed or opened) is an Item whose contents are skipped,
+//!   so indexing never makes a sync app such as OneDrive fetch anything. Cloud
+//!   files are indexed by name like any other: nothing here opens a file.
+//!
 //! A folder or file the settings exclude is left out altogether: it is not an
 //! Item, and nothing inside it is read.
 //!
@@ -55,6 +69,50 @@ pub(crate) const LIBRARY_FOLDERS: &[&str] = &[
     "Group Containers",
     "Daemon Containers",
 ];
+
+/// Folders whose contents are skipped on Windows wherever they are, compared
+/// without regard to ASCII case: the folder in the user folder where apps keep
+/// their data, which Windows marks Hidden. Named here too so that it stays
+/// skipped if someone removes the mark.
+pub(crate) const WINDOWS_FOLDERS: &[&str] = &["AppData"];
+
+/// Windows' file attributes that the rules read, as Windows defines them.
+pub(crate) mod attributes {
+    pub const HIDDEN: u32 = 0x2;
+    pub const SYSTEM: u32 = 0x4;
+    /// A cloud item with no copy on the computer: opening it fetches it.
+    pub const RECALL_ON_OPEN: u32 = 0x4_0000;
+    /// A cloud item not all on the computer: reading a file, or listing a
+    /// folder, fetches what is missing.
+    pub const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+}
+
+/// What the attributes of a listed entry make of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ByAttributes {
+    /// Indexed as usual.
+    Keep,
+    /// Not an Item.
+    LeaveOut,
+    /// A folder that is an Item, whose contents are not read.
+    SkipContents,
+}
+
+/// What the Windows file `attributes` of an entry make of it: a file (or link,
+/// or package) when `is_folder` is false. Hidden or System files are left out;
+/// Hidden or System folders, and cloud folders whose listing would be fetched,
+/// keep their Item but not their contents. Elsewhere the attributes are 0.
+pub(crate) fn attribute_rule(attributes: u32, is_folder: bool) -> ByAttributes {
+    use attributes::*;
+    let hidden = attributes & (HIDDEN | SYSTEM) != 0;
+    let fetched = attributes & (RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0;
+    match (is_folder, hidden, fetched) {
+        (false, true, _) => ByAttributes::LeaveOut,
+        (false, false, _) => ByAttributes::Keep,
+        (true, false, false) => ByAttributes::Keep,
+        (true, _, _) => ByAttributes::SkipContents,
+    }
+}
 
 /// A file that marks the folder holding it as a cache (see bford.info/cachedir).
 /// Only its presence counts: its contents are never read.
@@ -164,6 +222,7 @@ impl<'a> Reader<'a> {
         if rules == Rules::SkipContents || self.cancelled() {
             return Contents::Skipped;
         }
+        expose_placeholders();
         let entries = match fs::read_dir(path) {
             Ok(entries) => entries,
             Err(error) if error.kind() == ErrorKind::NotFound => return Contents::Gone,
@@ -204,9 +263,13 @@ impl<'a> Reader<'a> {
             };
             let modified = metadata.modified().map_or(0, seconds);
             let is_folder = file_type.is_dir() && !is_package(&name);
+            let by_attributes = attribute_rule(file_attributes(&metadata), is_folder);
+            if by_attributes == ByAttributes::LeaveOut {
+                continue;
+            }
             // A folder on another device is not entered.
             let on_other_device = self.device.is_some() && device(&metadata) != self.device;
-            let contents = if is_folder && !on_other_device {
+            let contents = if is_folder && !on_other_device && by_attributes == ByAttributes::Keep {
                 Contents::NotListed
             } else {
                 Contents::Skipped
@@ -248,11 +311,41 @@ pub(crate) enum Rules {
 pub(crate) fn folder_rules(name: &str, parent: Option<&str>) -> Rules {
     let skipped = name.starts_with('.')
         || DEPENDENCY_AND_BUILD_FOLDERS.contains(&name)
-        || (parent == Some("Library") && LIBRARY_FOLDERS.contains(&name));
+        || (parent == Some("Library") && LIBRARY_FOLDERS.contains(&name))
+        || (cfg!(windows) && is_windows_folder(name));
     if skipped {
         Rules::SkipContents
     } else {
         Rules::Read
+    }
+}
+
+/// Whether `name` is one of [`WINDOWS_FOLDERS`], ignoring ASCII case.
+pub(crate) fn is_windows_folder(name: &str) -> bool {
+    WINDOWS_FOLDERS
+        .iter()
+        .any(|folder| folder.eq_ignore_ascii_case(name))
+}
+
+/// Whether the contents of the folder at `path`, not an indexed folder itself,
+/// are read: by its name and its parent's (see [`folder_rules`]) and, on
+/// Windows, by its own attributes (see [`attribute_rule`]), which are read from
+/// its parent's listing without opening it. For a folder the watcher reports.
+pub(crate) fn rules_at(path: &Path) -> Rules {
+    let Some(folder) = path.file_name().and_then(|name| name.to_str()) else {
+        return Rules::Read;
+    };
+    let parent = path
+        .parent()
+        .and_then(|parent| parent.file_name()?.to_str());
+    match folder_rules(folder, parent) {
+        Rules::Read => match own_attributes(path) {
+            Some(attributes) if attribute_rule(attributes, true) != ByAttributes::Keep => {
+                Rules::SkipContents
+            }
+            _ => Rules::Read,
+        },
+        rules => rules,
     }
 }
 
@@ -266,6 +359,79 @@ pub(crate) fn is_package(name: &str) -> bool {
     }
 }
 
+/// The Windows attributes of a listed entry, as the listing gave them; 0 elsewhere.
+#[cfg(windows)]
+fn file_attributes(metadata: &fs::Metadata) -> u32 {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_attributes()
+}
+
+#[cfg(not(windows))]
+fn file_attributes(_metadata: &fs::Metadata) -> u32 {
+    0
+}
+
+/// Lets this thread see cloud placeholders as they are, with their attributes,
+/// as Windows may otherwise disguise them as ordinary files from an app that is
+/// not their sync app. Affects this thread only.
+#[cfg(windows)]
+fn expose_placeholders() {
+    use windows_sys::Wdk::Storage::FileSystem::RtlSetThreadPlaceholderCompatibilityMode;
+    /// `PHCM_EXPOSE_PLACEHOLDERS` in ntifs.h.
+    const EXPOSE_PLACEHOLDERS: i8 = 2;
+    // SAFETY: sets a field of this thread's own state; takes and returns plain values.
+    unsafe {
+        RtlSetThreadPlaceholderCompatibilityMode(EXPOSE_PLACEHOLDERS);
+    }
+}
+
+#[cfg(not(windows))]
+fn expose_placeholders() {}
+
+/// The Windows attributes of the entry at `path`, as its parent's listing
+/// gives them: the listing is asked for this one name, so nothing is opened.
+/// `None` if it cannot be listed.
+#[cfg(windows)]
+fn own_attributes(path: &Path) -> Option<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, WIN32_FIND_DATAW,
+    };
+    expose_placeholders();
+    let mut wide: Vec<u16> = Vec::new();
+    // A long path needs the prefix that lifts the 260-character limit.
+    let text = path.as_os_str();
+    if text.len() >= 248 && !text.to_string_lossy().starts_with(r"\\") {
+        wide.extend(r"\\?\".encode_utf16());
+    }
+    wide.extend(text.encode_wide());
+    wide.push(0);
+    let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    // SAFETY: `wide` is NUL-terminated and `data` is a WIN32_FIND_DATAW, as the
+    // basic information level asks; the handle is closed before returning.
+    unsafe {
+        let handle = FindFirstFileExW(
+            wide.as_ptr(),
+            FindExInfoBasic,
+            (&mut data as *mut WIN32_FIND_DATAW).cast(),
+            FindExSearchNameMatch,
+            std::ptr::null(),
+            0,
+        );
+        if handle == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        FindClose(handle);
+    }
+    Some(data.dwFileAttributes)
+}
+
+#[cfg(not(windows))]
+fn own_attributes(_path: &Path) -> Option<u32> {
+    None
+}
+
 #[cfg(unix)]
 fn device(metadata: &fs::Metadata) -> Option<u64> {
     use std::os::unix::fs::MetadataExt;
@@ -275,4 +441,67 @@ fn device(metadata: &fs::Metadata) -> Option<u64> {
 #[cfg(not(unix))]
 fn device(_metadata: &fs::Metadata) -> Option<u64> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attributes::*;
+    use super::*;
+
+    #[test]
+    fn hidden_or_system_files_are_left_out_and_others_kept() {
+        assert_eq!(attribute_rule(0, false), ByAttributes::Keep);
+        assert_eq!(attribute_rule(HIDDEN, false), ByAttributes::LeaveOut);
+        assert_eq!(attribute_rule(SYSTEM, false), ByAttributes::LeaveOut);
+        assert_eq!(
+            attribute_rule(HIDDEN | SYSTEM, false),
+            ByAttributes::LeaveOut
+        );
+    }
+
+    #[test]
+    fn cloud_files_are_kept_however_little_of_them_is_on_the_computer() {
+        let offline = 0x1000;
+        for attributes in [
+            RECALL_ON_OPEN,
+            RECALL_ON_DATA_ACCESS,
+            offline | RECALL_ON_DATA_ACCESS,
+        ] {
+            assert_eq!(attribute_rule(attributes, false), ByAttributes::Keep);
+        }
+    }
+
+    #[test]
+    fn hidden_system_and_unfetched_cloud_folders_keep_their_item_but_not_their_contents() {
+        assert_eq!(attribute_rule(0, true), ByAttributes::Keep);
+        for attributes in [HIDDEN, SYSTEM, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS] {
+            assert_eq!(attribute_rule(attributes, true), ByAttributes::SkipContents);
+        }
+    }
+
+    #[test]
+    fn appdata_is_a_windows_folder_in_any_case() {
+        assert!(is_windows_folder("AppData"));
+        assert!(is_windows_folder("appdata"));
+        assert!(!is_windows_folder("AppData2"));
+        let expected = if cfg!(windows) {
+            Rules::SkipContents
+        } else {
+            Rules::Read
+        };
+        assert_eq!(folder_rules("AppData", Some("dilip")), expected);
+    }
+
+    #[test]
+    fn a_folder_is_read_by_its_name_unless_a_rule_skips_it() {
+        assert_eq!(rules_at(Path::new("/home/someone/Documents")), Rules::Read);
+        assert_eq!(
+            rules_at(Path::new("/home/someone/.git")),
+            Rules::SkipContents
+        );
+        assert_eq!(
+            rules_at(Path::new("/home/someone/Library/Caches")),
+            Rules::SkipContents
+        );
+    }
 }
