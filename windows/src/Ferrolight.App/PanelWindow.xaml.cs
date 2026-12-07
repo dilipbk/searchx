@@ -69,7 +69,6 @@ public sealed partial class PanelWindow : Window
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
         WindowStyle.MakeToolWindow(Handle);
-        WindowStyle.RemoveWindowMenu(Handle);
         SystemBackdrop = new DesktopAcrylicBackdrop();
 
         // Settings, Accessibility, Text size: the words grow, so the field and rows grow with them.
@@ -168,6 +167,7 @@ public sealed partial class PanelWindow : Window
         AppWindow.Show(true);
         Activate();
         WindowStyle.BringToFront(Handle);
+        // Shown again while already in front, the window is not activated again, so the field is given the keyboard here too.
         SearchBox.Focus(FocusState.Programmatic);
         SearchBox.SelectAll();
         // Narrator reads the field as it gets the keyboard; the selected row is read from the first change on.
@@ -429,7 +429,18 @@ public sealed partial class PanelWindow : Window
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
     {
-        if (args.WindowActivationState == WindowActivationState.Deactivated && HidesWhenDeactivated)
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            // The field can take the keyboard only once the window has it: asked for
+            // as the window is shown, before WinUI has activated its contents, the
+            // focus is lost, and what is typed reaches no control. Refused even now,
+            // it is asked for again once the activation has been handled.
+            if (!SearchBox.Focus(FocusState.Programmatic))
+            {
+                DispatcherQueue.TryEnqueue(() => SearchBox.Focus(FocusState.Programmatic));
+            }
+        }
+        else if (HidesWhenDeactivated)
         {
             Hide(clickedAway: true);
         }

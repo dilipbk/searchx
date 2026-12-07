@@ -42,20 +42,6 @@ public static class WindowStyle
         return seen == (HWND)hwnd;
     }
 
-    /// <summary>
-    /// Takes away the window's menu, the one Alt+Space opens on other windows.
-    /// Letting go of Alt after Alt+Space would otherwise put the panel in menu
-    /// mode, where what is typed next goes to the menu instead of the field.
-    /// </summary>
-    public static void RemoveWindowMenu(nint hwnd)
-    {
-        var style = (WINDOW_STYLE)PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
-        PInvoke.SetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)(style & ~WINDOW_STYLE.WS_SYSMENU));
-    }
-
-    public static bool HasWindowMenu(nint hwnd) =>
-        ((WINDOW_STYLE)PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE)).HasFlag(WINDOW_STYLE.WS_SYSMENU);
-
     public static bool IsToolWindow(nint hwnd) =>
         ((WINDOW_EX_STYLE)PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)).HasFlag(WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);
 

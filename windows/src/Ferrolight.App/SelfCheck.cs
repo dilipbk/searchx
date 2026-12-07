@@ -41,7 +41,6 @@ internal static class SelfCheck
             report.Check(WindowStyle.IsToolWindow(panel.Handle), "the panel is a tool window");
             report.Check(presenter.IsAlwaysOnTop, "the panel stays on top");
             report.Check(!presenter.HasTitleBar && !presenter.IsResizable, "the panel has no title bar and keeps its size");
-            report.Check(!WindowStyle.HasWindowMenu(panel.Handle), "the panel has no window menu, so letting go of Alt after Alt+Space opens none");
             report.Check(app.Tray.IsAdded, "the notification-area icon was added");
             report.Check(SettingsPages.Items.Count > 0, $"{SettingsPages.Items.Count} Settings pages were handed to the core");
 
@@ -68,7 +67,8 @@ internal static class SelfCheck
                 await Task.Delay(Settle);
                 report.Check(panel.IsShown, "the panel shows");
             }
-            report.Check(WindowStyle.IsInFront(panel.Handle), "the panel is in front, so what is typed goes into its field");
+            report.Check(WindowStyle.IsInFront(panel.Handle), "the panel is in front, so what is typed goes to it");
+            report.Check(panel.SearchFieldHasKeyboard, "the search field has the keyboard, so what is typed goes into it");
             NoteKeyboard(report, panel, "before typing");
             LookAtNetwork("with the panel shown");
 
