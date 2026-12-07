@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
@@ -9,8 +10,10 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Graphics;
+using Windows.Graphics.Imaging;
 using Windows.System;
 using Windows.UI.ViewManagement;
 using WinRT;
@@ -37,6 +40,13 @@ public sealed partial class PanelWindow : Window
     private Result? _announced;
     private DateTimeOffset? _hiddenByClickingAwayAt;
     private bool _composing;
+    private AppIcons? _icons;
+
+    /// <summary>The pictures made from app icons, ready to draw, by locator and pixel size.</summary>
+    private readonly LruCache<(string Locator, int Size), ImageSource> _images = new(AppIcons.Capacity);
+
+    /// <summary>Where each app row listed now draws its icon, by locator, so an icon that arrives later fills just its row.</summary>
+    private readonly Dictionary<string, Border> _iconHosts = [];
 
     public PanelWindow(SearchModel model)
     {
@@ -254,6 +264,29 @@ public sealed partial class PanelWindow : Window
         Render();
     }
 
+    /// <summary>
+    /// Where app rows get their icons. Without it, as in the snapshot mode, every
+    /// row draws its Kind's glyph, so pictures are the same on every machine.
+    /// </summary>
+    public AppIcons? Icons
+    {
+        get => _icons;
+        set
+        {
+            if (_icons is not null)
+            {
+                _icons.Loaded -= OnIconLoaded;
+            }
+            _icons = value;
+            if (_icons is not null)
+            {
+                _icons.Loaded += OnIconLoaded;
+            }
+            _listed = null;
+            Render();
+        }
+    }
+
     /// <summary>Draws what the model holds: the Query in the field, and the rows, made again only when the Results are new.</summary>
     private void Render()
     {
@@ -274,6 +307,7 @@ public sealed partial class PanelWindow : Window
         _listed = _model.Results;
         _selectedRow = null;
         _rows.Clear();
+        _iconHosts.Clear();
         Rows.Children.Clear();
         for (var i = 0; i < _listed.Count; i++)
         {
@@ -346,8 +380,12 @@ public sealed partial class PanelWindow : Window
         var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
         var pill = new Rectangle { Style = _selectionPillStyle, Visibility = Visibility.Collapsed };
 
-        var icon = new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result.Kind) };
+        var icon = new Border { Width = 28, Height = 28, Child = Icon(result) };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        if (result.Kind == Kind.App)
+        {
+            _iconHosts[result.Locator] = icon;
+        }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(RowTitle(result));
         if (RowText.Subtitle(result) is string subtitle)
@@ -377,6 +415,59 @@ public sealed partial class PanelWindow : Window
         root.PointerEntered += (_, _) => _model.Select(index);
         root.Tapped += (_, _) => _model.Activate(index);
         return new RowView(root, fill, pill);
+    }
+
+    /// <summary>
+    /// The row's icon: an app's own once fetched, asking for it if not, and the
+    /// Kind's glyph until then and for everything else.
+    /// </summary>
+    private UIElement Icon(Result result)
+    {
+        if (_icons is not null && result.Kind == Kind.App)
+        {
+            var size = IconSize.For(_scale);
+            if (_icons.TryGet(result.Locator, size, out var appIcon))
+            {
+                if (appIcon is not null)
+                {
+                    return Picture(result.Locator, size, appIcon);
+                }
+            }
+            else
+            {
+                _icons.Request(result.Locator, size);
+            }
+        }
+        return new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result.Kind) };
+    }
+
+    private Image Picture(string locator, int size, AppIcon icon)
+    {
+        if (!_images.TryGet((locator, size), out var source))
+        {
+            var bitmap = SoftwareBitmap.CreateCopyFromBuffer(icon.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, icon.Width, icon.Height, BitmapAlphaMode.Premultiplied);
+            var picture = new SoftwareBitmapSource();
+            _ = picture.SetBitmapAsync(bitmap);
+            source = picture;
+            _images.Set((locator, size), source);
+        }
+        return new Image { Source = source, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
+    }
+
+    /// <summary>An icon arrived, on the icon thread: draws it in its row, if that row is still listed.</summary>
+    private void OnIconLoaded(string locator, int size, AppIcon? icon)
+    {
+        if (icon is null)
+        {
+            return;
+        }
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (size == IconSize.For(_scale) && _iconHosts.TryGetValue(locator, out var host))
+            {
+                host.Child = Picture(locator, size, icon);
+            }
+        });
     }
 
     /// <summary>The row's name; after a lead, such as "Search the web for", the lead quiet and the name bold.</summary>

@@ -11,6 +11,7 @@ public enum Key
     Space,
     Escape,
     DownArrow,
+    Enter,
 }
 
 /// <summary>
@@ -51,6 +52,7 @@ public static unsafe class Keyboard
             Key.Space => VIRTUAL_KEY.VK_SPACE,
             Key.Escape => VIRTUAL_KEY.VK_ESCAPE,
             Key.DownArrow => VIRTUAL_KEY.VK_DOWN,
+            Key.Enter => VIRTUAL_KEY.VK_RETURN,
             _ => throw new ArgumentOutOfRangeException(nameof(key)),
         };
         var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };

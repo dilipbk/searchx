@@ -15,28 +15,30 @@ namespace Ferrolight.App;
 /// over a real core filled with sample Items. The pictures use placeholder
 /// icons and a solid background, so they are the same on every machine; one
 /// more, of the real window as Windows composited it, shows the backdrop and
-/// corners, and two show the notification-area menu, with the hotkey working
-/// and taken. A picture that comes out blank or too small fails the run.
+/// corners, one lists the apps the machine really has, with their own icons, to
+/// see the icons drawn, and two show the notification-area menu, with the
+/// hotkey working and taken. A picture that comes out blank or too small fails
+/// the run.
 /// </summary>
 internal static class Snapshots
 {
-    /// <summary>Sample apps, with Windows-style locators. Only data for the pictures: this piece does not find apps yet.</summary>
+    /// <summary>Sample apps, with locators as Start's app list gives them (AppUserModelIDs). Only data for the pictures.</summary>
     private static readonly Item[] SampleApps =
     [
-        new("Calculator", @"C:\Windows\System32\calc.exe"),
+        new("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
         new("Calendar", "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar"),
         new("Camera", "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"),
         new("Clock", "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"),
-        new("File Explorer", @"C:\Windows\explorer.exe"),
-        new("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        new("File Explorer", "Microsoft.Windows.Explorer"),
+        new("Microsoft Edge", "MSEdge"),
         new("Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
         new("Paint", "Microsoft.Paint_8wekyb3d8bbwe!App"),
         new("Photos", "Microsoft.Windows.Photos_8wekyb3d8bbwe!App"),
         new("Snipping Tool", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App"),
         new("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
-        new("Visual Studio Code", @"C:\Users\person\AppData\Local\Programs\Microsoft VS Code\Code.exe"),
+        new("Visual Studio Code", "Microsoft.VisualStudioCode"),
         new("Weather", "Microsoft.BingWeather_8wekyb3d8bbwe!App"),
-        new("Windows Media Player Legacy Edition with Visualizations, Plug-ins and Enhancements for Home and Pro", @"C:\Program Files\Windows Media Player\wmplayer.exe"),
+        new("Windows Media Player Legacy Edition with Visualizations, Plug-ins and Enhancements for Home and Pro", @"{6D809377-6AF0-444B-8957-A3773F02200E}\Windows Media Player\wmplayer.exe"),
     ];
 
     /// <summary>Each screen state: its name, and how to put the model in it.</summary>
@@ -95,6 +97,21 @@ internal static class Snapshots
             var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
             await CheckAndSaveAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
                 covered ? "is not of the panel: another window covers it on screen" : null);
+
+            // The apps this machine has, with their own icons, as Windows drew them.
+            core.ReplaceItems(Kind.App, AppRules.Select(await AppsFolder.ReadAsync()));
+            using (var icons = new AppIcons())
+            {
+                panel.Icons = icons;
+                model.Edit("c");
+                panel.ShowAt(workArea, scale);
+                await Task.Delay(3000);
+                area = panel.ClientArea;
+                covered = !WindowStyle.IsSeenAt(panel.Handle, area);
+                await CheckAndSaveAsync(folder, $"window-app-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
+                    covered ? "is not of the panel: another window covers it on screen" : null);
+                panel.Icons = null;
+            }
             panel.HidePanel();
 
             // Windows draws an app's menus in its own light style whatever the app's theme, so they are pictured once.

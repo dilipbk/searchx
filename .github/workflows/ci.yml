@@ -69,6 +69,34 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: cargo test --release -p ferrolight-core --test crawl -- --ignored --nocapture
 
+  # The Windows interface's logic that needs no Windows (what counts as an app, icon
+  # pixels, the panel's model), tested on Linux over the core built as a shared library,
+  # so it can be built test-first on any machine. The Windows job runs the same tests.
+  windows-logic:
+    name: Windows logic (Linux)
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+      - name: Build the core as a shared library
+        run: |
+          cargo rustc --release --locked -p ferrolight-ffi --lib --crate-type cdylib
+          mkdir -p windows/native/linux-x64
+          cp target/release/libferrolight_ffi.so windows/native/linux-x64/
+      - name: Test
+        working-directory: windows
+        run: |
+          for tests in Ferrolight.Boundary.Tests Ferrolight.Shell.Tests Ferrolight.Win32.Tests; do
+            dotnet run --project "tests/$tests" -c Release
+          done
+
   # The Windows app and the core under it: the core as a DLL, called through C#
   # declarations generated from the C header; the tests, under the JIT and
   # compiled ahead of time; then the app published as it ships, checked by its
@@ -235,7 +263,8 @@ jobs:
           $report = "$env:RUNNER_TEMP/self-check.txt"
           $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
           $null = $process.Handle
-          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'the self-check did not finish in two minutes' }
+          # About two minutes, most of it waiting: for apps to appear and go, and while idle.
+          if (-not $process.WaitForExit(240000)) { $process.Kill(); throw 'the self-check did not finish in four minutes' }
           if (Test-Path $report) { Get-Content $report } else { Write-Host 'no report was written' }
           if ($process.ExitCode -ne 0) { throw "the self-check failed (exit code $($process.ExitCode))" }
       - name: Render screenshots

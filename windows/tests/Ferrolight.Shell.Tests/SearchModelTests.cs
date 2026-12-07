@@ -203,6 +203,45 @@ public sealed class SearchModelTests : IDisposable
     }
 
     [Fact]
+    public void Refreshing_keeps_the_selected_result_selected()
+    {
+        _model.Edit("ca");
+        _model.SelectNext();
+        var selected = _model.Selected!;
+
+        _model.Refresh();
+
+        Assert.True(selected.IsSame(_model.Selected!));
+    }
+
+    [Fact]
+    public void Refreshing_lists_an_app_installed_since_the_query_was_typed()
+    {
+        _model.Edit("zebra");
+        Assert.DoesNotContain(_model.Results, r => r.Kind == Kind.App);
+        var changes = 0;
+        _model.Changed += () => changes++;
+
+        _core.ReplaceItems(Kind.App, [new Item("Zebra Notes", "Vendor.ZebraNotes")]);
+        _model.Refresh();
+
+        Assert.Equal("Zebra Notes", _model.Selected?.Name);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public void Refreshing_selects_the_first_result_when_the_selected_one_is_gone()
+    {
+        _model.Edit("ca");
+        _model.SelectNext();
+
+        _core.ReplaceItems(Kind.App, []);
+        _model.Refresh();
+
+        Assert.Equal(_model.Results.Count > 0 ? 0 : null, _model.SelectedIndex);
+    }
+
+    [Fact]
     public void Reopened_within_a_minute_the_query_is_kept()
     {
         var hidden = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
