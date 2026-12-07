@@ -83,6 +83,16 @@ public final class SearchPanel: NSPanel {
     // window needs the keyboard.
     override public var canBecomeKey: Bool { true }
 
+    /// The search field's own editor, with no text checking.
+    private lazy var queryFieldEditor = QueryFieldEditor()
+
+    // The search field is edited by an editor of its own that checks nothing
+    // as it is typed into; anything else gets the window's.
+    override public func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        if object is QueryTextField { return queryFieldEditor }
+        return super.fieldEditor(createFlag, for: object)
+    }
+
     /// Shows the panel on the screen the pointer is on, horizontally centred and
     /// in the upper third, with the Query field focused and any Query selected,
     /// so typing replaces it; or, without `selectingQuery`, with the caret after
@@ -355,6 +365,11 @@ public final class SearchPanel: NSPanel {
                 display: isVisible)
             invalidateShadow()
         }
+        // The resize lays the contents out there and then, while the change
+        // that asked for it has not landed yet: the model announces each
+        // change before making it. Told again, SwiftUI draws the change itself
+        // once it has landed, before the frame is drawn.
+        model.objectWillChange.send()
     }
 
     private func placeOnPointerScreen() {
@@ -404,5 +419,40 @@ public final class SearchPanel: NSPanel {
             if let field = queryField(in: subview) { return field }
         }
         return nil
+    }
+}
+
+/// The editor the Query is typed in. A launcher's search box needs no
+/// spelling or grammar checking, no substitutions, completion, predictions,
+/// link or data detection, maths completion or Writing Tools: each would only
+/// cost time on every keystroke, or change what was typed.
+final class QueryFieldEditor: NSTextView {
+    convenience init() {
+        self.init(frame: .zero)
+        isFieldEditor = true
+        isContinuousSpellCheckingEnabled = false
+        isGrammarCheckingEnabled = false
+        isAutomaticSpellingCorrectionEnabled = false
+        isAutomaticQuoteSubstitutionEnabled = false
+        isAutomaticDashSubstitutionEnabled = false
+        isAutomaticTextReplacementEnabled = false
+        isAutomaticTextCompletionEnabled = false
+        isAutomaticLinkDetectionEnabled = false
+        isAutomaticDataDetectionEnabled = false
+        smartInsertDeleteEnabled = false
+        enabledTextCheckingTypes = 0
+        inlinePredictionType = .no
+        if #available(macOS 15.0, *) {
+            mathExpressionCompletionType = .no
+            writingToolsBehavior = .none
+        }
+    }
+
+    // Kept off: the field sets up its editor for each edit, Writing Tools
+    // included.
+    @available(macOS 15.0, *)
+    override var writingToolsBehavior: NSWritingToolsBehavior {
+        get { .none }
+        set {}
     }
 }

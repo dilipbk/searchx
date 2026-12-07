@@ -136,6 +136,35 @@ extension SearchPanelTests {
         return editor
     }
 
+    func testTheSearchFieldIsEditedWithNoTextChecking() throws {
+        let (panel, model) = try makePanel()
+        let editor = try editQuery("teh", in: panel, model: model)
+
+        let own = try XCTUnwrap(editor as? QueryFieldEditor, "the field has the window's editor")
+        XCTAssertTrue(own.isFieldEditor)
+        XCTAssertFalse(own.isContinuousSpellCheckingEnabled)
+        XCTAssertFalse(own.isGrammarCheckingEnabled)
+        XCTAssertFalse(own.isAutomaticSpellingCorrectionEnabled)
+        XCTAssertFalse(own.isAutomaticQuoteSubstitutionEnabled)
+        XCTAssertFalse(own.isAutomaticDashSubstitutionEnabled)
+        XCTAssertFalse(own.isAutomaticTextReplacementEnabled)
+        XCTAssertFalse(own.isAutomaticTextCompletionEnabled)
+        XCTAssertFalse(own.isAutomaticLinkDetectionEnabled)
+        XCTAssertFalse(own.isAutomaticDataDetectionEnabled)
+        XCTAssertFalse(own.smartInsertDeleteEnabled)
+        XCTAssertEqual(own.enabledTextCheckingTypes, 0)
+        XCTAssertEqual(own.inlinePredictionType, .no)
+        if #available(macOS 15.0, *) {
+            XCTAssertEqual(own.mathExpressionCompletionType, .no)
+            XCTAssertEqual(own.writingToolsBehavior, NSWritingToolsBehavior.none)
+        }
+        XCTAssertFalse(try XCTUnwrap(panel.queryField).isAutomaticTextCompletionEnabled)
+
+        // Typing a misspelling and a quote leaves them as typed.
+        editor.insertText(" \"x", replacementRange: editor.selectedRange())
+        XCTAssertEqual(model.fieldText, "teh \"x")
+    }
+
     func testTheTextShortcutsStandForTheStandardTextActions() throws {
         let shortcuts: [(String, NSEvent.ModifierFlags, Selector?)] = [
             ("a", [.command], #selector(NSText.selectAll(_:))),

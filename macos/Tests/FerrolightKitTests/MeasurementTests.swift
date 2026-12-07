@@ -138,6 +138,123 @@ final class ProcessUsageTests: XCTestCase {
     }
 }
 
+final class ThreadUsageTests: XCTestCase {
+    func testNamesEachThreadAndCountsItsProcessorTime() throws {
+        let spun = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        let spinner = Thread {
+            pthread_setname_np("ferrolight-test-spinner")
+            let started = Date()
+            var spin: UInt64 = 0
+            while Date().timeIntervalSince(started) < 0.3 { spin &+= 1 }
+            withExtendedLifetime(spin) {}
+            spun.signal()
+            done.wait()
+        }
+        spinner.start()
+        spun.wait()
+        defer { done.signal() }
+
+        let threads = try XCTUnwrap(ThreadUsage.all())
+        let spinning = try XCTUnwrap(threads.first { $0.name == "ferrolight-test-spinner" })
+        XCTAssertGreaterThan(spinning.processorSeconds, 0.15)
+        XCTAssertEqual(Set(threads.map(\.id)).count, threads.count, "each thread once")
+    }
+
+    func testNamesTheMainThread() throws {
+        XCTAssertTrue(Thread.isMainThread)
+        let threads = try XCTUnwrap(ThreadUsage.all())
+        XCTAssertEqual(threads.filter { $0.name == ThreadUsage.mainThread }.count, 1)
+    }
+}
+
+/// Where an idle reading's processor time went, thread by thread.
+final class ThreadSplitTests: XCTestCase {
+    private func thread(_ id: UInt64, _ name: String, _ seconds: Double) -> ThreadUsage {
+        ThreadUsage(id: id, name: name, processorSeconds: seconds)
+    }
+
+    private func part(_ name: String, _ milliseconds: Double) -> ThreadSplit.Part {
+        ThreadSplit.Part(name: name, milliseconds: milliseconds)
+    }
+
+    func testGivesEachThreadTheTimeItUsedDuringTheReadingMostFirst() {
+        let split = ThreadSplit(
+            before: [thread(1, "main thread", 1.0), thread(2, "ferrolight-index", 2.0)],
+            after: [thread(1, "main thread", 1.0012), thread(2, "ferrolight-index", 2.0400)],
+            processorMilliseconds: 41.2)
+        XCTAssertEqual(split.parts, [part("ferrolight-index", 40.0), part("main thread", 1.2)])
+    }
+
+    func testCountsAThreadThatStartedDuringTheReadingFromItsStart() {
+        let split = ThreadSplit(
+            before: [thread(1, "main thread", 1.0)],
+            after: [thread(1, "main thread", 1.0), thread(7, "com.apple.NSEventThread", 0.005)],
+            processorMilliseconds: 5)
+        XCTAssertEqual(split.parts, [part("com.apple.NSEventThread", 5.0)])
+    }
+
+    func testPutsWhatThreadsThatEndedUsedTogether() {
+        let split = ThreadSplit(
+            before: [thread(1, "main thread", 1.0), thread(3, "", 4.0)],
+            after: [thread(1, "main thread", 1.002)],
+            processorMilliseconds: 11)
+        XCTAssertEqual(split.parts, [part(ThreadSplit.ended, 9.0), part("main thread", 2.0)])
+    }
+
+    func testLeavesOutTimeTheTwoReadingsDisagreeOn() {
+        // The process's time is read just outside the threads', so the two can
+        // differ by a little that no thread's ending explains.
+        let split = ThreadSplit(
+            before: [thread(1, "main thread", 1.0)], after: [thread(1, "main thread", 1.003)],
+            processorMilliseconds: 2.96)
+        XCTAssertEqual(split.parts, [part("main thread", 3.0)])
+    }
+
+    func testPutsThreadsWithTheSameNameTogether() {
+        let split = ThreadSplit(
+            before: [],
+            after: [thread(4, "caulk.messenger.shared:17", 0.001), thread(5, "caulk.messenger.shared:17", 0.002)],
+            processorMilliseconds: 3)
+        XCTAssertEqual(split.parts, [part("caulk.messenger.shared:17 (2 threads)", 3.0)])
+    }
+
+    func testPutsUnnamedThreadsTogetherAndCountsOnlyThoseThatRan() {
+        let split = ThreadSplit(
+            before: [thread(4, "", 1.0), thread(5, "", 1.0), thread(6, "", 1.0)],
+            after: [thread(4, "", 1.001), thread(5, "", 1.0025), thread(6, "", 1.0)],
+            processorMilliseconds: 3.5)
+        XCTAssertEqual(split.parts, [part("2 unnamed threads", 3.5)])
+        let one = ThreadSplit(before: [], after: [thread(4, "", 0.001)], processorMilliseconds: 1)
+        XCTAssertEqual(one.parts, [part("1 unnamed thread", 1.0)])
+    }
+
+    func testLeavesOutThreadsWhoseTimeRoundsToNothing() {
+        let split = ThreadSplit(
+            before: [thread(1, "main thread", 1.0), thread(2, "ferrolight-index", 2.0)],
+            after: [thread(1, "main thread", 1.00004), thread(2, "ferrolight-index", 2.0)],
+            processorMilliseconds: 0.04)
+        XCTAssertEqual(split.parts, [])
+    }
+
+    func testWritesItselfAsOneMeasureValueAndReadsItBack() throws {
+        let split = ThreadSplit(
+            before: [thread(1, "main thread", 1.0)],
+            after: [thread(1, "main thread", 1.0012), thread(2, "notify-rs fsevents loop", 0.005)],
+            processorMilliseconds: 8.2)
+        XCTAssertEqual(
+            split.value, "5.0 notify-rs fsevents loop; 2.0 \(ThreadSplit.ended); 1.2 main thread")
+        XCTAssertEqual(ThreadSplit(value: split.value), split)
+        XCTAssertEqual(ThreadSplit(value: ""), ThreadSplit(parts: []))
+        XCTAssertNil(ThreadSplit(value: "main thread 5.0"))
+    }
+
+    func testKeepsAThreadsNameFromBreakingTheValue() {
+        let split = ThreadSplit(before: [], after: [thread(1, "odd; name\nhere", 0.001)], processorMilliseconds: 1)
+        XCTAssertEqual(split.value, "1.0 odd, name here")
+    }
+}
+
 final class SyntheticTreeTests: XCTestCase {
     /// Every file and folder under `root`, relative to it, sorted.
     private func contents(of root: String) throws -> (files: [String], folders: [String]) {
@@ -324,6 +441,26 @@ final class PerformanceReportTests: XCTestCase {
         XCTAssertEqual(idle.result, "0.099% of one core (179 ms in 180 s), 0.20 wakeups a second")
         values["app.idle_processor_ms"] = "181.0"
         XCTAssertEqual(try row(PerformanceReport.idle, in: values).met, .no)
+    }
+
+    func testSaysWhichThreadsUsedTheProcessorWhileHidden() {
+        var values = full
+        values["app.idle_threads"] = "5.0 notify-rs fsevents loop; 1.2 main thread"
+        values["app.idle_clipboard_threads"] = "40.0 main thread; 2.0 \(ThreadSplit.ended)"
+        let markdown = PerformanceReport(values: values).markdown()
+        XCTAssertTrue(
+            markdown.contains(
+                "- Processor time while hidden, by thread: notify-rs fsevents loop 5.0 ms, main thread 1.2 ms."),
+            markdown)
+        XCTAssertTrue(
+            markdown.contains(
+                "- Processor time while hidden with clipboard history on, by thread: main thread 40.0 ms, threads that ended during the reading 2.0 ms."),
+            markdown)
+        values["app.idle_threads"] = ""
+        XCTAssertTrue(
+            PerformanceReport(values: values).markdown().contains(
+                "- Processor time while hidden, by thread: no thread used 0.1 ms or more."))
+        XCTAssertFalse(PerformanceReport(values: full).markdown().contains("by thread"))
     }
 
     func testSaysWhatWasNotMeasured() throws {

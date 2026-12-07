@@ -141,4 +141,11 @@ CloseHandle
 LocalFree
 // The self-check: the Explorer window a folder opened in, found and closed.
 GetWindowText
+// Asking before forgetting what was learned, and the snapshot mode's picture of that question.
+TaskDialogIndirect
+TD_WARNING_ICON
+IsWindow
+WM_USER
 WM_CLOSE
+DwmGetWindowAttribute
+DWMWINDOWATTRIBUTE

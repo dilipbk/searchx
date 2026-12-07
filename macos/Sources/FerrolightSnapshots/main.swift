@@ -32,6 +32,8 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
     ("Documents/Work/Offsite 2025/Notes from the offsite.pdf", 9),
     ("Documents/Quotes/Quote 120 + 15% margin.pdf", 5),
     ("Downloads/120 + 15% tip.txt", 6),
+    // A name in a language written from the right, which only its own Query finds.
+    ("Documents/דוח רבעוני 2025.pdf", 7),
     (
         "Documents/Clients/Northwind Traders/2025/Quarterly Business Reviews/"
             + "Q3 Final Deliverables/Drafts/Northwind Traders quarterly business review"
@@ -105,6 +107,8 @@ let states: [SnapshotState] = [
     SnapshotState("files-query-notes", "notes", 0, .files),
     SnapshotState("files-query-notes-file-selected", "notes", 2, .files),
     SnapshotState("files-long-name", "quarterly", 0, .files),
+    // A name written from the right reads that way, in a row laid out from the left.
+    SnapshotState("files-rtl-name", "דוח", 0, .files),
     // An answer that fits is drawn in the field, with any files below it.
     SnapshotState("answer-percentage", "120 + 15%", 0, .files),
     SnapshotState("answer-percentage-file-selected", "120 + 15%", 1, .files),

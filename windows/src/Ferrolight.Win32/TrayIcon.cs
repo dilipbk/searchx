@@ -21,13 +21,15 @@ public enum TrayEvent
 public enum TrayChoice
 {
     None,
+    /// <summary>Forget what Ferrolight learned, once the person confirms it.</summary>
+    ForgetLearned,
     Quit,
 }
 
 /// <summary>
 /// Ferrolight's icon in the notification area, the only place it shows itself
 /// while the panel is hidden: no taskbar button and no Alt+Tab entry. Its menu
-/// says whether the hotkey works and how far the file index has got, and quits.
+/// says whether the hotkey works and how far the file index has got, forgets what was learned, and quits.
 /// </summary>
 public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
 {
@@ -35,6 +37,7 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     private const uint QuitCommand = 2;
     private const uint HotKeyCommand = 1;
     private const uint IndexCommand = 3;
+    private const uint ForgetLearnedCommand = 4;
     private const nuint IndexTimer = 1;
 
     /// <summary>How often the file index's line is read again while the menu is open.</summary>
@@ -107,11 +110,14 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             s_shownIndexLine = indexLine();
             fixed (char* hotKeyText = hotKeyLine)
             fixed (char* indexText = s_shownIndexLine)
-            // Q chooses it from the keyboard.
+            // F and Q choose them from the keyboard; the dots say it asks first.
+            fixed (char* forgetText = "&Forget what Ferrolight learned…")
             fixed (char* quitText = "&Quit Ferrolight")
             {
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, HotKeyCommand, hotKeyText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, IndexCommand, indexText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, ForgetLearnedCommand, forgetText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, QuitCommand, quitText);
             }
@@ -128,7 +134,12 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             s_openMenu = HMENU.Null;
             s_indexLine = null;
             PInvoke.PostMessage((HWND)hwnd, PInvoke.WM_NULL, default, default);
-            return (uint)chosen.Value == QuitCommand ? TrayChoice.Quit : TrayChoice.None;
+            return (uint)chosen.Value switch
+            {
+                QuitCommand => TrayChoice.Quit,
+                ForgetLearnedCommand => TrayChoice.ForgetLearned,
+                _ => TrayChoice.None,
+            };
         }
         finally
         {

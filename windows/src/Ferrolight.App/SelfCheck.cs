@@ -17,8 +17,9 @@ namespace Ferrolight.App;
 /// Start shows, their icons, opening one with Enter, seeing an app installed and
 /// removed, the user folder indexed by the core's Windows rules and kept
 /// current, file and folder icons, opening a file and a folder with Enter, using
-/// no processor while hidden even as apps write in AppData, and that no network
-/// connection was open whenever it looked — and exits 0 when all pass.
+/// no processor while hidden even as apps write in AppData, what is learned from
+/// what is chosen and forgetting it, in a data folder of its own, and that no
+/// network connection was open whenever it looked — and exits 0 when all pass.
 /// </summary>
 internal static class SelfCheck
 {
@@ -123,6 +124,7 @@ internal static class SelfCheck
             await CheckFilesAsync(app, report);
             LookAtNetwork("after the files");
             await CheckIdleAsync(app, report);
+            await CheckLearningAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
@@ -138,6 +140,17 @@ internal static class SelfCheck
         foreach (var line in AppListNotes(app))
         {
             report.Note(line);
+        }
+        if (app.DataFolder is string data && data.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                Directory.Delete(data, recursive: true);
+            }
+            catch (Exception)
+            {
+                // Left for the runner to clean up.
+            }
         }
         report.WriteAndExit();
     }
@@ -186,6 +199,205 @@ internal static class SelfCheck
         ("Character Map", "charmap"),
         ("Command Prompt", "cmd"),
     ];
+
+    /// <summary>
+    /// What is learned, through the panel's keys, in the self-check's own data
+    /// folder: a Pick saved there, kept across a restart and put first for its
+    /// Query; Ctrl+Shift+Delete forgetting it and leaving the field alone; the
+    /// Query kept, and asked for again, when reopened within a minute; with nothing
+    /// typed after a minute, what was opened listed, and Ctrl+Shift+Delete held down
+    /// forgetting only the selected one; then the menu's "Forget what Ferrolight
+    /// learned…", whose question Enter answers Cancel, and its Forget button
+    /// forgetting everything.
+    /// </summary>
+    private static async Task CheckLearningAsync(App app, CheckReport report)
+    {
+        var panel = app.Panel;
+        var model = app.Model;
+        var core = app.Core;
+
+        if (!report.Check(app.DataFolder is string folder && folder.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase),
+            $"the self-check learns in a folder of its own, not in a person's ({app.DataFolder ?? "none"})"))
+        {
+            return;
+        }
+        var data = app.DataFolder!;
+
+        // A Settings page chosen for "network": Advanced network settings, in a worse Tier than Network &
+        // internet, so only the Pick puts it first, and forgetting the Pick puts the better match back on top.
+        // It is recorded with the core directly, as Enter records it; Enter itself recorded the app opened above.
+        var listed = core.Search("network", 10).Where(r => r.Kind == Kind.Settings).ToList();
+        if (!report.Check(listed.Count >= 2, $"\"network\" lists {listed.Count} Settings pages, enough to pick the second"))
+        {
+            return;
+        }
+        var picked = listed[1];
+        report.Check(core.RecordPick("network", picked), $"choosing {picked.Name} for \"network\" is recorded and saved");
+        var learned = Path.Combine(data, "learned.txt");
+        var saved = File.Exists(learned) ? File.ReadAllText(learned) : "";
+        report.Check(saved.Contains(picked.Locator, StringComparison.Ordinal), $"what is learned is saved in plain text in the data folder ({learned})");
+        using (var restarted = new CoreLibrary())
+        {
+            restarted.SetDataDirectory(data);
+            restarted.ReplaceItems(Kind.Settings, SettingsPages.Items);
+            var firstThen = restarted.Search("network", 10).FirstOrDefault();
+            report.Check(firstThen is not null && firstThen.IsSame(picked),
+                $"a core started again over the data folder puts it first, so it survives a restart ({firstThen?.Name ?? "nothing"} first)");
+        }
+
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        Keyboard.Type("network");
+        await Task.Delay(Settle);
+        report.Check(model.Selected is { Forgettable: true } first && first.IsSame(picked),
+            $"typing \"network\" again selects {picked.Name} first, which can be forgotten ({model.Selected?.Name ?? "nothing"})");
+        var forgettable = model.Results.Count(r => r.Forgettable);
+        report.Check(forgettable == 1, $"no other row can be forgotten ({forgettable} can)");
+
+        PressForget();
+        await Task.Delay(Settle);
+        report.Note($"the panel read Delete as: {panel.LastDeleteKey}");
+        report.Check(model.Query == "network", $"Ctrl+Shift+Delete leaves the search field as it was (\"{model.Query}\")");
+        report.Check(!model.Results.Any(r => r.Forgettable) && model.Results.Any(r => r.IsSame(picked)),
+            $"Ctrl+Shift+Delete forgets the Pick: {picked.Name} is still listed, and nothing listed is left to forget");
+        report.Check(model.Selected?.IsSame(picked) == true && model.Results[0].IsSame(listed[0]),
+            $"{picked.Name} stays selected, back below the better match {listed[0].Name} ({model.Results[0].Name} first, {model.Selected?.Name ?? "nothing"} selected)");
+
+        // Chosen again while the panel is hidden, as Enter would just before hiding it: reopened, the kept Query shows it first.
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+        report.Check(core.RecordPick("network", picked), $"choosing {picked.Name} for \"network\" again is recorded");
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        report.Check(model.Query == "network", $"reopened within a minute, the Query is still there (\"{model.Query}\")");
+        report.Check(model.Results.Count > 0 && model.Results[0].IsSame(picked) && model.Results[0].Forgettable,
+            $"and asked for again, so {picked.Name}, chosen while hidden, is first and can be forgotten ({(model.Results.Count > 0 ? model.Results[0].Name : "nothing")} first)");
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+
+        // As if a minute had passed since the panel was hidden.
+        model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        report.Check(model.Query.Length == 0, $"reopened after a minute, nothing is typed (\"{model.Query}\")");
+        var shown = string.Join(", ", model.Results.Take(5).Select(r => r.Name));
+        var at = model.Results.ToList().FindIndex(r => r.IsSame(picked));
+        var opened = model.Results.Count(r => r.Forgettable);
+        report.Check(at >= 0 && model.Results[at].Forgettable,
+            $"with nothing typed, {picked.Name}, opened before, is listed and can be forgotten (listed: {shown})");
+        report.Check(opened >= 2, $"with nothing typed, more than one thing opened before is listed, so holding the key down could forget more than one ({opened})");
+        for (var i = 0; i < at; i++)
+        {
+            Keyboard.Press(Key.DownArrow);
+        }
+        await Task.Delay(Settle);
+        if (at >= 0 && model.Selected?.IsSame(picked) == true)
+        {
+            var repeatsBefore = panel.DeleteRepeatsSeen;
+            await HoldForgetAsync(repeats: 3);
+            await Task.Delay(Settle);
+            var repeats = panel.DeleteRepeatsSeen - repeatsBefore;
+            report.Note($"the panel read the last Delete as: {panel.LastDeleteKey}");
+            report.Check(!model.Results.Any(r => r.IsSame(picked)), $"Ctrl+Shift+Delete takes {picked.Name} off the list shown with nothing typed");
+            // Unless the repeats reached the panel, forgetting only one would prove nothing.
+            report.Check(repeats > 0, $"the key, held down, reached the panel as repeats ({repeats} of 3)");
+            var left = model.Results.Count(r => r.Forgettable);
+            report.Check(left == opened - 1, $"held down, it forgets only the selected one, not the ones that took its place ({opened} listed, {left} left)");
+        }
+        else
+        {
+            report.Fail($"{picked.Name} could not be selected to forget it ({model.Selected?.Name ?? "nothing"} is selected)");
+        }
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+
+        // "Forget what Ferrolight learned…" in the icon's menu. Its question holds this thread
+        // until answered, so another thread answers it: first with Enter, where Cancel is chosen.
+        report.Check(core.RecordPick("network", picked), $"choosing {picked.Name} for \"network\" once more is recorded");
+        var answer = AnswerQuestionAsync(forget: false);
+        app.ForgetLearned();
+        var (seen, answered) = await answer;
+        report.Check(seen, "\"Forget what Ferrolight learned…\" asks first");
+        report.Check(answered, "Enter answers the question at once");
+        var kept = core.Search("network", 10);
+        report.Check(kept.Count > 0 && kept[0].IsSame(picked), $"Enter, with Cancel chosen, forgets nothing ({(kept.Count > 0 ? kept[0].Name : "nothing")} first for \"network\")");
+
+        answer = AnswerQuestionAsync(forget: true);
+        app.ForgetLearned();
+        (seen, answered) = await answer;
+        report.Check(seen && answered, "its Forget button answers the question");
+        var stillListed = core.Search("", 20).Where(r => r.Kind is Kind.App or Kind.File or Kind.Folder or Kind.Settings).Select(r => r.Name).ToList();
+        report.Check(stillListed.Count == 0, $"after forgetting everything, nothing is listed with nothing typed ({(stillListed.Count == 0 ? "none" : string.Join(", ", stillListed.Take(5)))})");
+        var again = core.Search("network", 10);
+        report.Check(again.Count > 0 && again[0].IsSame(listed[0]), $"and \"network\" ranks as on the first day ({(again.Count > 0 ? again[0].Name : "nothing")} first)");
+    }
+
+    /// <summary>
+    /// Answers, from another thread, the question <see cref="App.ForgetLearned"/> is
+    /// about to ask: with its Forget button, or with Enter, which answers whatever
+    /// is chosen. Whether the question was seen, and whether it went away as
+    /// answered; if it did not, it is closed, as Cancel, so the check goes on.
+    /// </summary>
+    private static Task<(bool Seen, bool Answered)> AnswerQuestionAsync(bool forget) => Task.Run(async () =>
+    {
+        OpenDialog? found = null;
+        for (var tries = 0; tries < 50 && (found = OpenDialogs.Find()) is null; tries++)
+        {
+            await Task.Delay(100);
+        }
+        if (found is not { } dialog)
+        {
+            return (false, false);
+        }
+        await Task.Delay(400);
+        if (forget)
+        {
+            OpenDialogs.Press(dialog.Handle, ConfirmBox.DoButton);
+        }
+        else
+        {
+            WindowStyle.BringToFront(dialog.Handle);
+            Keyboard.Press(Key.Enter);
+        }
+        var answered = await Until(() => !OpenDialogs.IsOpen(dialog.Handle), TimeSpan.FromSeconds(2));
+        if (!answered)
+        {
+            OpenDialogs.Close(dialog.Handle);
+        }
+        return (true, answered);
+    });
+
+    /// <summary>Ctrl+Shift+Delete, held and let go in the order a person presses it.</summary>
+    private static void PressForget()
+    {
+        Keyboard.Hold(Key.Control);
+        Keyboard.Hold(Key.Shift);
+        Keyboard.Press(Key.Delete);
+        Keyboard.Release(Key.Shift);
+        Keyboard.Release(Key.Control);
+    }
+
+    /// <summary>
+    /// Ctrl+Shift+Delete held down: Delete is sent down <paramref name="repeats"/>
+    /// more times before it is let go, apart as a held key repeats, which Windows
+    /// marks as repeats since the key is already down.
+    /// </summary>
+    private static async Task HoldForgetAsync(int repeats)
+    {
+        Keyboard.Hold(Key.Control);
+        Keyboard.Hold(Key.Shift);
+        Keyboard.Hold(Key.Delete);
+        for (var i = 0; i < repeats; i++)
+        {
+            // Windows' fastest repeat is about 33 ms apart, after a first delay of at least 250 ms.
+            await Task.Delay(i == 0 ? 300 : 50);
+            Keyboard.Hold(Key.Delete);
+        }
+        await Task.Delay(50);
+        Keyboard.Release(Key.Delete);
+        Keyboard.Release(Key.Shift);
+        Keyboard.Release(Key.Control);
+    }
 
     private static async Task CheckAppsAsync(App app, CheckReport report)
     {
