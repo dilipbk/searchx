@@ -30,12 +30,20 @@ public static unsafe class KeyboardFocus
             : $"in front: {inFront}";
     }
 
-    /// <summary>The process numbered <paramref name="id"/>: "this process" for Ferrolight's own, else its name and number.</summary>
+    /// <summary>
+    /// The process numbered <paramref name="id"/>, which owns a window: "this
+    /// process" for Ferrolight's own, else its name and number. Windows gives 0
+    /// for a window that has closed, so 0 is said to be a process that has ended.
+    /// </summary>
     public static string ProcessName(uint id) => ProcessName(id, self: Environment.ProcessId);
 
     /// <summary>As <see cref="ProcessName(uint)"/>, with <paramref name="self"/> as Ferrolight's own process.</summary>
     public static string ProcessName(uint id, int self)
     {
+        if (id == 0)
+        {
+            return "a process that has ended";
+        }
         if (id == self)
         {
             return "this process";

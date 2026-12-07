@@ -23,6 +23,13 @@ public class KeyboardFocusTests
     }
 
     [Fact]
+    public void A_window_that_has_closed_is_said_to_be_of_a_process_that_has_ended()
+    {
+        // Windows gives process 0 for a window that is no longer there; the Idle process it numbers so owns no window.
+        Assert.Equal("a process that has ended", KeyboardFocus.ProcessName(0));
+    }
+
+    [Fact]
     public void A_process_that_has_ended_is_named_by_its_number_alone()
     {
         // No process has this number: Windows' are multiples of 4, and Linux's stop far below it.

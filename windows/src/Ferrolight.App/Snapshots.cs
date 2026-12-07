@@ -110,11 +110,12 @@ internal static class Snapshots
                 })
                 {
                     var file = $"tray-menu-{name}.png";
-                    // By the notification area, at the work area's bottom right; Windows keeps the menu on screen.
-                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width - 1, workArea.Bottom - 1, status.MenuText);
-                    if (menu is BgraImage image)
+                    // In the middle of the screen, not by the notification area: Windows' notifications appear over that corner.
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText);
+                    if (menu is { } picture)
                     {
-                        await CheckAndSaveAsync(folder, file, image, scale, menuSize, report, inset: SnapshotCheck.MenuInset);
+                        await CheckAndSaveAsync(folder, file, picture.Image, scale, menuSize, report,
+                            picture.Seen ? null : "is not of the menu: another window covers it on screen", SnapshotCheck.MenuInset);
                     }
                     else
                     {
@@ -133,11 +134,12 @@ internal static class Snapshots
 
     /// <summary>
     /// Opens the notification-area menu saying <paramref name="hotKeyLine"/>
-    /// and copies it off the screen. The menu holds this thread in its own loop
-    /// until it closes, so a task on another thread waits for it to show, copies
-    /// it and closes it; null when it never showed.
+    /// and copies it off the screen, with whether it was the window seen there.
+    /// The menu holds this thread in its own loop until it closes, so a task on
+    /// another thread waits for it to show, copies it and closes it; null when
+    /// it never showed.
     /// </summary>
-    private static async Task<BgraImage?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine)
+    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine)
     {
         var picture = Task.Run(async () =>
         {
@@ -146,11 +148,11 @@ internal static class Snapshots
                 for (var tries = 0; tries < 50; tries++)
                 {
                     await Task.Delay(100);
-                    if (OpenMenus.Find() is PixelRect menu)
+                    if (OpenMenus.Find() is OpenMenu menu)
                     {
                         // Past the menu's fade-in.
                         await Task.Delay(400);
-                        return (BgraImage?)ScreenCapture.Capture(menu);
+                        return ((BgraImage Image, bool Seen)?)(ScreenCapture.Capture(menu.Area), WindowStyle.IsSeenAt(menu.Handle, menu.Area));
                     }
                 }
                 return null;
