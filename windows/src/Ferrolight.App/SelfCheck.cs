@@ -3,6 +3,7 @@ using Ferrolight.Core;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using CoreLibrary = Ferrolight.Core.Core;
 
@@ -34,6 +35,9 @@ internal static class SelfCheck
             panel.HidesWhenDeactivated = false;
             var presenter = (OverlappedPresenter)panel.AppWindow.Presenter;
             LookAtNetwork("after starting");
+            // Each time the panel's window is activated or deactivated, for the report.
+            var activations = new List<string>();
+            panel.Activated += (_, args) => activations.Add(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated");
 
             report.Check(CoreLibrary.AbiVersion == CoreLibrary.ExpectedAbiVersion, $"the core speaks boundary version {CoreLibrary.AbiVersion}");
             report.Check(!panel.IsShown, "the panel starts hidden");
@@ -56,6 +60,7 @@ internal static class SelfCheck
                 Keyboard.Hold(Key.Alt);
                 Keyboard.Press(Key.Space);
                 await Task.Delay(Settle);
+                NoteField(report, panel, "with Alt still down");
                 Keyboard.Release(Key.Alt);
                 await Task.Delay(Settle);
                 report.Check(panel.IsShown, "Alt+Space shows the panel");
@@ -68,7 +73,15 @@ internal static class SelfCheck
                 report.Check(panel.IsShown, "the panel shows");
             }
             report.Check(WindowStyle.IsInFront(panel.Handle), "the panel is in front, so what is typed goes to it");
-            report.Check(panel.SearchFieldHasKeyboard, "the search field has the keyboard, so what is typed goes into it");
+            report.Note($"the panel's window was {(activations.Count > 0 ? string.Join(", then ", activations) : "never activated")}");
+            if (!report.Check(panel.SearchFieldHasKeyboard, "the search field has the keyboard, so what is typed goes into it"))
+            {
+                NoteField(report, panel, "after Alt was let go");
+                // Only to say why, for the next change: the field is asked for the keyboard once more.
+                var taken = panel.FocusSearchField();
+                await Task.Delay(Settle);
+                report.Note($"asked once more, the field {(taken ? "took" : "refused")} the keyboard, and has it now: {(panel.SearchFieldHasKeyboard ? "yes" : "no")}");
+            }
             NoteKeyboard(report, panel, "before typing");
             LookAtNetwork("with the panel shown");
 
@@ -112,6 +125,10 @@ internal static class SelfCheck
 
         report.WriteAndExit();
     }
+
+    /// <summary>Notes, <paramref name="when"/>, whether the search field is loaded and has the keyboard.</summary>
+    private static void NoteField(CheckReport report, PanelWindow panel, string when) =>
+        report.Note($"search field {when}: loaded: {(panel.SearchFieldIsLoaded ? "yes" : "no")}; has the keyboard: {(panel.SearchFieldHasKeyboard ? "yes" : "no")}");
 
     /// <summary>Notes where the keys go <paramref name="when"/>, so a check that what is typed arrives says why when it fails.</summary>
     private static void NoteKeyboard(CheckReport report, PanelWindow panel, string when) =>
