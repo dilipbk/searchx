@@ -8,6 +8,7 @@ public sealed class SearchModelTests : IDisposable
 {
     private readonly Boundary.Core _core = new();
     private readonly List<Result> _opened = [];
+    private readonly List<string> _copied = [];
     private int _dismissed;
     private readonly SearchModel _model;
 
@@ -21,10 +22,20 @@ public sealed class SearchModelTests : IDisposable
             new Item("Paint", @"C:\Windows\System32\mspaint.exe"),
         ]);
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
-        _model = new SearchModel(_core, _opened.Add, () => _dismissed++);
+        _model = new SearchModel(_core, _opened.Add, () => _dismissed++, _copied.Add);
     }
 
-    public void Dispose() => _core.Dispose();
+    public void Dispose()
+    {
+        _core.Dispose();
+        if (Directory.Exists(_dataFolder))
+        {
+            Directory.Delete(_dataFolder, recursive: true);
+        }
+    }
+
+    /// <summary>Where the core keeps the Calculation History, for the tests that give it one.</summary>
+    private readonly string _dataFolder = Path.Combine(Path.GetTempPath(), $"ferrolight-model-{Guid.NewGuid():N}");
 
     [Fact]
     public void Typing_lists_the_cores_results_in_its_order_and_selects_the_first()
@@ -155,17 +166,87 @@ public sealed class SearchModelTests : IDisposable
     }
 
     [Fact]
-    public void An_answer_is_left_alone_until_this_interface_handles_answers()
+    public void Enter_on_an_answer_copies_it_keeps_the_calculation_then_dismisses()
     {
-        // The core lists answers; copying one comes with Instant Answers (#53).
-        _model.Edit("2+2");
+        Assert.True(_core.SetDataDirectory(_dataFolder));
+        _model.Edit("120 + 15%");
         Assert.Equal(Kind.Answer, _model.Selected!.Kind);
 
         _model.OpenSelection();
 
+        Assert.Equal(["138"], _copied);
         Assert.Empty(_opened);
+        Assert.Equal(1, _dismissed);
+        var recalled = _core.Search("=", 10)[0];
+        Assert.Equal("138", recalled.Name);
+        Assert.Equal("120 + 15% =", recalled.Lead);
+    }
+
+    [Fact]
+    public void Clicking_an_answer_copies_it_as_Enter_does()
+    {
+        _model.Edit("2+2");
+
+        _model.Activate(0);
+
+        Assert.Equal(["4"], _copied);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void A_recalled_calculation_copies_its_answer_again()
+    {
+        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.RecordCalculation("1 + 1", "2"));
+        _model.Edit("=");
+
+        _model.OpenSelection();
+
+        Assert.Equal(["2"], _copied);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void The_notice_shown_while_no_calculation_is_kept_cannot_be_chosen()
+    {
+        Assert.True(_core.SetDataDirectory(_dataFolder));
+        _model.Edit("=");
+        Assert.False(_model.Selected!.IsChoosable);
+
+        _model.OpenSelection();
+        _model.Activate(0);
+
+        Assert.Empty(_copied);
         Assert.Equal(0, _dismissed);
-        Assert.Equal("2+2", _model.Query);
+        Assert.Equal("=", _model.Query);
+    }
+
+    [Fact]
+    public void Showing_the_calculation_history_types_the_equals_sign_and_keeps_it_when_shown()
+    {
+        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.RecordCalculation("1 + 1", "2"));
+        _model.Edit("calc");
+        // Hidden long ago: the panel would open cleared, but the history asked for is shown.
+        _model.PanelHidden(DateTimeOffset.Now - TimeSpan.FromHours(1));
+
+        _model.ShowCalculationHistory();
+        _model.PanelShowing(DateTimeOffset.Now);
+
+        Assert.Equal(SearchModel.CalculationHistoryQuery, _model.Query);
+        Assert.Equal("2", _model.Selected!.Name);
+    }
+
+    [Fact]
+    public void Clearing_the_calculation_history_lists_the_notice_in_its_place()
+    {
+        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.RecordCalculation("1 + 1", "2"));
+        _model.ShowCalculationHistory();
+
+        Assert.True(_model.ClearCalculationHistory());
+
+        Assert.False(Assert.Single(_model.Results).IsChoosable);
     }
 
     [Fact]

@@ -9,13 +9,18 @@ namespace Ferrolight.Shell;
 ///
 /// It decides nothing about the Results (ADR 0004): it passes the Query to the
 /// core and keeps what comes back, in the order it comes back. Opening a Result
-/// tells the core it was chosen for the Query, and the core learns from that.
+/// tells the core it was chosen for the Query, and the core learns from that;
+/// choosing an answer hands its text to <paramref name="copy"/>, for the
+/// clipboard, and the core keeps the calculation.
 /// Called on the thread that draws the panel.
 /// </summary>
-public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action dismiss)
+public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action dismiss, Action<string>? copy = null)
 {
     /// <summary>The most Results asked of the core for one Query.</summary>
     public const int ResultLimit = 50;
+
+    /// <summary>The Query for which the core lists the Calculation History.</summary>
+    public const string CalculationHistoryQuery = "=";
 
     /// <summary>How long after the panel is hidden its Query is kept for when it is shown again.</summary>
     public static readonly TimeSpan KeepsQueryFor = TimeSpan.FromSeconds(60);
@@ -91,18 +96,25 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// Enter: opens the selected Result and asks to be dismissed. An app, file,
     /// folder or settings page is first recorded with the core as chosen for the
     /// Query; the web search is not an Item, so nothing is learned from it. A
-    /// Suggestion, a past Query, is put in the field as if typed.
-    /// Kinds this interface does not handle yet are left alone: an answer, for
-    /// one, is copied once Instant Answers come to Windows (#53).
+    /// Suggestion, a past Query, is put in the field as if typed. An answer is
+    /// copied, and the core keeps the calculation, so <c>=</c> recalls it; a
+    /// notice, an answer with nothing to copy, does nothing.
+    /// Kinds this interface does not handle yet are left alone.
     /// </summary>
     public void OpenSelection()
     {
-        if (Selected is not Result result)
+        if (Selected is not { IsChoosable: true } result)
         {
             return;
         }
         switch (result.Kind)
         {
+            case Kind.Answer:
+                copy?.Invoke(result.Copied);
+                // The Query it answers is its locator. As on the Mac, a calculation not kept is not reported: the answer was copied.
+                core.RecordCalculation(result.Locator, result.Copied);
+                dismiss();
+                break;
             case Kind.App or Kind.File or Kind.Folder or Kind.Settings:
                 if (!core.RecordPick(Query, result))
                 {
@@ -165,6 +177,26 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         var forgotten = core.ForgetLearned();
         Refresh();
         return forgotten;
+    }
+
+    /// <summary>
+    /// "Show calculation history" in the notification-area menu: types <c>=</c>,
+    /// so the core lists the calculations, newest first and the first selected,
+    /// or says how they are kept while there are none. Kept when the panel is
+    /// then shown, however long it was hidden.
+    /// </summary>
+    public void ShowCalculationHistory()
+    {
+        _hiddenAt = null;
+        Edit(CalculationHistoryQuery);
+    }
+
+    /// <summary>"Clear calculation history": forgets every calculation kept, and asks the core again. False if that could not be saved.</summary>
+    public bool ClearCalculationHistory()
+    {
+        var cleared = core.ClearCalculations();
+        Refresh();
+        return cleared;
     }
 
     /// <summary>Esc: asks to be dismissed without opening anything.</summary>
