@@ -200,7 +200,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - Narrator, with `120 + 15%` typed, reads "138, Answer, 1 of …".
 - A click in the gap between the Query and `= 138` places the caret at the end of the Query and copies nothing.
 - While another app holds the clipboard open (a clipboard manager or remote-desktop session can), Enter on an answer leaves the panel open and `=` does not list it; the log says why.
-- Typing `1e50 usd in eur` shows the answer as a row cut in its middle, still ending in `EUR`.
+- Typing `1e90 usd in eur` shows the answer as a row cut in its middle, still ending in `EUR`.
 - Hiding the panel and showing it again within a minute with `120 + 15%` kept: Narrator reads the answer again; the first row is read as "1 of …".
 - Changing the country or region in Settings while Ferrolight runs: `100 rs to usd` follows at once, with no restart.
 - Setting `download_exchange_rates = false` under `[privacy]` in `%LOCALAPPDATA%\Ferrolight\settings.toml` in a text editor and saving: the menu item is unticked at once. Setting it back to `true` downloads the rates if they are due.
