@@ -56,12 +56,29 @@ public class OwnIconTests
         new Thread(() => File.Exists($@"\\{Elsewhere}\share\setup.exe")) { IsBackground = true }.Start();
         var seen = Wait.Until(() => NetworkConnections.CountTo(Elsewhere) > 0, TimeSpan.FromSeconds(30));
 
-        Assert.Multiple(
-            () => Assert.True(shortcutConnections == 0, $"Drawing the shortcut connected to {Elsewhere} ({shortcutConnections} at once)."),
-            () => Assert.True(programConnections == 0, $"Drawing the program connected to {Elsewhere} ({programConnections} at once)."),
-            () => Assert.True(programType.Bgra.SequenceEqual(ofShortcut?.Bgra ?? []), "The shortcut was not drawn with the program type's icon."),
-            () => Assert.True(programType.Bgra.SequenceEqual(ofProgram?.Bgra ?? []), "The program was not drawn with its type's icon."),
-            () => Assert.True(seen, "Looking for a file on another computer showed no connection to it, so these looks prove nothing."));
+        // Every look is told at once, so a failure says whether the looks could see a connection at all.
+        var failures = new List<string>();
+        if (shortcutConnections > 0)
+        {
+            failures.Add($"Drawing the shortcut connected to {Elsewhere} ({shortcutConnections} at once).");
+        }
+        if (programConnections > 0)
+        {
+            failures.Add($"Drawing the program connected to {Elsewhere} ({programConnections} at once).");
+        }
+        if (!programType.Bgra.SequenceEqual(ofShortcut?.Bgra ?? []))
+        {
+            failures.Add("The shortcut was not drawn with the program type's icon.");
+        }
+        if (!programType.Bgra.SequenceEqual(ofProgram?.Bgra ?? []))
+        {
+            failures.Add("The program was not drawn with its type's icon.");
+        }
+        if (!seen)
+        {
+            failures.Add("Looking for a file on another computer showed no connection to it, so these looks prove nothing.");
+        }
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
     [Fact]
