@@ -345,4 +345,7 @@ fn a_rate_in_the_response_more_than_a_week_older_than_the_rest_is_named() {
         to_rupees.note.as_deref(),
         Some("Rate for NPR from 25 Nov 2026, older than the others · Frankfurter")
     );
+    assert!(to_rupees.uses_old_rate);
+    // The dollar's own rate is current: converting with it alone uses no old rate.
+    assert!(!ask(&cache, "100 eur to usd").unwrap().uses_old_rate);
 }

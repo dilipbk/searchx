@@ -202,6 +202,7 @@ fn names_the_date_of_the_older_of_the_two_rates_used() {
         to_rupees.note.as_deref(),
         Some("Exchange rates from 1 Dec 2026")
     );
+    assert!(!to_rupees.uses_old_rate);
     // 100 / 1.25 × 0.8 = 64; both rates are from 2 December.
     assert_eq!(
         ask_with_dated_rates("100 usd to gbp")
@@ -230,13 +231,14 @@ fn says_which_rate_is_old_when_one_used_is_more_than_a_week_older_than_the_newes
         to_yen.note.as_deref(),
         Some("Rate for JPY from 20 Nov 2026, older than the others")
     );
+    assert!(to_yen.uses_old_rate);
     // The franc's, from 25 November, is exactly a week older: not called old.
+    let to_francs = ask_with_dated_rates("100 usd to chf").unwrap();
     assert_eq!(
-        ask_with_dated_rates("100 usd to chf")
-            .and_then(|answer| answer.note)
-            .as_deref(),
+        to_francs.note.as_deref(),
         Some("Exchange rates from 25 Nov 2026")
     );
+    assert!(!to_francs.uses_old_rate);
     // Both old: both named, with the older date.
     let old_table = ExchangeRates::dated(
         "EUR",
@@ -250,12 +252,12 @@ fn says_which_rate_is_old_when_one_used_is_more_than_a_week_older_than_the_newes
         exchange_rates: old_table,
         ..context()
     };
+    let both_old = answer("100 chf to jpy", &context).unwrap();
     assert_eq!(
-        answer("100 chf to jpy", &context)
-            .and_then(|answer| answer.note)
-            .as_deref(),
+        both_old.note.as_deref(),
         Some("Rates for CHF and JPY from 20 Nov 2026, older than the others")
     );
+    assert!(both_old.uses_old_rate);
 }
 
 #[test]

@@ -30,15 +30,20 @@ public sealed class AnswerTests : IDisposable
         Assert.Equal("120 + 15%", answer.Locator);
         Assert.Equal("", answer.Lead);
         Assert.True(answer.IsChoosable);
+        Assert.True(answer.MayShowInField);
     }
 
     [Fact]
-    public void An_item_has_nothing_to_copy()
+    public void An_item_has_nothing_to_copy_and_is_a_row_that_can_be_chosen()
     {
         using var core = new Core();
         Assert.True(core.ReplaceItems(Kind.App, [new("Calculator", @"C:\Windows\System32\calc.exe")]));
 
-        Assert.Equal("", core.Search("calc", 10)[0].Copied);
+        var app = core.Search("calc", 10)[0];
+
+        Assert.Equal("", app.Copied);
+        Assert.True(app.IsChoosable);
+        Assert.False(app.MayShowInField);
     }
 
     [Fact]
@@ -54,6 +59,7 @@ public sealed class AnswerTests : IDisposable
         Assert.Equal("", notice.Copied);
         Assert.NotEmpty(notice.Note);
         Assert.False(notice.IsChoosable);
+        Assert.False(notice.MayShowInField);
     }
 
     [Fact]
@@ -70,6 +76,8 @@ public sealed class AnswerTests : IDisposable
         Assert.Equal("120 + 15% =", recalled[0].Lead);
         Assert.Equal("138", recalled[0].Copied);
         Assert.Equal("120 + 15%", recalled[0].Locator);
+        Assert.True(recalled[0].IsChoosable);
+        Assert.False(recalled[0].MayShowInField);
 
         Assert.True(core.ClearCalculations());
         Assert.Equal("No calculations yet", Assert.Single(core.Search("=", 10)).Name);
@@ -106,6 +114,21 @@ public sealed class AnswerTests : IDisposable
         var converted = core.Search("100 usd in eur", 10)[0];
         Assert.Equal(Kind.Answer, converted.Kind);
         Assert.EndsWith("EUR", converted.Name);
+        Assert.True(converted.MayShowInField);
+    }
+
+    [Fact]
+    public void An_answer_converting_at_an_exchange_rate_a_week_older_than_the_others_is_a_row()
+    {
+        using var core = new Core();
+        Assert.True(core.SetDataDirectory(_data.Path));
+        Assert.True(core.AcceptExchangeRates(Rates(("USD", 1.0885, 0), ("NPR", 160.0, 8))));
+
+        var old = core.Search("100 usd to npr", 10)[0];
+
+        Assert.Equal(Kind.Answer, old.Kind);
+        Assert.True(old.IsChoosable);
+        Assert.False(old.MayShowInField);
     }
 
     [Fact]

@@ -12,12 +12,15 @@ final class SearchViewTests: XCTestCase {
     private var font: NSFont { SearchView.fieldFont }
     private var width: CGFloat { SearchView.fieldWidth }
 
+    /// An answer as the core gives it, which the core marks as one that may be
+    /// drawn in the field unless `inField` is false.
     private func answer(
-        _ text: String, to query: String, note: String? = nil, lead: String? = nil
+        _ text: String, to query: String, note: String? = nil, lead: String? = nil,
+        inField: Bool = true
     ) -> SearchResult {
         SearchResult(
             name: text, locator: query, kind: .answer, tier: nil, copied: text, note: note,
-            lead: lead)
+            lead: lead, mayShowInField: inField)
     }
 
     private let budget = SearchResult(
@@ -95,11 +98,12 @@ final class SearchViewTests: XCTestCase {
         XCTAssertNil(SearchView.inlineAnswer(in: results, query: "9^80"))
     }
 
-    func testAnAnswerWarningThatAnExchangeRateIsOldStaysARow() {
+    func testAnAnswerTheCoreKeepsAsARowStaysARow() {
         let results = [
             answer(
                 "14,699.13 NPR", to: "100 usd to npr",
-                note: "Rate for NPR from 25 Nov 2026, older than the others · Frankfurter")
+                note: "Rate for NPR from 25 Nov 2026, older than the others · Frankfurter",
+                inField: false)
         ]
 
         XCTAssertNil(SearchView.inlineAnswer(in: results, query: "100 usd to npr"))
@@ -107,8 +111,8 @@ final class SearchViewTests: XCTestCase {
 
     func testRecalledCalculationsStayRows() {
         let results = [
-            answer("12", to: "15% of 80", lead: "15% of 80 ="),
-            answer("138", to: "120 + 15%", lead: "120 + 15% ="),
+            answer("12", to: "15% of 80", lead: "15% of 80 =", inField: false),
+            answer("138", to: "120 + 15%", lead: "120 + 15% =", inField: false),
         ]
 
         XCTAssertNil(SearchView.inlineAnswer(in: results, query: "="))
@@ -177,7 +181,7 @@ final class SearchViewTests: XCTestCase {
     func testAClipboardNoticeShowsItsHint() {
         let notice = SearchResult(
             name: "Clipboard history is off", locator: "", kind: .clipboard, tier: nil,
-            note: "Turn it on from the Ferrolight menu in the menu bar")
+            note: "Turn it on from the Ferrolight menu in the menu bar", isChoosable: false)
 
         XCTAssertEqual(
             SearchView.subtitle(for: notice, home: "/Users/ana"),

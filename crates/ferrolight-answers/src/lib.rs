@@ -70,6 +70,9 @@ pub struct InstantAnswer {
     pub copied: String,
     /// A short note shown beside the answer, such as the date of the exchange rates.
     pub note: Option<String>,
+    /// Whether it converts money at an exchange rate more than a week older
+    /// than the newest in the table, which its note then names.
+    pub uses_old_rate: bool,
 }
 
 /// Returns the Instant Answer for a Query, or nothing when the Query is not a

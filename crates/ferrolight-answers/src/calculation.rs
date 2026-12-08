@@ -55,7 +55,7 @@ fn evaluate(
     }
     let expression = rewrite::rewrite(tokens, rates);
     let evaluation = engine::evaluate(&expression.text, rates, expression.base.is_some(), budget)?;
-    let (style, note) = match (!evaluation.currencies.is_empty(), rates) {
+    let (style, note, uses_old_rate) = match (!evaluation.currencies.is_empty(), rates) {
         (false, _) => (
             expression.base.map_or(
                 Style::Decimal {
@@ -64,6 +64,7 @@ fn evaluate(
                 Style::Base,
             ),
             None,
+            false,
         ),
         (true, Some(rates)) => {
             // Money is converted only to a currency the Query names after "to"
@@ -73,9 +74,11 @@ fn evaluate(
             if !converted {
                 return None;
             }
+            let used = RatesUsed::of(&evaluation.currencies, rates);
             (
                 Style::Money,
-                Some(money_note(&evaluation.currencies, rates)),
+                Some(money_note(&used, rates)),
+                !used.old.is_empty(),
             )
         }
         (true, None) => return None,
@@ -88,6 +91,7 @@ fn evaluate(
         shown: written.shown,
         copied: written.copied,
         note,
+        uses_old_rate,
     })
 }
 
@@ -95,26 +99,40 @@ fn evaluate(
 /// note under an answer that used it names it.
 const OLD_RATE_DAYS: i32 = 7;
 
-/// The note under converted money: the date of the oldest rate used, naming
+/// What the rates converted money used say about their dates: the oldest, and
 /// the currencies whose rates are more than [`OLD_RATE_DAYS`] older than the
-/// newest in the table, then the source of the rates if the table names one.
-fn money_note(currencies: &BTreeSet<String>, rates: &ExchangeRates) -> String {
-    let newest = rates.date();
-    let dated: Vec<(&String, Date)> = currencies
-        .iter()
-        .filter_map(|code| Some((code, rates.date_of(code)?)))
-        .collect();
-    let oldest = dated.iter().map(|&(_, date)| date).min().unwrap_or(newest);
-    let old: Vec<&str> = dated
-        .iter()
-        .filter(|&&(_, date)| {
-            date.checked_add(OLD_RATE_DAYS.days())
-                .is_ok_and(|week_later| week_later < newest)
-        })
-        .map(|&(code, _)| code.as_str())
-        .collect();
-    let day = oldest.strftime("%-d %b %Y");
-    let dated = match old.as_slice() {
+/// newest in the table.
+struct RatesUsed<'c> {
+    oldest: Date,
+    old: Vec<&'c str>,
+}
+
+impl<'c> RatesUsed<'c> {
+    fn of(currencies: &'c BTreeSet<String>, rates: &ExchangeRates) -> RatesUsed<'c> {
+        let newest = rates.date();
+        let dated: Vec<(&String, Date)> = currencies
+            .iter()
+            .filter_map(|code| Some((code, rates.date_of(code)?)))
+            .collect();
+        let oldest = dated.iter().map(|&(_, date)| date).min().unwrap_or(newest);
+        let old = dated
+            .iter()
+            .filter(|&&(_, date)| {
+                date.checked_add(OLD_RATE_DAYS.days())
+                    .is_ok_and(|week_later| week_later < newest)
+            })
+            .map(|&(code, _)| code.as_str())
+            .collect();
+        RatesUsed { oldest, old }
+    }
+}
+
+/// The note under converted money: the date of the oldest rate used, naming
+/// the currencies whose rates are old, then the source of the rates if the
+/// table names one.
+fn money_note(used: &RatesUsed, rates: &ExchangeRates) -> String {
+    let day = used.oldest.strftime("%-d %b %Y");
+    let dated = match used.old.as_slice() {
         [] => format!("Exchange rates from {day}"),
         [code] => format!("Rate for {code} from {day}, older than the others"),
         [first @ .., last] => format!(

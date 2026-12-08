@@ -98,6 +98,8 @@ fn search(core: *const FerrolightCore, query: &str) -> Vec<Shown> {
                 content_kind: 0,
                 pinned: false,
                 forgettable: true,
+                choosable: false,
+                may_show_in_field: true,
             };
             // SAFETY: `results` is alive and `result` is a valid place to write.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });

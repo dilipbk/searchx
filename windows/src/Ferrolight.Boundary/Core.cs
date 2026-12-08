@@ -50,15 +50,18 @@ public readonly record struct Item(string Name, string Locator);
 /// An answer's <see cref="Name"/> is the text it shows, its <see cref="Copied"/>
 /// text is what Enter copies, and its <see cref="Locator"/> is the Query it
 /// answers; <see cref="Copied"/> is empty for everything else.
+/// The core sets <see cref="IsChoosable"/>, whether Enter or a click can choose
+/// it: everything but a notice, such as what <c>=</c> shows while no calculation
+/// is kept. It also sets <see cref="MayShowInField"/>, whether this is an Instant
+/// Answer that may be drawn in the search field after the Query, when it fits
+/// there, instead of as a row: not a recalled calculation, a notice, or an answer
+/// converting money at an exchange rate a week older than the others, whose note
+/// is read in full in its row.
 /// </summary>
-public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "")
+public sealed record Result(
+    string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "",
+    bool IsChoosable = true, bool MayShowInField = false)
 {
-    /// <summary>
-    /// Whether Enter or a click can choose it: everything but a notice, an answer
-    /// with nothing to copy, such as what <c>=</c> shows while no calculation is kept.
-    /// </summary>
-    public bool IsChoosable => Kind != Kind.Answer || Copied.Length > 0;
-
     /// <summary>Whether this is the same Result as <paramref name="other"/>, wherever either is listed: the same Kind at the same locator.</summary>
     public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
 }
@@ -121,7 +124,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 16;
+    public const uint ExpectedAbiVersion = 17;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -245,7 +248,9 @@ public sealed unsafe class Core : IDisposable
                     Utf8.Read(result.lead, result.lead_len),
                     Utf8.Read(result.note, result.note_len),
                     result.forgettable,
-                    Utf8.Read(result.copied, result.copied_len)));
+                    Utf8.Read(result.copied, result.copied_len),
+                    result.choosable,
+                    result.may_show_in_field));
             }
             return found;
         }
@@ -263,18 +268,9 @@ public sealed unsafe class Core : IDisposable
     /// used until the core is freed.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public bool RecordPick(string query, Result result)
-    {
-        var queryBytes = Encoding.UTF8.GetBytes(query);
-        var locatorBytes = Encoding.UTF8.GetBytes(result.Locator);
-        using var core = Hold();
-        fixed (byte* queryStart = queryBytes)
-        fixed (byte* locatorStart = locatorBytes)
-        {
-            return Native.ferrolight_core_record_pick(
-                core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
-        }
-    }
+    public bool RecordPick(string query, Result result) =>
+        WithUtf8(query, result.Locator, (core, queryStart, queryLength, locatorStart, locatorLength) =>
+            Native.ferrolight_core_record_pick(core, queryStart, queryLength, (uint)result.Kind, locatorStart, locatorLength));
 
     /// <summary>
     /// Starts indexing the folders the settings name, with <paramref name="home"/>
@@ -284,18 +280,8 @@ public sealed unsafe class Core : IDisposable
     /// it off the interface's thread; the rest happens in the background.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public IndexFolderOutcome IndexFolders(string home, string dataDirectory)
-    {
-        var homeBytes = Encoding.UTF8.GetBytes(home);
-        var dataBytes = Encoding.UTF8.GetBytes(dataDirectory);
-        using var core = Hold();
-        fixed (byte* homeStart = homeBytes)
-        fixed (byte* dataStart = dataBytes)
-        {
-            return (IndexFolderOutcome)Native.ferrolight_core_index_folders(
-                core.Pointer, homeStart, (nuint)homeBytes.Length, dataStart, (nuint)dataBytes.Length);
-        }
-    }
+    public IndexFolderOutcome IndexFolders(string home, string dataDirectory) =>
+        (IndexFolderOutcome)WithUtf8(home, dataDirectory, Native.ferrolight_core_index_folders);
 
     /// <summary>What the file index holds and what it is doing. Quick enough to call often.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
@@ -344,11 +330,7 @@ public sealed unsafe class Core : IDisposable
         {
             return false;
         }
-        using var core = Hold();
-        fixed (byte* start = bytes)
-        {
-            return Native.ferrolight_core_set_data_directory(core.Pointer, start, (nuint)bytes.Length);
-        }
+        return WithBytes(bytes, Native.ferrolight_core_set_data_directory);
     }
 
     /// <summary>
@@ -360,18 +342,9 @@ public sealed unsafe class Core : IDisposable
     /// could not be saved (it then holds until the core is freed).
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public bool Forget(string query, Result result)
-    {
-        var queryBytes = Encoding.UTF8.GetBytes(query);
-        var locatorBytes = Encoding.UTF8.GetBytes(result.Locator);
-        using var core = Hold();
-        fixed (byte* queryStart = queryBytes)
-        fixed (byte* locatorStart = locatorBytes)
-        {
-            return Native.ferrolight_core_forget(
-                core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
-        }
-    }
+    public bool Forget(string query, Result result) =>
+        WithUtf8(query, result.Locator, (core, queryStart, queryLength, locatorStart, locatorLength) =>
+            Native.ferrolight_core_forget(core, queryStart, queryLength, (uint)result.Kind, locatorStart, locatorLength));
 
     /// <summary>
     /// Records that <paramref name="answer"/> was copied for the calculation
@@ -380,18 +353,8 @@ public sealed unsafe class Core : IDisposable
     /// Query or answer, or if it could not be saved.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public bool RecordCalculation(string query, string answer)
-    {
-        var queryBytes = Encoding.UTF8.GetBytes(query);
-        var answerBytes = Encoding.UTF8.GetBytes(answer);
-        using var core = Hold();
-        fixed (byte* queryStart = queryBytes)
-        fixed (byte* answerStart = answerBytes)
-        {
-            return Native.ferrolight_core_record_calculation(
-                core.Pointer, queryStart, (nuint)queryBytes.Length, answerStart, (nuint)answerBytes.Length);
-        }
-    }
+    public bool RecordCalculation(string query, string answer) =>
+        WithUtf8(query, answer, Native.ferrolight_core_record_calculation);
 
     /// <summary>Forgets every recorded calculation. False if that could not be saved.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
@@ -408,15 +371,7 @@ public sealed unsafe class Core : IDisposable
     /// that is not two ASCII letters, such as "419".
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public bool SetRegion(string region)
-    {
-        var bytes = Encoding.UTF8.GetBytes(region);
-        using var core = Hold();
-        fixed (byte* start = bytes)
-        {
-            return Native.ferrolight_core_set_region(core.Pointer, start, (nuint)bytes.Length);
-        }
-    }
+    public bool SetRegion(string region) => WithUtf8(region, Native.ferrolight_core_set_region);
 
     /// <summary>The one address the exchange rates are downloaded from (ADR 0006).</summary>
     /// <exception cref="InvalidOperationException">The loaded core speaks another boundary version.</exception>
@@ -465,40 +420,30 @@ public sealed unsafe class Core : IDisposable
     /// a data folder, or if <paramref name="key"/> is no such setting.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public bool? SettingBool(string key)
-    {
-        var keyBytes = Encoding.UTF8.GetBytes(key);
-        using var core = Hold();
-        var settings = Native.ferrolight_core_settings(core.Pointer);
-        if (settings == null)
+    public bool? SettingBool(string key) =>
+        WithUtf8<bool?>(key, (core, keyStart, keyLength) =>
         {
-            return null;
-        }
-        try
-        {
-            bool value;
-            fixed (byte* keyStart = keyBytes)
+            var settings = Native.ferrolight_core_settings(core);
+            if (settings == null)
             {
-                return Native.ferrolight_settings_bool(settings, keyStart, (nuint)keyBytes.Length, &value) ? value : null;
+                return null;
             }
-        }
-        finally
-        {
-            Native.ferrolight_settings_free(settings);
-        }
-    }
+            try
+            {
+                bool value;
+                return Native.ferrolight_settings_bool(settings, keyStart, keyLength, &value) ? value : null;
+            }
+            finally
+            {
+                Native.ferrolight_settings_free(settings);
+            }
+        });
 
     /// <summary>Changes the true-or-false setting <paramref name="key"/> to <paramref name="value"/> and saves it. Writes a small file.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public SetSettingOutcome SetSetting(string key, bool value)
-    {
-        var keyBytes = Encoding.UTF8.GetBytes(key);
-        using var core = Hold();
-        fixed (byte* keyStart = keyBytes)
-        {
-            return (SetSettingOutcome)Native.ferrolight_core_set_setting_bool(core.Pointer, keyStart, (nuint)keyBytes.Length, value);
-        }
-    }
+    public SetSettingOutcome SetSetting(string key, bool value) =>
+        (SetSettingOutcome)WithUtf8(key, (core, keyStart, keyLength) =>
+            Native.ferrolight_core_set_setting_bool(core, keyStart, keyLength, value));
 
     /// <summary>Forgets everything learned from what was chosen. False if that could not be saved.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
@@ -523,6 +468,41 @@ public sealed unsafe class Core : IDisposable
     {
         ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
         return new CoreHold(_handle);
+    }
+
+    /// <summary>A call on the core's raw handle with one text as UTF-8 bytes and their length.</summary>
+    private delegate T TextCall<T>(FerrolightCore* core, byte* text, nuint length);
+
+    /// <summary>A call on the core's raw handle with two texts, each as UTF-8 bytes and their length.</summary>
+    private delegate T TextsCall<T>(FerrolightCore* core, byte* first, nuint firstLength, byte* second, nuint secondLength);
+
+    /// <summary>Runs <paramref name="call"/> with the core held and <paramref name="text"/> as UTF-8, both valid only while it runs.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    private T WithUtf8<T>(string text, TextCall<T> call) => WithBytes(Encoding.UTF8.GetBytes(text), call);
+
+    /// <summary>Runs <paramref name="call"/> with the core held and <paramref name="bytes"/> pinned, both valid only while it runs.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    private T WithBytes<T>(byte[] bytes, TextCall<T> call)
+    {
+        using var core = Hold();
+        fixed (byte* start = bytes)
+        {
+            return call(core.Pointer, start, (nuint)bytes.Length);
+        }
+    }
+
+    /// <summary>Runs <paramref name="call"/> with the core held and <paramref name="first"/> and <paramref name="second"/> as UTF-8, all valid only while it runs.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    private T WithUtf8<T>(string first, string second, TextsCall<T> call)
+    {
+        var firstBytes = Encoding.UTF8.GetBytes(first);
+        var secondBytes = Encoding.UTF8.GetBytes(second);
+        using var core = Hold();
+        fixed (byte* firstStart = firstBytes)
+        fixed (byte* secondStart = secondBytes)
+        {
+            return call(core.Pointer, firstStart, (nuint)firstBytes.Length, secondStart, (nuint)secondBytes.Length);
+        }
     }
 
     /// <summary>Throws unless the loaded core speaks <see cref="ExpectedAbiVersion"/>; the header asks for this before any other call.</summary>

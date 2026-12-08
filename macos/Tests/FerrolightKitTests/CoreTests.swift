@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 16)
+        XCTAssertEqual(Core.abiVersion, 17)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -231,7 +231,7 @@ extension CoreTests {
             [
                 SearchResult(
                     name: "138", locator: "120 + 15%", kind: .answer, tier: nil, copied: "138",
-                    note: nil),
+                    note: nil, mayShowInField: true),
                 SearchResult(
                     name: "Budget 120 + 15%", locator: "/Applications/Budget.app", kind: .app,
                     tier: .substring),
@@ -270,9 +270,28 @@ extension CoreTests {
             [
                 SearchResult(
                     name: "91.87 EUR", locator: "100 usd to eur", kind: .answer, tier: nil,
-                    copied: "91.87 EUR", note: "Exchange rates from 3 Dec 2026 · Frankfurter")
+                    copied: "91.87 EUR", note: "Exchange rates from 3 Dec 2026 · Frankfurter",
+                    mayShowInField: true)
             ])
         XCTAssertEqual(core.search("100 usd to npr", limit: 50).first?.name, "14,849.79 NPR")
+    }
+
+    func testTheCoreKeepsAnAnswerAtAnOldExchangeRateAsARow() throws {
+        let data = try TempFolder("core-rates-old")
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        // The rupee's rate is eight days older than the dollar's.
+        let response = """
+            [{"date":"2026-12-03","base":"EUR","quote":"USD","rate":1.0885},
+            {"date":"2026-11-25","base":"EUR","quote":"NPR","rate":160.0}]
+            """
+        XCTAssertTrue(core.acceptExchangeRates(Data(response.utf8)))
+
+        let old = try XCTUnwrap(core.search("100 usd to npr", limit: 50).first)
+
+        XCTAssertEqual(old.kind, .answer)
+        XCTAssertTrue(old.isChoosable)
+        XCTAssertFalse(old.mayShowInField)
     }
 
     func testTheRegionGivenToTheCoreChoosesWhichRupeeRsMeans() throws {
@@ -330,7 +349,8 @@ extension CoreTests {
             [
                 SearchResult(
                     name: "No calculations yet", locator: "=", kind: .answer, tier: nil,
-                    copied: "", note: "Press Return on an answer to keep it here")
+                    copied: "", note: "Press Return on an answer to keep it here",
+                    isChoosable: false)
             ])
         XCTAssertFalse(notice.isChoosable)
     }
@@ -433,7 +453,7 @@ extension CoreTests {
 
         let notice = SearchResult(
             name: "Clipboard history is off", locator: "", kind: .clipboard, tier: nil,
-            note: "Turn it on from the Ferrolight menu in the menu bar")
+            note: "Turn it on from the Ferrolight menu in the menu bar", isChoosable: false)
         XCTAssertEqual(core.search("/clipboard", limit: 50), [notice])
         XCTAssertFalse(notice.isChoosable)
         XCTAssertEqual(core.recordClipboard(copying(.text("not kept"), in: "Notes")), .off)
