@@ -141,9 +141,7 @@
                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
             </Grid>
             <Grid x:Name="FieldArea" Grid.Column="1" VerticalAlignment="Center">
-            <TextBox x:Name="SearchBox" VerticalAlignment="Center"
-                     PlaceholderText="Search apps and settings" FontSize="20"
-                     AutomationProperties.Name="Search apps and settings"
+            <TextBox x:Name="SearchBox" VerticalAlignment="Center" FontSize="20"
                      BorderThickness="0" Background="Transparent"
                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                      ContextFlyout="{x:Null}" SelectionFlyout="{x:Null}"

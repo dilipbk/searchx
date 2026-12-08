@@ -45,7 +45,7 @@ public enum TrayChoice
 /// </param>
 /// <param name="DownloadExchangeRates">Whether the daily download of exchange rates is on, ticking "Download exchange rates".</param>
 /// <param name="QueryHistoryPaused">Whether keeping the Query History is paused, ticking "Pause query history".</param>
-public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused = false);
+public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused);
 
 /// <summary>
 /// One line of the menu: a <see cref="Choice"/>, a greyed line saying how
