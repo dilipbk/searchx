@@ -64,7 +64,36 @@ internal static class Snapshots
         ("files-third-selected", model => { model.Edit("sample"); model.SelectNext(); model.SelectNext(); }),
         // Two files of one name, deep in folders too long for the row: their last folders tell them apart (#77).
         ("files-deep-folders", model => model.Edit("acme contract")),
+        // Instant Answers (#53): one that fits is drawn in the field, selected; Down moves into the rows.
+        ("answer-in-field", model => model.Edit("120 + 15%")),
+        ("answer-in-field-row-selected", model => { model.Edit("120 + 15%"); model.SelectNext(); }),
+        ("answer-in-field-with-note", model => model.Edit("100 usd in eur")),
+        // Too long for the field, and warning of an old rate: rows, where the whole note is read.
+        ("answer-too-long", model => model.Edit("2^200")),
+        ("answer-old-rate", model => model.Edit("100 usd to npr")),
+        // The Calculation History: empty, then after two answers were copied with Enter.
+        ("calculation-history-empty", model => model.ShowCalculationHistory()),
+        ("calculation-history", model =>
+        {
+            model.Edit("1 + 1");
+            model.OpenSelection();
+            model.Edit("120 + 15%");
+            model.OpenSelection();
+            model.ShowCalculationHistory();
+        }),
     ];
+
+    /// <summary>
+    /// Exchange rates for the pictures, as the source writes them: each against the
+    /// euro, the Nepalese rupee's a week older than the rest. Only data for the pictures.
+    /// </summary>
+    private static byte[] SampleRates()
+    {
+        var today = DateTime.UtcNow.Date;
+        string Rate(string quote, string rate, int daysOld) =>
+            $"{{\"date\":\"{today.AddDays(-daysOld):yyyy-MM-dd}\",\"base\":\"EUR\",\"quote\":\"{quote}\",\"rate\":{rate}}}";
+        return System.Text.Encoding.UTF8.GetBytes($"[{Rate("USD", "1.0885", 0)},{Rate("GBP", "0.8412", 0)},{Rate("NPR", "160.0", 8)}]");
+    }
 
     /// <summary>The sample folder's files and folders, each found by "sample", of the types a person has most.</summary>
     private static readonly string[] SampleFiles =
@@ -78,6 +107,8 @@ internal static class Snapshots
         @"Sample folder\inside.txt",
         @"Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Signed\acme contract.pdf",
         @"Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Drafts\acme contract.pdf",
+        // Found by a calculation too, so the answer drawn in the field has a row under it.
+        @"Documents\120 + 15% receipt.pdf",
     ];
 
     /// <summary>
@@ -120,6 +151,10 @@ internal static class Snapshots
         {
             Directory.CreateDirectory(folder);
             var core = new CoreLibrary();
+            // A data folder of its own, for the exchange rates and the calculations copied in the pictures.
+            var data = Path.Combine(Path.GetTempPath(), $"Ferrolight snapshot data {themeName} {Environment.ProcessId}");
+            report.Check(core.SetDataDirectory(data), "the pictures' core has a data folder of its own");
+            report.Check(core.AcceptExchangeRates(SampleRates()), "the pictures' core took the sample exchange rates");
             core.ReplaceItems(Kind.App, SampleApps);
             core.ReplaceItems(Kind.Settings, SettingsPages.Items);
             // A few apps opened before, so the empty Query lists them as it would on a used PC.
@@ -144,7 +179,7 @@ internal static class Snapshots
             core.IndexFolders(sample, "");
             report.Check(await IndexedAsync(core), $"the sample folder was indexed ({core.IndexStatus().Files} files)");
 
-            var model = new SearchModel(core, _ => { }, () => { });
+            var model = new SearchModel(core, _ => { }, () => { }, _ => { });
             var panel = new PanelWindow(model) { HidesWhenDeactivated = false };
             panel.UseSolidBackground();
             var (workArea, scale) = Monitors.UnderPointer();
@@ -159,6 +194,10 @@ internal static class Snapshots
                 await bitmap.RenderAsync(panel.Contents);
                 var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
                 await CheckAndSaveAsync(folder, $"search-{name}-{themeName}.png", image, scale, panelSize, report);
+                if (panel.ShowsAnswerInField)
+                {
+                    report.Note($"search-{name}: the field draws \"{model.Query}{panel.AnswerInField.Answer}\"{(panel.AnswerInField.Note.Length > 0 ? $" and \"{panel.AnswerInField.Note}\" at its right" : "")}");
+                }
             }
 
             // The real window, acrylic and corners, as Windows drew it on screen.
@@ -307,7 +346,7 @@ internal static class Snapshots
                 OpenMenus.Close(owner);
             }
         });
-        tray.ShowMenu(x, y, hotKeyLine, () => indexLine);
+        tray.ShowMenu(x, y, hotKeyLine, () => indexLine, downloadsExchangeRates: true);
         return await picture;
     }
 

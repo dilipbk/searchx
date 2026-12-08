@@ -25,18 +25,24 @@ namespace Ferrolight.App;
 /// The panel's window: made once and kept hidden, so it shows at once. It has
 /// no taskbar button and no Alt+Tab entry, stays on top, shows on the monitor
 /// the pointer is on, and hides on Esc or when clicked away. It draws what the
-/// SearchModel holds and hands it every key; it decides nothing itself.
+/// SearchModel holds and hands it every key; it decides nothing itself. An
+/// Instant Answer that fits is drawn in the field after the Query, as on the
+/// Mac (<see cref="InlineAnswer"/>): it is still the first Result, selected
+/// first, and has no row.
 /// </summary>
 public sealed partial class PanelWindow : Window
 {
     private readonly SearchModel _model;
     private readonly UISettings _uiSettings = new();
-    private readonly List<RowView> _rows = [];
+    /// <summary>The rows, by the position of their Result; null for one drawn in the field.</summary>
+    private readonly List<RowView?> _rows = [];
     private readonly Style _rowStyle, _selectionFillStyle, _selectionPillStyle, _rowContentStyle, _rowIconStyle;
     private readonly Style _rowLeadStyle, _rowNameStyle, _rowLedNameStyle, _rowSubtitleStyle, _forgetHintStyle, _kindLabelStyle, _kindLabelTextStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
     private IReadOnlyList<Result>? _listed;
+    /// <summary>Whether the first of the Results listed is drawn in the field, and so has no row.</summary>
+    private bool _listedInField;
     private int? _selectedRow;
     private Result? _announced;
     private DateTimeOffset? _hiddenByClickingAwayAt;
@@ -100,6 +106,10 @@ public sealed partial class PanelWindow : Window
         // activated, and a field not yet loaded refuses the keyboard: it takes it then.
         SearchBox.Loaded += (_, _) => FocusSearchField();
         SearchBox.CharacterReceived += (_, _) => _charactersReceived++;
+        // A click on the answer drawn in the field copies it, as Enter does.
+        InlineAnswerText.Tapped += (_, _) => _model.Activate(0);
+        // The field's width decides whether an answer fits: drawn again once it is known, and when it changes.
+        FieldArea.SizeChanged += (_, _) => Render();
         Activated += OnActivated;
         // Alt+F4 hides the panel; quitting is in the notification-area menu.
         AppWindow.Closing += (_, args) =>
@@ -258,8 +268,16 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private static T Resource<T>(ResourceDictionary resources, string key) => resources[key].As<T>();
 
-    /// <summary>The panel's place for the Results it lists now, on the monitor it was last shown on.</summary>
-    private PixelRect Place() => PanelLayout.Place(_workArea, _scale, _model.Results.Count, TextScale);
+    /// <summary>The panel's place for the rows it lists now, on the monitor it was last shown on.</summary>
+    private PixelRect Place() => PanelLayout.Place(_workArea, _scale, InlineAnswer.Rows(_model.Results.Count, _listedInField), TextScale);
+
+    /// <summary>Whether an answer is drawn in the search field now, after the Query; for the self-check.</summary>
+    public bool ShowsAnswerInField => InlineAnswerText.Visibility == Visibility.Visible;
+
+    /// <summary>What the field draws after the Query, such as "  = 138", and the note at its right; empty when none.</summary>
+    public (string Answer, string Note) AnswerInField => ShowsAnswerInField
+        ? (InlineAnswerText.Text, InlineNoteText.Visibility == Visibility.Visible ? InlineNoteText.Text : "")
+        : ("", "");
 
     /// <summary>
     /// Makes the client area, the panel as seen, <paramref name="width"/> by
@@ -315,7 +333,11 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>Draws what the model holds: the Query in the field, and the rows, made again only when the Results are new.</summary>
+    /// <summary>
+    /// Draws what the model holds: the Query in the field, an answer after it if
+    /// one fits, and the rows, made again only when the Results are new or the
+    /// first one moves between the field and its row.
+    /// </summary>
     private void Render()
     {
         if (SearchBox.Text != _model.Query)
@@ -323,27 +345,107 @@ public sealed partial class PanelWindow : Window
             SearchBox.Text = _model.Query;
             SearchBox.SelectionStart = SearchBox.Text.Length;
         }
-        if (!ReferenceEquals(_listed, _model.Results))
+        var inField = DrawAnswerInField();
+        if (!ReferenceEquals(_listed, _model.Results) || inField != _listedInField)
         {
-            ListResults();
+            ListResults(inField);
         }
         ShowSelection();
     }
 
-    private void ListResults()
+    /// <summary>
+    /// Draws the first Result after the Query when it is an answer that may be
+    /// drawn there and fits, with its note at the field's right when that fits
+    /// too, clear of the button that empties the field; hides them otherwise.
+    /// Returns whether the answer is drawn.
+    /// </summary>
+    private bool DrawAnswerInField()
+    {
+        if (InlineAnswer.Candidate(_model.Results, _model.Query) is not Result answer
+            || SearchBox.Text != _model.Query
+            || FieldArea.ActualWidth <= 0)
+        {
+            InlineAnswerText.Visibility = Visibility.Collapsed;
+            InlineNoteText.Visibility = Visibility.Collapsed;
+            return false;
+        }
+        // Where the Query's text ends, once the field has laid out what it holds now.
+        SearchBox.UpdateLayout();
+        var last = SearchBox.GetRectFromCharacterIndex(SearchBox.Text.Length - 1, true);
+        var end = SearchBox.TransformToVisual(AnswerLayer).TransformPoint(new global::Windows.Foundation.Point(last.Right, last.Top));
+        var right = FieldRight();
+
+        InlineAnswerText.Text = InlineAnswer.Shown(answer);
+        InlineAnswerText.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var width = InlineAnswerText.DesiredSize.Width;
+        if (!InlineAnswer.Fits(end.X, width, right))
+        {
+            InlineAnswerText.Visibility = Visibility.Collapsed;
+            InlineNoteText.Visibility = Visibility.Collapsed;
+            return false;
+        }
+        Canvas.SetLeft(InlineAnswerText, end.X);
+        // On the Query's own line: the answer is the same size as the Query.
+        Canvas.SetTop(InlineAnswerText, end.Y + (last.Height - InlineAnswerText.DesiredSize.Height) / 2);
+        InlineAnswerText.Visibility = Visibility.Visible;
+
+        InlineNoteText.Text = answer.Note;
+        InlineNoteText.Margin = new Thickness(0, 0, FieldArea.ActualWidth - right, 0);
+        InlineNoteText.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end.X + width, InlineNoteText.DesiredSize.Width, right)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        return true;
+    }
+
+    /// <summary>Where the field's room for text ends, from its left: before the button that empties it, while that shows.</summary>
+    private double FieldRight()
+    {
+        if (Descendant(SearchBox, "DeleteButton") is FrameworkElement { Visibility: Visibility.Visible, ActualWidth: > 0 } clear)
+        {
+            return clear.TransformToVisual(AnswerLayer).TransformPoint(default).X;
+        }
+        return FieldArea.ActualWidth;
+    }
+
+    /// <summary>The element named <paramref name="name"/> inside <paramref name="root"/>'s template, if it has one.</summary>
+    private static FrameworkElement? Descendant(DependencyObject root, string name)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is FrameworkElement { Name: var childName } element && childName == name)
+            {
+                return element;
+            }
+            if (Descendant(child, name) is FrameworkElement found)
+            {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private void ListResults(bool inField)
     {
         _listed = _model.Results;
+        _listedInField = inField;
         _selectedRow = null;
         _rows.Clear();
         _iconHosts.Clear();
         Rows.Children.Clear();
         for (var i = 0; i < _listed.Count; i++)
         {
+            if (i == 0 && inField)
+            {
+                _rows.Add(null);
+                continue;
+            }
             var row = Row(_listed[i], i, _listed.Count);
             _rows.Add(row);
             Rows.Children.Add(row.Root);
         }
-        var listed = _listed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var listed = Rows.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Separator.Visibility = listed;
         Scroller.Visibility = listed;
         Scroller.ChangeView(null, 0, null, disableAnimation: true);
@@ -365,24 +467,27 @@ public sealed partial class PanelWindow : Window
         }
         if (_selectedRow is int previous)
         {
-            _rows[previous].Select(false);
+            _rows[previous]?.Select(false);
         }
         _selectedRow = _model.SelectedIndex;
         if (_selectedRow is int selected)
         {
-            _rows[selected].Select(true);
+            _rows[selected]?.Select(true);
             BringSelectedIntoView();
         }
+        // The answer in the field, selected, is drawn in the accent colour: Enter copies it.
+        InlineAnswerText.Foreground = Resource<Brush>(Application.Current.Resources,
+            _listedInField && _selectedRow == 0 ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
         Announce();
     }
 
     private void BringSelectedIntoView()
     {
-        if (_selectedRow is int selected)
+        if (_selectedRow is int selected && _rows[selected] is RowView row)
         {
             // A row just made has no place yet to scroll to.
             Scroller.UpdateLayout();
-            _rows[selected].Root.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            row.Root.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         }
     }
 
@@ -532,7 +637,9 @@ public sealed partial class PanelWindow : Window
     {
         if (result.Lead.Length == 0)
         {
-            return new TextBlock { Style = _rowNameStyle, Text = result.Name };
+            // An answer is what the person came for: bold, as on the Mac; a notice is not.
+            var style = result is { Kind: Kind.Answer, IsChoosable: true } ? _rowLedNameStyle : _rowNameStyle;
+            return new TextBlock { Style = style, Text = result.Name };
         }
         var title = new Grid();
         title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

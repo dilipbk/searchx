@@ -12,8 +12,10 @@ namespace Ferrolight.App;
 /// <summary>
 /// Ferrolight on Windows: an icon in the notification area and a panel shown
 /// by Alt+Space. It hands the core what Windows has (the apps Start shows and
-/// the Settings pages) and the user folder to index, shows what the core
-/// returns, and opens what is chosen (ADR 0004).
+/// the Settings pages, the region Windows is set to) and the user folder to
+/// index, shows what the core returns, opens what is chosen and copies the
+/// answer chosen, and downloads the exchange rates when the core says they are
+/// due (ADR 0004, ADR 0006).
 /// </summary>
 public partial class App : Application
 {
@@ -30,6 +32,14 @@ public partial class App : Application
     private IndexStatus _followedStatus;
     private PackageCatalog? _packages;
     private DispatcherQueue? _dispatcher;
+    private ExchangeRateRefresher? _rates;
+    private Timer? _ratesTimer;
+
+    /// <summary>The setting the menu's "Download exchange rates" turns off and on.</summary>
+    internal const string DownloadExchangeRatesSetting = "privacy.download_exchange_rates";
+
+    /// <summary>Why the last download of the exchange rates failed; null if none has.</summary>
+    internal string? ExchangeRatesProblem { get; private set; }
 
     public App()
     {
@@ -151,7 +161,13 @@ public partial class App : Application
             Log.Error($"what Ferrolight learns will not be kept: the data folder ({DataFolder ?? "none"}) could not be used.");
         }
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
-        _model = new SearchModel(_core, Open, () => _panel?.HidePanel());
+        // Which currency a name several countries share means, such as "rs"; a region of several countries is refused, and none is used.
+        var region = Region.Code();
+        if (!_core.SetRegion(region))
+        {
+            _core.SetRegion("");
+        }
+        _model = new SearchModel(_core, Open, () => _panel?.HidePanel(), Copy);
         _model.NotSaved += () => Log.Error($"what was chosen could not be saved in {DataFolder}, so it is learned only until Ferrolight quits.");
         _icons = new Icons();
         _panel = new PanelWindow(_model) { Icons = _icons, FoldersWithOwnIcons = KnownFolders.WithOwnIcons() };
@@ -173,6 +189,68 @@ public partial class App : Application
         _tray = new TrayIcon(_messages.Handle);
         _tray.Add();
         HotKeyStatus = HotKey.Register(_messages.Handle);
+        StartExchangeRates();
+    }
+
+    /// <summary>Puts an answer chosen on the clipboard, as plain text.</summary>
+    private void Copy(string text)
+    {
+        if (_messages is null || !Clipboard.CopyText(_messages.Handle, text))
+        {
+            Log.Error("the answer could not be copied: another app holds the clipboard.");
+        }
+    }
+
+    /// <summary>
+    /// Asks the core now, then about once an hour, whether the exchange rates are
+    /// due, and downloads them if so: the one request Ferrolight makes on its own
+    /// (ADR 0006). The self-check turns the download off first, in its data
+    /// folder of its own, to see that nothing is requested then, and turns it on
+    /// later to see the rates arrive.
+    /// </summary>
+    private void StartExchangeRates()
+    {
+        var core = _core!;
+        if (_options.SelfCheckReport is not null)
+        {
+            core.SetSetting(DownloadExchangeRatesSetting, false);
+        }
+        _rates = new ExchangeRateRefresher(
+            core.ExchangeRatesDue,
+            () => ExchangeRates.DownloadAsync(CoreLibrary.ExchangeRatesUrl),
+            body => core.AcceptExchangeRates(body),
+            problem =>
+            {
+                ExchangeRatesProblem = problem;
+                Log.Error(problem);
+            });
+        _rates.Check();
+        _ratesTimer = new Timer(_ => _rates.Check(), null, ExchangeRateRefresher.CheckEvery, ExchangeRateRefresher.CheckEvery);
+    }
+
+    /// <summary>Whether the menu's "Download exchange rates" is ticked: the setting, as the core holds it.</summary>
+    internal bool DownloadsExchangeRates => _core!.SettingBool(DownloadExchangeRatesSetting) == true;
+
+    /// <summary>
+    /// Turns the daily download of exchange rates off or on, as the Mac's menu
+    /// does, and, turned on, downloads them at once if they are due. Returns the
+    /// download started, if any.
+    /// </summary>
+    internal Task? SetDownloadsExchangeRates(bool downloads)
+    {
+        var outcome = _core!.SetSetting(DownloadExchangeRatesSetting, downloads);
+        if (outcome != SetSettingOutcome.Saved)
+        {
+            Log.Error($"the exchange-rate download could not be turned {(downloads ? "on" : "off")} ({outcome}).");
+        }
+        return downloads ? _rates?.Check() : null;
+    }
+
+    /// <summary>"Show calculation history": the panel, with <c>=</c> typed, so the calculations are listed at once.</summary>
+    internal void ShowCalculationHistory()
+    {
+        _model!.ShowCalculationHistory();
+        _panel!.ShowPanel();
     }
 
     /// <summary>
@@ -332,8 +410,20 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    switch (_tray.ShowMenu(x, y, HotKeyStatus.MenuText, () => IndexLine))
+                    switch (_tray.ShowMenu(x, y, HotKeyStatus.MenuText, () => IndexLine, DownloadsExchangeRates))
                     {
+                        case TrayChoice.ShowCalculationHistory:
+                            ShowCalculationHistory();
+                            break;
+                        case TrayChoice.ToggleExchangeRates:
+                            SetDownloadsExchangeRates(!DownloadsExchangeRates);
+                            break;
+                        case TrayChoice.ClearCalculationHistory:
+                            if (!_model!.ClearCalculationHistory())
+                            {
+                                Log.Error("Ferrolight could not clear the calculation history.");
+                            }
+                            break;
                         case TrayChoice.ForgetLearned:
                             ForgetLearned();
                             break;
@@ -388,6 +478,7 @@ public partial class App : Application
             HotKey.Unregister(_messages.Handle);
         }
         _followIndex?.Stop();
+        _ratesTimer?.Dispose();
         _tray?.Dispose();
         _messages?.Dispose();
         _apps?.Dispose();

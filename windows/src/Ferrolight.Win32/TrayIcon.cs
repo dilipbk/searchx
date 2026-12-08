@@ -21,6 +21,12 @@ public enum TrayEvent
 public enum TrayChoice
 {
     None,
+    /// <summary>Show the panel with <c>=</c> typed, listing the Calculation History.</summary>
+    ShowCalculationHistory,
+    /// <summary>Turn the daily download of exchange rates off, or on.</summary>
+    ToggleExchangeRates,
+    /// <summary>Forget every calculation kept.</summary>
+    ClearCalculationHistory,
     /// <summary>Forget what Ferrolight learned, once the person confirms it.</summary>
     ForgetLearned,
     Quit,
@@ -29,7 +35,9 @@ public enum TrayChoice
 /// <summary>
 /// Ferrolight's icon in the notification area, the only place it shows itself
 /// while the panel is hidden: no taskbar button and no Alt+Tab entry. Its menu
-/// says whether the hotkey works and how far the file index has got, forgets what was learned, and quits.
+/// says whether the hotkey works and how far the file index has got, shows and
+/// clears the Calculation History, turns the exchange-rate download off and on,
+/// forgets what was learned, and quits.
 /// </summary>
 public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
 {
@@ -38,6 +46,9 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     private const uint HotKeyCommand = 1;
     private const uint IndexCommand = 3;
     private const uint ForgetLearnedCommand = 4;
+    private const uint CalculationHistoryCommand = 5;
+    private const uint ExchangeRatesCommand = 6;
+    private const uint ClearCalculationsCommand = 7;
     private const nuint IndexTimer = 1;
 
     /// <summary>How often the file index's line is read again while the menu is open.</summary>
@@ -100,9 +111,10 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     /// Shows the menu at (<paramref name="x"/>, <paramref name="y"/>) and returns what
     /// was chosen. <paramref name="indexLine"/> says how far the file index has got:
     /// it is read as the menu opens, then every <see cref="IndexLineEvery"/> ms while
-    /// it stays open, and never while it is closed.
+    /// it stays open, and never while it is closed. "Download exchange rates" is
+    /// ticked when <paramref name="downloadsExchangeRates"/>.
     /// </summary>
-    public TrayChoice ShowMenu(int x, int y, string hotKeyLine, Func<string> indexLine)
+    public TrayChoice ShowMenu(int x, int y, string hotKeyLine, Func<string> indexLine, bool downloadsExchangeRates)
     {
         var menu = PInvoke.CreatePopupMenu();
         try
@@ -110,13 +122,20 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             s_shownIndexLine = indexLine();
             fixed (char* hotKeyText = hotKeyLine)
             fixed (char* indexText = s_shownIndexLine)
-            // F and Q choose them from the keyboard; the dots say it asks first.
+            // The underlined letters choose them from the keyboard; the dots say it asks first.
+            fixed (char* historyText = "Show &calculation history")
+            fixed (char* ratesText = "&Download exchange rates")
+            fixed (char* clearText = "C&lear calculation history")
             fixed (char* forgetText = "&Forget what Ferrolight learned…")
             fixed (char* quitText = "&Quit Ferrolight")
             {
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, HotKeyCommand, hotKeyText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, IndexCommand, indexText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, CalculationHistoryCommand, historyText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | (downloadsExchangeRates ? MENU_ITEM_FLAGS.MF_CHECKED : MENU_ITEM_FLAGS.MF_UNCHECKED), ExchangeRatesCommand, ratesText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, ClearCalculationsCommand, clearText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, ForgetLearnedCommand, forgetText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, QuitCommand, quitText);
@@ -138,6 +157,9 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             {
                 QuitCommand => TrayChoice.Quit,
                 ForgetLearnedCommand => TrayChoice.ForgetLearned,
+                CalculationHistoryCommand => TrayChoice.ShowCalculationHistory,
+                ExchangeRatesCommand => TrayChoice.ToggleExchangeRates,
+                ClearCalculationsCommand => TrayChoice.ClearCalculationHistory,
                 _ => TrayChoice.None,
             };
         }

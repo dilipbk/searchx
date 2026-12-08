@@ -18,8 +18,11 @@ namespace Ferrolight.App;
 /// removed, the user folder indexed by the core's Windows rules and kept
 /// current, file and folder icons, opening a file and a folder with Enter, using
 /// no processor while hidden even as apps write in AppData, what is learned from
-/// what is chosen and forgetting it, in a data folder of its own, and that no
-/// network connection was open whenever it looked — and exits 0 when all pass.
+/// what is chosen and forgetting it, in a data folder of its own, Instant
+/// Answers drawn in the field and copied with Enter, the Calculation History,
+/// and that no network connection was open whenever it looked, with the
+/// exchange-rate download turned off; then it turns the download on and sees
+/// the rates arrive — and exits 0 when all pass.
 /// </summary>
 internal static class SelfCheck
 {
@@ -129,12 +132,15 @@ internal static class SelfCheck
             LookAtNetwork("after the files");
             await CheckIdleAsync(app, report);
             await CheckLearningAsync(app, report);
+            await CheckAnswersAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
             report.Check(open.Count == 0, open.Count == 0
                 ? $"no network connection was open at any of its {looks.Count} looks ({string.Join(", ", looks.Select(look => look.When))})"
                 : $"network connections were open {string.Join(", ", open.Select(look => $"{look.When} ({look.Connections})"))}");
+            // The one request Ferrolight makes on its own, once it is allowed: last, after the looks.
+            await CheckExchangeRatesAsync(app, report);
         }
         catch (Exception exception)
         {
@@ -157,6 +163,92 @@ internal static class SelfCheck
             }
         }
         report.WriteAndExit();
+    }
+
+    /// <summary>
+    /// Instant Answers (#53), typed as a person types: an answer that fits is
+    /// drawn in the field after the Query, selected first, with no row of its
+    /// own; Down moves into the rows and Up back to it; Enter copies it, hides
+    /// the panel and keeps the calculation, which "Show calculation history"
+    /// then lists first.
+    /// </summary>
+    private static async Task CheckAnswersAsync(App app, CheckReport report)
+    {
+        var panel = app.Panel;
+        var model = app.Model;
+        const string Query = "120 + 15%";
+        panel.ShowPanel();
+        await Task.Delay(Settle);
+        Keyboard.Type(Query);
+        await Until(() => model.Query == Query, TimeSpan.FromSeconds(3));
+        await Task.Delay(Settle);
+        report.Check(model.SelectedIndex == 0 && model.Selected is { Kind: Kind.Answer, Name: "138" },
+            $"typing \"{Query}\" selects its answer, 138, first ({model.Selected?.Name ?? "nothing"}, typed \"{model.Query}\")");
+        report.Check(panel.AnswerInField.Answer == "  = 138",
+            $"the answer is drawn in the field after the Query (\"{model.Query}{panel.AnswerInField.Answer}\")");
+        var (workArea, scale) = Monitors.UnderPointer();
+        CheckPlace(report, panel, PanelLayout.Place(workArea, scale, InlineAnswer.Rows(model.Results.Count, panel.ShowsAnswerInField), panel.TextScale),
+            $"with no row for the answer drawn in the field ({model.Results.Count} Results)");
+        if (model.Results.Count > 1)
+        {
+            Keyboard.Press(Key.DownArrow);
+            await Task.Delay(Settle);
+            report.Check(model.SelectedIndex == 1, $"the down arrow moves from the answer to the first row ({model.Selected?.Name ?? "nothing"})");
+            Keyboard.Press(Key.UpArrow);
+            await Task.Delay(Settle);
+            report.Check(model.SelectedIndex == 0, $"the up arrow moves back to the answer ({model.Selected?.Name ?? "nothing"})");
+        }
+
+        Clipboard.CopyText(panel.Handle, "not the answer");
+        Keyboard.Press(Key.Enter);
+        report.Check(await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2)), "Enter on the answer hides the panel");
+        var copied = Clipboard.ReadText(panel.Handle);
+        report.Check(copied == "138", $"and puts the answer on the clipboard (\"{copied}\")");
+
+        app.ShowCalculationHistory();
+        await Task.Delay(Settle);
+        report.Check(panel.IsShown && model.Query == SearchModel.CalculationHistoryQuery,
+            $"\"Show calculation history\" shows the panel with = typed (\"{model.Query}\")");
+        report.Check(model.Selected is { Kind: Kind.Answer, Name: "138", Lead: "120 + 15% =" },
+            $"and lists the calculation just copied first ({model.Selected?.Lead} {model.Selected?.Name})");
+        report.Check(!panel.ShowsAnswerInField, "a recalled calculation is a row, not drawn in the field");
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+    }
+
+    /// <summary>
+    /// The exchange-rate download (ADR 0006): turned off for the self-check, the
+    /// rates are not due, so nothing was asked for; turned on, as the menu does,
+    /// they are downloaded at once and converted with. If the download fails, as
+    /// when the runner cannot reach the source, that is noted with why, not failed.
+    /// </summary>
+    private static async Task CheckExchangeRatesAsync(App app, CheckReport report)
+    {
+        var core = app.Core;
+        report.Check(!app.DownloadsExchangeRates && !core.ExchangeRatesDue(),
+            "with \"Download exchange rates\" off, the rates are not due, so they were never asked for");
+        var download = app.SetDownloadsExchangeRates(true);
+        report.Check(app.DownloadsExchangeRates, "\"Download exchange rates\" turns the download on");
+        if (!report.Check(download is not null, "turned on, the rates are downloaded at once, being due"))
+        {
+            return;
+        }
+        var clock = Stopwatch.StartNew();
+        await Task.WhenAny(download!, Task.Delay(TimeSpan.FromSeconds(45)));
+        if (!core.ExchangeRatesDue())
+        {
+            var converted = core.Search("100 usd in eur", 5).FirstOrDefault();
+            report.Check(converted is { Kind: Kind.Answer },
+                $"the rates arrived after {clock.Elapsed.TotalSeconds:0.0} s, and \"100 usd in eur\" is answered ({converted?.Name ?? "nothing"}{(converted?.Note is { Length: > 0 } note ? $", {note}" : "")})");
+        }
+        else if (app.ExchangeRatesProblem is string problem)
+        {
+            report.Note($"the exchange rates were asked for but did not arrive, so currency conversions were not checked: {problem}");
+        }
+        else
+        {
+            report.Fail($"the exchange rates neither arrived nor failed within {clock.Elapsed.TotalSeconds:0} s");
+        }
     }
 
     /// <summary>Notes, <paramref name="when"/>, whether the search field is loaded and has the keyboard.</summary>
