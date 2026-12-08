@@ -310,6 +310,9 @@ public sealed partial class PanelWindow : Window
             + $"the note is {at.NoteWidth:0.#} wide"
         : "";
 
+    /// <summary>How wide the gap left between the Query and the answer drawn after it is; 0 when none is drawn. For the screenshots' checks.</summary>
+    internal double AnswerGap => _placement?.Gap ?? 0;
+
     /// <summary>What the field draws after the Query and its gap, such as "= 138", and the note at its right; empty when none.</summary>
     public (string Answer, string Note) AnswerInField => ShowsAnswerInField
         ? (InlineAnswerText.Text, InlineNoteText.Visibility == Visibility.Visible ? InlineNoteText.Text : "")
@@ -464,9 +467,14 @@ public sealed partial class PanelWindow : Window
     /// <summary>The size of <paramref name="text"/> in <paramref name="block"/>'s font, the spaces at its end counted, as the field draws them.</summary>
     private static global::Windows.Foundation.Size Measured(TextBlock block, string text)
     {
-        block.Text = MeasuredText.KeepingTrailingSpaces(text);
-        block.Measure(Unbounded);
-        return block.DesiredSize;
+        var width = MeasuredText.Width(text, part =>
+        {
+            block.Text = part;
+            block.Measure(Unbounded);
+            return block.DesiredSize.Width;
+        });
+        // The line's height, whatever its text: that of the last part measured.
+        return new global::Windows.Foundation.Size(width, block.DesiredSize.Height);
     }
 
     /// <summary>

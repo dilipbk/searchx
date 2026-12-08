@@ -221,6 +221,7 @@ internal static class Snapshots
                 }
                 if (panel.ShowsAnswerInField)
                 {
+                    report.Check(panel.AnswerGap > 0, $"search-{name}: a gap is left between the Query and the answer drawn after it");
                     report.Note($"search-{name}: the field draws \"{model.Query}{InlineAnswer.QueryGap}{panel.AnswerInField.Answer}\"{(panel.AnswerInField.Note.Length > 0 ? $" and \"{panel.AnswerInField.Note}\" at its right" : ", with no note")}; {panel.AnswerPlacement}");
                 }
             }
