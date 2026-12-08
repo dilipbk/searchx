@@ -1,0 +1,108 @@
+using Xunit;
+
+namespace Ferrolight.Boundary.Tests;
+
+/// <summary>
+/// The Completion and the Scope that come with the Results, and the Query
+/// History's own calls, read through the wrapper as the Mac's <c>Core.lookUp</c>
+/// reads them.
+/// </summary>
+public sealed class ScopeTests : IDisposable
+{
+    private static readonly Item[] Apps =
+    [
+        new("Calculator", @"C:\Windows\System32\calc.exe"),
+        new("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+        new("Café Menu", @"C:\Program Files\Café\café.exe"),
+    ];
+
+    private readonly Core _core = new();
+    private readonly TempFolder _data = new("scope-tests");
+
+    public ScopeTests()
+    {
+        Assert.True(_core.ReplaceItems(Kind.App, Apps));
+        Assert.True(_core.SetDataDirectory(_data.Path));
+    }
+
+    public void Dispose()
+    {
+        _core.Dispose();
+        _data.Dispose();
+    }
+
+    [Fact]
+    public void A_scope_ended_by_a_space_comes_with_its_label_and_the_text_that_names_it()
+    {
+        var found = _core.Find("/file report", 10);
+
+        Assert.Equal(new ChosenScope("Files", "/file "), found.Scope);
+    }
+
+    [Fact]
+    public void The_text_naming_a_scope_keeps_the_spaces_around_it()
+    {
+        var found = _core.Find("  /app  saf", 10);
+
+        Assert.Equal(new ChosenScope("Apps", "  /app  "), found.Scope);
+    }
+
+    [Fact]
+    public void The_words_after_a_scope_may_go_beyond_ASCII()
+    {
+        var found = _core.Find("/app café", 10);
+
+        Assert.Equal(new ChosenScope("Apps", "/app "), found.Scope);
+        Assert.Equal("Café Menu", found.Results[0].Name);
+    }
+
+    [Theory]
+    [InlineData("/fi")]
+    [InlineData("/file")]
+    [InlineData("/f ")]
+    [InlineData("/usr/local")]
+    [InlineData("calc")]
+    [InlineData("")]
+    public void A_scope_still_being_typed_a_path_several_scopes_or_none_come_with_no_scope(string query)
+    {
+        Assert.Null(_core.Find(query, 10).Scope);
+    }
+
+    [Fact]
+    public void Find_gives_the_same_results_as_search()
+    {
+        Assert.Equal(_core.Search("ca", 10), _core.Find("ca", 10).Results);
+    }
+
+    [Fact]
+    public void A_query_whose_first_result_was_chosen_before_comes_with_its_completion()
+    {
+        Assert.Equal("", _core.Find("ter", 10).Completion);
+        var terminal = _core.Search("term", 10).First(r => r.Name == "Terminal");
+        Assert.True(_core.RecordPick("term", terminal));
+
+        Assert.Equal("minal", _core.Find("ter", 10).Completion);
+        Assert.Equal("minal", _core.Find("/app ter", 10).Completion);
+        Assert.Equal("", _core.Find("ter ", 10).Completion);
+    }
+
+    [Fact]
+    public void The_query_history_can_be_paused_and_cleared()
+    {
+        var terminal = _core.Search("term", 10).First(r => r.Name == "Terminal");
+        Assert.True(_core.RecordPick("term", terminal));
+        Assert.Contains(_core.Search("te", 10), r => r.Kind == Kind.Suggestion && r.Name == "term");
+
+        Assert.False(_core.QueryHistoryPaused);
+        Assert.True(_core.SetQueryHistoryPaused(true));
+        Assert.True(_core.QueryHistoryPaused);
+        var calculator = _core.Search("calcu", 10).First(r => r.Name == "Calculator");
+        Assert.True(_core.RecordPick("calcu", calculator));
+        Assert.DoesNotContain(_core.Search("cal", 10), r => r.Kind == Kind.Suggestion);
+
+        Assert.True(_core.ClearQueryHistory());
+        Assert.DoesNotContain(_core.Search("te", 10), r => r.Kind == Kind.Suggestion);
+        Assert.True(_core.SetQueryHistoryPaused(false));
+        Assert.False(_core.QueryHistoryPaused);
+    }
+}
