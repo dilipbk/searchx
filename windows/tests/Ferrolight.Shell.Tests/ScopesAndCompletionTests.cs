@@ -187,6 +187,27 @@ public sealed class ScopesAndCompletionTests : IDisposable
     }
 
     [Fact]
+    public void A_query_chosen_while_the_history_is_paused_is_not_suggested()
+    {
+        Assert.True(_model.SetQueryHistoryPaused(true));
+
+        ChooseTerminal();
+        _model.Edit("te");
+
+        Assert.DoesNotContain(_model.Results, r => r.Kind == Kind.Suggestion);
+    }
+
+    [Fact]
+    public void Clearing_the_history_while_it_is_paused_keeps_it_paused()
+    {
+        Assert.True(_model.SetQueryHistoryPaused(true));
+
+        Assert.True(_model.ClearQueryHistory());
+
+        Assert.True(_model.QueryHistoryPaused);
+    }
+
+    [Fact]
     public void Reopened_with_a_scope_the_whole_query_is_written_out_so_typing_replaces_it()
     {
         _model.Edit("/settings blue");
