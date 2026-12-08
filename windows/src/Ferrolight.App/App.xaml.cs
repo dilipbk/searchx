@@ -374,6 +374,46 @@ public partial class App : Application
         ErrorBox.Show($"Ferrolight could not turn the exchange-rate download {(download ? "on" : "off")}.\n\n{why}");
     }
 
+    /// <summary>
+    /// "Pause query history" chosen in the menu: pauses keeping the Queries
+    /// chosen for, or takes it up again. The choice is saved with the history; if
+    /// it cannot be, it holds only until Ferrolight quits, and a message box says
+    /// so, since the menu has closed and would otherwise show nothing.
+    /// </summary>
+    private void ChoosePauseQueryHistory(bool paused)
+    {
+        if (_model!.SetQueryHistoryPaused(paused))
+        {
+            return;
+        }
+        Log.Error($"Ferrolight could not save that the query history is {(paused ? "paused" : "kept again")}.");
+        ErrorBox.Show(
+            $"Ferrolight could not save that the query history is {(paused ? "paused" : "kept again")}.\n\n"
+            + $"{WhereHistoryIsKept} It is {(paused ? "paused" : "kept")} until Ferrolight quits, and then {(paused ? "kept" : "paused")} again.");
+    }
+
+    /// <summary>
+    /// "Clear query history" chosen in the menu: forgets every past Query. If
+    /// that cannot be saved, they are not offered until Ferrolight quits but come
+    /// back after, and a message box says so, as the menu would show nothing.
+    /// </summary>
+    private void ClearQueryHistory()
+    {
+        if (_model!.ClearQueryHistory())
+        {
+            return;
+        }
+        Log.Error("Ferrolight could not clear the query history.");
+        ErrorBox.Show(
+            "Ferrolight could not save that the query history was cleared.\n\n"
+            + $"{WhereHistoryIsKept} Past searches are not offered until Ferrolight quits, but come back after it starts again.");
+    }
+
+    /// <summary>Where the Query History is saved, for the message boxes that say it could not be.</summary>
+    private string WhereHistoryIsKept => DataFolder is string folder
+        ? $"The data folder, {folder}, could not be written."
+        : "Windows did not say where Ferrolight may keep its data.";
+
     /// <summary>"Show calculation history": the panel, with <c>=</c> typed, so the calculations are listed at once.</summary>
     internal void ShowCalculationHistory()
     {
@@ -538,7 +578,7 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates);
+                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused);
                     switch (_tray.ShowMenu(x, y, state))
                     {
                         case TrayChoice.ShowCalculationHistory:
@@ -552,6 +592,12 @@ public partial class App : Application
                             {
                                 Log.Error("Ferrolight could not clear the calculation history.");
                             }
+                            break;
+                        case TrayChoice.PauseQueryHistory:
+                            ChoosePauseQueryHistory(!state.QueryHistoryPaused);
+                            break;
+                        case TrayChoice.ClearQueryHistory:
+                            ClearQueryHistory();
                             break;
                         case TrayChoice.ForgetLearned:
                             ForgetLearned();

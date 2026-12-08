@@ -229,12 +229,23 @@ fn forget_expired(store: &ClipboardStore) {
     let _ = store.prune(SystemTime::now());
 }
 
-/// The hint while the history holds nothing and recording is paused.
-const HOW_TO_RESUME: &str = "Clipboard history is paused; resume it from the Ferrolight menu";
+/// The hint while the history holds nothing and recording is paused. Names
+/// where Ferrolight's menu is: the menu bar on a Mac, the notification area's
+/// icon elsewhere.
+const HOW_TO_RESUME: &str = if cfg!(target_os = "macos") {
+    "Clipboard history is paused; resume it from the Ferrolight menu"
+} else {
+    "Clipboard history is paused; resume it from Ferrolight's icon in the notification area"
+};
 
 /// What the clipboard Scope shows while no history is open.
 const HISTORY_IS_OFF: &str = "Clipboard history is off";
-const HOW_TO_TURN_IT_ON: &str = "Turn it on from the Ferrolight menu in the menu bar";
+/// Names where Ferrolight's menu is, as `HOW_TO_RESUME` does.
+const HOW_TO_TURN_IT_ON: &str = if cfg!(target_os = "macos") {
+    "Turn it on from the Ferrolight menu in the menu bar"
+} else {
+    "Turn it on from Ferrolight's icon in the notification area"
+};
 
 /// What the clipboard Scope shows while the history holds nothing.
 const NOTHING_COPIED: &str = "Nothing copied yet";

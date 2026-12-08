@@ -48,8 +48,32 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// </summary>
     public event Action? NotCopied;
 
-    /// <summary>The Query typed so far.</summary>
+    /// <summary>The Query typed so far, a Scope that narrows it included.</summary>
     public string Query { get; private set; } = "";
+
+    /// <summary>
+    /// The Completion of the Query: the text the core says would finish it as the
+    /// first Result's name, drawn in grey after it; Tab types it. Empty when there
+    /// is none.
+    /// </summary>
+    public string Completion { get; private set; } = "";
+
+    /// <summary>The Scope the core says the Query is narrowed to, once a space ends it; null while there is none.</summary>
+    public ChosenScope? Scope { get; private set; }
+
+    /// <summary>
+    /// Whether the Scope is written out in the search field as typed instead of
+    /// shown as a chip: after the panel is shown again with the last Query
+    /// selected, so typing replaces all of it, the Scope too. Any edit ends it.
+    /// </summary>
+    public bool ScopeIsWritten { get; private set; }
+
+    /// <summary>The Scope shown as a chip before the search field, if any.</summary>
+    public ChosenScope? Chip => ScopeIsWritten ? null : Scope;
+
+    /// <summary>What the search field holds: the Query after the Scope shown as a chip, or the whole Query when there is no chip.</summary>
+    public string FieldText =>
+        Chip is { } chip && Query.StartsWith(chip.Prefix, StringComparison.Ordinal) ? Query[chip.Prefix.Length..] : Query;
 
     /// <summary>The core's Results for the Query, in its order.</summary>
     public IReadOnlyList<Result> Results { get; private set; } = [];
@@ -60,13 +84,50 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// <summary>The selected Result, if any.</summary>
     public Result? Selected => SelectedIndex is int index ? Results[index] : null;
 
-    /// <summary>The search field's text became <paramref name="query"/>: asks the core and selects the first Result.</summary>
+    /// <summary>The Query became <paramref name="query"/>, Scope and all: asks the core and selects the first Result.</summary>
     public void Edit(string query)
     {
         Query = query;
-        Take(core.Search(Query, ResultLimit));
+        ScopeIsWritten = false;
+        Take(core.Find(Query, ResultLimit));
         SelectedIndex = Results.Count > 0 ? 0 : null;
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The search field's text became <paramref name="text"/>: the Query becomes
+    /// the Scope shown as a chip, if any, followed by it; or the text alone, a
+    /// Scope written in it included, when there is no chip.
+    /// </summary>
+    public void EditField(string text) => Edit((Chip?.Prefix ?? "") + text);
+
+    /// <summary>
+    /// Backspace at the start of the search field: removes the Scope shown as a
+    /// chip, keeping the words typed after it. False, doing nothing, when there
+    /// is no chip.
+    /// </summary>
+    public bool RemoveScope()
+    {
+        if (Chip is null)
+        {
+            return false;
+        }
+        Edit(FieldText);
+        return true;
+    }
+
+    /// <summary>
+    /// Tab: types the Completion, finishing the Query as the first Result's name.
+    /// False, doing nothing, when there is no Completion.
+    /// </summary>
+    public bool AcceptCompletion()
+    {
+        if (Completion.Length == 0)
+        {
+            return false;
+        }
+        Edit(Query + Completion);
+        return true;
     }
 
     /// <summary>
@@ -212,6 +273,20 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         return cleared;
     }
 
+    /// <summary>Whether recording Queries in the Query History, which the core offers back as Suggestions, is paused.</summary>
+    public bool QueryHistoryPaused => core.QueryHistoryPaused;
+
+    /// <summary>"Pause query history": pauses recording Queries, or takes it up again. False if that could not be saved.</summary>
+    public bool SetQueryHistoryPaused(bool paused) => core.SetQueryHistoryPaused(paused);
+
+    /// <summary>"Clear query history": forgets every past Query, so none is suggested, and asks the core again. False if that could not be saved.</summary>
+    public bool ClearQueryHistory()
+    {
+        var cleared = core.ClearQueryHistory();
+        Refresh();
+        return cleared;
+    }
+
     /// <summary>Esc: asks to be dismissed without opening anything.</summary>
     public void Cancel() => dismiss();
 
@@ -223,7 +298,9 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// <see cref="KeepsQueryFor"/> of being hidden the Query is kept, for the
     /// panel to select so typing replaces it, and the core is asked for it again;
     /// later, it is cleared. With nothing typed, the core is asked again, so the
-    /// panel opens on what was opened most.
+    /// panel opens on what was opened most. A Scope kept with the Query is
+    /// written out in the field, so selecting the field selects all of it; but
+    /// not when the panel was not hidden first.
     /// </summary>
     public void PanelShowing(DateTimeOffset time)
     {
@@ -233,6 +310,13 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         }
         else
         {
+            // Shown again after being hidden: the Scope is written out, so selecting
+            // the field selects all of it. Shown while it already is, as when
+            // Ferrolight is started again, the field is left as it is, as on the Mac.
+            if (_hiddenAt is not null)
+            {
+                ScopeIsWritten = Scope is not null;
+            }
             // What was chosen before it was hidden changed what the core returns, as on the Mac.
             Refresh();
         }
@@ -247,22 +331,25 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     private void AskAgain(int otherwise)
     {
         var selected = Selected;
-        Take(core.Search(Query, ResultLimit));
+        Take(core.Find(Query, ResultLimit));
         var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
         SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? Math.Min(otherwise, Results.Count - 1) : null;
         Changed?.Invoke();
     }
 
     /// <summary>
-    /// Keeps <paramref name="found"/> as the Results, unless it is the list already
-    /// kept, Result for Result: then that list stays, so the panel, which makes its
-    /// rows again only for a new list, does no work when nothing changed.
+    /// Keeps what the core <paramref name="found"/>: its Completion and Scope, and
+    /// its Results unless they are the list already kept, Result for Result: then
+    /// that list stays, so the panel, which makes its rows again only for a new
+    /// list, does no work when nothing changed.
     /// </summary>
-    private void Take(IReadOnlyList<Result> found)
+    private void Take(Found found)
     {
-        if (!found.SequenceEqual(Results))
+        Completion = found.Completion;
+        Scope = found.Scope;
+        if (!found.Results.SequenceEqual(Results))
         {
-            Results = found;
+            Results = found.Results;
         }
     }
 

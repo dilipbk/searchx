@@ -105,6 +105,19 @@ The core indexes the user folder (`C:\Users\<name>`, from `FOLDERID_Profile`) an
 - **Region:** the currency meant by a name several countries share, such as "rs", follows the country or region Windows is set to (`GetUserDefaultGeoName`), at launch and whenever it changes (`WM_SETTINGCHANGE` for "intl"); a region the core refuses is logged. A region made of several countries, such as Latin America (419), is no region to the core.
 - **The self-check** turns the download off in its own data folder, so its looks for network connections see none, then turns it on and checks the rates arrive; if they do not, it fails with why. It saves a file named after a calculation, so Down from the answer and Up back are always checked.
 
+## Scopes, Completion and Suggestions
+
+As on the Mac, and decided by the core (ADR 0004): the panel only draws what `ferrolight_core_search` returns with the Results, read by `Core.Find`.
+
+- **Scopes:** a Query starting with `/` and a Scope's name, an alias or any beginning only one Scope starts with (`/file`, `/s`, `/dir`), ended by a space, is narrowed to that Scope. The core names it (`ferrolight_results_scope`), and the panel shows its label as a chip before the field, which holds only the words after it. The empty field then says what it searches ("Search files"), and that is also the field's name to Narrator, which is told when a chip is made or removed. Backspace with the caret at the start of the field and nothing selected removes the chip and keeps the words; with text selected from the start, it deletes the text as in any text box. A path such as `/usr/local` names no Scope, so it is searched as typed.
+- **Several Scopes:** when the letters fit several Scopes equally (`/f` for `/file` and `/folder`), each is offered first as a Suggestion, its label under it; Enter or a click on one puts it in the field, which makes its chip, and the panel stays.
+- **Shown again:** within a minute, with a Scope kept, the whole Query (`/file notes`) is written out in the field with no chip, selected, so typing replaces all of it; editing it otherwise makes the chip again.
+- **Completion:** when the first Result was chosen before and its name starts with what was typed, the core gives the rest of its name (`ferrolight_results_completion`), which is drawn in a fainter grey right after the text: `ter` then `minal`. It is drawn only after the caret: with the caret after the last letter, nothing selected and no input method composing, and only when it fits before the field's × button; never beside an answer drawn in the field. Tab, or Shift+Tab, types it, with the caret after it. Neither ever takes the keyboard out of the field. Narrator finds what Tab would type in the field's help text ("Tab completes it to terminal"). On the Mac it is drawn after the end of the text wherever the caret is.
+- **Suggestions:** up to two past Queries that start with what was typed, from the Query History, are listed after the first Result, the most used first; Enter puts one in the field.
+- **Query History:** "Pause query history" in the icon's menu, ticked while paused, stops keeping new Queries; those kept are still offered. "Clear query history" forgets them all. Both are kept with the history in `queries.txt`; if that cannot be written, a message box says the change holds only until Ferrolight quits.
+- **Clipboard history** comes to Windows with piece 6 (#55). Until then `/clipboard` (`/clip`, `/cb`, or `/c` while no other Scope starts with c) shows its chip and the core's Notice: "Clipboard history is off. Turn it on from Ferrolight's icon in the notification area".
+- **The self-check** types `/settings bluetooth`, presses Home and Backspace, chooses `/file` from `/f`, types a path and a second space after a Scope, then has a Query completed with Tab and checks Shift+Tab, pauses and clears the Query History, and shows the panel again with a Scope kept.
+
 ## What is learned
 
 The core learns from what is chosen and decides everything about it (ADR 0004); the panel only reports what was chosen and draws what the core returns.
@@ -157,7 +170,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - With Narrator on, Alt+Space reads the search field, and each selected row is read as typing and the arrows change it, for example "Bluetooth & devices, Settings, 1 of 1".
 - With a Japanese or Chinese input method, Enter and the arrows work in its candidate list while composing, and Enter opens the selected row only once the text is committed.
 - The panel appears within 50 ms of Alt+Space, checked by hand: no delay is visible between pressing the keys and the panel being there, also right after the PC wakes and after Ferrolight has been hidden for an hour. Piece 8 measures it.
-- Right-clicking the icon shows "Hotkey: Alt+Space", the file index's line, "Show calculation history", "Download exchange rates" (ticked), "Clear calculation history", "Forget what Ferrolight learned…" and "Quit Ferrolight"; Quit removes the icon and ends the app.
+- Right-clicking the icon shows "Hotkey: Alt+Space", the file index's line, "Show calculation history", "Download exchange rates" (ticked), "Clear calculation history", "Pause query history", "Clear query history", "Forget what Ferrolight learned…" and "Quit Ferrolight"; Quit removes the icon and ends the app.
 - With another app holding Alt+Space (PowerToys Run, for example, started first), the menu says "Alt+Space is used by another app", and Ferrolight does not take the keys.
 - Windows SmartScreen warns on first run, as the app is not signed yet (ADR 0007); "More info", then "Run anyway", starts it.
 
@@ -207,6 +220,22 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - Setting `download_exchange_rates = false` under `[privacy]` in `%LOCALAPPDATA%\Ferrolight\settings.toml` in a text editor and saving: the menu item is unticked at once. Setting it back to `true` downloads the rates if they are due.
 - Saving `settings.toml` with a mistake in it, then choosing "Download exchange rates": a message box says the file could not be read.
 - "Show calculation history" is the first item in the icon's menu.
+
+### Scopes, Completion and Suggestions (issue #54)
+
+- Typing `/file ` (with the space) shows a "Files" chip before the field, in the accent colour, and the empty field says "Search files". Typing `notes` after it lists only files. In light, dark and contrast themes, at 100% and 150% scale and with Text size at 200%, the chip sits on the field's line, its label whole, and the text starts after it.
+- Backspace with the field empty removes the chip and lists everything again. With `notes` typed after the chip, Home then Backspace removes the chip and keeps `notes`; Ctrl+A then Backspace deletes `notes` and keeps the chip.
+- Typing `/file` and two spaces keeps the Files chip with the field empty, and `notes` typed next goes after the chip. Pasting `/app ` into the empty field shows the Apps chip with the field empty.
+- `/app `, `/folder `, `/dir `, `/settings `, `/s `, `/doc `, `/image `, `/video ` and `/audio ` each show their chip; `/settings ` lists the Settings pages.
+- `/f` lists `/file` and `/folder` first, with "Files" and "Folders" under them; Down and Enter on `/folder` shows the Folders chip, and the panel stays.
+- Typing `/usr/local` or `/windows/system32` shows no chip and searches it as typed.
+- `/clipboard ` shows the "Clipboard history" chip and "Clipboard history is off", whose line under it names the notification area.
+- After opening Terminal (or another app) by typing its full name and Enter, typing its first three letters draws the rest of its name in grey right after them, lined up with the typed text, in light and dark mode and at 150% scale. Tab types it, with the caret at the end. With the caret moved back with the left arrow, or with the text selected, nothing grey is drawn and Tab does nothing. Tab and Shift+Tab never move the keyboard out of the field, to the × button or anywhere else.
+- With a Japanese or Chinese input method, nothing grey is drawn while composing, and Tab works in its candidate list.
+- With Narrator on, typing `/file ` reads "Narrowed to Files. Backspace at the start removes it", Backspace on the chip reads "No longer narrowed", and the field is read as "Search files". With grey text drawn, Narrator's help for the field (Narrator+0) reads "Tab completes it to …".
+- Typing the first letters of a Query chosen before lists it as a Suggestion after the first Result; Enter puts it in the field.
+- Right-clicking the icon shows "Pause query history" and "Clear query history" after "Clear calculation history". "Pause query history" is ticked after choosing it, and stays ticked after Quit and starting again. While paused, a Query chosen is not suggested later; "Clear query history" takes every past Query off the list.
+- Shown again within a minute after `/file notes`, the field shows `/file notes` whole, selected, with no chip; typing replaces it. After a minute the panel opens empty, with no chip.
 
 ## Regenerate the declarations
 

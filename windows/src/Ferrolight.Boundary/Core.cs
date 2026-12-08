@@ -66,6 +66,21 @@ public sealed record Result(
     public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
 }
 
+/// <summary>
+/// The Scope a Query is narrowed to, for the panel to show as a chip:
+/// <see cref="Label"/> is what the chip says, such as "Files", and
+/// <see cref="Prefix"/> the start of the Query that names it, spaces included,
+/// such as <c>"/file "</c>; the words after it are what the field holds.
+/// </summary>
+public sealed record ChosenScope(string Label, string Prefix);
+
+/// <summary>
+/// What a Query found: its Results in the core's order, its Completion (the
+/// text that would finish the Query as the first Result's name, empty when there
+/// is none), and the Scope it is narrowed to, if the core names one.
+/// </summary>
+public sealed record Found(IReadOnlyList<Result> Results, string Completion, ChosenScope? Scope);
+
 /// <summary>What the file index is doing: a FERROLIGHT_INDEX_STATE_ code.</summary>
 public enum IndexState : uint
 {
@@ -215,7 +230,15 @@ public sealed unsafe class Core : IDisposable
 
     /// <summary>The Results for <paramref name="query"/>, at most <paramref name="limit"/> of them, in the core's order.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public IReadOnlyList<Result> Search(string query, int limit)
+    public IReadOnlyList<Result> Search(string query, int limit) => Find(query, limit).Results;
+
+    /// <summary>
+    /// What <paramref name="query"/> finds: at most <paramref name="limit"/>
+    /// Results in the core's order, with the Completion and the Scope the core
+    /// gives for it.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public Found Find(string query, int limit)
     {
         var text = Encoding.UTF8.GetBytes(query);
         FerrolightResults* results;
@@ -227,7 +250,7 @@ public sealed unsafe class Core : IDisposable
         }
         if (results == null)
         {
-            return [];
+            return new Found([], "", null);
         }
         try
         {
@@ -252,7 +275,15 @@ public sealed unsafe class Core : IDisposable
                     result.choosable,
                     result.may_show_in_field));
             }
-            return found;
+            nuint completionLength;
+            var completion = Native.ferrolight_results_completion(results, &completionLength);
+            nuint labelLength, wordsStart;
+            var label = Native.ferrolight_results_scope(results, &labelLength, &wordsStart);
+            // The words start after whole characters of the Query the core was given, so the bytes before them are its text.
+            var scope = label == null || wordsStart > (nuint)text.Length
+                ? null
+                : new ChosenScope(Utf8.Read(label, labelLength), Encoding.UTF8.GetString(text, 0, (int)wordsStart));
+            return new Found(found, Utf8.Read(completion, completionLength), scope);
         }
         finally
         {
@@ -362,6 +393,40 @@ public sealed unsafe class Core : IDisposable
     {
         using var core = Hold();
         return Native.ferrolight_core_clear_calculations(core.Pointer);
+    }
+
+    /// <summary>Forgets every Query in the Query History, so none is offered as a Suggestion. False if that could not be saved.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ClearQueryHistory()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_clear_query_history(core.Pointer);
+    }
+
+    /// <summary>
+    /// Whether recording Queries in the Query History is paused. Queries kept
+    /// before are still offered as Suggestions while it is.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool QueryHistoryPaused
+    {
+        get
+        {
+            using var core = Hold();
+            return Native.ferrolight_core_query_history_paused(core.Pointer);
+        }
+    }
+
+    /// <summary>
+    /// Pauses recording Queries, or takes it up again; the choice is kept with
+    /// the history. False if it could not be saved: it then holds until the core
+    /// is freed.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool SetQueryHistoryPaused(bool paused)
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_set_query_history_paused(core.Pointer, paused);
     }
 
     /// <summary>

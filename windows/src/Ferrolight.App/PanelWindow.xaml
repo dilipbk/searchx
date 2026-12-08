@@ -5,7 +5,9 @@
   that learning put where it is), and the Kind's label. An Instant Answer that
   fits is drawn in the field after the Query instead of as a row, in grey, with
   its note small at the field's right when there is room; selected, it is drawn
-  in the accent colour and underlined. Nothing in it opens a popup, so every
+  in the accent colour and underlined. A Scope the Query is narrowed to shows as
+  a chip before the field, and the Completion is drawn in grey right after the
+  text. Nothing in it opens a popup, so every
   state can be rendered to a picture. The rows are built in code from the styles
   here, whose theme resources follow light, dark and contrast themes.
 -->
@@ -100,6 +102,10 @@
                 <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 <Setter Property="TextDecorations" Value="Underline" />
             </Style>
+            <!-- The Completion drawn right after the text: fainter than an answer, as on the Mac. -->
+            <Style x:Key="CompletionStyle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+            </Style>
         </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition x:Name="FieldRow" Height="56" />
@@ -114,6 +120,26 @@
             <FontIcon Glyph="&#xE721;" FontSize="18" VerticalAlignment="Center" IsTextScaleFactorEnabled="False"
                       AutomationProperties.AccessibilityView="Raw"
                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <!--
+              The Scope the Query is narrowed to, as a chip before the field, as on
+              the Mac: the accent faintly behind its label in the accent colour.
+              Narrator is told when it is made or removed, and the field's own name
+              says what is searched ("Search files"), so it is not read itself. The
+              field's own padding is the gap after it, about the Mac's 8 pixels.
+            -->
+            <Grid Grid.Column="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="ScopeChip" Grid.Column="0" Visibility="Collapsed" VerticalAlignment="Center"
+                  AutomationProperties.AccessibilityView="Raw">
+                <Border CornerRadius="13" Opacity="0.16" Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Border CornerRadius="13" BorderThickness="1" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.3" />
+                <TextBlock x:Name="ScopeChipText" FontSize="15" FontWeight="SemiBold" Margin="10,3,10,4"
+                           TextWrapping="NoWrap" VerticalAlignment="Center"
+                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            </Grid>
             <Grid x:Name="FieldArea" Grid.Column="1" VerticalAlignment="Center">
             <TextBox x:Name="SearchBox" VerticalAlignment="Center"
                      PlaceholderText="Search apps and settings" FontSize="20"
@@ -137,15 +163,22 @@
               click on the answer copies it, as Enter does. Narrator finds it by its
               name, the answer, with its note as its help text, and reads it out
               when it is selected; the note drawn at the field's right is not read again.
+              The Completion is placed in code right after the field's text while the
+              caret ends it, with no gap; Tab types it. Narrator finds it in the
+              field's help text.
             -->
             <Canvas x:Name="AnswerLayer">
                 <TextBlock x:Name="InlineAnswerText" Style="{StaticResource InlineAnswerStyle}"
                            FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" />
+                <TextBlock x:Name="CompletionText" Style="{StaticResource CompletionStyle}"
+                           FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" IsHitTestVisible="False"
+                           AutomationProperties.AccessibilityView="Raw" />
             </Canvas>
             <TextBlock x:Name="InlineNoteText" FontSize="11" TextWrapping="NoWrap" Visibility="Collapsed"
                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Raw"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
             </Grid>
         </Grid>
         <Rectangle x:Name="Separator" Grid.Row="1" Height="1" Visibility="Collapsed"

@@ -36,4 +36,60 @@ public class SearchFieldTests
     {
         Assert.Equal(FieldDraw.ShowQuery, SearchField.Decide(field: "networ", query: "=", agreed: "netwo"));
     }
+
+    [Fact]
+    public void The_empty_field_says_what_is_searched()
+    {
+        Assert.Equal(SearchField.DefaultPlaceholder, SearchField.Placeholder(null));
+    }
+
+    [Theory]
+    [InlineData("Files", "Search files")]
+    [InlineData("Settings pages", "Search settings pages")]
+    [InlineData("Clipboard history", "Search clipboard history")]
+    public void The_empty_field_after_a_chip_says_what_the_scope_searches(string label, string placeholder)
+    {
+        Assert.Equal(placeholder, SearchField.Placeholder(new Boundary.ChosenScope(label, "/x ")));
+    }
+
+    [Fact]
+    public void Narrator_is_told_a_chip_was_made_and_how_to_remove_it()
+    {
+        Assert.Equal("Narrowed to Files. Backspace at the start removes it",
+            SearchField.ChipAnnouncement(new Boundary.ChosenScope("Files", "/file ")));
+        Assert.Equal("No longer narrowed", SearchField.ChipRemovedAnnouncement);
+    }
+
+    [Fact]
+    public void Narrator_is_told_when_a_chip_is_made_or_removed()
+    {
+        var files = new Boundary.ChosenScope("Files", "/file ");
+        Assert.Equal(SearchField.ChipAnnouncement(files), SearchField.ChipChangeAnnouncement(before: null, now: files));
+        Assert.Equal(SearchField.ChipRemovedAnnouncement, SearchField.ChipChangeAnnouncement(before: files, now: null));
+        Assert.Null(SearchField.ChipChangeAnnouncement(before: null, now: null));
+    }
+
+    [Fact]
+    public void Narrator_is_told_of_another_scope_replacing_the_chip()
+    {
+        var files = new Boundary.ChosenScope("Files", "/file ");
+        var apps = new Boundary.ChosenScope("Apps", "/app ");
+        Assert.Equal(SearchField.ChipAnnouncement(apps), SearchField.ChipChangeAnnouncement(before: files, now: apps));
+    }
+
+    [Fact]
+    public void Narrator_is_not_told_again_when_only_the_spaces_around_the_scope_change()
+    {
+        // A space typed at the start of the field after the chip joins the text that names the Scope.
+        var before = new Boundary.ChosenScope("Apps", "/app ");
+        var now = new Boundary.ChosenScope("Apps", "/app  ");
+        Assert.Null(SearchField.ChipChangeAnnouncement(before, now));
+    }
+
+    [Fact]
+    public void Narrator_can_read_what_Tab_would_complete_the_field_to()
+    {
+        Assert.Equal("Tab completes it to terminal", SearchField.CompletionHelp("ter", "minal"));
+        Assert.Equal("", SearchField.CompletionHelp("ter", ""));
+    }
 }
