@@ -231,7 +231,9 @@ fn forget_expired(store: &ClipboardStore) {
 
 /// The hint while the history holds nothing and recording is paused. Names
 /// where Ferrolight's menu is: the menu bar on a Mac, the notification area's
-/// icon elsewhere.
+/// icon on Windows. Linux shares the Windows wording until its own design
+/// session decides where its menu is; not every Linux desktop has a
+/// notification area.
 const HOW_TO_RESUME: &str = if cfg!(target_os = "macos") {
     "Clipboard history is paused; resume it from the Ferrolight menu"
 } else {
