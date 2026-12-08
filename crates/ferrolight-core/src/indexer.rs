@@ -199,6 +199,28 @@ impl Shared {
         excluded: &[PathBuf],
         data_dir: Option<&Path>,
     ) -> io::Result<Indexer> {
+        let paths = self.load(roots, excluded, data_dir)?;
+        let (sender, messages) = mpsc::channel();
+        let shared = Arc::clone(self);
+        let watcher_sender = sender.clone();
+        let thread = std::thread::Builder::new()
+            .name("ferrolight-index".to_string())
+            .spawn(move || shared.run(&paths, watcher_sender, messages))?;
+        Ok(Indexer {
+            thread: Some(thread),
+            sender,
+            shared: Arc::clone(self),
+        })
+    }
+
+    /// Sets the folders to index, and loads a saved index of them, as
+    /// [`Shared::start`] describes; gives the folders to watch.
+    fn load(
+        &self,
+        roots: &[PathBuf],
+        excluded: &[PathBuf],
+        data_dir: Option<&Path>,
+    ) -> io::Result<Vec<PathBuf>> {
         let roots = indexable(roots, excluded);
         if roots.is_empty() {
             return Err(io::Error::new(
@@ -251,18 +273,7 @@ impl Shared {
         });
         drop(folders);
         self.set_state(IndexState::Scanning);
-
-        let (sender, messages) = mpsc::channel();
-        let shared = Arc::clone(self);
-        let watcher_sender = sender.clone();
-        let thread = std::thread::Builder::new()
-            .name("ferrolight-index".to_string())
-            .spawn(move || shared.run(&paths, watcher_sender, messages))?;
-        Ok(Indexer {
-            thread: Some(thread),
-            sender,
-            shared: Arc::clone(self),
-        })
+        Ok(paths)
     }
 
     /// The background thread: catch up, then follow changes until stopped.
@@ -819,8 +830,13 @@ impl Drop for Indexer {
 mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::Ordering;
+    use std::sync::mpsc::{self, Receiver};
+    use std::time::{Duration, Instant};
 
-    use super::top_folders;
+    use notify::event::Flag;
+    use notify::{Event, EventKind, Watcher};
+
+    use super::{top_folders, watch, Followed, Message, Watch};
     use crate::disk::{Contents, Scanned};
     use crate::files::EntryKind;
     use crate::test_support::{eventually, found, TempFolder};
@@ -948,6 +964,147 @@ mod tests {
 
         eventually("the file in Documents is found", || {
             found(&core, "fresh") == [(Kind::File, tree.at("Documents/fresh note.txt"))]
+        });
+    }
+
+    /// A Core indexing `tree`, read whole and watched as on Windows, with no
+    /// thread following what the watcher reports: each test hands
+    /// [`super::Shared::follow`] the reports it wants acted on. What the watcher
+    /// reports itself arrives at the receiver given back, and is acted on by nothing.
+    fn followed_by_hand(tree: &TempFolder) -> (Core, Watch, Receiver<Message>) {
+        let core = Core::new();
+        let shared = &core.shared;
+        shared.watch_top_folders.store(true, Ordering::Relaxed);
+        let roots = shared
+            .load(&[tree.path().to_path_buf()], &[], None)
+            .unwrap();
+        let (sender, reports) = mpsc::channel();
+        let mut watch = watch(&roots, sender, true).expect("the folder can be watched");
+        assert!(shared.rewatch(&mut watch, shared.lock_folders().as_ref().unwrap()));
+        shared.reconcile();
+        (core, watch, reports)
+    }
+
+    /// What `notify` reports on Windows when the watcher's buffer overflowed:
+    /// it lost track of changes, and cannot say where.
+    fn lost_track_of_everything() -> notify::Result<Event> {
+        Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan))
+    }
+
+    fn is_watched(watch: &Watch, folder: &Path) -> bool {
+        watch.top.as_ref().unwrap().contains(folder)
+    }
+
+    #[test]
+    fn when_the_watcher_lost_track_of_everything_every_folder_is_read_again_and_a_new_top_folder_watched(
+    ) {
+        let tree = TempFolder::new("lost-everything");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        // Never reported: what the watcher reports is acted on by nothing here.
+        tree.file("Documents/Taxes/2025/lost note.txt");
+        tree.file("Projects/lost plan.txt");
+        assert!(found(&core, "lost").is_empty());
+
+        let followed = core
+            .shared
+            .follow(vec![lost_track_of_everything()], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert_eq!(
+            found(&core, "lost"),
+            [
+                (Kind::File, tree.at("Documents/Taxes/2025/lost note.txt")),
+                (Kind::File, tree.at("Projects/lost plan.txt")),
+            ]
+        );
+        assert!(
+            is_watched(&watch, &tree.at("Projects")),
+            "a top folder made while changes were lost is watched"
+        );
+    }
+
+    #[test]
+    fn a_top_folder_whose_watch_failed_is_read_again_and_watched_again() {
+        let tree = TempFolder::new("watch-failed");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, reports) = followed_by_hand(&tree);
+        let documents = tree.at("Documents");
+        assert!(is_watched(&watch, &documents));
+        tree.file("Documents/Deep/lost note.txt");
+        // As when Windows ends a watch, its buffer gone or its handle closed:
+        // the folder is no longer watched, and an error names it.
+        watch.watcher.unwatch(&documents).unwrap();
+        let failed = notify::Error::generic("the watch ended").add_path(documents.clone());
+
+        let followed = core.shared.follow(vec![Err(failed)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert_eq!(
+            found(&core, "lost"),
+            [(Kind::File, tree.at("Documents/Deep/lost note.txt"))]
+        );
+        assert!(is_watched(&watch, &documents));
+        // And the new watch works: a file made in it later is reported.
+        while reports.try_recv().is_ok() {}
+        tree.file("Documents/Deep/fresh idea.txt");
+        let made = Path::new("Documents").join("Deep").join("fresh idea.txt");
+        let started = Instant::now();
+        let reported = loop {
+            match reports.recv_timeout(Duration::from_millis(100)) {
+                // Ends with it: some watchers report the path with links resolved.
+                Ok(Message::Change(Ok(event)))
+                    if event.paths.iter().any(|path| path.ends_with(&made)) =>
+                {
+                    break true;
+                }
+                _ if started.elapsed() > Duration::from_secs(15) => break false,
+                _ => {}
+            }
+        };
+        assert!(
+            reported,
+            "a file made in the folder watched again was not reported within 15 s"
+        );
+    }
+
+    #[test]
+    fn out_of_watches_every_folder_is_read_again_and_not_every_change_is_followed() {
+        let tree = TempFolder::new("out-of-watches");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        tree.file("Documents/Deep/lost note.txt");
+        let out_of_watches = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
+
+        let followed = core
+            .shared
+            .follow(vec![Err(out_of_watches)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::NotEverything);
+        assert_eq!(
+            found(&core, "lost"),
+            [(Kind::File, tree.at("Documents/Deep/lost note.txt"))]
+        );
+    }
+
+    #[test]
+    fn out_of_watches_the_index_says_it_is_not_watching() {
+        let tree = TempFolder::new("out-of-watches-state");
+        tree.file("Documents/receipt.txt");
+        let core = watching_by_top_folders(&tree);
+
+        let indexer = core.indexer.lock().unwrap();
+        let out_of_watches = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
+        indexer
+            .as_ref()
+            .unwrap()
+            .sender
+            .send(Message::Change(Err(out_of_watches)))
+            .unwrap();
+        drop(indexer);
+
+        eventually("not watching", || {
+            core.index_status().state == IndexState::NotWatching
         });
     }
 }
