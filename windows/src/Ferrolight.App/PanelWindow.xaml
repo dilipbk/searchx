@@ -4,7 +4,8 @@
   icon, the name, the key that forgets what was learned (on the selected row
   that learning put where it is), and the Kind's label. An Instant Answer that
   fits is drawn in the field after the Query instead of as a row, in grey, with
-  its note small at the field's right when there is room. Nothing in it opens a popup, so every
+  its note small at the field's right when there is room; selected, it is drawn
+  in the accent colour and underlined. Nothing in it opens a popup, so every
   state can be rendered to a picture. The rows are built in code from the styles
   here, whose theme resources follow light, dark and contrast themes.
 -->
@@ -57,8 +58,11 @@
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
             </Style>
-            <!-- After a lead, the name is what was typed: bold, as on the Mac. -->
-            <Style x:Key="RowLedNameStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
+            <!--
+              Bold, as on the Mac: after a lead, the name, which is what was typed;
+              and an answer, which is what the person came for.
+            -->
+            <Style x:Key="RowEmphasisNameStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
                 <Setter Property="FontWeight" Value="SemiBold" />
             </Style>
             <Style x:Key="RowSubtitleStyle" TargetType="TextBlock">
@@ -83,6 +87,18 @@
             <Style x:Key="KindLabelTextStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <!-- The answer drawn in the field after the Query: grey, as what is not typed. -->
+            <Style x:Key="InlineAnswerStyle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <!--
+              Selected, as Enter copies it: in the accent colour, and underlined, so
+              it shows as selected to someone who cannot tell the colours apart.
+            -->
+            <Style x:Key="InlineAnswerSelectedStyle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <Setter Property="TextDecorations" Value="Underline" />
             </Style>
         </Grid.Resources>
         <Grid.RowDefinitions>
@@ -116,19 +132,20 @@
                 </TextBox.Resources>
             </TextBox>
             <!--
-              The answer drawn after the Query: placed in code where the Query's text
-              ends; a click on it copies it, as Enter does. Narrator reads it as the
-              selected Result, so it is not read again here.
+              The answer drawn after the Query: placed in code past the gap after the
+              Query's text, so a click in the gap places the caret, as on the Mac; a
+              click on the answer copies it, as Enter does. Narrator finds it by its
+              name, the answer, with its note as its help text, and reads it out
+              when it is selected; the note drawn at the field's right is not read again.
             -->
             <Canvas x:Name="AnswerLayer">
-                <TextBlock x:Name="InlineAnswerText" FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed"
-                           AutomationProperties.AccessibilityView="Raw"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="InlineAnswerText" Style="{StaticResource InlineAnswerStyle}"
+                           FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" />
             </Canvas>
             <TextBlock x:Name="InlineNoteText" FontSize="11" TextWrapping="NoWrap" Visibility="Collapsed"
                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Raw"
-                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
         </Grid>
         <Rectangle x:Name="Separator" Grid.Row="1" Height="1" Visibility="Collapsed"
