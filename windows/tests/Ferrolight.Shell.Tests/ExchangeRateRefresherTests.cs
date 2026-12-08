@@ -5,15 +5,15 @@ namespace Ferrolight.Shell.Tests;
 /// <summary>When the exchange rates are downloaded: only when the core says they are due, one download at a time, as on the Mac.</summary>
 public class ExchangeRateRefresherTests
 {
-    private bool _due = true;
+    private Func<bool> _due = () => true;
     private int _fetches;
     private readonly List<byte[]> _accepted = [];
     private readonly List<string> _logged = [];
     private bool _accepts = true;
-    private Func<Task<byte[]?>> _fetch = () => Task.FromResult<byte[]?>([1, 2, 3]);
+    private Func<Task<byte[]>> _fetch = () => Task.FromResult<byte[]>([1, 2, 3]);
 
     private ExchangeRateRefresher Refresher() => new(
-        () => _due,
+        () => _due(),
         () => { _fetches++; return _fetch(); },
         body => { _accepted.Add(body); return _accepts; },
         _logged.Add);
@@ -33,7 +33,7 @@ public class ExchangeRateRefresherTests
     [Fact]
     public void Nothing_is_requested_while_the_rates_are_not_due()
     {
-        _due = false;
+        _due = () => false;
 
         Assert.Null(Refresher().Check());
 
@@ -43,7 +43,7 @@ public class ExchangeRateRefresherTests
     [Fact]
     public async Task One_download_at_a_time()
     {
-        var response = new TaskCompletionSource<byte[]?>();
+        var response = new TaskCompletionSource<byte[]>();
         _fetch = () => response.Task;
         var refresher = Refresher();
 
@@ -59,12 +59,13 @@ public class ExchangeRateRefresherTests
     [Fact]
     public async Task A_failed_download_is_logged_and_tried_again_at_the_next_check()
     {
-        _fetch = () => Task.FromResult<byte[]?>(null);
+        _fetch = () => Task.FromException<byte[]>(new HttpRequestException("HTTP status 503"));
         var refresher = Refresher();
 
         await refresher.Check()!;
 
         Assert.Empty(_accepted);
+        Assert.Contains(_logged, line => line.Contains("503"));
         await refresher.Check()!;
         Assert.Equal(2, _fetches);
     }
@@ -79,6 +80,23 @@ public class ExchangeRateRefresherTests
 
         Assert.Contains(_logged, line => line.Contains("offline"));
         Assert.NotNull(refresher.Check());
+    }
+
+    [Fact]
+    public async Task A_core_that_cannot_be_asked_is_logged_and_does_not_stop_the_next_check()
+    {
+        var asked = 0;
+        // As when Ferrolight is quitting and the core is gone when the timer fires.
+        _due = () => ++asked == 1 ? throw new ObjectDisposedException("Core") : true;
+        var refresher = Refresher();
+
+        Assert.Null(refresher.Check());
+        Assert.Contains(_logged, line => line.Contains("Core"));
+
+        var download = refresher.Check();
+        Assert.NotNull(download);
+        await download;
+        Assert.Single(_accepted);
     }
 
     [Fact]
