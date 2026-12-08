@@ -34,18 +34,33 @@ public sealed partial class PanelWindow : Window
 {
     private readonly SearchModel _model;
     private readonly UISettings _uiSettings = new();
-    /// <summary>The rows, by the position of their Result; null for one drawn in the field.</summary>
-    private readonly List<RowView?> _rows = [];
+    /// <summary>The rows, in the order of their Results: one for each Result listed, but the answer drawn in the field.</summary>
+    private readonly List<RowView> _rows = [];
     private readonly Style _rowStyle, _selectionFillStyle, _selectionPillStyle, _rowContentStyle, _rowIconStyle;
-    private readonly Style _rowLeadStyle, _rowNameStyle, _rowLedNameStyle, _rowSubtitleStyle, _forgetHintStyle, _kindLabelStyle, _kindLabelTextStyle;
+    private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowSubtitleStyle, _forgetHintStyle, _kindLabelStyle, _kindLabelTextStyle;
+    private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
     private IReadOnlyList<Result>? _listed;
     /// <summary>Whether the first of the Results listed is drawn in the field, and so has no row.</summary>
-    private bool _listedInField;
+    private bool _answerInField;
+    /// <summary>Whether the answer in the field is drawn as selected.</summary>
+    private bool _answerDrawnSelected;
 
-    /// <summary>Never shown: measures how wide the Query is in the field's font.</summary>
+    /// <summary>What the answer in the field was last measured for, and whether it fitted: measured again only when one of them changes, not as the selection moves.</summary>
+    private AnswerKey? _drawnFor;
+    private bool _drawnFits;
+    /// <summary>Where the answer in the field was last placed, for <see cref="AnswerPlacement"/>; null when none is drawn.</summary>
+    private AnswerMeasures? _placement;
+
+    /// <summary>Never shown: measures how wide the Query, and the answer after it, are in the field's font.</summary>
     private readonly TextBlock _measure = new() { TextWrapping = TextWrapping.NoWrap };
+    /// <summary>Never shown: measures how wide an answer's name is in its row's font, to cut it in its middle.</summary>
+    private readonly TextBlock _measureName = new() { TextWrapping = TextWrapping.NoWrap };
+    private static readonly global::Windows.Foundation.Size Unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
+    /// <summary>The parts of the field's template the answer is placed by, found once it has them.</summary>
+    private ScrollViewer? _textHolder;
+    private FrameworkElement? _clearButton;
     private int? _selectedRow;
     private Result? _announced;
     private DateTimeOffset? _hiddenByClickingAwayAt;
@@ -81,11 +96,14 @@ public sealed partial class PanelWindow : Window
         _rowIconStyle = Resource<Style>(styles, "RowIconStyle");
         _rowLeadStyle = Resource<Style>(styles, "RowLeadStyle");
         _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
-        _rowLedNameStyle = Resource<Style>(styles, "RowLedNameStyle");
+        _rowEmphasisNameStyle = Resource<Style>(styles, "RowEmphasisNameStyle");
         _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
         _forgetHintStyle = Resource<Style>(styles, "ForgetHintStyle");
         _kindLabelStyle = Resource<Style>(styles, "KindLabelStyle");
         _kindLabelTextStyle = Resource<Style>(styles, "KindLabelTextStyle");
+        // Their theme resources follow the theme as it changes, so they are looked up once.
+        _inlineAnswerStyle = Resource<Style>(styles, "InlineAnswerStyle");
+        _inlineAnswerSelectedStyle = Resource<Style>(styles, "InlineAnswerSelectedStyle");
 
         AppWindow.Title = "Ferrolight";
         var presenter = OverlappedPresenter.Create();
@@ -109,7 +127,7 @@ public sealed partial class PanelWindow : Window
         // activated, and a field not yet loaded refuses the keyboard: it takes it then.
         SearchBox.Loaded += (_, _) => FocusSearchField();
         SearchBox.CharacterReceived += (_, _) => _charactersReceived++;
-        // A click on the answer drawn in the field copies it, as Enter does.
+        // A click on the answer drawn in the field copies it, as Enter does; one in the gap before it reaches the field.
         InlineAnswerText.Tapped += (_, _) => _model.Activate(0);
         // The field's width decides whether an answer fits: drawn again once it is known, and when it changes.
         FieldArea.SizeChanged += (_, _) => Render();
@@ -227,8 +245,10 @@ public sealed partial class PanelWindow : Window
         // Shown again while already in front, the window is not activated again, so the field is given the keyboard here too.
         FocusSearchField();
         SearchBox.SelectAll();
-        // Narrator reads the field as it gets the keyboard; the selected row is read from the first change on.
-        _announced = _model.Selected;
+        // Narrator reads the field as it gets the keyboard, so a selected row is read from the first change on.
+        // An answer drawn after the Query is not what the field reads: it is read out once the field has been.
+        _announced = _answerInField && _model.SelectedIndex == 0 ? null : _model.Selected;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Announce);
         BringSelectedIntoView();
         Shown?.Invoke();
     }
@@ -272,15 +292,25 @@ public sealed partial class PanelWindow : Window
     private static T Resource<T>(ResourceDictionary resources, string key) => resources[key].As<T>();
 
     /// <summary>The panel's place for the rows it lists now, on the monitor it was last shown on.</summary>
-    private PixelRect Place() => PanelLayout.Place(_workArea, _scale, InlineAnswer.Rows(_model.Results.Count, _listedInField), TextScale);
+    private PixelRect Place() => PanelLayout.Place(_workArea, _scale, _rows.Count, TextScale);
+
+    /// <summary>Where the panel is placed for the rows it lists now, as seen; for the self-check to compare with where Windows put it.</summary>
+    internal PixelRect Placement => Place();
+
+    /// <summary>How many rows the panel lists now; for the self-check.</summary>
+    internal int RowCount => _rows.Count;
 
     /// <summary>Whether an answer is drawn in the search field now, after the Query; for the self-check.</summary>
-    public bool ShowsAnswerInField => InlineAnswerText.Visibility == Visibility.Visible;
+    public bool ShowsAnswerInField => _answerInField;
 
-    /// <summary>Where the answer drawn in the field was placed, and why, in words for the screenshots' notes.</summary>
-    public string AnswerPlacement { get; private set; } = "";
+    /// <summary>Where the answer drawn in the field was placed, and why, in words for the screenshots' notes; empty when none is.</summary>
+    public string AnswerPlacement => _placement is { } at
+        ? $"the Query's text starts at {at.Text.X:0.#},{at.Text.Y:0.#} in a line {at.Text.Height:0.#} high and ends at {at.QueryEnd:0.#}; "
+            + $"the answer is {at.Width:0.#}×{at.Height:0.#} after a gap of {at.Gap:0.#}; the field's room ends at {at.Right:0.#} of {at.FieldWidth:0.#}; "
+            + $"the note is {at.NoteWidth:0.#} wide"
+        : "";
 
-    /// <summary>What the field draws after the Query, such as "  = 138", and the note at its right; empty when none.</summary>
+    /// <summary>What the field draws after the Query and its gap, such as "= 138", and the note at its right; empty when none.</summary>
     public (string Answer, string Note) AnswerInField => ShowsAnswerInField
         ? (InlineAnswerText.Text, InlineNoteText.Visibility == Visibility.Visible ? InlineNoteText.Text : "")
         : ("", "");
@@ -352,7 +382,7 @@ public sealed partial class PanelWindow : Window
             SearchBox.SelectionStart = SearchBox.Text.Length;
         }
         var inField = DrawAnswerInField();
-        if (!ReferenceEquals(_listed, _model.Results) || inField != _listedInField)
+        if (!ReferenceEquals(_listed, _model.Results) || inField != _answerInField)
         {
             ListResults(inField);
         }
@@ -360,10 +390,12 @@ public sealed partial class PanelWindow : Window
     }
 
     /// <summary>
-    /// Draws the first Result after the Query when it is an answer that may be
-    /// drawn there and fits, with its note at the field's right when that fits
-    /// too, clear of the button that empties the field; hides them otherwise.
-    /// Returns whether the answer is drawn.
+    /// Draws the first Result after the Query, past the gap, when it is an answer
+    /// that may be drawn there and fits, with its note at the field's right when
+    /// that fits too, clear of the button that empties the field; hides them
+    /// otherwise. Returns whether the answer is drawn. Measured again only when
+    /// the Query, the answer, the field's width or the text's size changed: not
+    /// as the arrows move the selection.
     /// </summary>
     private bool DrawAnswerInField()
     {
@@ -371,51 +403,70 @@ public sealed partial class PanelWindow : Window
             || SearchBox.Text != _model.Query
             || FieldArea.ActualWidth <= 0)
         {
-            InlineAnswerText.Visibility = Visibility.Collapsed;
-            InlineNoteText.Visibility = Visibility.Collapsed;
+            _drawnFor = null;
+            HideAnswerInField();
             return false;
         }
+        var key = new AnswerKey(_model.Query, answer.Name, answer.Note, FieldArea.ActualWidth, TextScale, Root.XamlRoot?.RasterizationScale ?? 1.0);
+        if (key == _drawnFor)
+        {
+            return _drawnFits;
+        }
+        _drawnFor = key;
         // Where the Query's text ends: measured in the field's own font from where
         // its text starts, once the field has laid out what it holds now. (The
         // caret rectangle the field reports is not in the field's own place.)
         SearchBox.UpdateLayout();
         var text = TextArea();
         Typeset(_measure);
-        _measure.Text = SearchBox.Text;
-        _measure.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var end = text.X + _measure.DesiredSize.Width;
-        var right = FieldRight();
-
+        var end = text.X + Measured(_measure, SearchBox.Text).Width;
+        var right = AnswerRoomEnd();
+        // The gap is the Query's, so a click in it places the caret: the answer starts after it.
+        var gap = Measured(_measure, InlineAnswer.QueryGap).Width;
         // Measured in the never-shown block too: a collapsed one measures as nothing.
-        _measure.Text = InlineAnswer.Shown(answer);
-        _measure.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var (width, height) = (_measure.DesiredSize.Width, _measure.DesiredSize.Height);
-        if (!InlineAnswer.Fits(end, width, right))
+        var shown = InlineAnswer.Shown(answer);
+        var size = Measured(_measure, shown);
+        _drawnFits = InlineAnswer.Fits(end, gap + size.Width, right);
+        if (!_drawnFits)
         {
-            InlineAnswerText.Visibility = Visibility.Collapsed;
-            InlineNoteText.Visibility = Visibility.Collapsed;
+            HideAnswerInField();
             return false;
         }
         Typeset(InlineAnswerText);
-        InlineAnswerText.Text = _measure.Text;
-        Canvas.SetLeft(InlineAnswerText, end);
+        InlineAnswerText.Text = shown;
+        AutomationProperties.SetName(InlineAnswerText, answer.Name);
+        AutomationProperties.SetHelpText(InlineAnswerText, answer.Note);
+        Canvas.SetLeft(InlineAnswerText, end + gap);
         // On the Query's own line, the same size: centred where the field centres its text.
-        Canvas.SetTop(InlineAnswerText, text.Y + (text.Height - height) / 2);
-        AnswerPlacement = $"the Query's text starts at {text.X:0.#},{text.Y:0.#} in a line {text.Height:0.#} high and ends at {end:0.#}; "
-            + $"the answer is {width:0.#}×{height:0.#}; the field's room ends at {right:0.#} of {FieldArea.ActualWidth:0.#}";
+        Canvas.SetTop(InlineAnswerText, text.Y + (text.Height - size.Height) / 2);
         InlineAnswerText.Visibility = Visibility.Visible;
 
         InlineNoteText.Text = answer.Note;
         InlineNoteText.Margin = new Thickness(0, 0, FieldArea.ActualWidth - right, 0);
         // Shown before it is measured, as a collapsed block measures as nothing; its size counts its margin.
         InlineNoteText.Visibility = Visibility.Visible;
-        InlineNoteText.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        InlineNoteText.Measure(Unbounded);
         var noteWidth = InlineNoteText.DesiredSize.Width - InlineNoteText.Margin.Left - InlineNoteText.Margin.Right;
-        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end + width, noteWidth, right)
+        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end + gap + size.Width, noteWidth, right)
             ? Visibility.Visible
             : Visibility.Collapsed;
-        AnswerPlacement += $"; the note is {noteWidth:0.#} wide";
+        _placement = new AnswerMeasures(text, end, gap, size.Width, size.Height, right, FieldArea.ActualWidth, noteWidth);
         return true;
+    }
+
+    private void HideAnswerInField()
+    {
+        InlineAnswerText.Visibility = Visibility.Collapsed;
+        InlineNoteText.Visibility = Visibility.Collapsed;
+        _placement = null;
+    }
+
+    /// <summary>The size of <paramref name="text"/> in <paramref name="block"/>'s font, the spaces at its end counted, as the field draws them.</summary>
+    private static global::Windows.Foundation.Size Measured(TextBlock block, string text)
+    {
+        block.Text = MeasuredText.KeepingTrailingSpaces(text);
+        block.Measure(Unbounded);
+        return block.DesiredSize;
     }
 
     /// <summary>
@@ -426,7 +477,8 @@ public sealed partial class PanelWindow : Window
     {
         // The field's text is held by the scroll viewer its template names
         // ContentElement, inside that viewer's padding.
-        Control holder = Descendant(SearchBox, "ContentElement") as ScrollViewer is { } content ? content : SearchBox;
+        _textHolder ??= Descendant(SearchBox, "ContentElement") as ScrollViewer;
+        Control holder = _textHolder is { } content ? content : SearchBox;
         var padding = holder.Padding;
         var border = holder == SearchBox ? SearchBox.BorderThickness : default;
         var origin = holder.TransformToVisual(AnswerLayer).TransformPoint(default);
@@ -449,14 +501,46 @@ public sealed partial class PanelWindow : Window
         block.CharacterSpacing = SearchBox.CharacterSpacing;
     }
 
-    /// <summary>Where the field's room for text ends, from its left: before the button that empties it, while that shows.</summary>
-    private double FieldRight()
+    /// <summary>
+    /// Where the field's room for an answer ends, from its left: before the
+    /// button that empties it, whether or not that shows now. It shows only while
+    /// the field has the keyboard, which the field may take after the answer is
+    /// drawn, as when the panel is shown again with its Query kept (see
+    /// <see cref="PanelLayout.AnswerRoomEnd"/>).
+    /// </summary>
+    private double AnswerRoomEnd()
     {
-        if (Descendant(SearchBox, "DeleteButton") is FrameworkElement { Visibility: Visibility.Visible, ActualWidth: > 0 } clear)
+        var fieldRight = SearchBox.TransformToVisual(AnswerLayer)
+            .TransformPoint(new global::Windows.Foundation.Point(SearchBox.ActualWidth - SearchBox.BorderThickness.Right, 0)).X;
+        if (ClearButton() is not FrameworkElement clear)
         {
-            return clear.TransformToVisual(AnswerLayer).TransformPoint(default).X;
+            return PanelLayout.AnswerRoomEnd(fieldRight, 0, null);
         }
-        return FieldArea.ActualWidth;
+        double? shownAt = clear is { Visibility: Visibility.Visible, ActualWidth: > 0 }
+            ? clear.TransformToVisual(AnswerLayer).TransformPoint(default).X
+            : null;
+        var declared = Math.Max(double.IsFinite(clear.Width) ? clear.Width : 0, clear.MinWidth);
+        var width = Math.Max(clear.ActualWidth, declared) + clear.Margin.Left + clear.Margin.Right;
+        return PanelLayout.AnswerRoomEnd(fieldRight, width, shownAt);
+    }
+
+    /// <summary>
+    /// The button the field's template has for emptying it, once the template is
+    /// applied. As it shows or hides, the answer is measured again, so it is
+    /// never drawn under it.
+    /// </summary>
+    private FrameworkElement? ClearButton()
+    {
+        if (_clearButton is null && Descendant(SearchBox, "DeleteButton") is FrameworkElement found)
+        {
+            _clearButton = found;
+            found.SizeChanged += (_, _) =>
+            {
+                _drawnFor = null;
+                Render();
+            };
+        }
+        return _clearButton;
     }
 
     /// <summary>The element named <paramref name="name"/> inside <paramref name="root"/>'s template, if it has one.</summary>
@@ -480,19 +564,16 @@ public sealed partial class PanelWindow : Window
     private void ListResults(bool inField)
     {
         _listed = _model.Results;
-        _listedInField = inField;
+        _answerInField = inField;
         _selectedRow = null;
         _rows.Clear();
         _iconHosts.Clear();
         Rows.Children.Clear();
-        for (var i = 0; i < _listed.Count; i++)
+        // The answer drawn in the field has no row, and the rows are counted without it.
+        var rows = InlineAnswer.Rows(_listed.Count, inField);
+        for (var i = inField ? 1 : 0; i < _listed.Count; i++)
         {
-            if (i == 0 && inField)
-            {
-                _rows.Add(null);
-                continue;
-            }
-            var row = Row(_listed[i], i, _listed.Count);
+            var row = Row(_listed[i], i, RowText.RowPosition(i, inField), rows);
             _rows.Add(row);
             Rows.Children.Add(row.Root);
         }
@@ -518,23 +599,31 @@ public sealed partial class PanelWindow : Window
         }
         if (_selectedRow is int previous)
         {
-            _rows[previous]?.Select(false);
+            RowOf(previous)?.Select(false);
         }
         _selectedRow = _model.SelectedIndex;
         if (_selectedRow is int selected)
         {
-            _rows[selected]?.Select(true);
+            RowOf(selected)?.Select(true);
             BringSelectedIntoView();
         }
-        // The answer in the field, selected, is drawn in the accent colour: Enter copies it.
-        InlineAnswerText.Foreground = Resource<Brush>(Application.Current.Resources,
-            _listedInField && _selectedRow == 0 ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
+        // The answer in the field, selected, is drawn in the accent colour and underlined: Enter copies it.
+        var answerSelected = _answerInField && _selectedRow == 0;
+        if (answerSelected != _answerDrawnSelected)
+        {
+            _answerDrawnSelected = answerSelected;
+            InlineAnswerText.Style = answerSelected ? _inlineAnswerSelectedStyle : _inlineAnswerStyle;
+        }
         Announce();
     }
 
+    /// <summary>The row of the Result at <paramref name="index"/>; null for the answer drawn in the field.</summary>
+    private RowView? RowOf(int index) =>
+        RowText.RowPosition(index, _answerInField) is var at && at >= 0 && at < _rows.Count ? _rows[at] : null;
+
     private void BringSelectedIntoView()
     {
-        if (_selectedRow is int selected && _rows[selected] is RowView row)
+        if (_selectedRow is int selected && RowOf(selected) is RowView row)
         {
             // A row just made has no place yet to scroll to.
             Scroller.UpdateLayout();
@@ -558,16 +647,17 @@ public sealed partial class PanelWindow : Window
         peer?.RaiseNotificationEvent(
             AutomationNotificationKind.Other,
             AutomationNotificationProcessing.ImportantMostRecent,
-            RowText.Spoken(_announced, index, _model.Results.Count),
+            RowText.Announcement(_announced, index, _model.Results.Count, _answerInField),
             "Ferrolight.Selection");
     }
 
     /// <summary>
-    /// One row: its icon, its name (after its lead, if it has one) with the line
-    /// under it, the key that forgets what was learned, shown while it is selected
-    /// if learning put it there, and its Kind's label.
+    /// One row, for the Result at <paramref name="index"/>, row <paramref name="position"/>
+    /// of <paramref name="count"/>: its icon, its name (after its lead, if it has
+    /// one) with the line under it, the key that forgets what was learned, shown
+    /// while it is selected if learning put it there, and its Kind's label.
     /// </summary>
-    private RowView Row(Result result, int index, int count)
+    private RowView Row(Result result, int index, int position, int count)
     {
         var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
         var pill = new Rectangle { Style = _selectionPillStyle, Visibility = Visibility.Collapsed };
@@ -621,7 +711,7 @@ public sealed partial class PanelWindow : Window
         root.Children.Add(fill);
         root.Children.Add(pill);
         root.Children.Add(content);
-        AutomationProperties.SetName(root, RowText.Spoken(result, index, count));
+        AutomationProperties.SetName(root, RowText.Spoken(result, position, count));
         root.PointerEntered += (_, _) => _model.Select(index);
         root.Tapped += (_, _) => _model.Activate(index);
         return new RowView(result, root, fill, pill, hint);
@@ -686,20 +776,42 @@ public sealed partial class PanelWindow : Window
     /// <summary>The row's name; after a lead, such as "Search the web for", the lead quiet and the name bold.</summary>
     private FrameworkElement RowTitle(Result result)
     {
+        // An answer is what the person came for: bold, as on the Mac, and cut in its middle; a notice is neither.
+        var isAnswer = result is { Kind: Kind.Answer, IsChoosable: true };
         if (result.Lead.Length == 0)
         {
-            // An answer is what the person came for: bold, as on the Mac; a notice is not.
-            var style = result is { Kind: Kind.Answer, IsChoosable: true } ? _rowLedNameStyle : _rowNameStyle;
-            return new TextBlock { Style = style, Text = result.Name };
+            return isAnswer ? AnswerName(result.Name) : new TextBlock { Style = _rowNameStyle, Text = result.Name };
         }
         var title = new Grid();
         title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         title.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var name = new TextBlock { Style = _rowLedNameStyle, Text = result.Name };
+        var name = isAnswer ? AnswerName(result.Name) : new TextBlock { Style = _rowEmphasisNameStyle, Text = result.Name };
         Grid.SetColumn(name, 1);
         title.Children.Add(new TextBlock { Style = _rowLeadStyle, Text = result.Lead });
         title.Children.Add(name);
         return title;
+    }
+
+    /// <summary>
+    /// An answer's name, bold, and cut in its middle when too long for its row, as
+    /// on the Mac, so its unit or ISO code stays in sight ("1,234,5…000.00 EUR").
+    /// It is cut again whenever its room changes; Narrator reads the row's name,
+    /// which holds it whole.
+    /// </summary>
+    private TextBlock AnswerName(string name)
+    {
+        var block = new TextBlock { Style = _rowEmphasisNameStyle, Text = name };
+        // Stretched across its column, it is as wide as its room whatever it says, so cutting it changes no size.
+        block.SizeChanged += (_, args) =>
+        {
+            _measureName.Style = _rowEmphasisNameStyle;
+            var cut = MiddleCut.Cut(name, args.NewSize.Width, text => Measured(_measureName, text).Width);
+            if (block.Text != cut)
+            {
+                block.Text = cut;
+            }
+        };
+        return block;
     }
 
     private void OnTextChanged(object sender, TextChangedEventArgs e)
@@ -787,6 +899,13 @@ public sealed partial class PanelWindow : Window
             Hide(clickedAway: true);
         }
     }
+
+    /// <summary>What decides where the answer goes in the field, and whether it fits.</summary>
+    private readonly record struct AnswerKey(string Query, string Answer, string Note, double FieldWidth, double TextScale, double RasterizationScale);
+
+    /// <summary>Where the answer in the field was placed, from what was measured: kept as numbers, and put in words only when asked.</summary>
+    private readonly record struct AnswerMeasures(
+        global::Windows.Foundation.Rect Text, double QueryEnd, double Gap, double Width, double Height, double Right, double FieldWidth, double NoteWidth);
 
     /// <summary>A row as drawn, with the two parts that show it is selected and the forget hint it shows then.</summary>
     private sealed class RowView(Result result, Grid root, Border fill, Rectangle pill, TextBlock hint)
