@@ -55,6 +55,21 @@ public static class PanelLayout
         return new PixelRect(x, y, width, Pixels(HeightWithRows(rows, textScale), scale));
     }
 
+    /// <summary>
+    /// Where the room for an answer drawn after the Query ends, from the field's
+    /// left: before the button that empties the field, <paramref name="clearButtonWidth"/>
+    /// wide at the right of a field whose text area ends at <paramref name="fieldRight"/>,
+    /// or before where that button is drawn (<paramref name="clearButtonLeft"/>) if
+    /// further left. The field shows the button only while it has the keyboard, so
+    /// its room is kept whether or not it shows: the answer is placed the same
+    /// before and after the field takes the keyboard, and never under the button.
+    /// </summary>
+    public static double AnswerRoomEnd(double fieldRight, double clearButtonWidth, double? clearButtonLeft)
+    {
+        var reserved = double.IsFinite(clearButtonWidth) && clearButtonWidth > 0 ? fieldRight - clearButtonWidth : fieldRight;
+        return clearButtonLeft is double left ? Math.Min(left, reserved) : reserved;
+    }
+
     private static double HeightWithRows(int rows, double textScale) =>
         rows > 0
             ? FieldHeightAt(textScale) + SeparatorHeight + rows * RowHeightAt(textScale) + 2 * ListPadding

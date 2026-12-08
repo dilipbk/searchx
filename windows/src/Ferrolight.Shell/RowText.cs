@@ -66,6 +66,30 @@ public static class RowText
     public static bool ShowsForgetHint(Result result, bool selected) => selected && result.Forgettable;
 
     /// <summary>
+    /// Where the Result at <paramref name="index"/> of the Results is among the rows,
+    /// counted from 0: the answer drawn in the field, when it is, has no row.
+    /// </summary>
+    public static int RowPosition(int index, bool answerInField) => answerInField ? index - 1 : index;
+
+    /// <summary>
+    /// What Narrator reads when the Result at <paramref name="index"/> of
+    /// <paramref name="results"/> Results is selected: the answer drawn in the
+    /// field (<paramref name="answerInField"/>, at 0) as after the Query, and any
+    /// other as a row, counted among the rows alone.
+    /// </summary>
+    public static string Announcement(Result result, int index, int results, bool answerInField) =>
+        answerInField && index == 0
+            ? SpokenInField(result)
+            : Spoken(result, RowPosition(index, answerInField), InlineAnswer.Rows(results, answerInField));
+
+    /// <summary>What Narrator reads for the answer drawn in the field after the Query: the answer, its note, its Kind's label, where it is, and what Enter does.</summary>
+    public static string SpokenInField(Result answer)
+    {
+        var note = answer.Note.Length > 0 ? $", {answer.Note}" : "";
+        return $"{answer.Name}{note}, {KindLabel.For(answer.Kind)}, after the Query, Enter copies it";
+    }
+
+    /// <summary>
     /// What Narrator reads when <paramref name="result"/>, at <paramref name="index"/>
     /// of <paramref name="count"/> rows, is selected: its lead and name, the line
     /// under them, its Kind's label, where it is in the list, and, where learning

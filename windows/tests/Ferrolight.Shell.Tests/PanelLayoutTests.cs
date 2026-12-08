@@ -89,4 +89,26 @@ public class PanelLayoutTests
         Assert.Equal(600, rect.Width);
         Assert.Equal(100, rect.X);
     }
+
+    [Fact]
+    public void The_room_for_an_answer_ends_before_the_button_that_empties_the_field_even_while_it_is_hidden()
+    {
+        // The field shows its button only while it has the keyboard: room is kept for it whenever text is typed,
+        // so the answer is placed the same before and after the field takes the keyboard.
+        Assert.Equal(560, PanelLayout.AnswerRoomEnd(fieldRight: 600, clearButtonWidth: 40, clearButtonLeft: null));
+        Assert.Equal(560, PanelLayout.AnswerRoomEnd(fieldRight: 600, clearButtonWidth: 40, clearButtonLeft: 560));
+    }
+
+    [Fact]
+    public void A_button_drawn_further_left_than_its_width_says_moves_the_room_s_end_with_it()
+    {
+        Assert.Equal(550, PanelLayout.AnswerRoomEnd(fieldRight: 600, clearButtonWidth: 40, clearButtonLeft: 550));
+    }
+
+    [Fact]
+    public void A_field_with_no_such_button_has_its_whole_width()
+    {
+        Assert.Equal(600, PanelLayout.AnswerRoomEnd(fieldRight: 600, clearButtonWidth: 0, clearButtonLeft: null));
+        Assert.Equal(600, PanelLayout.AnswerRoomEnd(fieldRight: 600, clearButtonWidth: double.NaN, clearButtonLeft: null));
+    }
 }
