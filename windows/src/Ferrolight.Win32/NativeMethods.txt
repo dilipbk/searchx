@@ -149,3 +149,11 @@ WM_USER
 WM_CLOSE
 DwmGetWindowAttribute
 DWMWINDOWATTRIBUTE
+// Own icons only from files all on this computer (#75, #79): a drive's kind, an
+// entry's attributes from its folder's listing, cloud placeholders shown as they
+// are, and a shortcut's icon file and target read without resolving it.
+GetDriveType
+FindFirstFileEx
+FindClose
+RtlSetThreadPlaceholderCompatibilityMode
+STGM

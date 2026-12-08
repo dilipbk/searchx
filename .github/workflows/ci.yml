@@ -157,6 +157,9 @@ jobs:
           path: windows/src/Ferrolight.Boundary/Generated/
       - name: Test (JIT)
         working-directory: windows
+        env:
+          # The test that drawing a cloud program's icon fetches nothing must run, not skip.
+          FERROLIGHT_REQUIRE_CLOUD_FILES: "1"
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           foreach ($tests in 'Ferrolight.Boundary.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
@@ -164,6 +167,8 @@ jobs:
           }
       - name: Test (compiled ahead of time)
         working-directory: windows
+        env:
+          FERROLIGHT_REQUIRE_CLOUD_FILES: "1"
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           foreach ($tests in 'Ferrolight.Boundary.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
