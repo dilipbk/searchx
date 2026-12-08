@@ -133,7 +133,7 @@ public sealed unsafe class Icons : IDisposable
             // Any other file, such as a .url, is drawn by a handler that can name an icon anywhere.
             return Load(IconKey.FileType(extension), size);
         }
-        if (!isFolder && extension == ".lnk" && IconFiles.Shortcut(path) is { Source: not IconSource.OwnIcon } instead)
+        if (!isFolder && extension == ".lnk" && IconFiles.Shortcut(path) is var instead && instead != IconKey.OwnIcon(path))
         {
             return Load(instead, size);
         }

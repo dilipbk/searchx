@@ -30,6 +30,9 @@ internal static unsafe class IconFiles
     /// <summary>SLGP_RAWPATH: a shortcut's target as saved, its environment variables not expanded.</summary>
     private const uint RawPath = 0x4;
 
+    /// <summary>The person's own folders, looked up once, for shortcuts to them.</summary>
+    private static readonly Lazy<HashSet<string>> s_knownFolders = new(KnownFolders.WithOwnIcons);
+
     /// <summary>
     /// Whether the file or folder at <paramref name="path"/> is all on a fixed
     /// drive of this computer: by a drive letter Windows calls fixed, there, and
@@ -97,7 +100,7 @@ internal static unsafe class IconFiles
             WIN32_FIND_DATAW target = default;
             var targetPath = link->GetPath(text, ref target, RawPath).Succeeded ? Expanded(text) : "";
             var targetIsFolder = (target.dwFileAttributes & (uint)FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_DIRECTORY) != 0;
-            return ShortcutIcon.For(path, iconFile, targetPath, targetIsFolder, IsWholeLocal);
+            return ShortcutIcon.For(path, iconFile, targetPath, targetIsFolder, IsWholeLocal, s_knownFolders.Value);
         }
         catch (Exception)
         {

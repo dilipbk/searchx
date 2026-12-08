@@ -22,8 +22,14 @@ public class ShortcutIconTests
         @"C:\Users\dilip\Projects",
     };
 
+    /// <summary>The person's own folders, which Windows draws with icons of their own.</summary>
+    private static readonly HashSet<string> KnownFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        @"C:\Users\dilip\Downloads",
+    };
+
     private static IconKey For(string iconFile, string target, bool targetIsFolder = false) =>
-        ShortcutIcon.For(Shortcut, iconFile, target, targetIsFolder, Local.Contains);
+        ShortcutIcon.For(Shortcut, iconFile, target, targetIsFolder, Local.Contains, KnownFolders);
 
     [Fact]
     public void A_shortcut_whose_icon_file_is_on_this_computer_shows_its_own_icon()
@@ -61,6 +67,15 @@ public class ShortcutIconTests
         Assert.Equal(IconKey.FileType(".lnk"), For("", @"C:\Users\dilip\Documents\Other.lnk"));
         Assert.Equal(IconKey.Folder, For("", @"C:\Users\dilip\Projects", targetIsFolder: true));
         Assert.Equal(IconKey.FileType(".pdf"), For("", @"C:\Users\dilip\Documents\Report.pdf"));
+    }
+
+    [Fact]
+    public void A_shortcut_with_no_icon_file_to_one_of_the_persons_own_folders_shows_that_folders_icon()
+    {
+        // As the folder's own row does, such as the Downloads shortcut Windows puts in Links.
+        Assert.Equal(IconKey.OwnIcon(@"C:\Users\dilip\Downloads"), For("", @"C:\Users\dilip\Downloads", targetIsFolder: true));
+        Assert.Equal(IconKey.OwnIcon(@"c:\users\dilip\downloads"), For("", @"c:\users\dilip\downloads", targetIsFolder: true));
+        Assert.Equal(IconKey.Folder, For(@"\\203.0.113.5\share\x.ico", @"C:\Users\dilip\Downloads", targetIsFolder: true));
     }
 
     [Fact]

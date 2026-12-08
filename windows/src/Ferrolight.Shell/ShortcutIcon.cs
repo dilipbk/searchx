@@ -27,9 +27,16 @@ public static class ShortcutIcon
     /// what the shortcut itself says of its target. <paramref name="isWholeLocalFile"/>
     /// tells whether a path is a file all on this computer, on its fixed drive and
     /// not a cloud file waiting to be fetched, without reading or reaching it.
+    /// A shortcut with no icon file to one of the person's own folders, in
+    /// <paramref name="knownFolders"/>, shows that folder's own icon, as the
+    /// folder's own row does (see <see cref="IconKey.For"/>).
     /// </summary>
-    public static IconKey For(string shortcut, string iconFile, string target, bool targetIsFolder, Func<string, bool> isWholeLocalFile)
+    public static IconKey For(string shortcut, string iconFile, string target, bool targetIsFolder, Func<string, bool> isWholeLocalFile, IReadOnlySet<string> knownFolders)
     {
+        if (iconFile == "" && targetIsFolder && knownFolders.Contains(target))
+        {
+            return IconKey.OwnIcon(target);
+        }
         var standIn = targetIsFolder ? IconKey.Folder
             : target == "" ? IconKey.FileType(".lnk")
             : IconKey.FileType(IconKey.Extension(target));
