@@ -11,10 +11,14 @@ namespace Ferrolight.Shell;
 /// core and keeps what comes back, in the order it comes back. Opening a Result
 /// tells the core it was chosen for the Query, and the core learns from that;
 /// choosing an answer hands its text to <paramref name="copy"/>, for the
-/// clipboard, and the core keeps the calculation.
+/// clipboard, and once it is copied the core keeps the calculation.
 /// Called on the thread that draws the panel.
 /// </summary>
-public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action dismiss, Action<string>? copy = null)
+/// <param name="core">The core asked for the Results and told what was chosen.</param>
+/// <param name="open">Opens an app, file, folder, settings page or web search chosen.</param>
+/// <param name="dismiss">Hides the panel.</param>
+/// <param name="copy">Puts an answer's text on the clipboard; false if it could not, as when another app holds it.</param>
+public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action dismiss, Func<string, bool> copy)
 {
     /// <summary>The most Results asked of the core for one Query.</summary>
     public const int ResultLimit = 50;
@@ -32,10 +36,17 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
 
     /// <summary>
     /// A Result was chosen and the core could not keep it: what it learned holds
-    /// only until Ferrolight quits, most often because the data folder cannot be
-    /// written.
+    /// only until Ferrolight quits, and a calculation copied is not kept for
+    /// <c>=</c>, most often because the data folder cannot be written.
     /// </summary>
     public event Action? NotSaved;
+
+    /// <summary>
+    /// An answer was chosen and could not be put on the clipboard, most often
+    /// because another app holds it: the panel stays and the calculation is not
+    /// kept, so the person can try again.
+    /// </summary>
+    public event Action? NotCopied;
 
     /// <summary>The Query typed so far.</summary>
     public string Query { get; private set; } = "";
@@ -97,8 +108,9 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// folder or settings page is first recorded with the core as chosen for the
     /// Query; the web search is not an Item, so nothing is learned from it. A
     /// Suggestion, a past Query, is put in the field as if typed. An answer is
-    /// copied, and the core keeps the calculation, so <c>=</c> recalls it; a
-    /// notice, an answer with nothing to copy, does nothing.
+    /// copied, and the core keeps the calculation, so <c>=</c> recalls it; if it
+    /// could not be copied, nothing is kept and the panel stays. A notice, an
+    /// answer with nothing to copy, does nothing.
     /// Kinds this interface does not handle yet are left alone.
     /// </summary>
     public void OpenSelection()
@@ -110,16 +122,17 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         switch (result.Kind)
         {
             case Kind.Answer:
-                copy?.Invoke(result.Copied);
-                // The Query it answers is its locator. As on the Mac, a calculation not kept is not reported: the answer was copied.
-                core.RecordCalculation(result.Locator, result.Copied);
+                if (!copy(result.Copied))
+                {
+                    NotCopied?.Invoke();
+                    break;
+                }
+                // The Query it answers is its locator.
+                ReportUnless(core.RecordCalculation(result.Locator, result.Copied));
                 dismiss();
                 break;
             case Kind.App or Kind.File or Kind.Folder or Kind.Settings:
-                if (!core.RecordPick(Query, result))
-                {
-                    NotSaved?.Invoke();
-                }
+                ReportUnless(core.RecordPick(Query, result));
                 open(result);
                 dismiss();
                 break;
@@ -250,6 +263,15 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         if (!found.SequenceEqual(Results))
         {
             Results = found;
+        }
+    }
+
+    /// <summary>Raises <see cref="NotSaved"/> unless the core <paramref name="kept"/> what was chosen.</summary>
+    private void ReportUnless(bool kept)
+    {
+        if (!kept)
+        {
+            NotSaved?.Invoke();
         }
     }
 
