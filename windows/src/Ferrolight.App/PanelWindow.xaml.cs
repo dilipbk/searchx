@@ -508,7 +508,8 @@ public sealed partial class PanelWindow : Window
     /// Shows the Scope the Query is narrowed to as the chip before the field, or
     /// none; the empty field then says what it searches ("Search files"), which is
     /// also the field's name to Narrator. Narrator is told when a chip is made or
-    /// removed while the panel is shown.
+    /// removed while the panel is shown, not when only the spaces around the
+    /// Scope's name change.
     /// </summary>
     private void DrawChip()
     {
@@ -529,8 +530,7 @@ public sealed partial class PanelWindow : Window
         _completionFor = null;
         if (IsShown)
         {
-            var said = chip is not null ? SearchField.ChipAnnouncement(chip) : before is not null ? SearchField.ChipRemovedAnnouncement : null;
-            if (said is not null)
+            if (SearchField.ChipChangeAnnouncement(before, chip) is string said)
             {
                 var peer = FrameworkElementAutomationPeer.FromElement(SearchBox) ?? FrameworkElementAutomationPeer.CreatePeerForElement(SearchBox);
                 peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantAll, said, "Ferrolight.Scope");

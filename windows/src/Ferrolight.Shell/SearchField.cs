@@ -50,6 +50,17 @@ public static class SearchField
     public static string ChipAnnouncement(ChosenScope chip) => $"Narrowed to {chip.Label}. Backspace at the start removes it";
 
     /// <summary>
+    /// What Narrator is told as the chip changes from <paramref name="before"/>
+    /// to <paramref name="now"/>: that one was made, or removed; null when the
+    /// same Scope is still shown, also when only the spaces typed around its name
+    /// changed.
+    /// </summary>
+    public static string? ChipChangeAnnouncement(ChosenScope? before, ChosenScope? now) =>
+        now?.Label == before?.Label ? null
+        : now is not null ? ChipAnnouncement(now)
+        : ChipRemovedAnnouncement;
+
+    /// <summary>
     /// What Narrator can read about the field while <paramref name="completion"/>
     /// is drawn after <paramref name="text"/>: what Tab would make it. Empty with
     /// no Completion.
