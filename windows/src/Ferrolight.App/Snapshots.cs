@@ -75,7 +75,7 @@ internal static class Snapshots
         ("answer-too-long", model => model.Edit("5 kilometres per hour to metres per second")),
         ("answer-old-rate", model => model.Edit("100 usd to npr")),
         // Too long for its row too: cut in its middle, so its ISO code stays in sight.
-        ("answer-row-cut-in-its-middle", model => model.Edit("1e50 usd in eur")),
+        ("answer-row-cut-in-its-middle", model => model.Edit("1e90 usd in eur")),
         // The Calculation History: empty, then after two answers were copied with Enter.
         ("calculation-history-empty", model => model.ShowCalculationHistory()),
         ("calculation-history", model =>
@@ -100,8 +100,9 @@ internal static class Snapshots
             "the answer is drawn in the field with its note"),
         ["answer-in-field-note-does-not-fit"] = ((panel, _) => panel.ShowsAnswerInField && panel.AnswerInField.Note.Length == 0,
             "the answer is drawn in the field without its note, which does not fit"),
-        ["answer-row-cut-in-its-middle"] = ((panel, model) => !panel.ShowsAnswerInField && model.Selected is { Kind: Kind.Answer },
-            "the answer too long for the field is a row"),
+        ["answer-row-cut-in-its-middle"] = ((panel, model) => !panel.ShowsAnswerInField && model.Selected is { Kind: Kind.Answer }
+                && panel.LastAnswerRowName.Contains('…') && panel.LastAnswerRowName.EndsWith(" EUR", StringComparison.Ordinal),
+            "the answer too long for its row is cut in its middle, its currency still shown"),
     };
 
     /// <summary>

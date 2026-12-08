@@ -818,9 +818,13 @@ public sealed partial class PanelWindow : Window
             {
                 block.Text = cut;
             }
+            LastAnswerRowName = cut;
         };
         return block;
     }
+
+    /// <summary>The name the last answer row laid out shows, cut or whole; for the screenshots' checks.</summary>
+    internal string LastAnswerRowName { get; private set; } = "";
 
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
