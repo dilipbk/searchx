@@ -90,4 +90,46 @@ public class RowTextTests
         Assert.Equal("Bluetooth & devices, Settings, 1 of 3, Ctrl+Shift+Delete forgets it",
             RowText.Spoken(Bluetooth with { Forgettable = true }, index: 0, count: 3));
     }
+
+    private static Result File(string path) => new(path[(path.LastIndexOf('\\') + 1)..], path, Kind.File, Tier.NamePrefix);
+
+    [Fact]
+    public void A_files_folder_line_keeps_its_last_folder_apart_so_it_survives_a_cut()
+    {
+        // As the Mac cuts a path in its middle: the folder that tells two files of one name apart stays (#77).
+        Assert.Equal((@"C:\Users\dilip\OneDrive - Company\Documents\Clients\2026\Acme Holdings\Contracts", @"\Signed"),
+            RowText.SubtitleParts(File(@"C:\Users\dilip\OneDrive - Company\Documents\Clients\2026\Acme Holdings\Contracts\Signed\contract.pdf")));
+        Assert.Equal((@"\\server\share\Team", @"\Plans"), RowText.SubtitleParts(File(@"\\server\share\Team\Plans\plan.docx")));
+        Assert.Equal((@"C:", @"\Users"), RowText.SubtitleParts(File(@"C:\Users\notes.txt")));
+    }
+
+    [Fact]
+    public void A_folder_line_at_a_drives_root_has_nothing_to_keep_apart()
+    {
+        Assert.Equal((@"D:\", ""), RowText.SubtitleParts(File(@"D:\notes.txt")));
+    }
+
+    [Fact]
+    public void A_folders_line_keeps_the_folder_it_is_in_apart_too()
+    {
+        var taxes = new Result("Taxes", @"C:\Users\dilip\Documents\Taxes", Kind.Folder, Tier.NamePrefix);
+        Assert.Equal((@"C:\Users\dilip", @"\Documents"), RowText.SubtitleParts(taxes));
+    }
+
+    [Fact]
+    public void Any_other_line_is_cut_at_its_end_and_a_row_with_none_has_no_parts()
+    {
+        Assert.Equal(("Google", ""), RowText.SubtitleParts(Web));
+        Assert.Null(RowText.SubtitleParts(Bluetooth));
+    }
+
+    [Fact]
+    public void The_two_parts_together_are_the_whole_line()
+    {
+        foreach (var result in new[] { File(@"C:\Users\dilip\Documents\Taxes\report.pdf"), File(@"D:\notes.txt"), File(@"\\server\share\a.txt"), Web })
+        {
+            var (head, tail) = RowText.SubtitleParts(result)!.Value;
+            Assert.Equal(RowText.Subtitle(result), head + tail);
+        }
+    }
 }

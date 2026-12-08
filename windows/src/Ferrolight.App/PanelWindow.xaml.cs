@@ -428,9 +428,17 @@ public sealed partial class PanelWindow : Window
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(RowTitle(result));
-        if (RowText.Subtitle(result) is string subtitle)
+        if (RowText.SubtitleParts(result) is var (head, tail))
         {
-            text.Children.Add(new TextBlock { Style = _rowSubtitleStyle, Text = subtitle });
+            // Cut in its middle when too long, so a file's last folder stays in sight; Narrator reads the row's name, which holds it whole.
+            text.Children.Add(new HeadTailLine
+            {
+                Children =
+                {
+                    new TextBlock { Style = _rowSubtitleStyle, Text = head },
+                    new TextBlock { Style = _rowSubtitleStyle, Text = tail },
+                },
+            });
         }
         // Narrator reads the key with the row's name, so the hint itself is not read again.
         var hint = new TextBlock { Style = _forgetHintStyle, Text = RowText.ForgetHint };

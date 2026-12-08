@@ -62,6 +62,8 @@ internal static class Snapshots
         ("long-name-picked", model => model.Edit("player")),
         ("files", model => model.Edit("sample")),
         ("files-third-selected", model => { model.Edit("sample"); model.SelectNext(); model.SelectNext(); }),
+        // Two files of one name, deep in folders too long for the row: their last folders tell them apart (#77).
+        ("files-deep-folders", model => model.Edit("acme contract")),
     ];
 
     /// <summary>The sample folder's files and folders, each found by "sample", of the types a person has most.</summary>
@@ -74,6 +76,8 @@ internal static class Snapshots
         @"Downloads\sample archive.zip",
         @"Downloads\sample data",
         @"Sample folder\inside.txt",
+        @"Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Signed\acme contract.pdf",
+        @"Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Drafts\acme contract.pdf",
     ];
 
     /// <summary>
