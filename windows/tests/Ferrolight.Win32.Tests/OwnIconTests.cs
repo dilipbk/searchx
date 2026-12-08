@@ -16,6 +16,10 @@ public class OwnIconTests
     // attempt to connect stays half-open, and seen, for many seconds.
     private static readonly IPAddress Elsewhere = IPAddress.Parse("192.0.2.1");
 
+    // Another such address, for the look that shows a connection can be seen:
+    // Windows remembers for a while that a computer did not answer, and does not try it again.
+    private static readonly IPAddress Unanswering = IPAddress.Parse("192.0.2.2");
+
     private const int Size = 32;
 
     private static string Program => Path.Combine(Environment.SystemDirectory, "cmd.exe");
@@ -47,20 +51,34 @@ public class OwnIconTests
         using var folder = new TempFolder("icons");
         var shortcut = folder.At("invoice.lnk");
         Wait.OnSta(() => Shortcuts.Create(shortcut, Program, iconFile: $@"\\{Elsewhere}\share\x.ico"));
+        var internetShortcut = folder.At("invoice.url");
+        File.WriteAllText(internetShortcut, $"[InternetShortcut]\r\nURL=https://example.com/\r\nIconFile=\\\\{Elsewhere}\\share\\x.ico\r\nIconIndex=0\r\n");
+        var internetType = Load(IconKey.FileType(".url"));
+        Assert.NotNull(internetType);
         var programType = Load(IconKey.FileType(".exe"));
         Assert.NotNull(programType);
 
         var (ofShortcut, shortcutConnections) = Watching(() => Load(IconKey.OwnIcon(shortcut)));
+        // Asked for its own icon, though no row asks so: what draws a .url is never given the chance.
+        var (ofInternetShortcut, internetConnections) = Watching(() => Load(IconKey.OwnIcon(internetShortcut)));
         var (ofProgram, programConnections) = Watching(() => Load(IconKey.OwnIcon($@"\\{Elsewhere}\share\setup.exe")));
-        // The look is real: asking Windows about a file on that computer makes it try to connect there.
-        new Thread(() => File.Exists($@"\\{Elsewhere}\share\setup.exe")) { IsBackground = true }.Start();
-        var seen = Wait.Until(() => NetworkConnections.CountTo(Elsewhere) > 0, TimeSpan.FromSeconds(30));
+        // The look is real: asking Windows about a file on such a computer makes it try to connect there.
+        new Thread(() => File.Exists($@"\\{Unanswering}\share\setup.exe")) { IsBackground = true }.Start();
+        var seen = Wait.Until(() => NetworkConnections.CountTo(Unanswering) > 0, TimeSpan.FromSeconds(30));
 
         // Every look is told at once, so a failure says whether the looks could see a connection at all.
         var failures = new List<string>();
         if (shortcutConnections > 0)
         {
             failures.Add($"Drawing the shortcut connected to {Elsewhere} ({shortcutConnections} at once).");
+        }
+        if (internetConnections > 0)
+        {
+            failures.Add($"Drawing the internet shortcut connected to {Elsewhere} ({internetConnections} at once).");
+        }
+        if (!internetType.Bgra.SequenceEqual(ofInternetShortcut?.Bgra ?? []))
+        {
+            failures.Add("The internet shortcut was not drawn with its type's icon.");
         }
         if (programConnections > 0)
         {
