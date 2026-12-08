@@ -239,9 +239,9 @@ internal static class SelfCheck
     /// <summary>
     /// Scopes, Completion and Suggestions (#54), typed and pressed as a person
     /// does: a Scope ended by a space becomes a chip before the field, which
-    /// Backspace at the start removes, keeping the words; several Scopes that fit
-    /// are offered as Suggestions, and Enter on one makes its chip; a path makes
-    /// none. The Completion of a Query whose first Result was chosen before is
+    /// Backspace at the start removes, keeping the words, and which a second
+    /// space joins; several Scopes that fit are offered as Suggestions, and
+    /// Enter on one makes its chip; a path makes none. The Completion of a Query whose first Result was chosen before is
     /// drawn after it, Tab types it, and neither Tab nor Shift+Tab takes the
     /// keyboard out of the field. A past Query is offered as a Suggestion until
     /// the Query History is cleared, as the menu clears it. Shown again within a
@@ -299,6 +299,17 @@ internal static class SelfCheck
         await TypeAsync("/usr/local", "/usr/local");
         report.Check(panel.ChipText.Length == 0 && panel.FieldShows == "/usr/local",
             $"a path makes no chip (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\")");
+
+        // A second space after the chip joins the text that names the Scope: the
+        // field stays empty and takes what is typed next.
+        await ShowEmptyAsync();
+        await TypeAsync("/app ", "/app ");
+        await TypeAsync(" ", "/app  ");
+        report.Check(panel.ChipText == "Apps" && panel.FieldShows.Length == 0,
+            $"a second space after \"/app \" keeps the Apps chip and the field empty (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
+        await TypeAsync("calc", "/app  calc");
+        report.Check(panel.ChipText == "Apps" && panel.FieldShows == "calc",
+            $"and \"calc\" typed after it is in the field (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
 
         // Bluetooth & devices chosen for "bluet", as Enter records a Pick: "blu" is then completed, and "bluet" suggested.
         var bluetooth = app.Core.Search("bluetooth", 5).FirstOrDefault(r => r.Name == "Bluetooth & devices");

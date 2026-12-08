@@ -116,7 +116,7 @@ As on the Mac, and decided by the core (ADR 0004): the panel only draws what `fe
 - **Suggestions:** up to two past Queries that start with what was typed, from the Query History, are listed after the first Result, the most used first; Enter puts one in the field.
 - **Query History:** "Pause query history" in the icon's menu, ticked while paused, stops keeping new Queries; those kept are still offered. "Clear query history" forgets them all. Both are kept with the history in `queries.txt`.
 - **Clipboard history** comes to Windows with piece 6 (#55). Until then `/clipboard` (`/clip`, `/cb`, or `/c` while no other Scope starts with c) shows its chip and the core's Notice: "Clipboard history is off. Turn it on from Ferrolight's icon in the notification area".
-- **The self-check** types `/settings bluetooth`, presses Home and Backspace, chooses `/file` from `/f`, types a path, then has a Query completed with Tab and checks Shift+Tab, pauses and clears the Query History, and shows the panel again with a Scope kept.
+- **The self-check** types `/settings bluetooth`, presses Home and Backspace, chooses `/file` from `/f`, types a path and a second space after a Scope, then has a Query completed with Tab and checks Shift+Tab, pauses and clears the Query History, and shows the panel again with a Scope kept.
 
 ## What is learned
 
@@ -225,6 +225,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 
 - Typing `/file ` (with the space) shows a "Files" chip before the field, in the accent colour, and the empty field says "Search files". Typing `notes` after it lists only files. In light, dark and contrast themes, at 100% and 150% scale and with Text size at 200%, the chip sits on the field's line, its label whole, and the text starts after it.
 - Backspace with the field empty removes the chip and lists everything again. With `notes` typed after the chip, Home then Backspace removes the chip and keeps `notes`; Ctrl+A then Backspace deletes `notes` and keeps the chip.
+- Typing `/file` and two spaces keeps the Files chip with the field empty, and `notes` typed next goes after the chip. Pasting `/app ` into the empty field shows the Apps chip with the field empty.
 - `/app `, `/folder `, `/dir `, `/settings `, `/s `, `/doc `, `/image `, `/video ` and `/audio ` each show their chip; `/settings ` lists the Settings pages.
 - `/f` lists `/file` and `/folder` first, with "Files" and "Folders" under them; Down and Enter on `/folder` shows the Folders chip, and the panel stays.
 - Typing `/usr/local` or `/windows/system32` shows no chip and searches it as typed.
