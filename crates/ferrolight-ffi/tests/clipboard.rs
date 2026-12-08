@@ -613,11 +613,21 @@ fn notice(name: &str, hint: &str) -> Shown {
     }
 }
 
+/// Where the history is turned on and resumed: the menu-bar menu on a Mac,
+/// the notification area's icon elsewhere.
+const WHERE_IT_IS_TURNED_ON: &str = if cfg!(target_os = "macos") {
+    "Turn it on from the Ferrolight menu in the menu bar"
+} else {
+    "Turn it on from Ferrolight's icon in the notification area"
+};
+const WHERE_IT_IS_RESUMED: &str = if cfg!(target_os = "macos") {
+    "Clipboard history is paused; resume it from the Ferrolight menu"
+} else {
+    "Clipboard history is paused; resume it from Ferrolight's icon in the notification area"
+};
+
 fn history_is_off() -> Shown {
-    notice(
-        "Clipboard history is off",
-        "Turn it on from the Ferrolight menu in the menu bar",
-    )
+    notice("Clipboard history is off", WHERE_IT_IS_TURNED_ON)
 }
 
 fn nothing_copied_yet() -> Shown {
@@ -1244,10 +1254,7 @@ fn nothing_is_recorded_while_paused_and_the_pause_lasts_until_it_is_resumed() {
     );
     assert_eq!(
         search(core, "/clipboard"),
-        [notice(
-            "Nothing copied yet",
-            "Clipboard history is paused; resume it from the Ferrolight menu"
-        )]
+        [notice("Nothing copied yet", WHERE_IT_IS_RESUMED)]
     );
     free(core);
 
