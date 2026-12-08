@@ -16,6 +16,8 @@ mod rank;
 mod reconcile;
 mod saved;
 mod stored;
+#[cfg(test)]
+mod test_support;
 mod top;
 
 use std::cmp::Ordering;

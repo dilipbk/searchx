@@ -55,7 +55,7 @@ Planned to start once the Mac's keystroke target is met ([#45](https://github.co
 
 ### Finding files and folders
 - Ferrolight keeps its own index of file and folder names, so results do not depend on the operating system's search.
-- Default coverage is the home folder, with no administrator prompt. On Windows that is the user folder (`C:\Users\<name>`): the contents of `AppData` are skipped, as a dot-folder's are, and files Windows marks Hidden or System (`NTUSER.DAT`, `desktop.ini`) are left out.
+- Default coverage is the home folder, with no administrator prompt. On Windows that is the user folder (`C:\Users\<name>`): the contents of `AppData` are skipped, as a dot-folder's are, and files Windows marks Hidden or System (`NTUSER.DAT`, `desktop.ini`) are left out; a folder Windows marks Hidden or System is found, but its contents are skipped. Cloud files (OneDrive and other sync apps) are indexed by name without downloading anything, and a cloud folder whose listing is not on the computer yet is found without listing it.
 - The index stays current as files are created, renamed, moved and deleted.
 - The contents of dependency, build and cache folders (`node_modules`, `target`, `.git`, `Library/Caches`) are skipped by default.
 - Dotfiles such as `.zshrc` are indexed but shown only when the **Query** starts with a dot. A folder whose name starts with a dot (`.config`, `.cache`) is indexed the same way, but its contents are skipped by default.

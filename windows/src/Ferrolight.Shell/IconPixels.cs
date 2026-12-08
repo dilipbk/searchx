@@ -53,4 +53,32 @@ public static class IconPixels
         }
         return true;
     }
+
+    /// <summary>
+    /// The premultiplied BGRA of an icon Windows drew twice, once on black
+    /// (<paramref name="onBlack"/>) and once on white (<paramref name="onWhite"/>):
+    /// what shows through it says how transparent each pixel is, whatever kind
+    /// of icon it was (with alpha, or only a mask), and what it drew on black is
+    /// its colour already multiplied by that alpha.
+    /// </summary>
+    public static byte[] FromBlackAndWhite(ReadOnlySpan<byte> onBlack, ReadOnlySpan<byte> onWhite)
+    {
+        var pixels = new byte[onBlack.Length];
+        for (var i = 0; i + 3 < onBlack.Length; i += 4)
+        {
+            // The most any channel let the white through.
+            var through = 0;
+            for (var c = 0; c < 3; c++)
+            {
+                through = Math.Max(through, onWhite[i + c] - onBlack[i + c]);
+            }
+            var alpha = (byte)(255 - through);
+            for (var c = 0; c < 3; c++)
+            {
+                pixels[i + c] = Math.Min(onBlack[i + c], alpha);
+            }
+            pixels[i + 3] = alpha;
+        }
+        return pixels;
+    }
 }

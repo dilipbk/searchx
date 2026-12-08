@@ -453,7 +453,10 @@ bool ferrolight_core_query_history_paused(const FerrolightCore *core);
  * core is freed or another folder is indexed. Files and folders indexed before
  * are forgotten. What is skipped (the contents of dependency, build and cache
  * folders, of dot folders and of packages; dotfiles found only by a Query that
- * starts with a dot) is decided by the core.
+ * starts with a dot) is decided by the core. On Windows, files marked Hidden or
+ * System are left out; folders marked so, and AppData, are found but their
+ * contents are skipped; and so are a cloud folder's whose listing is not on the
+ * computer yet. Nothing is ever opened, so no cloud file is downloaded.
  *
  * `data_dir` (UTF-8, `data_dir_len` bytes) is where the index is saved: now and
  * then while it changes, when indexing stops, and on ferrolight_core_save_index.

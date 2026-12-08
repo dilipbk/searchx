@@ -41,13 +41,19 @@ public sealed partial class PanelWindow : Window
     private Result? _announced;
     private DateTimeOffset? _hiddenByClickingAwayAt;
     private bool _composing;
-    private AppIcons? _icons;
+    private Icons? _icons;
 
-    /// <summary>The pictures made from app icons, ready to draw, by locator and pixel size.</summary>
-    private readonly LruCache<(string Locator, int Size), ImageSource> _images = new(AppIcons.Capacity);
+    /// <summary>The pictures made from icons, ready to draw, by icon and pixel size.</summary>
+    private readonly LruCache<(IconKey Key, int Size), ImageSource> _images = new(Icons.Capacity);
 
-    /// <summary>Where each app row listed now draws its icon, by locator, so an icon that arrives later fills just its row.</summary>
-    private readonly Dictionary<string, Border> _iconHosts = [];
+    /// <summary>Where the rows listed now draw each icon, so an icon that arrives later fills just the rows that show it.</summary>
+    private readonly Dictionary<IconKey, List<Border>> _iconHosts = [];
+
+    /// <summary>The person's folders that Windows draws with icons of their own, such as Downloads; see <see cref="IconKey.For"/>.</summary>
+    public IReadOnlySet<string> FoldersWithOwnIcons { get; set; } = new HashSet<string>();
+
+    /// <summary>The panel was shown, or hidden. Raised on the interface's thread.</summary>
+    public event Action? Shown, Hidden;
 
     public PanelWindow(SearchModel model)
     {
@@ -200,6 +206,7 @@ public sealed partial class PanelWindow : Window
         // Narrator reads the field as it gets the keyboard; the selected row is read from the first change on.
         _announced = _model.Selected;
         BringSelectedIntoView();
+        Shown?.Invoke();
     }
 
     /// <summary>Hides the panel, keeping it ready to show again.</summary>
@@ -229,6 +236,7 @@ public sealed partial class PanelWindow : Window
         AppWindow.Hide();
         _hiddenByClickingAwayAt = clickedAway ? now : null;
         _model.PanelHidden(now);
+        Hidden?.Invoke();
     }
 
     /// <summary>
@@ -273,10 +281,11 @@ public sealed partial class PanelWindow : Window
     }
 
     /// <summary>
-    /// Where app rows get their icons. Without it, as in the snapshot mode, every
-    /// row draws its Kind's glyph, so pictures are the same on every machine.
+    /// Where app, file and folder rows get their icons. Without it, as in the
+    /// snapshot mode, every row draws its Kind's glyph, so pictures are the same
+    /// on every machine.
     /// </summary>
-    public AppIcons? Icons
+    public Icons? Icons
     {
         get => _icons;
         set
@@ -398,9 +407,13 @@ public sealed partial class PanelWindow : Window
 
         var icon = new Border { Width = 28, Height = 28, Child = Icon(result) };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-        if (result.Kind == Kind.App)
+        if (IconKey.For(result, FoldersWithOwnIcons) is IconKey key)
         {
-            _iconHosts[result.Locator] = icon;
+            if (!_iconHosts.TryGetValue(key, out var hosts))
+            {
+                _iconHosts[key] = hosts = [];
+            }
+            hosts.Add(icon);
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(RowTitle(result));
@@ -440,44 +453,44 @@ public sealed partial class PanelWindow : Window
     }
 
     /// <summary>
-    /// The row's icon: an app's own once fetched, asking for it if not, and the
-    /// Kind's glyph until then and for everything else.
+    /// The row's icon: an app's, a file's or a folder's once fetched, asking for
+    /// it if not, and the Kind's glyph until then and for everything else.
     /// </summary>
     private UIElement Icon(Result result)
     {
-        if (_icons is not null && result.Kind == Kind.App)
+        if (_icons is not null && IconKey.For(result, FoldersWithOwnIcons) is IconKey key)
         {
             var size = IconSize.For(_scale);
-            if (_icons.TryGet(result.Locator, size, out var appIcon))
+            if (_icons.TryGet(key, size, out var fetched))
             {
-                if (appIcon is not null)
+                if (fetched is not null)
                 {
-                    return Picture(result.Locator, size, appIcon);
+                    return Picture(key, size, fetched);
                 }
             }
             else
             {
-                _icons.Request(result.Locator, size);
+                _icons.Request(key, size);
             }
         }
         return new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result.Kind) };
     }
 
-    private Image Picture(string locator, int size, AppIcon icon)
+    private Image Picture(IconKey key, int size, IconImage icon)
     {
-        if (!_images.TryGet((locator, size), out var source))
+        if (!_images.TryGet((key, size), out var source))
         {
             var bitmap = SoftwareBitmap.CreateCopyFromBuffer(icon.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, icon.Width, icon.Height, BitmapAlphaMode.Premultiplied);
             var picture = new SoftwareBitmapSource();
             _ = picture.SetBitmapAsync(bitmap);
             source = picture;
-            _images.Set((locator, size), source);
+            _images.Set((key, size), source);
         }
         return new Image { Source = source, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
     }
 
-    /// <summary>An icon arrived, on the icon thread: draws it in its row, if that row is still listed.</summary>
-    private void OnIconLoaded(string locator, int size, AppIcon? icon)
+    /// <summary>An icon arrived, on the icon thread: draws it in the rows that show it, if they are still listed.</summary>
+    private void OnIconLoaded(IconKey key, int size, IconImage? icon)
     {
         if (icon is null)
         {
@@ -485,9 +498,12 @@ public sealed partial class PanelWindow : Window
         }
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (size == IconSize.For(_scale) && _iconHosts.TryGetValue(locator, out var host))
+            if (size == IconSize.For(_scale) && _iconHosts.TryGetValue(key, out var hosts))
             {
-                host.Child = Picture(locator, size, icon);
+                foreach (var host in hosts)
+                {
+                    host.Child = Picture(key, size, icon);
+                }
             }
         });
     }

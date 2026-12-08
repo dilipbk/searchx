@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.Shell;
@@ -27,15 +29,25 @@ public enum TrayChoice
 /// <summary>
 /// Ferrolight's icon in the notification area, the only place it shows itself
 /// while the panel is hidden: no taskbar button and no Alt+Tab entry. Its menu
-/// says whether the hotkey works, forgets what was learned, and quits.
+/// says whether the hotkey works and how far the file index has got, forgets what was learned, and quits.
 /// </summary>
 public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
 {
     private const uint IconId = 1;
     private const uint QuitCommand = 2;
     private const uint HotKeyCommand = 1;
-    // 3 is kept for the file index's line, which the files-and-folders piece (#51) adds.
+    private const uint IndexCommand = 3;
     private const uint ForgetLearnedCommand = 4;
+    private const nuint IndexTimer = 1;
+
+    /// <summary>How often the file index's line is read again while the menu is open.</summary>
+    public const uint IndexLineEvery = 1000;
+
+    // The open menu's file index line, kept current by a timer while it is open.
+    // One menu is open at a time, on the interface's thread.
+    private static HMENU s_openMenu;
+    private static Func<string>? s_indexLine;
+    private static string? s_shownIndexLine;
     // NIN_KEYSELECT: NIN_SELECT with NINF_KEY.
     private const uint KeySelect = PInvoke.NIN_SELECT | 0x1;
 
@@ -84,18 +96,26 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         };
     }
 
-    /// <summary>Shows the menu at (<paramref name="x"/>, <paramref name="y"/>) and returns what was chosen.</summary>
-    public TrayChoice ShowMenu(int x, int y, string hotKeyLine)
+    /// <summary>
+    /// Shows the menu at (<paramref name="x"/>, <paramref name="y"/>) and returns what
+    /// was chosen. <paramref name="indexLine"/> says how far the file index has got:
+    /// it is read as the menu opens, then every <see cref="IndexLineEvery"/> ms while
+    /// it stays open, and never while it is closed.
+    /// </summary>
+    public TrayChoice ShowMenu(int x, int y, string hotKeyLine, Func<string> indexLine)
     {
         var menu = PInvoke.CreatePopupMenu();
         try
         {
+            s_shownIndexLine = indexLine();
             fixed (char* hotKeyText = hotKeyLine)
+            fixed (char* indexText = s_shownIndexLine)
             // F and Q choose them from the keyboard; the dots say it asks first.
             fixed (char* forgetText = "&Forget what Ferrolight learned…")
             fixed (char* quitText = "&Quit Ferrolight")
             {
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, HotKeyCommand, hotKeyText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, IndexCommand, indexText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, ForgetLearnedCommand, forgetText);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
@@ -104,7 +124,15 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             // The menu closes when clicked away only if its window is in front.
             PInvoke.SetForegroundWindow((HWND)hwnd);
             const TRACK_POPUP_MENU_FLAGS flags = TRACK_POPUP_MENU_FLAGS.TPM_RETURNCMD | TRACK_POPUP_MENU_FLAGS.TPM_RIGHTBUTTON | TRACK_POPUP_MENU_FLAGS.TPM_NONOTIFY;
+            // The menu runs its own message loop until it closes, which still
+            // calls a timer's function: so the line is kept current while it is open.
+            s_openMenu = menu;
+            s_indexLine = indexLine;
+            PInvoke.SetTimer((HWND)hwnd, IndexTimer, IndexLineEvery, &OnIndexTimer);
             var chosen = PInvoke.TrackPopupMenuEx(menu, (uint)flags, x, y, (HWND)hwnd, null);
+            PInvoke.KillTimer((HWND)hwnd, IndexTimer);
+            s_openMenu = HMENU.Null;
+            s_indexLine = null;
             PInvoke.PostMessage((HWND)hwnd, PInvoke.WM_NULL, default, default);
             return (uint)chosen.Value switch
             {
@@ -116,6 +144,33 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         finally
         {
             PInvoke.DestroyMenu(menu);
+        }
+    }
+
+    /// <summary>While the menu is open: reads the file index's line again and, if it changed, shows it.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static void OnIndexTimer(HWND hwnd, uint message, nuint id, uint time)
+    {
+        try
+        {
+            if (s_openMenu.IsNull || s_indexLine is null || s_indexLine() is not string line || line == s_shownIndexLine)
+            {
+                return;
+            }
+            s_shownIndexLine = line;
+            fixed (char* text = line)
+            {
+                PInvoke.ModifyMenu(s_openMenu, IndexCommand, MENU_ITEM_FLAGS.MF_BYCOMMAND | MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, IndexCommand, text);
+            }
+            // The menu's window draws the new text once told to.
+            if (OpenMenus.Find() is OpenMenu open)
+            {
+                PInvoke.InvalidateRect((HWND)open.Handle, (RECT*)null, true);
+            }
+        }
+        catch (Exception exception)
+        {
+            Log.Error($"the menu's file index line could not be updated: {exception.Message}");
         }
     }
 

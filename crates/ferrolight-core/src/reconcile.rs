@@ -13,12 +13,12 @@
 //! with the new listing, so even a wrong pairing ends in the right index.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::RwLock;
 
 use rayon::prelude::*;
 
-use crate::disk::{folder_rules, Contents, Reader, Rules, Scanned};
+use crate::disk::{rules_at, Contents, Reader, Rules, Scanned};
 use crate::files::{EntryKind, Files};
 use crate::{read_index, write_index, Index};
 
@@ -153,19 +153,6 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
     let changed = !changes.is_empty();
     apply(index, changes);
     Outcome::Done { changed }
-}
-
-/// Whether the contents of the folder at `path`, not the indexed folder itself,
-/// are read; see [`folder_rules`].
-fn rules_at(path: &Path) -> Rules {
-    match path.file_name().and_then(|name| name.to_str()) {
-        Some(folder) => folder_rules(folder, path.parent().and_then(name_of)),
-        None => Rules::Read,
-    }
-}
-
-fn name_of(path: &Path) -> Option<&str> {
-    path.file_name()?.to_str()
 }
 
 impl Plan {

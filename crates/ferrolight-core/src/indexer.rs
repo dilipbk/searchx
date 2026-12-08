@@ -8,7 +8,16 @@
 //! operating system reports (see [`FOLLOWED_CHANGES`]): each batch of changed
 //! paths is turned into the folders to list again. If the watcher reports that it lost track (an overflow)
 //! or an error, the whole folder is read again; if watching cannot start at all,
-//! the whole folder is read again every few minutes instead. The thread saves the
+//! the whole folder is read again every few minutes instead.
+//!
+//! On Windows an indexed folder is not watched whole: it is watched by itself,
+//! without what is inside its folders, and each folder in it whose contents are
+//! read is watched whole (see [`top_folders`]). So what happens in a folder whose
+//! contents are skipped, such as `AppData`, where apps write all day, is never
+//! reported, wakes nothing and cannot overflow the watcher. The folders watched
+//! are worked out again whenever something in the indexed folder itself changes,
+//! before anything is listed, so a folder made there is watched before it is read.
+//! The thread saves the
 //! index once it has caught up, now and then after that when it changed, and
 //! once more when it stops.
 
@@ -21,9 +30,10 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use notify::{Config, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::ModifyKind;
+use notify::{Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
-use crate::disk::Reader;
+use crate::disk::{folder_rules, Contents, Reader, Rules};
 use crate::files::{EntryKind, Files};
 use crate::first_read;
 use crate::reconcile::{update, Outcome, Target};
@@ -65,6 +75,9 @@ pub(crate) struct Shared {
     /// Lets this crate's tests stop a first reading part-way.
     #[cfg(test)]
     pub hold: crate::first_read::Hold,
+    /// Lets this crate's tests watch as on Windows anywhere.
+    #[cfg(test)]
+    pub watch_top_folders: AtomicBool,
 }
 
 /// The folders being indexed, and what is left out of them.
@@ -121,6 +134,53 @@ impl Shared {
             3 => IndexState::NotWatching,
             _ => IndexState::Idle,
         }
+    }
+
+    /// Whether each indexed folder is watched by itself and its top folders,
+    /// rather than whole: on Windows.
+    fn watches_top_folders(&self) -> bool {
+        #[cfg(test)]
+        if self.watch_top_folders.load(Ordering::Relaxed) {
+            return true;
+        }
+        cfg!(windows)
+    }
+
+    /// Brings the folders watched whole in line with the top folders of the
+    /// indexed folders on disk; false if one could not be watched, so some
+    /// changes will go unreported. Does nothing when folders are watched whole.
+    fn rewatch(&self, watch: &mut Watch, folders: &Folders) -> bool {
+        let Some(watched) = watch.top.as_mut() else {
+            return true;
+        };
+        let wanted: HashSet<PathBuf> = folders
+            .roots
+            .iter()
+            .flat_map(|folder| {
+                let reader = Reader::new(&folder.root, &folders.excluded, &self.cancel);
+                let listing = reader.contents(&folder.root, Rules::Root, false);
+                top_folders(&folder.root, &listing)
+            })
+            .collect();
+        let gone: Vec<PathBuf> = watched.difference(&wanted).cloned().collect();
+        for path in gone {
+            // Already unwatched if it was removed.
+            let _ = watch.watcher.unwatch(&path);
+            watched.remove(&path);
+        }
+        let mut everything = true;
+        let new: Vec<PathBuf> = wanted.difference(watched).cloned().collect();
+        for path in new {
+            match watch.watcher.watch(&path, RecursiveMode::Recursive) {
+                Ok(()) => {
+                    watched.insert(path);
+                }
+                // Gone again, or unreadable and so not indexed inside either.
+                Err(error) if is_gone_or_refused(&error) => {}
+                Err(_) => everything = false,
+            }
+        }
+        everything
     }
 
     fn counts(&self) -> Counts {
@@ -207,10 +267,18 @@ impl Shared {
 
     /// The background thread: catch up, then follow changes until stopped.
     fn run(&self, roots: &[PathBuf], sender: Sender<Message>, messages: Receiver<Message>) {
-        let watcher = watch(roots, sender);
+        let mut watch = watch(roots, sender, self.watches_top_folders());
+        // Whether every change is reported: if not, the folder is read again now and then.
+        let mut watching = match watch.as_mut() {
+            Some(watch) => match self.lock_folders().as_ref() {
+                Some(folders) => self.rewatch(watch, folders),
+                None => true,
+            },
+            None => false,
+        };
         self.reconcile();
         if self.cancel.load(Ordering::Relaxed) {
-            self.finish(watcher);
+            self.finish(watch);
             return;
         }
         // Saved as soon as it has caught up, so a first reading is kept if the
@@ -218,8 +286,6 @@ impl Shared {
         // do later, while the app sits unused. Nothing is written if the saved
         // index loaded was already current. A failed save is tried again later.
         let _ = self.save_if_changed();
-        // Whether every change is reported: if not, the folder is read again now and then.
-        let mut watching = watcher.is_some();
         self.set_state(if watching {
             IndexState::Watching
         } else {
@@ -234,7 +300,7 @@ impl Shared {
                     let Some(batch) = collect_batch(first, &messages) else {
                         break;
                     };
-                    if self.follow(batch) == Followed::NotEverything && watching {
+                    if self.follow(batch, watch.as_mut()) == Followed::NotEverything && watching {
                         watching = false;
                         self.set_state(IndexState::NotWatching);
                     }
@@ -242,6 +308,10 @@ impl Shared {
                 Err(RecvTimeoutError::Timeout) => {}
             }
             if !watching && last_read.elapsed() >= READ_AGAIN_EVERY {
+                if let (Some(watch), Some(folders)) = (watch.as_mut(), self.lock_folders().as_ref())
+                {
+                    self.rewatch(watch, folders);
+                }
                 self.reconcile();
                 last_read = Instant::now();
             }
@@ -251,17 +321,24 @@ impl Shared {
                 last_save = Instant::now();
             }
         }
-        self.finish(watcher);
+        self.finish(watch);
     }
 
-    fn finish(&self, watcher: Option<RecommendedWatcher>) {
-        drop(watcher);
+    fn finish(&self, watch: Option<Watch>) {
+        drop(watch);
         let _ = self.save_if_changed();
         self.set_state(IndexState::Idle);
     }
 
     /// Acts on a batch of reported changes.
-    fn follow(&self, batch: Vec<notify::Result<notify::Event>>) -> Followed {
+    fn follow(
+        &self,
+        batch: Vec<notify::Result<notify::Event>>,
+        mut watch: Option<&mut Watch>,
+    ) -> Followed {
+        if let Some(watch) = watch.as_mut() {
+            watch.forget_ended(&batch);
+        }
         let mut paths = Vec::new();
         // Folders whose changes the watcher lost track of: each is read whole.
         let mut lost = Vec::new();
@@ -295,6 +372,17 @@ impl Shared {
         let Some(folders) = folders_guard.as_mut() else {
             return followed;
         };
+        // Watched before anything is listed, so nothing made meanwhile is missed.
+        if let Some(watch) = watch {
+            let at_the_top = paths.iter().chain(&lost).any(|path| {
+                folders.roots.iter().any(|folder| {
+                    path.as_path() == folder.root || path.parent() == Some(folder.root.as_path())
+                })
+            });
+            if (read_all || at_the_top) && !self.rewatch(watch, folders) {
+                followed = Followed::NotEverything;
+            }
+        }
         let targets = if read_all {
             None
         } else {
@@ -473,9 +561,75 @@ fn collect_batch(
     Some(batch)
 }
 
-/// Starts watching each of `roots` and everything inside them, or `None` if
-/// that is not possible here for every one of them.
-fn watch(roots: &[PathBuf], sender: Sender<Message>) -> Option<RecommendedWatcher> {
+/// What is watched.
+struct Watch {
+    watcher: RecommendedWatcher,
+    /// When each indexed folder is watched by itself and its top folders: the
+    /// top folders watched whole now.
+    top: Option<HashSet<PathBuf>>,
+}
+
+impl Watch {
+    /// Forgets the top folders the watcher stopped watching in `batch`, as they
+    /// were removed, renamed or failed, so they are watched again if wanted.
+    fn forget_ended(&mut self, batch: &[notify::Result<notify::Event>]) {
+        let Some(watched) = self.top.as_mut() else {
+            return;
+        };
+        for change in batch {
+            let ended: &[PathBuf] = match change {
+                Ok(event)
+                    if matches!(
+                        event.kind,
+                        EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+                    ) =>
+                {
+                    &event.paths
+                }
+                Err(error) => &error.paths,
+                Ok(_) => &[],
+            };
+            for path in ended {
+                if watched.remove(path) {
+                    let _ = self.watcher.unwatch(path);
+                }
+            }
+        }
+    }
+}
+
+/// Whether watching failed because the folder is gone or cannot be read.
+fn is_gone_or_refused(error: &notify::Error) -> bool {
+    match &error.kind {
+        notify::ErrorKind::PathNotFound => true,
+        notify::ErrorKind::Io(io) => matches!(
+            io.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+        ),
+        _ => false,
+    }
+}
+
+/// The folders in the indexed folder at `root`, as `listing` holds them, that
+/// are watched whole when the indexed folder is watched by its top folders:
+/// each one whose contents are read.
+pub(crate) fn top_folders(root: &Path, listing: &Contents) -> Vec<PathBuf> {
+    let Contents::Listed(listed) = listing else {
+        return Vec::new();
+    };
+    let root_name = root.file_name().and_then(|name| name.to_str());
+    listed
+        .iter()
+        .filter(|scanned| matches!(scanned.contents, Contents::NotListed))
+        .filter(|scanned| folder_rules(&scanned.name, root_name) == Rules::Read)
+        .map(|scanned| root.join(&scanned.name))
+        .collect()
+}
+
+/// Starts watching each of `roots`: everything inside them, or with
+/// `top_folders` only themselves (their top folders are watched by
+/// [`Shared::rewatch`]). `None` if that is not possible here for every one.
+fn watch(roots: &[PathBuf], sender: Sender<Message>, top_folders: bool) -> Option<Watch> {
     let config = Config::default()
         .with_follow_symlinks(false)
         .with_event_kinds(FOLLOWED_CHANGES);
@@ -487,10 +641,18 @@ fn watch(roots: &[PathBuf], sender: Sender<Message>) -> Option<RecommendedWatche
         config,
     )
     .ok()?;
+    let mode = if top_folders {
+        RecursiveMode::NonRecursive
+    } else {
+        RecursiveMode::Recursive
+    };
     for root in roots {
-        watcher.watch(root, RecursiveMode::Recursive).ok()?;
+        watcher.watch(root, mode).ok()?;
     }
-    Some(watcher)
+    Some(Watch {
+        watcher,
+        top: top_folders.then(HashSet::new),
+    })
 }
 
 /// The folders to list again for changes reported at `paths`: the folder each
@@ -650,5 +812,142 @@ impl Drop for Indexer {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::Ordering;
+
+    use super::top_folders;
+    use crate::disk::{Contents, Scanned};
+    use crate::files::EntryKind;
+    use crate::test_support::{eventually, found, TempFolder};
+    use crate::{Core, IndexState, Kind};
+
+    fn scanned(name: &str, kind: EntryKind, contents: Contents) -> Scanned {
+        Scanned {
+            name: name.to_string(),
+            kind,
+            modified: 0,
+            contents,
+        }
+    }
+
+    #[test]
+    fn the_top_folders_watched_are_the_ones_whose_contents_are_read() {
+        let root = Path::new("/home/someone");
+        let listing = Contents::Listed(vec![
+            scanned("Documents", EntryKind::Folder, Contents::NotListed),
+            scanned("notes.txt", EntryKind::File, Contents::Skipped),
+            scanned(".cache", EntryKind::Folder, Contents::NotListed),
+            scanned("node_modules", EntryKind::Folder, Contents::NotListed),
+            // Skipped for its attributes, as a Hidden `AppData` is.
+            scanned("Hidden", EntryKind::Folder, Contents::Skipped),
+            scanned("Downloads", EntryKind::Folder, Contents::NotListed),
+        ]);
+
+        let mut watched = top_folders(root, &listing);
+        watched.sort();
+
+        assert_eq!(
+            watched,
+            [root.join("Documents"), root.join("Downloads")].map(PathBuf::from)
+        );
+        assert!(top_folders(root, &Contents::Unreadable).is_empty());
+    }
+
+    /// A Core that watches as on Windows, indexing `tree`, once it is watching.
+    fn watching_by_top_folders(tree: &TempFolder) -> Core {
+        let core = Core::new();
+        core.shared.watch_top_folders.store(true, Ordering::Relaxed);
+        core.index_folder(tree.path(), None).unwrap();
+        eventually("watching", || {
+            core.index_status().state == IndexState::Watching
+        });
+        core
+    }
+
+    #[test]
+    fn watched_by_its_top_folders_a_change_deep_in_one_is_followed() {
+        let tree = TempFolder::new("topwatch-deep");
+        tree.file("Documents/Taxes/2025/receipt.txt");
+        let core = watching_by_top_folders(&tree);
+
+        tree.file("Documents/Taxes/2025/fresh idea.txt");
+
+        eventually("the new file is found", || {
+            found(&core, "fresh") == [(Kind::File, tree.at("Documents/Taxes/2025/fresh idea.txt"))]
+        });
+    }
+
+    #[test]
+    fn watched_by_its_top_folders_a_folder_made_at_the_top_is_watched_too() {
+        let tree = TempFolder::new("topwatch-new");
+        tree.file("Documents/receipt.txt");
+        let core = watching_by_top_folders(&tree);
+
+        std::fs::create_dir(tree.at("Projects")).unwrap();
+        eventually("the new folder is found", || {
+            found(&core, "projects") == [(Kind::Folder, tree.at("Projects"))]
+        });
+        tree.file("Projects/Deeper/fresh idea.txt");
+
+        eventually("the file made in it later is found", || {
+            found(&core, "fresh") == [(Kind::File, tree.at("Projects/Deeper/fresh idea.txt"))]
+        });
+    }
+
+    #[test]
+    fn watched_by_its_top_folders_a_top_folder_renamed_is_followed_under_its_new_name() {
+        let tree = TempFolder::new("topwatch-rename");
+        tree.file("Before/receipt.txt");
+        let core = watching_by_top_folders(&tree);
+
+        std::fs::rename(tree.at("Before"), tree.at("After")).unwrap();
+        eventually("the folder is found by its new name", || {
+            found(&core, "receipt") == [(Kind::File, tree.at("After/receipt.txt"))]
+        });
+        tree.file("After/fresh idea.txt");
+
+        eventually("a file made in it is found at its new path", || {
+            found(&core, "fresh") == [(Kind::File, tree.at("After/fresh idea.txt"))]
+        });
+    }
+
+    #[test]
+    fn watched_by_its_top_folders_a_top_folder_removed_and_made_again_is_watched_again() {
+        let tree = TempFolder::new("topwatch-again");
+        tree.file("Inbox/old.txt");
+        let core = watching_by_top_folders(&tree);
+
+        std::fs::remove_dir_all(tree.at("Inbox")).unwrap();
+        eventually("the folder is gone", || found(&core, "inbox").is_empty());
+        std::fs::create_dir(tree.at("Inbox")).unwrap();
+        eventually("the folder is back", || {
+            found(&core, "inbox") == [(Kind::Folder, tree.at("Inbox"))]
+        });
+        tree.file("Inbox/fresh idea.txt");
+
+        eventually("a file made in it is found", || {
+            found(&core, "fresh") == [(Kind::File, tree.at("Inbox/fresh idea.txt"))]
+        });
+    }
+
+    #[test]
+    fn watched_by_its_top_folders_nothing_is_found_inside_a_top_folder_whose_contents_are_skipped()
+    {
+        let tree = TempFolder::new("topwatch-skipped");
+        tree.file(".cache/old.txt");
+        tree.file("Documents/receipt.txt");
+        let core = watching_by_top_folders(&tree);
+
+        tree.file(".cache/fresh idea.txt");
+        tree.file("Documents/fresh note.txt");
+
+        eventually("the file in Documents is found", || {
+            found(&core, "fresh") == [(Kind::File, tree.at("Documents/fresh note.txt"))]
+        });
     }
 }

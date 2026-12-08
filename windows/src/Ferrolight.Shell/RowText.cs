@@ -5,7 +5,9 @@ namespace Ferrolight.Shell;
 /// <summary>
 /// What a row says beyond its name, and what Narrator reads out for it. As on
 /// the Mac, the line under the name is the note of an answer, a Suggestion or
-/// the web search (its search engine); apps and settings pages have none.
+/// the web search (its search engine), and the folder a file or folder is in,
+/// as its full path (Windows people do not read the Mac's `~`); apps and
+/// settings pages have none.
 /// </summary>
 public static class RowText
 {
@@ -13,8 +15,21 @@ public static class RowText
     public static string? Subtitle(Result result) => result.Kind switch
     {
         Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Clipboard when result.Note.Length > 0 => result.Note,
+        Kind.File or Kind.Folder => FolderOf(result.Locator),
         _ => null,
     };
+
+    /// <summary>The folder that holds what is at <paramref name="path"/>, such as <c>D:\</c> for <c>D:\notes.txt</c>; null if none.</summary>
+    public static string? FolderOf(string path)
+    {
+        var separator = path.LastIndexOf('\\');
+        if (separator <= 0)
+        {
+            return null;
+        }
+        var folder = path[..separator];
+        return folder.EndsWith(':') ? folder + "\\" : folder;
+    }
 
     /// <summary>The key that forgets what learning did for a row, as the Mac's "⇧⌘⌫ Forget".</summary>
     public const string ForgetHint = "Ctrl+Shift+Delete Forget";
