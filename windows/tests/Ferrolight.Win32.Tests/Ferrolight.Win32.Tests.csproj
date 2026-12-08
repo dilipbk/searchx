@@ -4,9 +4,13 @@
     <IsPackable>false</IsPackable>
     <!-- The tests format nothing for a person to read, so they need no culture data. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- As in Ferrolight.Win32: the declarations below share x64's layout with ARM64. -->
+    <CsWin32PlatformTarget>x64</CsWin32PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3.aot.mtp-off" />
+    <!-- The Cloud Files API, for a sync root of the tests' own that writes down what is fetched. -->
+    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Ferrolight.Win32/Ferrolight.Win32.csproj" />

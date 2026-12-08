@@ -1,0 +1,9 @@
+// A cloud sync root of the tests' own, as OneDrive makes one, that writes down each fetch Windows asks of it.
+CfRegisterSyncRoot
+CfUnregisterSyncRoot
+CfConnectSyncRoot
+CfDisconnectSyncRoot
+CfCreatePlaceholders
+CF_CALLBACK_INFO
+CF_CALLBACK_PARAMETERS
+FILE_FLAGS_AND_ATTRIBUTES

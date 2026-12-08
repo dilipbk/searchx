@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.NetworkManagement.IpHelper;
@@ -17,6 +19,35 @@ public static unsafe class NetworkConnections
 
     /// <summary>How many TCP connections and listeners process <paramref name="processId"/> owns now.</summary>
     public static int CountFor(int processId) => Count(IPv4, (uint)processId) + Count(IPv6, (uint)processId);
+
+    /// <summary>
+    /// How many TCP connections to <paramref name="address"/>, an IPv4 address,
+    /// any process has open now, Windows' own included: a connection Windows
+    /// makes to reach a file share is owned by the System process.
+    /// </summary>
+    public static int CountTo(IPAddress address)
+    {
+        if (address.AddressFamily != AddressFamily.InterNetwork)
+        {
+            throw new ArgumentException("Only IPv4 addresses are looked for.", nameof(address));
+        }
+        // As the table keeps it: the address's bytes in network order, read as one number.
+        var remote = BitConverter.ToUInt32(address.GetAddressBytes());
+        var table = Table(IPv4);
+        fixed (byte* start = table)
+        {
+            var rows = (MIB_TCPTABLE_OWNER_PID*)start;
+            var count = 0;
+            foreach (var row in rows->table.AsSpan((int)rows->dwNumEntries))
+            {
+                if (row.dwRemoteAddr == remote)
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+    }
 
     private static int Count(uint family, uint processId)
     {

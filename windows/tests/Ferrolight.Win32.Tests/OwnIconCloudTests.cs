@@ -1,0 +1,111 @@
+using System.Diagnostics;
+using Ferrolight.Shell;
+using Xunit;
+
+namespace Ferrolight.Win32.Tests;
+
+/// <summary>
+/// A program in a cloud folder, not on the computer, and a shortcut on the
+/// computer to it are drawn without Windows fetching the program (#79).
+/// </summary>
+public class OwnIconCloudTests
+{
+    private const string Root = "FERROLIGHT_CLOUD_ROOT";
+    private const string Log = "FERROLIGHT_CLOUD_LOG";
+
+    /// <summary>
+    /// Run by <see cref="A_cloud_program_and_a_shortcut_to_it_are_drawn_without_fetching_it"/>
+    /// as a process of its own, as the sync app: makes a sync root at the folder
+    /// <c>FERROLIGHT_CLOUD_ROOT</c> names, holding "Setup.exe", not on the computer;
+    /// writes "ready" (or why it could not) to the log <c>FERROLIGHT_CLOUD_LOG</c>
+    /// names with ".ready" added; writes each fetch to the log; and ends once a
+    /// file of that name with ".done" added appears.
+    /// </summary>
+    [Fact(Explicit = true)]
+    public void Cloud_sync_app()
+    {
+        if (Environment.GetEnvironmentVariable(Root) is not string root || Environment.GetEnvironmentVariable(Log) is not string log)
+        {
+            return;
+        }
+        var ready = log + ".ready";
+        using var syncRoot = CloudSyncRoot.Make(root, log, out var refused);
+        if (syncRoot is null)
+        {
+            File.WriteAllText(ready, $"refused: {refused}");
+            return;
+        }
+        syncRoot.Placeholder("Setup.exe", 4_000_000);
+        File.WriteAllText(ready, "ready");
+        Wait.Until(() => File.Exists(log + ".done"), TimeSpan.FromMinutes(5));
+    }
+
+    private static string[] Fetches(string log) => File.Exists(log) ? File.ReadAllLines(log) : [];
+
+    [Fact]
+    public void A_cloud_program_and_a_shortcut_to_it_are_drawn_without_fetching_it()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Cloud files need Windows.");
+        using var cloud = new TempFolder("cloud");
+        using var local = new TempFolder("local");
+        var log = local.At("fetches.log");
+        var start = new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            ArgumentList = { "-method", $"{typeof(OwnIconCloudTests).FullName}.{nameof(Cloud_sync_app)}", "-explicit", "only" },
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        start.Environment[Root] = cloud.Path;
+        start.Environment[Log] = log;
+        using var syncApp = Process.Start(start)!;
+        syncApp.OutputDataReceived += (_, _) => { };
+        syncApp.BeginOutputReadLine();
+        try
+        {
+            Assert.True(Wait.Until(() => File.Exists(log + ".ready"), TimeSpan.FromSeconds(60)), "The sync app did not start.");
+            var answer = File.ReadAllText(log + ".ready");
+            if (answer != "ready")
+            {
+                // CI sets this, so the test cannot pass there without running.
+                Assert.Null(Environment.GetEnvironmentVariable("FERROLIGHT_REQUIRE_CLOUD_FILES"));
+                Assert.Skip($"This computer refused a cloud sync root ({answer}).");
+            }
+            var program = cloud.At("Setup.exe");
+            var shortcut = local.At("Setup.lnk");
+            Wait.OnSta(() => Shortcuts.Create(shortcut, program));
+            Assert.True(Fetches(log).Length == 0, $"Making the shortcut fetched: {string.Join("; ", Fetches(log))}");
+            var programType = Wait.OnSta(() => Icons.Load(IconKey.FileType(".exe"), 32));
+            Assert.NotNull(programType);
+
+            var ofProgram = Wait.OnSta(() => Icons.Load(IconKey.OwnIcon(program), 32));
+            Assert.True(Fetches(log).Length == 0, $"Drawing the program fetched: {string.Join("; ", Fetches(log))}");
+            var ofShortcut = Wait.OnSta(() => Icons.Load(IconKey.OwnIcon(shortcut), 32));
+            Assert.True(Fetches(log).Length == 0, $"Drawing the shortcut fetched: {string.Join("; ", Fetches(log))}");
+            Assert.Equal(programType.Bgra, ofProgram?.Bgra);
+            Assert.Equal(programType.Bgra, ofShortcut?.Bgra);
+
+            // The log is real: reading the program makes Windows ask the sync app to fetch it.
+            new Thread(() =>
+            {
+                try
+                {
+                    using var file = File.OpenRead(program);
+                    file.ReadByte();
+                }
+                catch (IOException)
+                {
+                }
+            })
+            { IsBackground = true }.Start();
+            Assert.True(Wait.Until(() => Fetches(log).Length > 0, TimeSpan.FromSeconds(30)), "Reading the cloud program fetched nothing, so the log proves nothing.");
+        }
+        finally
+        {
+            File.WriteAllText(log + ".done", "done");
+            if (!syncApp.WaitForExit(TimeSpan.FromSeconds(30)))
+            {
+                syncApp.Kill();
+            }
+        }
+    }
+}

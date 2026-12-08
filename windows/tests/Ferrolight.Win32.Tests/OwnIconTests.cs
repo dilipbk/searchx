@@ -1,0 +1,93 @@
+using System.Net;
+using Ferrolight.Shell;
+using Xunit;
+
+namespace Ferrolight.Win32.Tests;
+
+/// <summary>
+/// The icon a file of a type that carries its own is drawn with, from real
+/// files: never one that makes Windows connect to another computer, which is a
+/// network request (ADR 0006) that sends the person's credentials (#75), and
+/// still a program's own icon where that is on this computer.
+/// </summary>
+public class OwnIconTests
+{
+    // In TEST-NET-1 (RFC 5737), kept for examples: nothing answers there, so an
+    // attempt to connect stays half-open, and seen, for many seconds.
+    private static readonly IPAddress Elsewhere = IPAddress.Parse("192.0.2.1");
+
+    private const int Size = 32;
+
+    private static string Program => Path.Combine(Environment.SystemDirectory, "cmd.exe");
+
+    private static IconImage? Load(IconKey key) => Wait.OnSta(() => Icons.Load(key, Size));
+
+    /// <summary>Runs <paramref name="work"/> and counts the most connections to <see cref="Elsewhere"/> seen while it ran and for a second after.</summary>
+    private static (T Answer, int Connections) Watching<T>(Func<T> work)
+    {
+        var connections = 0;
+        var task = Task.Run(work);
+        var after = long.MaxValue;
+        while (Environment.TickCount64 < after)
+        {
+            connections = Math.Max(connections, NetworkConnections.CountTo(Elsewhere));
+            if (task.IsCompleted && after == long.MaxValue)
+            {
+                after = Environment.TickCount64 + 1000;
+            }
+            Thread.Sleep(5);
+        }
+        return (task.GetAwaiter().GetResult(), connections);
+    }
+
+    [Fact]
+    public void Icons_that_name_another_computer_are_drawn_with_their_type_and_connect_to_nothing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Real icons need Windows.");
+        using var folder = new TempFolder("icons");
+        var shortcut = folder.At("invoice.lnk");
+        Wait.OnSta(() => Shortcuts.Create(shortcut, Program, iconFile: $@"\\{Elsewhere}\share\x.ico"));
+        var programType = Load(IconKey.FileType(".exe"));
+        Assert.NotNull(programType);
+
+        var (ofShortcut, connections) = Watching(() => Load(IconKey.OwnIcon(shortcut)));
+        Assert.Equal(0, connections);
+        Assert.Equal(programType.Bgra, ofShortcut?.Bgra);
+
+        var (ofProgram, programConnections) = Watching(() => Load(IconKey.OwnIcon($@"\\{Elsewhere}\share\setup.exe")));
+        Assert.Equal(0, programConnections);
+        Assert.Equal(programType.Bgra, ofProgram?.Bgra);
+
+        // The look is real: asking Windows about a file on that computer makes it try to connect there.
+        new Thread(() => File.Exists($@"\\{Elsewhere}\share\setup.exe")) { IsBackground = true }.Start();
+        Assert.True(
+            Wait.Until(() => NetworkConnections.CountTo(Elsewhere) > 0, TimeSpan.FromSeconds(30)),
+            "Looking for a file on another computer showed no connection to it, so these looks prove nothing.");
+    }
+
+    [Fact]
+    public void A_shortcut_to_a_program_on_this_computer_is_drawn_with_the_programs_own_icon()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Real icons need Windows.");
+        using var folder = new TempFolder("icons");
+        var toProgram = folder.At("Command Prompt.lnk");
+        var withIconFile = folder.At("Folder look.lnk");
+        Wait.OnSta(() =>
+        {
+            Shortcuts.Create(toProgram, Program);
+            // Icon 3 of shell32.dll is the folder; the variable is expanded when it is read.
+            Shortcuts.Create(withIconFile, Program, iconFile: @"%SystemRoot%\System32\shell32.dll", iconIndex: 3);
+        });
+        var programType = Load(IconKey.FileType(".exe"));
+        Assert.NotNull(programType);
+
+        var ofProgram = Load(IconKey.OwnIcon(toProgram));
+        var ofIconFile = Load(IconKey.OwnIcon(withIconFile));
+
+        Assert.NotNull(ofProgram);
+        Assert.NotEqual(programType.Bgra, ofProgram.Bgra);
+        Assert.NotNull(ofIconFile);
+        Assert.NotEqual(programType.Bgra, ofIconFile.Bgra);
+        Assert.NotEqual(ofProgram.Bgra, ofIconFile.Bgra);
+    }
+}
