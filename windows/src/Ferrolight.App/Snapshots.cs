@@ -131,7 +131,7 @@ internal static class Snapshots
                 && panel.LastAnswerRowName.Contains('…') && panel.LastAnswerRowName.EndsWith(" EUR", StringComparison.Ordinal),
             "the answer too long for its row is cut in its middle, its currency still shown"),
         ["suggestions-scopes"] = ((panel, model) => panel.ChipText.Length == 0
-                && model.Results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual([("/file", Kind.Suggestion), ("/folder", Kind.Suggestion)]),
+                && model.Results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual(new[] { ("/file", Kind.Suggestion), ("/folder", Kind.Suggestion) }),
             "the Scopes /f fits, /file and /folder, are offered first as Suggestions, and no chip is shown"),
         ["scope-chip-from-suggestion"] = ((panel, _) => panel.ChipText == "Files" && panel.FieldShows.Length == 0 && panel.PlaceholderShown == "Search files",
             "choosing /file shows the Files chip, empties the field and says \"Search files\""),
