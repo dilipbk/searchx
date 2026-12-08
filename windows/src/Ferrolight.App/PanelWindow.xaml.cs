@@ -49,15 +49,13 @@ public sealed partial class PanelWindow : Window
     /// <summary>Whether the answer in the field is drawn as selected.</summary>
     private bool _answerDrawnSelected;
 
-    /// <summary>What the answer in the field was last measured for, and whether it fitted: measured again only when one of them changes, not as the selection moves.</summary>
-    private AnswerKey? _drawnFor;
-    private bool _drawnFits;
+    /// <summary>Whether the answer in the field fitted when last measured: measured again only when what decides it changes, not as the selection moves.</summary>
+    private readonly Fitting _answerFitting = new();
     /// <summary>Where the answer in the field was last placed, for <see cref="AnswerPlacement"/>; null when none is drawn.</summary>
     private AnswerMeasures? _placement;
 
-    /// <summary>What the Completion was last measured for, and whether it fitted, as for the answer.</summary>
-    private CompletionKey? _completionFor;
-    private bool _completionFits;
+    /// <summary>Whether the Completion fitted when last measured, as for the answer: not measured again as the caret moves.</summary>
+    private readonly Fitting _completionFitting = new();
     /// <summary>Where the Completion was last placed, for <see cref="CompletionPlacement"/>; null when none is drawn.</summary>
     private CompletionMeasures? _completionPlacement;
 
@@ -444,8 +442,8 @@ public sealed partial class PanelWindow : Window
     /// that may be drawn there and fits, with its note at the field's right when
     /// that fits too, clear of the button that empties the field; hides them
     /// otherwise. Returns whether the answer is drawn. Measured again only when
-    /// the Query, the answer, the field's width or the text's size changed: not
-    /// as the arrows move the selection.
+    /// the field's text, the answer, the field's width or the text's size changed,
+    /// or the field's room did: not as the arrows move the selection.
     /// </summary>
     private bool DrawAnswerInField()
     {
@@ -453,42 +451,29 @@ public sealed partial class PanelWindow : Window
             || SearchBox.Text != _model.FieldText
             || FieldArea.ActualWidth <= 0)
         {
-            _drawnFor = null;
+            _answerFitting.Forget();
             HideAnswerInField();
             return false;
         }
-        var key = new AnswerKey(_model.Query, answer.Name, answer.Note, FieldArea.ActualWidth, TextScale, Root.XamlRoot?.RasterizationScale ?? 1.0);
-        if (key == _drawnFor)
+        var key = KeyAfterText(answer.Name, answer.Note);
+        if (_answerFitting.Knows(key))
         {
-            return _drawnFits;
+            return _answerFitting.Fits;
         }
-        _drawnFor = key;
-        // Where the Query's text ends: measured in the field's own font from where
-        // its text starts, once the field has laid out what it holds now. (The
-        // caret rectangle the field reports is not in the field's own place.)
-        SearchBox.UpdateLayout();
-        var text = TextArea();
-        Typeset(_measure);
-        var end = text.X + Measured(_measure, SearchBox.Text).Width;
-        var right = AnswerRoomEnd();
+        var (text, end, right) = MeasureFieldText();
         // The gap is the Query's, so a click in it places the caret: the answer starts after it.
         var gap = Measured(_measure, InlineAnswer.QueryGap).Width;
         // Measured in the never-shown block too: a collapsed one measures as nothing.
         var shown = InlineAnswer.Shown(answer);
         var size = Measured(_measure, shown);
-        _drawnFits = InlineAnswer.Fits(end, gap + size.Width, right);
-        if (!_drawnFits)
+        if (!_answerFitting.Keep(key, InlineAnswer.Fits(end, gap + size.Width, right)))
         {
             HideAnswerInField();
             return false;
         }
-        Typeset(InlineAnswerText);
-        InlineAnswerText.Text = shown;
+        PlaceAfterText(InlineAnswerText, shown, end + gap, text, size.Height);
         AutomationProperties.SetName(InlineAnswerText, answer.Name);
         AutomationProperties.SetHelpText(InlineAnswerText, answer.Note);
-        Canvas.SetLeft(InlineAnswerText, end + gap);
-        // On the Query's own line, the same size: centred where the field centres its text.
-        Canvas.SetTop(InlineAnswerText, text.Y + (text.Height - size.Height) / 2);
         InlineAnswerText.Visibility = Visibility.Visible;
 
         InlineNoteText.Text = answer.Note;
@@ -526,8 +511,7 @@ public sealed partial class PanelWindow : Window
         SearchBox.PlaceholderText = placeholder;
         AutomationProperties.SetName(SearchBox, placeholder);
         // The field is narrower or wider now: the answer and the Completion are measured again.
-        _drawnFor = null;
-        _completionFor = null;
+        ForgetWhatFitted();
         if (IsShown)
         {
             if (SearchField.ChipChangeAnnouncement(before, chip) is string said)
@@ -556,35 +540,70 @@ public sealed partial class PanelWindow : Window
             HideCompletion();
             return;
         }
-        var key = new CompletionKey(SearchBox.Text, completion, FieldArea.ActualWidth, TextScale, Root.XamlRoot?.RasterizationScale ?? 1.0);
-        if (key == _completionFor)
+        var key = KeyAfterText(completion);
+        if (_completionFitting.Knows(key))
         {
-            if (_completionFits)
+            if (_completionFitting.Fits)
             {
                 ShowCompletion();
             }
             return;
         }
-        _completionFor = key;
-        SearchBox.UpdateLayout();
-        var text = TextArea();
-        Typeset(_measure);
-        var end = text.X + Measured(_measure, SearchBox.Text).Width;
+        var (text, end, right) = MeasureFieldText();
         var size = Measured(_measure, completion);
-        var right = AnswerRoomEnd();
-        _completionFits = InlineCompletion.Fits(end, size.Width, right);
-        if (!_completionFits)
+        if (!_completionFitting.Keep(key, InlineCompletion.Fits(end, size.Width, right)))
         {
             HideCompletion();
             return;
         }
-        Typeset(CompletionText);
-        CompletionText.Text = completion;
-        Canvas.SetLeft(CompletionText, end);
-        // On the text's own line, the same size: centred where the field centres its text.
-        Canvas.SetTop(CompletionText, text.Y + (text.Height - size.Height) / 2);
+        PlaceAfterText(CompletionText, completion, end, text, size.Height);
         _completionPlacement = new CompletionMeasures(end, size.Width, right);
         ShowCompletion();
+    }
+
+    /// <summary>
+    /// What decides where <paramref name="drawn"/>, with <paramref name="note"/>
+    /// at the field's right if any, goes after what the field holds now, and
+    /// whether it fits.
+    /// </summary>
+    private AfterTextKey KeyAfterText(string drawn, string note = "") =>
+        new(SearchBox.Text, drawn, note, FieldArea.ActualWidth, TextScale, Root.XamlRoot?.RasterizationScale ?? 1.0);
+
+    /// <summary>
+    /// Where the field's text is laid out, where it ends, and where the room
+    /// after it ends: measured in the field's own font from where its text
+    /// starts, once the field has laid out what it holds now. (The caret
+    /// rectangle the field reports is not in the field's own place.) Leaves
+    /// <see cref="_measure"/> in the field's font, for measuring what goes after.
+    /// </summary>
+    private (global::Windows.Foundation.Rect Text, double End, double Right) MeasureFieldText()
+    {
+        SearchBox.UpdateLayout();
+        var text = TextArea();
+        Typeset(_measure);
+        var end = text.X + Measured(_measure, SearchBox.Text).Width;
+        return (text, end, AnswerRoomEnd());
+    }
+
+    /// <summary>
+    /// Puts <paramref name="shown"/> in <paramref name="block"/>, in the field's
+    /// font, at <paramref name="left"/> on the field's own line laid out at
+    /// <paramref name="text"/>: the same size, centred where the field centres
+    /// its text.
+    /// </summary>
+    private void PlaceAfterText(TextBlock block, string shown, double left, global::Windows.Foundation.Rect text, double height)
+    {
+        Typeset(block);
+        block.Text = shown;
+        Canvas.SetLeft(block, left);
+        Canvas.SetTop(block, text.Y + (text.Height - height) / 2);
+    }
+
+    /// <summary>The field's room changed, as when the chip or the button that empties it came or went: the answer and the Completion are measured again.</summary>
+    private void ForgetWhatFitted()
+    {
+        _answerFitting.Forget();
+        _completionFitting.Forget();
     }
 
     private void ShowCompletion()
@@ -689,7 +708,7 @@ public sealed partial class PanelWindow : Window
             _clearButton = found;
             found.SizeChanged += (_, _) =>
             {
-                _drawnFor = null;
+                ForgetWhatFitted();
                 Render();
             };
         }
@@ -1075,11 +1094,35 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>What decides where the answer goes in the field, and whether it fits.</summary>
-    private readonly record struct AnswerKey(string Query, string Answer, string Note, double FieldWidth, double TextScale, double RasterizationScale);
+    /// <summary>
+    /// What decides where text drawn after the field's text goes, an answer or
+    /// the Completion, and whether it fits: the field's text, what is drawn after
+    /// it and any note at its right, the field's width and the text's size.
+    /// </summary>
+    private readonly record struct AfterTextKey(string Text, string Drawn, string Note, double FieldWidth, double TextScale, double RasterizationScale);
 
-    /// <summary>What decides where the Completion goes in the field, and whether it fits.</summary>
-    private readonly record struct CompletionKey(string Text, string Completion, double FieldWidth, double TextScale, double RasterizationScale);
+    /// <summary>Whether text drawn after the field's text fitted when it was last measured, and what for: measured again only when that changes.</summary>
+    private sealed class Fitting
+    {
+        private AfterTextKey? _for;
+
+        /// <summary>Whether it fitted when last measured.</summary>
+        public bool Fits { get; private set; }
+
+        /// <summary>Whether it was last measured for <paramref name="key"/>, so <see cref="Fits"/> holds for it.</summary>
+        public bool Knows(AfterTextKey key) => _for == key;
+
+        /// <summary>Keeps that it was measured for <paramref name="key"/>, and whether it <paramref name="fits"/>; returns that.</summary>
+        public bool Keep(AfterTextKey key, bool fits)
+        {
+            _for = key;
+            Fits = fits;
+            return fits;
+        }
+
+        /// <summary>It is measured again next time.</summary>
+        public void Forget() => _for = null;
+    }
 
     /// <summary>Where the Completion was placed: after text ending at <see cref="TextEnd"/>, in a field whose room ends at <see cref="Right"/>.</summary>
     private readonly record struct CompletionMeasures(double TextEnd, double Width, double Right);
