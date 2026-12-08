@@ -47,9 +47,18 @@ public readonly record struct Item(string Name, string Locator);
 /// learned put it, so the selected row can offer to forget that: first for a
 /// Query because of a Pick, listed with nothing typed because it was opened
 /// before, or a past Query from the Query History offered as a Suggestion.
+/// An answer's <see cref="Name"/> is the text it shows, its <see cref="Copied"/>
+/// text is what Enter copies, and its <see cref="Locator"/> is the Query it
+/// answers; <see cref="Copied"/> is empty for everything else.
 /// </summary>
-public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false)
+public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "")
 {
+    /// <summary>
+    /// Whether Enter or a click can choose it: everything but a notice, an answer
+    /// with nothing to copy, such as what <c>=</c> shows while no calculation is kept.
+    /// </summary>
+    public bool IsChoosable => Kind != Kind.Answer || Copied.Length > 0;
+
     /// <summary>Whether this is the same Result as <paramref name="other"/>, wherever either is listed: the same Kind at the same locator.</summary>
     public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
 }
@@ -221,7 +230,8 @@ public sealed unsafe class Core : IDisposable
                     (Tier)result.tier,
                     Utf8.Read(result.lead, result.lead_len),
                     Utf8.Read(result.note, result.note_len),
-                    result.forgettable));
+                    result.forgettable,
+                    Utf8.Read(result.copied, result.copied_len)));
             }
             return found;
         }
@@ -346,6 +356,92 @@ public sealed unsafe class Core : IDisposable
         {
             return Native.ferrolight_core_forget(
                 core.Pointer, queryStart, (nuint)queryBytes.Length, (uint)result.Kind, locatorStart, (nuint)locatorBytes.Length);
+        }
+    }
+
+    /// <summary>
+    /// Records that <paramref name="answer"/> was copied for the calculation
+    /// <paramref name="query"/>, so the Query <c>=</c> recalls it, newest first.
+    /// False, keeping nothing, without a data folder, for a blank or overlong
+    /// Query or answer, or if it could not be saved.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool RecordCalculation(string query, string answer)
+    {
+        var queryBytes = Encoding.UTF8.GetBytes(query);
+        var answerBytes = Encoding.UTF8.GetBytes(answer);
+        using var core = Hold();
+        fixed (byte* queryStart = queryBytes)
+        fixed (byte* answerStart = answerBytes)
+        {
+            return Native.ferrolight_core_record_calculation(
+                core.Pointer, queryStart, (nuint)queryBytes.Length, answerStart, (nuint)answerBytes.Length);
+        }
+    }
+
+    /// <summary>Forgets every recorded calculation. False if that could not be saved.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ClearCalculations()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_clear_calculations(core.Pointer);
+    }
+
+    /// <summary>
+    /// Tells the core the region Windows is set to, as two letters such as "NP",
+    /// so a currency name several countries share, such as "rs", is read as
+    /// that region's. Empty clears it. False, changing nothing, for anything
+    /// that is not two ASCII letters, such as "419".
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool SetRegion(string region)
+    {
+        var bytes = Encoding.UTF8.GetBytes(region);
+        using var core = Hold();
+        fixed (byte* start = bytes)
+        {
+            return Native.ferrolight_core_set_region(core.Pointer, start, (nuint)bytes.Length);
+        }
+    }
+
+    /// <summary>The one address the exchange rates are downloaded from (ADR 0006).</summary>
+    /// <exception cref="InvalidOperationException">The loaded core speaks another boundary version.</exception>
+    public static string ExchangeRatesUrl
+    {
+        get
+        {
+            CheckAbiVersion();
+            nuint len;
+            var text = Native.ferrolight_exchange_rates_url(&len);
+            return Utf8.Read(text, len);
+        }
+    }
+
+    /// <summary>
+    /// Whether the app should download the exchange rates now: there is a data
+    /// folder, the settings allow it, and the rates held are missing or a day
+    /// old. The core decides; the app only asks. Quick.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ExchangeRatesDue()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_exchange_rates_due(core.Pointer);
+    }
+
+    /// <summary>
+    /// Hands the core the body of a response from <see cref="ExchangeRatesUrl"/>,
+    /// downloaded just now. True once the rates are saved and used; false, keeping
+    /// the rates held before, if they are not exchange rates or could not be saved.
+    /// Writes a file, so call it off the interface's thread.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool AcceptExchangeRates(ReadOnlySpan<byte> response)
+    {
+        using var core = Hold();
+        fixed (byte* start = response)
+        {
+            return Native.ferrolight_core_accept_exchange_rates(core.Pointer, start, (nuint)response.Length);
         }
     }
 
