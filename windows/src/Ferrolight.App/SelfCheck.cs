@@ -96,12 +96,16 @@ internal static class SelfCheck
             CheckPlace(report, panel, PanelLayout.Place(workArea, scale, model.Results.Count, panel.TextScale),
                 "centred a fifth of the way down the pointer's monitor");
 
+            var typingSeenBefore = panel.TypingSeen;
+            var typing = Stopwatch.StartNew();
             Keyboard.Type("bluetooth");
-            await Task.Delay(Settle);
-            if (!report.Check(model.Query == "bluetooth", $"what is typed goes into the search field (\"{model.Query}\")"))
+            var typed = await Until(() => model.Query == "bluetooth", TimeSpan.FromSeconds(3));
+            if (!report.Check(typed, $"what is typed goes into the search field (\"{model.Query}\"{(typed ? $", after {typing.Elapsed.TotalSeconds:0.0} s" : ", after 3 s")})"))
             {
                 NoteKeyboard(report, panel, "after typing");
+                report.Note($"the search field had seen, before typing: {typingSeenBefore}; after: {panel.TypingSeen}");
             }
+            await Task.Delay(Settle);
             report.Check(model.Selected is { Name: "Bluetooth & devices" },
                 $"the first row, selected, is Bluetooth & devices ({model.Selected?.Name ?? "nothing"})");
             CheckPlace(report, panel, PanelLayout.Place(workArea, scale, model.Results.Count, panel.TextScale),

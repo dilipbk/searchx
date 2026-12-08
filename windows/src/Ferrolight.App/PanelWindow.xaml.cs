@@ -41,6 +41,8 @@ public sealed partial class PanelWindow : Window
     private Result? _announced;
     private DateTimeOffset? _hiddenByClickingAwayAt;
     private bool _composing;
+    private int _keysPressed;
+    private int _charactersReceived;
     private Icons? _icons;
 
     /// <summary>The pictures made from icons, ready to draw, by icon and pixel size.</summary>
@@ -97,6 +99,7 @@ public sealed partial class PanelWindow : Window
         // Shown the first time, the panel's contents load only after the window is
         // activated, and a field not yet loaded refuses the keyboard: it takes it then.
         SearchBox.Loaded += (_, _) => FocusSearchField();
+        SearchBox.CharacterReceived += (_, _) => _charactersReceived++;
         Activated += OnActivated;
         // Alt+F4 hides the panel; quitting is in the notification-area menu.
         AppWindow.Closing += (_, args) =>
@@ -133,6 +136,14 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>How many times the panel has read Delete as a repeat, the key held down; for the self-check to know a held key reached it.</summary>
     public int DeleteRepeatsSeen { get; private set; }
+
+    /// <summary>
+    /// What the search field has received of what was typed: keys pressed,
+    /// characters, its text, and whether an input method is composing; for the
+    /// self-check to say where typed text stopped when it did not arrive.
+    /// </summary>
+    public string TypingSeen =>
+        $"{_keysPressed} keys pressed, {_charactersReceived} characters received, text \"{SearchBox.Text}\", composing: {(_composing ? "yes" : "no")}";
 
     /// <summary>Whether the search field is loaded, as it is once the window has first been activated.</summary>
     public bool SearchFieldIsLoaded => SearchBox.IsLoaded;
@@ -540,6 +551,7 @@ public sealed partial class PanelWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        _keysPressed++;
         if (e.Key == VirtualKey.Delete)
         {
             LastDeleteKey = $"{HeldModifiers()} held, {(e.KeyStatus.WasKeyDown ? "a repeat" : "a first press")}{(_composing ? ", while composing" : "")}";
