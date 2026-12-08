@@ -32,6 +32,9 @@ public static unsafe class Opener
     /// <summary>
     /// Opens the file or folder at <paramref name="path"/> with its default action,
     /// as a double-click in Explorer does: a file in its app, a folder in Explorer.
+    /// As Explorer does, a file is opened with its own folder as the working
+    /// folder, so a script or a program that reads files beside it finds them,
+    /// and nothing is written into Ferrolight's folder (#76).
     /// What opens it is started by Windows, so while Ferrolight still has the
     /// foreground it lets any process take it. A path that is no longer there is
     /// not handed to Windows, which would show an error box: it returns
@@ -46,23 +49,35 @@ public static unsafe class Opener
             return Gone;
         }
         PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
-        return Open(path, verb: null);
+        return Open(path, verb: null, WorkingFolder(path));
     }
 
-    /// <summary>Opens <paramref name="locator"/> with the "open" verb. Returns 0 once Windows took it, or the Win32 error.</summary>
-    public static int Open(string locator) => Open(locator, "open");
+    /// <summary>
+    /// The folder a file at <paramref name="path"/> is opened in: the folder it is
+    /// in. A folder, a drive's root included, has none, as in Explorer.
+    /// </summary>
+    private static string? WorkingFolder(string path) =>
+        Directory.Exists(path) ? null : Path.GetDirectoryName(path);
 
-    /// <summary>Opens <paramref name="locator"/> with <paramref name="verb"/>, or its default action when null.</summary>
-    private static int Open(string locator, string? verb)
+    /// <summary>Opens <paramref name="locator"/> with the "open" verb. Returns 0 once Windows took it, or the Win32 error.</summary>
+    public static int Open(string locator) => Open(locator, "open", workingFolder: null);
+
+    /// <summary>
+    /// Opens <paramref name="locator"/> with <paramref name="verb"/>, or its default
+    /// action when null, in <paramref name="workingFolder"/>, or Ferrolight's own when null.
+    /// </summary>
+    private static int Open(string locator, string? verb, string? workingFolder)
     {
         fixed (char* verbText = verb)
         fixed (char* file = locator)
+        fixed (char* folder = workingFolder)
         {
             var info = new SHELLEXECUTEINFOW
             {
                 cbSize = (uint)sizeof(SHELLEXECUTEINFOW),
                 lpVerb = verbText,
                 lpFile = file,
+                lpDirectory = folder,
                 nShow = 1, // SW_SHOWNORMAL
             };
             return PInvoke.ShellExecuteEx(ref info) ? 0 : Marshal.GetLastPInvokeError();
