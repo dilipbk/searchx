@@ -124,14 +124,15 @@
               The Scope the Query is narrowed to, as a chip before the field, as on
               the Mac: the accent faintly behind its label in the accent colour.
               Narrator is told when it is made or removed, and the field's own name
-              says what is searched ("Search files"), so it is not read itself.
+              says what is searched ("Search files"), so it is not read itself. The
+              field's own padding is the gap after it, about the Mac's 8 pixels.
             -->
             <Grid Grid.Column="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="ScopeChip" Grid.Column="0" Visibility="Collapsed" Margin="0,0,8,0" VerticalAlignment="Center"
+            <Grid x:Name="ScopeChip" Grid.Column="0" Visibility="Collapsed" VerticalAlignment="Center"
                   AutomationProperties.AccessibilityView="Raw">
                 <Border CornerRadius="13" Opacity="0.16" Background="{ThemeResource AccentFillColorDefaultBrush}" />
                 <Border CornerRadius="13" BorderThickness="1" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.3" />
