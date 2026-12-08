@@ -14,6 +14,9 @@ public static class Messages
     /// <summary>Posted by a second Ferrolight, started while this one runs, to have this one show its panel instead.</summary>
     public const uint ShowPanel = PInvoke.WM_APP + 2;
 
+    /// <summary>Sent to every top-level window when a setting of Windows changed, naming which in lParam (see <see cref="Region.ChangedBy"/>).</summary>
+    public const uint SettingChange = PInvoke.WM_SETTINGCHANGE;
+
     /// <summary>Sent to every top-level window when Explorer starts, so icons are added again.</summary>
     public static uint TaskbarCreated { get; } = PInvoke.RegisterWindowMessage("TaskbarCreated");
 }

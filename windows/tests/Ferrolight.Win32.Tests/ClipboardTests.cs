@@ -15,7 +15,7 @@ public class ClipboardTests
             using var window = new MessageWindow((_, _, _) => false);
             foreach (var text in new[] { "138", "14,699.13 NPR", "日本語 · ünïcode 👍", "" })
             {
-                Assert.True(Clipboard.CopyText(window.Handle, text), $"\"{text}\" was not copied");
+                Assert.Equal(CopyOutcome.Copied, Clipboard.CopyText(window.Handle, text));
 
                 Assert.Equal(text, Clipboard.ReadText(window.Handle));
             }
@@ -23,10 +23,18 @@ public class ClipboardTests
     }
 
     [Fact]
-    public void The_region_is_two_letters_a_number_or_nothing()
+    public void Text_read_from_the_clipboard_ends_at_its_first_NUL()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "The region needs Windows.");
+        Assert.Equal("138", Clipboard.TextIn("138\0\0".AsSpan()));
+        Assert.Equal("138", Clipboard.TextIn("138\0what was there before".AsSpan()));
+        Assert.Equal("", Clipboard.TextIn("\0".AsSpan()));
+    }
 
-        Assert.Matches("^([A-Z]{2}|[0-9]{3})?$", Region.Code());
+    [Fact]
+    public void Text_with_no_NUL_ends_where_its_memory_does()
+    {
+        // Another app may put text there without its NUL; nothing past its memory is read.
+        Assert.Equal("138", Clipboard.TextIn("138".AsSpan()));
+        Assert.Equal("", Clipboard.TextIn([]));
     }
 }

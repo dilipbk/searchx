@@ -23,13 +23,39 @@ public enum TrayChoice
     None,
     /// <summary>Show the panel with <c>=</c> typed, listing the Calculation History.</summary>
     ShowCalculationHistory,
-    /// <summary>Turn the daily download of exchange rates off, or on.</summary>
-    ToggleExchangeRates,
+    /// <summary>"Download exchange rates": turn the daily download of exchange rates off, or on.</summary>
+    DownloadExchangeRates,
     /// <summary>Forget every calculation kept.</summary>
     ClearCalculationHistory,
     /// <summary>Forget what Ferrolight learned, once the person confirms it.</summary>
     ForgetLearned,
     Quit,
+}
+
+/// <summary>How things stand as the menu opens, which its lines say.</summary>
+/// <param name="HotKeyLine">Whether the hotkey works.</param>
+/// <param name="IndexLine">
+/// How far the file index has got: read as the menu opens, then every
+/// <see cref="TrayIcon.IndexLineEvery"/> ms while it stays open, and never while
+/// it is closed.
+/// </param>
+/// <param name="DownloadExchangeRates">Whether the daily download of exchange rates is on, ticking "Download exchange rates".</param>
+public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates);
+
+/// <summary>
+/// One line of the menu: a <see cref="Choice"/>, a greyed line saying how
+/// something stands, or a separator. The underlined letter of a choice, after
+/// its <c>&amp;</c>, chooses it from the keyboard.
+/// </summary>
+public sealed record TrayMenuItem(string Text, TrayChoice Choice = TrayChoice.None, bool Ticked = false, bool IsIndexLine = false)
+{
+    /// <summary>The line between groups of entries.</summary>
+    public static TrayMenuItem Separator { get; } = new("");
+
+    public bool IsSeparator => Text.Length == 0 && Choice == TrayChoice.None;
+
+    /// <summary>Whether it says how something stands, greyed, and chooses nothing.</summary>
+    public bool IsStatus => !IsSeparator && Choice == TrayChoice.None;
 }
 
 /// <summary>
@@ -42,13 +68,8 @@ public enum TrayChoice
 public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
 {
     private const uint IconId = 1;
-    private const uint QuitCommand = 2;
-    private const uint HotKeyCommand = 1;
-    private const uint IndexCommand = 3;
-    private const uint ForgetLearnedCommand = 4;
-    private const uint CalculationHistoryCommand = 5;
-    private const uint ExchangeRatesCommand = 6;
-    private const uint ClearCalculationsCommand = 7;
+    // A choice's command is its TrayChoice; a line saying how something stands has one from here on, by its position.
+    private const uint StatusCommands = 100;
     private const nuint IndexTimer = 1;
 
     /// <summary>How often the file index's line is read again while the menu is open.</summary>
@@ -57,6 +78,7 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     // The open menu's file index line, kept current by a timer while it is open.
     // One menu is open at a time, on the interface's thread.
     private static HMENU s_openMenu;
+    private static uint s_indexCommand;
     private static Func<string>? s_indexLine;
     private static string? s_shownIndexLine;
     // NIN_KEYSELECT: NIN_SELECT with NINF_KEY.
@@ -108,37 +130,64 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     }
 
     /// <summary>
-    /// Shows the menu at (<paramref name="x"/>, <paramref name="y"/>) and returns what
-    /// was chosen. <paramref name="indexLine"/> says how far the file index has got:
-    /// it is read as the menu opens, then every <see cref="IndexLineEvery"/> ms while
-    /// it stays open, and never while it is closed. "Download exchange rates" is
-    /// ticked when <paramref name="downloadsExchangeRates"/>.
+    /// The menu's lines as things stand in <paramref name="state"/>, in the Mac's
+    /// order: showing the Calculation History first, then whether the hotkey works
+    /// and how far the file index has got, then the setting and what forgets, and
+    /// quitting last. Reads the file index's line once.
     /// </summary>
-    public TrayChoice ShowMenu(int x, int y, string hotKeyLine, Func<string> indexLine, bool downloadsExchangeRates)
+    public static IReadOnlyList<TrayMenuItem> MenuItems(TrayMenuState state) =>
+    [
+        new("Show &calculation history", TrayChoice.ShowCalculationHistory),
+        TrayMenuItem.Separator,
+        new(state.HotKeyLine),
+        new(state.IndexLine(), IsIndexLine: true),
+        TrayMenuItem.Separator,
+        new("&Download exchange rates", TrayChoice.DownloadExchangeRates, Ticked: state.DownloadExchangeRates),
+        new("C&lear calculation history", TrayChoice.ClearCalculationHistory),
+        // The dots say it asks first.
+        new("&Forget what Ferrolight learned…", TrayChoice.ForgetLearned),
+        TrayMenuItem.Separator,
+        new("&Quit Ferrolight", TrayChoice.Quit),
+    ];
+
+    /// <summary>
+    /// Shows the menu at (<paramref name="x"/>, <paramref name="y"/>), its lines as
+    /// <see cref="MenuItems"/> gives them for <paramref name="state"/>, and returns
+    /// what was chosen. The file index's line is kept current while it stays open.
+    /// </summary>
+    public TrayChoice ShowMenu(int x, int y, TrayMenuState state)
     {
+        var items = MenuItems(state);
         var menu = PInvoke.CreatePopupMenu();
         try
         {
-            s_shownIndexLine = indexLine();
-            fixed (char* hotKeyText = hotKeyLine)
-            fixed (char* indexText = s_shownIndexLine)
-            // The underlined letters choose them from the keyboard; the dots say it asks first.
-            fixed (char* historyText = "Show &calculation history")
-            fixed (char* ratesText = "&Download exchange rates")
-            fixed (char* clearText = "C&lear calculation history")
-            fixed (char* forgetText = "&Forget what Ferrolight learned…")
-            fixed (char* quitText = "&Quit Ferrolight")
+            for (var position = 0; position < items.Count; position++)
             {
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, HotKeyCommand, hotKeyText);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, IndexCommand, indexText);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, CalculationHistoryCommand, historyText);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING | (downloadsExchangeRates ? MENU_ITEM_FLAGS.MF_CHECKED : MENU_ITEM_FLAGS.MF_UNCHECKED), ExchangeRatesCommand, ratesText);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, ClearCalculationsCommand, clearText);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, ForgetLearnedCommand, forgetText);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
-                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, QuitCommand, quitText);
+                var item = items[position];
+                if (item.IsSeparator)
+                {
+                    PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
+                    continue;
+                }
+                var command = item.IsStatus ? StatusCommands + (uint)position : (uint)item.Choice;
+                var itemFlags = MENU_ITEM_FLAGS.MF_STRING;
+                if (item.IsStatus)
+                {
+                    itemFlags |= MENU_ITEM_FLAGS.MF_GRAYED;
+                }
+                if (item.Ticked)
+                {
+                    itemFlags |= MENU_ITEM_FLAGS.MF_CHECKED;
+                }
+                fixed (char* text = item.Text)
+                {
+                    PInvoke.AppendMenu(menu, itemFlags, command, text);
+                }
+                if (item.IsIndexLine)
+                {
+                    s_indexCommand = command;
+                    s_shownIndexLine = item.Text;
+                }
             }
             // The menu closes when clicked away only if its window is in front.
             PInvoke.SetForegroundWindow((HWND)hwnd);
@@ -146,22 +195,15 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             // The menu runs its own message loop until it closes, which still
             // calls a timer's function: so the line is kept current while it is open.
             s_openMenu = menu;
-            s_indexLine = indexLine;
+            s_indexLine = state.IndexLine;
             PInvoke.SetTimer((HWND)hwnd, IndexTimer, IndexLineEvery, &OnIndexTimer);
             var chosen = PInvoke.TrackPopupMenuEx(menu, (uint)flags, x, y, (HWND)hwnd, null);
             PInvoke.KillTimer((HWND)hwnd, IndexTimer);
             s_openMenu = HMENU.Null;
             s_indexLine = null;
             PInvoke.PostMessage((HWND)hwnd, PInvoke.WM_NULL, default, default);
-            return (uint)chosen.Value switch
-            {
-                QuitCommand => TrayChoice.Quit,
-                ForgetLearnedCommand => TrayChoice.ForgetLearned,
-                CalculationHistoryCommand => TrayChoice.ShowCalculationHistory,
-                ExchangeRatesCommand => TrayChoice.ToggleExchangeRates,
-                ClearCalculationsCommand => TrayChoice.ClearCalculationHistory,
-                _ => TrayChoice.None,
-            };
+            // Nothing chosen is 0; a line saying how something stands cannot be chosen.
+            return chosen.Value is > 0 and < (int)StatusCommands ? (TrayChoice)chosen.Value : TrayChoice.None;
         }
         finally
         {
@@ -182,7 +224,7 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             s_shownIndexLine = line;
             fixed (char* text = line)
             {
-                PInvoke.ModifyMenu(s_openMenu, IndexCommand, MENU_ITEM_FLAGS.MF_BYCOMMAND | MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, IndexCommand, text);
+                PInvoke.ModifyMenu(s_openMenu, s_indexCommand, MENU_ITEM_FLAGS.MF_BYCOMMAND | MENU_ITEM_FLAGS.MF_STRING | MENU_ITEM_FLAGS.MF_GRAYED, s_indexCommand, text);
             }
             // The menu's window draws the new text once told to.
             if (OpenMenus.Find() is OpenMenu open)
