@@ -86,6 +86,33 @@ internal static class Snapshots
             model.OpenSelection();
             model.ShowCalculationHistory();
         }),
+        // Scopes, Completion and Suggestions (#54). Several Scopes fit "/f": each is offered as a Suggestion, then the Query is searched.
+        ("suggestions-scopes", model => model.Edit("/f")),
+        // Choosing one makes its chip; the field is empty and says what it searches.
+        ("scope-chip-from-suggestion", model => { model.Edit("/f"); model.OpenSelection(); }),
+        ("scope-chip", model => model.Edit("/file sample")),
+        ("scope-chip-nothing-after", model => model.Edit("/settings ")),
+        // Backspace at the start: the chip goes, the words stay.
+        ("scope-removed", model => { model.Edit("/file sample"); model.RemoveScope(); }),
+        // Shown again within a minute: the whole Query written out, so typing replaces it.
+        ("scope-written-out", model =>
+        {
+            model.Edit("/file sample");
+            var hidden = DateTimeOffset.Now;
+            model.PanelHidden(hidden);
+            model.PanelShowing(hidden + TimeSpan.FromSeconds(5));
+        }),
+        // A path names no Scope, so it is searched as typed.
+        ("path-no-chip", model => model.Edit("/usr/local")),
+        // No clipboard history on Windows yet: the Notice says where it will be turned on.
+        ("scope-clipboard", model => model.Edit("/clipboard ")),
+        // Terminal was chosen for "term": "te" offers that past Query, and "ter" is completed in grey.
+        ("suggestions-past-query", model => model.Edit("te")),
+        ("completion", model => model.Edit("ter")),
+        ("completion-accepted", model => { model.Edit("ter"); model.AcceptCompletion(); }),
+        ("scope-chip-with-completion", model => model.Edit("/app ter")),
+        // The long-named app chosen for "player" would complete "windows", but its name does not fit after it.
+        ("completion-does-not-fit", model => model.Edit("windows")),
     ];
 
     /// <summary>
@@ -103,6 +130,35 @@ internal static class Snapshots
         ["answer-row-cut-in-its-middle"] = ((panel, model) => !panel.ShowsAnswerInField && model.Selected is { Kind: Kind.Answer }
                 && panel.LastAnswerRowName.Contains('…') && panel.LastAnswerRowName.EndsWith(" EUR", StringComparison.Ordinal),
             "the answer too long for its row is cut in its middle, its currency still shown"),
+        ["suggestions-scopes"] = ((panel, model) => panel.ChipText.Length == 0
+                && model.Results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual([("/file", Kind.Suggestion), ("/folder", Kind.Suggestion)]),
+            "the Scopes /f fits, /file and /folder, are offered first as Suggestions, and no chip is shown"),
+        ["scope-chip-from-suggestion"] = ((panel, _) => panel.ChipText == "Files" && panel.FieldShows.Length == 0 && panel.PlaceholderShown == "Search files",
+            "choosing /file shows the Files chip, empties the field and says \"Search files\""),
+        ["scope-chip"] = ((panel, model) => panel.ChipText == "Files" && panel.FieldShows == "sample" && model.Results.All(r => r.Kind == Kind.File),
+            "the Files chip shows before \"sample\", and only files are listed"),
+        ["scope-chip-nothing-after"] = ((panel, model) => panel.ChipText == "Settings pages" && panel.FieldShows.Length == 0
+                && panel.PlaceholderShown == "Search settings pages" && model.Results.Count > 0,
+            "the Settings pages chip lists the settings pages, and the field says \"Search settings pages\""),
+        ["scope-removed"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "sample" && panel.PlaceholderShown == SearchField.DefaultPlaceholder,
+            "with the chip removed, the field keeps \"sample\""),
+        ["scope-written-out"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "/file sample",
+            "shown again, the whole Query is written out, with no chip"),
+        ["path-no-chip"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "/usr/local",
+            "a path makes no chip and stays in the field as typed"),
+        ["scope-clipboard"] = ((panel, model) => panel.ChipText == "Clipboard history"
+                && model.Results is [{ Name: "Clipboard history is off", Note: var note }] && note.Contains("notification area", StringComparison.Ordinal),
+            "the Clipboard history chip lists the Notice, which names the notification area"),
+        ["suggestions-past-query"] = ((_, model) => model.Results.Any(r => r is { Kind: Kind.Suggestion, Name: "term" }),
+            "the past Query \"term\" is offered as a Suggestion"),
+        ["completion"] = ((panel, _) => panel.FieldShows == "ter" && panel.CompletionShown == "minal" && panel.CompletionPlacedAfterText,
+            "\"minal\" is drawn right after \"ter\""),
+        ["completion-accepted"] = ((panel, model) => panel.FieldShows == "terminal" && panel.CompletionShown.Length == 0 && model.Selected?.Name == "Terminal",
+            "Tab types \"terminal\", and Terminal is first"),
+        ["scope-chip-with-completion"] = ((panel, _) => panel.ChipText == "Apps" && panel.FieldShows == "ter" && panel.CompletionShown == "minal" && panel.CompletionPlacedAfterText,
+            "within the Apps chip, \"minal\" is drawn right after \"ter\""),
+        ["completion-does-not-fit"] = ((panel, model) => model.Completion.Length > 0 && panel.CompletionShown.Length == 0,
+            "a Completion too long for the field is not drawn"),
     };
 
     /// <summary>
@@ -224,6 +280,11 @@ internal static class Snapshots
                 {
                     report.Check(panel.AnswerGap > 0, $"search-{name}: a gap is left between the Query and the answer drawn after it");
                     report.Note($"search-{name}: the field draws \"{model.Query}{InlineAnswer.QueryGap}{panel.AnswerInField.Answer}\"{(panel.AnswerInField.Note.Length > 0 ? $" and \"{panel.AnswerInField.Note}\" at its right" : ", with no note")}; {panel.AnswerPlacement}");
+                }
+                if (panel.CompletionShown.Length > 0)
+                {
+                    report.Check(!panel.ShowsAnswerInField, $"search-{name}: no Completion is drawn beside an answer");
+                    report.Note($"search-{name}: the field draws \"{panel.FieldShows}\" then \"{panel.CompletionShown}\" in grey; {panel.CompletionPlacement}");
                 }
             }
 

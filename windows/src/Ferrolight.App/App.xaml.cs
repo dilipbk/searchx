@@ -538,7 +538,7 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates);
+                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused);
                     switch (_tray.ShowMenu(x, y, state))
                     {
                         case TrayChoice.ShowCalculationHistory:
@@ -551,6 +551,19 @@ public partial class App : Application
                             if (!_model!.ClearCalculationHistory())
                             {
                                 Log.Error("Ferrolight could not clear the calculation history.");
+                            }
+                            break;
+                        case TrayChoice.PauseQueryHistory:
+                            // Saved with the history; if it cannot be, the choice still holds until Ferrolight quits.
+                            if (!_model!.SetQueryHistoryPaused(!state.QueryHistoryPaused))
+                            {
+                                Log.Error("Ferrolight could not save whether the query history is paused.");
+                            }
+                            break;
+                        case TrayChoice.ClearQueryHistory:
+                            if (!_model!.ClearQueryHistory())
+                            {
+                                Log.Error("Ferrolight could not clear the query history.");
                             }
                             break;
                         case TrayChoice.ForgetLearned:

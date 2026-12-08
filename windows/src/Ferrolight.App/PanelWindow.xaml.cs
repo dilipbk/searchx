@@ -28,7 +28,9 @@ namespace Ferrolight.App;
 /// SearchModel holds and hands it every key; it decides nothing itself. An
 /// Instant Answer that fits is drawn in the field after the Query, as on the
 /// Mac (<see cref="InlineAnswer"/>): it is still the first Result, selected
-/// first, and has no row.
+/// first, and has no row. A Scope the core names shows as a chip before the
+/// field, which holds only the words after it, and the Completion is drawn in
+/// grey after the text while the caret ends it (<see cref="InlineCompletion"/>).
 /// </summary>
 public sealed partial class PanelWindow : Window
 {
@@ -53,6 +55,15 @@ public sealed partial class PanelWindow : Window
     /// <summary>Where the answer in the field was last placed, for <see cref="AnswerPlacement"/>; null when none is drawn.</summary>
     private AnswerMeasures? _placement;
 
+    /// <summary>What the Completion was last measured for, and whether it fitted, as for the answer.</summary>
+    private CompletionKey? _completionFor;
+    private bool _completionFits;
+    /// <summary>Where the Completion was last placed, for <see cref="CompletionPlacement"/>; null when none is drawn.</summary>
+    private CompletionMeasures? _completionPlacement;
+
+    /// <summary>The Scope shown as the chip now; null when none is.</summary>
+    private ChosenScope? _shownChip;
+
     /// <summary>Never shown: measures how wide the Query, and the answer after it, are in the field's font.</summary>
     private readonly TextBlock _measure = new() { TextWrapping = TextWrapping.NoWrap };
     /// <summary>Never shown: measures how wide an answer's name is in its row's font, to cut it in its middle.</summary>
@@ -67,7 +78,7 @@ public sealed partial class PanelWindow : Window
     private bool _composing;
     private int _keysPressed;
     private int _charactersReceived;
-    /// <summary>The Query the field and the model last held together.</summary>
+    /// <summary>The text the field and the model last held together: the Query after any chip.</summary>
     private string _agreedQuery = "";
     /// <summary>How often the model was drawn while the field held typing it had not seen yet, which was kept.</summary>
     private int _typingKept;
@@ -135,6 +146,8 @@ public sealed partial class PanelWindow : Window
         InlineAnswerText.Tapped += (_, _) => _model.Activate(0);
         // The field's width decides whether an answer fits: drawn again once it is known, and when it changes.
         FieldArea.SizeChanged += (_, _) => Render();
+        // The Completion is drawn only while the caret ends the text, with nothing selected.
+        SearchBox.SelectionChanged += (_, _) => DrawCompletion();
         Activated += OnActivated;
         // Alt+F4 hides the panel; quitting is in the notification-area menu.
         AppWindow.Closing += (_, args) =>
@@ -317,6 +330,28 @@ public sealed partial class PanelWindow : Window
     /// <summary>How wide the gap left between the Query and the answer drawn after it is; 0 when none is drawn. For the screenshots' checks.</summary>
     internal double AnswerGap => _placement?.Gap ?? 0;
 
+    /// <summary>What the chip before the field says, such as "Files"; empty when there is none.</summary>
+    public string ChipText => ScopeChip.Visibility == Visibility.Visible ? ScopeChipText.Text : "";
+
+    /// <summary>What the search field holds now.</summary>
+    public string FieldShows => SearchBox.Text;
+
+    /// <summary>What the search field says while it is empty, such as "Search files".</summary>
+    public string PlaceholderShown => SearchBox.PlaceholderText;
+
+    /// <summary>The Completion drawn after the field's text, such as "minal"; empty when none is.</summary>
+    public string CompletionShown => CompletionText.Visibility == Visibility.Visible ? CompletionText.Text : "";
+
+    /// <summary>Where the Completion drawn after the text was placed, in words for the screenshots' notes; empty when none is.</summary>
+    public string CompletionPlacement => _completionPlacement is { } at && CompletionShown.Length > 0
+        ? $"the text ends at {at.TextEnd:0.#}, where the Completion starts, {at.Width:0.#} wide; the field's room ends at {at.Right:0.#}"
+        : "";
+
+    /// <summary>Whether the Completion drawn starts where the text ends and ends clear of the field's room end; for the screenshots' checks.</summary>
+    internal bool CompletionPlacedAfterText => _completionPlacement is { } at && CompletionShown.Length > 0
+        && Math.Abs(Canvas.GetLeft(CompletionText) - at.TextEnd) < 0.5
+        && at.TextEnd + at.Width <= at.Right;
+
     /// <summary>What the field draws after the Query and its gap, such as "= 138", and the note at its right; empty when none.</summary>
     public (string Answer, string Note) AnswerInField => ShowsAnswerInField
         ? (InlineAnswerText.Text, InlineNoteText.Visibility == Visibility.Visible ? InlineNoteText.Text : "")
@@ -383,25 +418,28 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private void Render()
     {
-        switch (SearchField.Decide(SearchBox.Text, _model.Query, _agreedQuery))
+        switch (SearchField.Decide(SearchBox.Text, _model.FieldText, _agreedQuery))
         {
             case FieldDraw.TellModel:
                 // Typed a moment ago, and the field has not said so yet: the model
                 // is told now, and is drawn again from it, keeping what was typed.
                 _typingKept++;
-                _model.Edit(SearchBox.Text);
+                _model.EditField(SearchBox.Text);
                 return;
             case FieldDraw.ShowQuery:
-                SearchBox.Text = _model.Query;
+                // The model changed its Query, or a chip was made from what was typed: the caret goes after the text.
+                SearchBox.Text = _model.FieldText;
                 SearchBox.SelectionStart = SearchBox.Text.Length;
                 break;
         }
-        _agreedQuery = _model.Query;
+        _agreedQuery = _model.FieldText;
+        DrawChip();
         var inField = DrawAnswerInField();
         if (!ReferenceEquals(_listed, _model.Results) || inField != _answerInField)
         {
             ListResults(inField);
         }
+        DrawCompletion();
         ShowSelection();
     }
 
@@ -416,7 +454,7 @@ public sealed partial class PanelWindow : Window
     private bool DrawAnswerInField()
     {
         if (InlineAnswer.Candidate(_model.Results, _model.Query) is not Result answer
-            || SearchBox.Text != _model.Query
+            || SearchBox.Text != _model.FieldText
             || FieldArea.ActualWidth <= 0)
         {
             _drawnFor = null;
@@ -468,6 +506,104 @@ public sealed partial class PanelWindow : Window
             : Visibility.Collapsed;
         _placement = new AnswerMeasures(text, end, gap, size.Width, size.Height, right, FieldArea.ActualWidth, noteWidth);
         return true;
+    }
+
+    /// <summary>
+    /// Shows the Scope the Query is narrowed to as the chip before the field, or
+    /// none; the empty field then says what it searches ("Search files"), which is
+    /// also the field's name to Narrator. Narrator is told when a chip is made or
+    /// removed while the panel is shown.
+    /// </summary>
+    private void DrawChip()
+    {
+        var chip = _model.Chip;
+        if (chip == _shownChip)
+        {
+            return;
+        }
+        var before = _shownChip;
+        _shownChip = chip;
+        ScopeChipText.Text = chip?.Label ?? "";
+        ScopeChip.Visibility = chip is null ? Visibility.Collapsed : Visibility.Visible;
+        var placeholder = SearchField.Placeholder(chip);
+        SearchBox.PlaceholderText = placeholder;
+        AutomationProperties.SetName(SearchBox, placeholder);
+        // The field is narrower or wider now: the answer and the Completion are measured again.
+        _drawnFor = null;
+        _completionFor = null;
+        if (IsShown)
+        {
+            var said = chip is not null ? SearchField.ChipAnnouncement(chip) : before is not null ? SearchField.ChipRemovedAnnouncement : null;
+            if (said is not null)
+            {
+                var peer = FrameworkElementAutomationPeer.FromElement(SearchBox) ?? FrameworkElementAutomationPeer.CreatePeerForElement(SearchBox);
+                peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantAll, said, "Ferrolight.Scope");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Draws the Completion in grey right after the field's text, while it is
+    /// wanted there (<see cref="InlineCompletion.Wanted"/>) and fits before the
+    /// button that empties the field; hides it otherwise. Narrator finds what Tab
+    /// would make the text in the field's help text. Measured again only when the
+    /// text, the Completion, the field's width or the text's size changed: not as
+    /// the caret moves.
+    /// </summary>
+    private void DrawCompletion()
+    {
+        var completion = _model.Completion;
+        if (!InlineCompletion.Wanted(completion, _answerInField, SearchBox.SelectionStart, SearchBox.SelectionLength, SearchBox.Text.Length, _composing)
+            || SearchBox.Text != _model.FieldText
+            || FieldArea.ActualWidth <= 0)
+        {
+            HideCompletion();
+            return;
+        }
+        var key = new CompletionKey(SearchBox.Text, completion, FieldArea.ActualWidth, TextScale, Root.XamlRoot?.RasterizationScale ?? 1.0);
+        if (key == _completionFor)
+        {
+            if (_completionFits)
+            {
+                ShowCompletion();
+            }
+            return;
+        }
+        _completionFor = key;
+        SearchBox.UpdateLayout();
+        var text = TextArea();
+        Typeset(_measure);
+        var end = text.X + Measured(_measure, SearchBox.Text).Width;
+        var size = Measured(_measure, completion);
+        var right = AnswerRoomEnd();
+        _completionFits = InlineCompletion.Fits(end, size.Width, right);
+        if (!_completionFits)
+        {
+            HideCompletion();
+            return;
+        }
+        Typeset(CompletionText);
+        CompletionText.Text = completion;
+        Canvas.SetLeft(CompletionText, end);
+        // On the text's own line, the same size: centred where the field centres its text.
+        Canvas.SetTop(CompletionText, text.Y + (text.Height - size.Height) / 2);
+        _completionPlacement = new CompletionMeasures(end, size.Width, right);
+        ShowCompletion();
+    }
+
+    private void ShowCompletion()
+    {
+        CompletionText.Visibility = Visibility.Visible;
+        AutomationProperties.SetHelpText(SearchBox, SearchField.CompletionHelp(SearchBox.Text, _model.Completion));
+    }
+
+    private void HideCompletion()
+    {
+        if (CompletionText.Visibility == Visibility.Visible)
+        {
+            CompletionText.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetHelpText(SearchBox, "");
+        }
     }
 
     private void HideAnswerInField()
@@ -842,15 +978,24 @@ public sealed partial class PanelWindow : Window
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
         // Raised after the text changed, also when Render set it; only a change the model has not seen is passed on.
-        if (SearchBox.Text != _model.Query)
+        if (SearchBox.Text != _model.FieldText)
         {
-            _model.Edit(SearchBox.Text);
+            _model.EditField(SearchBox.Text);
         }
     }
 
-    private void OnTextCompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) => _composing = true;
+    // While an input method composes, the Completion is not drawn: what is typed is not settled yet.
+    private void OnTextCompositionStarted(TextBox sender, TextCompositionStartedEventArgs args)
+    {
+        _composing = true;
+        DrawCompletion();
+    }
 
-    private void OnTextCompositionEnded(TextBox sender, TextCompositionEndedEventArgs args) => _composing = false;
+    private void OnTextCompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
+    {
+        _composing = false;
+        DrawCompletion();
+    }
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -881,6 +1026,18 @@ public sealed partial class PanelWindow : Window
                 break;
             case VirtualKey.Escape:
                 _model.Cancel();
+                break;
+            case VirtualKey.Tab:
+                // Tab, or Shift+Tab as on the Mac, types the Completion drawn after the
+                // caret, and only one that is drawn; either way the keyboard stays in the field.
+                if (CompletionShown.Length > 0 && (HeldModifiers() & ~Modifiers.Shift) == Modifiers.None)
+                {
+                    _model.AcceptCompletion();
+                }
+                break;
+            case VirtualKey.Back when SearchBox.SelectionStart == 0 && SearchBox.SelectionLength == 0 && _model.Chip is not null:
+                // At the start of the field, with nothing selected: removes the chip, keeping the words.
+                _model.RemoveScope();
                 break;
             case VirtualKey.Delete when ForgetKey.Read(HeldModifiers(), e.KeyStatus.WasKeyDown) is var press && press != ForgetPress.NotForget:
                 // Forgets what learning did for the selected Result; on any other, the field has the key.
@@ -927,6 +1084,12 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>What decides where the answer goes in the field, and whether it fits.</summary>
     private readonly record struct AnswerKey(string Query, string Answer, string Note, double FieldWidth, double TextScale, double RasterizationScale);
+
+    /// <summary>What decides where the Completion goes in the field, and whether it fits.</summary>
+    private readonly record struct CompletionKey(string Text, string Completion, double FieldWidth, double TextScale, double RasterizationScale);
+
+    /// <summary>Where the Completion was placed: after text ending at <see cref="TextEnd"/>, in a field whose room ends at <see cref="Right"/>.</summary>
+    private readonly record struct CompletionMeasures(double TextEnd, double Width, double Right);
 
     /// <summary>Where the answer in the field was placed, from what was measured: kept as numbers, and put in words only when asked.</summary>
     private readonly record struct AnswerMeasures(
