@@ -30,6 +30,10 @@ _Avoid_: Score, relevance, match quality, rank
 A filter written as `/name` at the start of a **Query** that narrows which kinds of **Item** are searched, such as `/file` or `/settings`.
 _Avoid_: Slash command, filter, mode, prefix
 
+**Notice**:
+A **Result** that tells the person something rather than offering anything, such as "No calculations yet"; it cannot be chosen.
+_Avoid_: Message, placeholder, empty state
+
 **Command**:
 An **Item** that performs an action when chosen, such as locking the screen or emptying the trash.
 _Avoid_: Action, slash command
