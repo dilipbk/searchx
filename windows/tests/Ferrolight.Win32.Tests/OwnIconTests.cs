@@ -50,19 +50,18 @@ public class OwnIconTests
         var programType = Load(IconKey.FileType(".exe"));
         Assert.NotNull(programType);
 
-        var (ofShortcut, connections) = Watching(() => Load(IconKey.OwnIcon(shortcut)));
-        Assert.Equal(0, connections);
-        Assert.Equal(programType.Bgra, ofShortcut?.Bgra);
-
+        var (ofShortcut, shortcutConnections) = Watching(() => Load(IconKey.OwnIcon(shortcut)));
         var (ofProgram, programConnections) = Watching(() => Load(IconKey.OwnIcon($@"\\{Elsewhere}\share\setup.exe")));
-        Assert.Equal(0, programConnections);
-        Assert.Equal(programType.Bgra, ofProgram?.Bgra);
-
         // The look is real: asking Windows about a file on that computer makes it try to connect there.
         new Thread(() => File.Exists($@"\\{Elsewhere}\share\setup.exe")) { IsBackground = true }.Start();
-        Assert.True(
-            Wait.Until(() => NetworkConnections.CountTo(Elsewhere) > 0, TimeSpan.FromSeconds(30)),
-            "Looking for a file on another computer showed no connection to it, so these looks prove nothing.");
+        var seen = Wait.Until(() => NetworkConnections.CountTo(Elsewhere) > 0, TimeSpan.FromSeconds(30));
+
+        Assert.Multiple(
+            () => Assert.True(shortcutConnections == 0, $"Drawing the shortcut connected to {Elsewhere} ({shortcutConnections} at once)."),
+            () => Assert.True(programConnections == 0, $"Drawing the program connected to {Elsewhere} ({programConnections} at once)."),
+            () => Assert.True(programType.Bgra.SequenceEqual(ofShortcut?.Bgra ?? []), "The shortcut was not drawn with the program type's icon."),
+            () => Assert.True(programType.Bgra.SequenceEqual(ofProgram?.Bgra ?? []), "The program was not drawn with its type's icon."),
+            () => Assert.True(seen, "Looking for a file on another computer showed no connection to it, so these looks prove nothing."));
     }
 
     [Fact]

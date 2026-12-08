@@ -16,7 +16,8 @@ public class OwnIconCloudTests
     /// <summary>
     /// Run by <see cref="A_cloud_program_and_a_shortcut_to_it_are_drawn_without_fetching_it"/>
     /// as a process of its own, as the sync app: makes a sync root at the folder
-    /// <c>FERROLIGHT_CLOUD_ROOT</c> names, holding "Setup.exe", not on the computer;
+    /// <c>FERROLIGHT_CLOUD_ROOT</c> names, holding "Setup.exe", not on the computer
+    /// (the folder must not hold it already);
     /// writes "ready" (or why it could not) to the log <c>FERROLIGHT_CLOUD_LOG</c>
     /// names with ".ready" added; writes each fetch to the log; and ends once a
     /// file of that name with ".done" added appears.
@@ -49,6 +50,10 @@ public class OwnIconCloudTests
         using var cloud = new TempFolder("cloud");
         using var local = new TempFolder("local");
         var log = local.At("fetches.log");
+        var program = cloud.At("Setup.exe");
+        var shortcut = local.At("Setup.lnk");
+        // Made before the program is a placeholder: Windows reads a program's contents when a shortcut to it is made.
+        Wait.OnSta(() => Shortcuts.Create(shortcut, program));
         var start = new ProcessStartInfo(Environment.ProcessPath!)
         {
             ArgumentList = { "-method", $"{typeof(OwnIconCloudTests).FullName}.{nameof(Cloud_sync_app)}", "-explicit", "only" },
@@ -70,10 +75,6 @@ public class OwnIconCloudTests
                 Assert.Null(Environment.GetEnvironmentVariable("FERROLIGHT_REQUIRE_CLOUD_FILES"));
                 Assert.Skip($"This computer refused a cloud sync root ({answer}).");
             }
-            var program = cloud.At("Setup.exe");
-            var shortcut = local.At("Setup.lnk");
-            Wait.OnSta(() => Shortcuts.Create(shortcut, program));
-            Assert.True(Fetches(log).Length == 0, $"Making the shortcut fetched: {string.Join("; ", Fetches(log))}");
             var programType = Wait.OnSta(() => Icons.Load(IconKey.FileType(".exe"), 32));
             Assert.NotNull(programType);
 
