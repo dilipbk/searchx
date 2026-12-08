@@ -19,6 +19,29 @@ public static class RowText
         _ => null,
     };
 
+    /// <summary>
+    /// The line under <paramref name="result"/>'s name in two parts, so a line too
+    /// long for its row is cut in its middle, as the Mac cuts a path: the head,
+    /// cut at its end when it must be, then the tail, kept. For a file or folder
+    /// the tail is the last folder of its folder line, with the separator before
+    /// it, so the folder that tells two of one name apart stays in sight (#77);
+    /// at a drive's root, and for any other line, the tail is empty. Null when
+    /// <see cref="Subtitle"/> is.
+    /// </summary>
+    public static (string Head, string Tail)? SubtitleParts(Result result)
+    {
+        if (Subtitle(result) is not string line)
+        {
+            return null;
+        }
+        if (result.Kind is not (Kind.File or Kind.Folder) || line.EndsWith('\\'))
+        {
+            return (line, "");
+        }
+        var separator = line.LastIndexOf('\\');
+        return separator < 0 ? (line, "") : (line[..separator], line[separator..]);
+    }
+
     /// <summary>The folder that holds what is at <paramref name="path"/>, such as <c>D:\</c> for <c>D:\notes.txt</c>; null if none.</summary>
     public static string? FolderOf(string path)
     {
