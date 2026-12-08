@@ -1,4 +1,3 @@
-using System.Text;
 using Ferrolight.Boundary;
 using Xunit;
 
@@ -50,29 +49,16 @@ public class InlineAnswerTests
     [Fact]
     public void The_words_that_warn_of_an_old_rate_are_the_ones_the_core_writes()
     {
-        var folder = Path.Combine(Path.GetTempPath(), $"ferrolight-old-rate-{Guid.NewGuid():N}");
-        try
-        {
-            using var core = new Boundary.Core();
-            Assert.True(core.SetDataDirectory(folder));
-            var today = DateTime.UtcNow.Date;
-            var response = $"[{{\"date\":\"{today:yyyy-MM-dd}\",\"base\":\"EUR\",\"quote\":\"USD\",\"rate\":1.0885}},"
-                + $"{{\"date\":\"{today.AddDays(-8):yyyy-MM-dd}\",\"base\":\"EUR\",\"quote\":\"NPR\",\"rate\":160.0}}]";
-            Assert.True(core.AcceptExchangeRates(Encoding.UTF8.GetBytes(response)));
+        using var folder = new TempFolder("old-rate");
+        using var core = new Boundary.Core();
+        Assert.True(core.SetDataDirectory(folder.Path));
+        Assert.True(core.AcceptExchangeRates(SampleExchangeRates.Body(("USD", 1.0885, 0), ("NPR", 160.0, 8))));
 
-            var answer = core.Search("100 usd to npr", 10)[0];
+        var answer = core.Search("100 usd to npr", 10)[0];
 
-            Assert.Equal(Kind.Answer, answer.Kind);
-            Assert.Contains(InlineAnswer.OldRateWarning, answer.Note);
-            Assert.Null(InlineAnswer.Candidate([answer], "100 usd to npr"));
-        }
-        finally
-        {
-            if (Directory.Exists(folder))
-            {
-                Directory.Delete(folder, recursive: true);
-            }
-        }
+        Assert.Equal(Kind.Answer, answer.Kind);
+        Assert.Contains(InlineAnswer.OldRateWarning, answer.Note);
+        Assert.Null(InlineAnswer.Candidate([answer], "100 usd to npr"));
     }
 
     [Fact]

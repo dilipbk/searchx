@@ -17,4 +17,9 @@
     <None Include="../../../crates/ferrolight-ffi/include/ferrolight.h" Link="ferrolight.h" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../src/Ferrolight.Boundary/Generated/Ferrolight.g.cs" Link="Ferrolight.g.cs.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Helpers every test project shares. -->
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <Using Include="Ferrolight.Tests" />
+  </ItemGroup>
 </Project>

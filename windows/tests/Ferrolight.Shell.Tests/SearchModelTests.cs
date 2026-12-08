@@ -28,14 +28,12 @@ public sealed class SearchModelTests : IDisposable
     public void Dispose()
     {
         _core.Dispose();
-        if (Directory.Exists(_dataFolder))
-        {
-            Directory.Delete(_dataFolder, recursive: true);
-        }
+        _data.Dispose();
     }
 
     /// <summary>Where the core keeps the Calculation History, for the tests that give it one.</summary>
-    private readonly string _dataFolder = Path.Combine(Path.GetTempPath(), $"ferrolight-model-{Guid.NewGuid():N}");
+    private readonly TempFolder _data = new("model");
+
 
     [Fact]
     public void Typing_lists_the_cores_results_in_its_order_and_selects_the_first()
@@ -168,7 +166,7 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void Enter_on_an_answer_copies_it_keeps_the_calculation_then_dismisses()
     {
-        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.SetDataDirectory(_data.Path));
         _model.Edit("120 + 15%");
         Assert.Equal(Kind.Answer, _model.Selected!.Kind);
 
@@ -196,7 +194,7 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void A_recalled_calculation_copies_its_answer_again()
     {
-        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.SetDataDirectory(_data.Path));
         Assert.True(_core.RecordCalculation("1 + 1", "2"));
         _model.Edit("=");
 
@@ -209,7 +207,7 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void The_notice_shown_while_no_calculation_is_kept_cannot_be_chosen()
     {
-        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.SetDataDirectory(_data.Path));
         _model.Edit("=");
         Assert.False(_model.Selected!.IsChoosable);
 
@@ -224,7 +222,7 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void Showing_the_calculation_history_types_the_equals_sign_and_keeps_it_when_shown()
     {
-        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.SetDataDirectory(_data.Path));
         Assert.True(_core.RecordCalculation("1 + 1", "2"));
         _model.Edit("calc");
         // Hidden long ago: the panel would open cleared, but the history asked for is shown.
@@ -240,7 +238,7 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void Clearing_the_calculation_history_lists_the_notice_in_its_place()
     {
-        Assert.True(_core.SetDataDirectory(_dataFolder));
+        Assert.True(_core.SetDataDirectory(_data.Path));
         Assert.True(_core.RecordCalculation("1 + 1", "2"));
         _model.ShowCalculationHistory();
 

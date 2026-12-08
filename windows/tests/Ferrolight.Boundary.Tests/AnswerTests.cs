@@ -9,24 +9,12 @@ namespace Ferrolight.Boundary.Tests;
 /// </summary>
 public sealed class AnswerTests : IDisposable
 {
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), $"ferrolight-answers-{Guid.NewGuid():N}");
+    private readonly TempFolder _data = new("answers");
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_folder))
-        {
-            Directory.Delete(_folder, recursive: true);
-        }
-    }
+    public void Dispose() => _data.Dispose();
 
     /// <summary>A response from the exchange-rate source, as Frankfurter writes one: each rate against the euro, with its own date.</summary>
-    private static byte[] Rates(params (string Quote, double Rate, int DaysOld)[] rates)
-    {
-        var today = DateTime.UtcNow.Date;
-        var entries = rates.Select(r =>
-            $"{{\"date\":\"{today.AddDays(-r.DaysOld):yyyy-MM-dd}\",\"base\":\"EUR\",\"quote\":\"{r.Quote}\",\"rate\":{r.Rate.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}");
-        return Encoding.UTF8.GetBytes($"[{string.Join(",", entries)}]");
-    }
+    private static byte[] Rates(params (string Quote, double Rate, int DaysOld)[] rates) => SampleExchangeRates.Body(rates);
 
     [Fact]
     public void A_calculation_is_answered_first_with_the_text_to_copy()
@@ -57,7 +45,7 @@ public sealed class AnswerTests : IDisposable
     public void The_query_made_of_an_equals_sign_says_how_the_history_fills_up_while_it_is_empty()
     {
         using var core = new Core();
-        Assert.True(core.SetDataDirectory(_folder));
+        Assert.True(core.SetDataDirectory(_data.Path));
 
         var notice = Assert.Single(core.Search("=", 10));
 
@@ -72,7 +60,7 @@ public sealed class AnswerTests : IDisposable
     public void A_copied_calculation_is_recalled_by_the_equals_sign_newest_first_until_cleared()
     {
         using var core = new Core();
-        Assert.True(core.SetDataDirectory(_folder));
+        Assert.True(core.SetDataDirectory(_data.Path));
 
         Assert.True(core.RecordCalculation("1 + 1", "2"));
         Assert.True(core.RecordCalculation("120 + 15%", "138"));
@@ -107,7 +95,7 @@ public sealed class AnswerTests : IDisposable
     {
         using var core = new Core();
         Assert.False(core.ExchangeRatesDue());
-        Assert.True(core.SetDataDirectory(_folder));
+        Assert.True(core.SetDataDirectory(_data.Path));
         Assert.True(core.ExchangeRatesDue());
         Assert.False(core.AcceptExchangeRates(Encoding.UTF8.GetBytes("<html>not rates</html>")));
         Assert.True(core.ExchangeRatesDue());
@@ -124,7 +112,7 @@ public sealed class AnswerTests : IDisposable
     public void The_region_chooses_which_rupee_rs_means()
     {
         using var core = new Core();
-        Assert.True(core.SetDataDirectory(_folder));
+        Assert.True(core.SetDataDirectory(_data.Path));
         Assert.True(core.AcceptExchangeRates(Rates(("USD", 1.0885, 0), ("INR", 100.8, 0), ("NPR", 161.64, 0))));
         var indian = core.Search("100 rs to usd", 10)[0].Name;
 

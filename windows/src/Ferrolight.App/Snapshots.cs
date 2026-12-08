@@ -87,13 +87,8 @@ internal static class Snapshots
     /// Exchange rates for the pictures, as the source writes them: each against the
     /// euro, the Nepalese rupee's a week older than the rest. Only data for the pictures.
     /// </summary>
-    private static byte[] SampleRates()
-    {
-        var today = DateTime.UtcNow.Date;
-        string Rate(string quote, string rate, int daysOld) =>
-            $"{{\"date\":\"{today.AddDays(-daysOld):yyyy-MM-dd}\",\"base\":\"EUR\",\"quote\":\"{quote}\",\"rate\":{rate}}}";
-        return System.Text.Encoding.UTF8.GetBytes($"[{Rate("USD", "1.0885", 0)},{Rate("GBP", "0.8412", 0)},{Rate("NPR", "160.0", 8)}]");
-    }
+    private static byte[] SampleRates() =>
+        Ferrolight.Tests.SampleExchangeRates.Body(("USD", 1.0885, 0), ("GBP", 0.8412, 0), ("NPR", 160.0, 8));
 
     /// <summary>The sample folder's files and folders, each found by "sample", of the types a person has most.</summary>
     private static readonly string[] SampleFiles =

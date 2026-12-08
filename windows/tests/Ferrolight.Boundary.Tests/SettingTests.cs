@@ -7,15 +7,9 @@ public sealed class SettingTests : IDisposable
 {
     private const string DownloadExchangeRates = "privacy.download_exchange_rates";
 
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), $"ferrolight-settings-{Guid.NewGuid():N}");
+    private readonly TempFolder _data = new("settings");
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_folder))
-        {
-            Directory.Delete(_folder, recursive: true);
-        }
-    }
+    public void Dispose() => _data.Dispose();
 
     [Fact]
     public void Without_a_data_folder_there_are_no_settings_to_read_or_change()
@@ -31,7 +25,7 @@ public sealed class SettingTests : IDisposable
     {
         using (var core = new Core())
         {
-            Assert.True(core.SetDataDirectory(_folder));
+            Assert.True(core.SetDataDirectory(_data.Path));
             Assert.True(core.SettingBool(DownloadExchangeRates));
             Assert.True(core.ExchangeRatesDue());
 
@@ -42,7 +36,7 @@ public sealed class SettingTests : IDisposable
         }
 
         using var started = new Core();
-        Assert.True(started.SetDataDirectory(_folder));
+        Assert.True(started.SetDataDirectory(_data.Path));
         Assert.False(started.SettingBool(DownloadExchangeRates));
     }
 
@@ -50,7 +44,7 @@ public sealed class SettingTests : IDisposable
     public void A_key_that_is_not_a_setting_is_refused()
     {
         using var core = new Core();
-        Assert.True(core.SetDataDirectory(_folder));
+        Assert.True(core.SetDataDirectory(_data.Path));
 
         Assert.Null(core.SettingBool("privacy.no_such_thing"));
         Assert.Equal(SetSettingOutcome.UnknownKey, core.SetSetting("privacy.no_such_thing", true));
