@@ -130,6 +130,8 @@ internal static class Snapshots
         ["answer-row-cut-in-its-middle"] = ((panel, model) => !panel.ShowsAnswerInField && model.Selected is { Kind: Kind.Answer }
                 && panel.LastAnswerRowName.Contains('…') && panel.LastAnswerRowName.EndsWith(" EUR", StringComparison.Ordinal),
             "the answer too long for its row is cut in its middle, its currency still shown"),
+        ["empty-query"] = ((panel, _) => panel.ChipText.Length == 0 && panel.PlaceholderShown == SearchField.DefaultPlaceholder,
+            $"the empty field says \"{SearchField.DefaultPlaceholder}\", with no chip"),
         ["suggestions-scopes"] = ((panel, model) => panel.ChipText.Length == 0
                 && model.Results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual(new[] { ("/file", Kind.Suggestion), ("/folder", Kind.Suggestion) }),
             "the Scopes /f fits, /file and /folder, are offered first as Suggestions, and no chip is shown"),

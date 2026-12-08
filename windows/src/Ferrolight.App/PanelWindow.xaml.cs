@@ -98,6 +98,8 @@ public sealed partial class PanelWindow : Window
         _model = model;
         _field = new FieldSync(model);
         _model.Changed += Render;
+        // What the empty field says, and its name to Narrator, until a chip changes them.
+        ShowPlaceholder(null);
         Handle = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
 
         var styles = Root.Resources;
@@ -507,9 +509,7 @@ public sealed partial class PanelWindow : Window
         _shownChip = chip;
         ScopeChipText.Text = chip?.Label ?? "";
         ScopeChip.Visibility = chip is null ? Visibility.Collapsed : Visibility.Visible;
-        var placeholder = SearchField.Placeholder(chip);
-        SearchBox.PlaceholderText = placeholder;
-        AutomationProperties.SetName(SearchBox, placeholder);
+        ShowPlaceholder(chip);
         // The field is narrower or wider now: the answer and the Completion are measured again.
         ForgetWhatFitted();
         if (IsShown)
@@ -597,6 +597,14 @@ public sealed partial class PanelWindow : Window
         block.Text = shown;
         Canvas.SetLeft(block, left);
         Canvas.SetTop(block, text.Y + (text.Height - height) / 2);
+    }
+
+    /// <summary>Has the empty field say what it searches, narrowed by the Scope shown as <paramref name="chip"/>; that is also its name to Narrator.</summary>
+    private void ShowPlaceholder(ChosenScope? chip)
+    {
+        var placeholder = SearchField.Placeholder(chip);
+        SearchBox.PlaceholderText = placeholder;
+        AutomationProperties.SetName(SearchBox, placeholder);
     }
 
     /// <summary>The field's room changed, as when the chip or the button that empties it came or went: the answer and the Completion are measured again.</summary>
