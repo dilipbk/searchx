@@ -77,7 +77,7 @@ Greyed text shown after the caret that would finish the **Query** being typed.
 _Avoid_: Autocomplete, ghost text, inline suggestion
 
 **Suggestion**:
-A past **Query** offered as a **Result** so it can be run again.
+A past **Query** offered as a **Result** so it can be run again, or a **Scope** offered as a **Result** when several fit what was typed.
 _Avoid_: Recent search, autocomplete
 
 **Correction**:
