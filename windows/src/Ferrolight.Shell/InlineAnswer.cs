@@ -11,9 +11,12 @@ namespace Ferrolight.Shell;
 /// </summary>
 public static class InlineAnswer
 {
-    /// <summary>Written between the Query and the answer: a gap, then the equals sign.</summary>
-    public const string Gap = "  ";
-    public const string Separator = Gap + "= ";
+    /// <summary>
+    /// The space between the Query and the answer: as wide as this text in the
+    /// field's font. Laid out as a margin before the answer, so it is not part of
+    /// the text that can be clicked.
+    /// </summary>
+    public const string QueryGap = "  ";
 
     /// <summary>Kept clear after the answer, before the field's right edge, in pixels as the panel lays out.</summary>
     public const double EndPadding = 12;
@@ -30,13 +33,13 @@ public static class InlineAnswer
     public static Result? Candidate(IReadOnlyList<Result> results, string query) =>
         query.Length > 0 && results.Count > 0 && results[0].MayShowInField ? results[0] : null;
 
-    /// <summary>What is drawn after the Query for <paramref name="answer"/>: "  = 138".</summary>
-    public static string Shown(Result answer) => Separator + answer.Name;
+    /// <summary>What is drawn for <paramref name="answer"/>, <see cref="QueryGap"/> after the Query: "= 138".</summary>
+    public static string Shown(Result answer) => "= " + answer.Name;
 
     /// <summary>
-    /// Whether the answer, <paramref name="answerWidth"/> wide as <see cref="Shown"/>
-    /// draws it, fits after the Query, which ends at <paramref name="queryEnd"/>,
-    /// with room to spare before the right edge of a field <paramref name="fieldWidth"/> wide.
+    /// Whether an answer taking <paramref name="answerWidth"/> after the Query,
+    /// which ends at <paramref name="queryEnd"/>, fits with room to spare before
+    /// the right edge of a field <paramref name="fieldWidth"/> wide.
     /// </summary>
     public static bool Fits(double queryEnd, double answerWidth, double fieldWidth) =>
         queryEnd + answerWidth + EndPadding <= fieldWidth;

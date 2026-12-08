@@ -91,9 +91,15 @@ public sealed class InlineAnswerTests : IDisposable
     }
 
     [Fact]
-    public void The_answer_is_written_after_a_gap_and_an_equals_sign()
+    public void The_answer_is_written_after_an_equals_sign()
     {
-        Assert.Equal("  = 138", InlineAnswer.Shown(Answer("138", "120 + 15%")));
+        Assert.Equal("= 138", InlineAnswer.Shown(Answer("138", "120 + 15%")));
+    }
+
+    [Fact]
+    public void The_query_and_the_answer_are_kept_apart_by_a_gap_of_two_spaces()
+    {
+        Assert.Equal("  ", InlineAnswer.QueryGap);
     }
 
     [Theory]
