@@ -109,6 +109,8 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         content_kind: 0,
         pinned: false,
         forgettable: false,
+        choosable: false,
+        may_show_in_field: true,
     };
     // SAFETY: `result` is a valid place to write one Result.
     unsafe { ferrolight_results_get(results, index, &mut result) }.then_some(result)
@@ -160,8 +162,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_sixteen() {
-    assert_eq!(ferrolight_abi_version(), 16);
+fn reports_abi_version_seventeen() {
+    assert_eq!(ferrolight_abi_version(), 17);
 }
 
 #[test]
@@ -1030,6 +1032,8 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "uint32_t content_kind;",
             "bool pinned;",
             "bool forgettable;",
+            "bool choosable;",
+            "bool may_show_in_field;",
         ]
     );
 }

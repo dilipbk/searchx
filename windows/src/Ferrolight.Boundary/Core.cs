@@ -50,15 +50,18 @@ public readonly record struct Item(string Name, string Locator);
 /// An answer's <see cref="Name"/> is the text it shows, its <see cref="Copied"/>
 /// text is what Enter copies, and its <see cref="Locator"/> is the Query it
 /// answers; <see cref="Copied"/> is empty for everything else.
+/// The core sets <see cref="IsChoosable"/>, whether Enter or a click can choose
+/// it: everything but a notice, such as what <c>=</c> shows while no calculation
+/// is kept. It also sets <see cref="MayShowInField"/>, whether this is an Instant
+/// Answer that may be drawn in the search field after the Query, when it fits
+/// there, instead of as a row: not a recalled calculation, a notice, or an answer
+/// converting money at an exchange rate a week older than the others, whose note
+/// is read in full in its row.
 /// </summary>
-public sealed record Result(string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "")
+public sealed record Result(
+    string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "",
+    bool IsChoosable = true, bool MayShowInField = false)
 {
-    /// <summary>
-    /// Whether Enter or a click can choose it: everything but a notice, an answer
-    /// with nothing to copy, such as what <c>=</c> shows while no calculation is kept.
-    /// </summary>
-    public bool IsChoosable => Kind != Kind.Answer || Copied.Length > 0;
-
     /// <summary>Whether this is the same Result as <paramref name="other"/>, wherever either is listed: the same Kind at the same locator.</summary>
     public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
 }
@@ -121,7 +124,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 16;
+    public const uint ExpectedAbiVersion = 17;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -245,7 +248,9 @@ public sealed unsafe class Core : IDisposable
                     Utf8.Read(result.lead, result.lead_len),
                     Utf8.Read(result.note, result.note_len),
                     result.forgettable,
-                    Utf8.Read(result.copied, result.copied_len)));
+                    Utf8.Read(result.copied, result.copied_len),
+                    result.choosable,
+                    result.may_show_in_field));
             }
             return found;
         }

@@ -42,6 +42,8 @@ public unsafe class LayoutTests
         Assert.Equal(120, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.content_kind)));
         Assert.Equal(124, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.pinned)));
         Assert.Equal(125, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.forgettable)));
+        Assert.Equal(126, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.choosable)));
+        Assert.Equal(127, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.may_show_in_field)));
     }
 
     [Fact]

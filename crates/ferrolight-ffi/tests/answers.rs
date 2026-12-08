@@ -42,10 +42,13 @@ struct Shown {
     copied: String,
     note: String,
     lead: String,
+    choosable: bool,
+    may_show_in_field: bool,
 }
 
 /// An Instant Answer as it should cross the boundary: shown as `name`, copied
-/// as `copied`, with the Query it answers as its locator.
+/// as `copied`, with the Query it answers as its locator; it can be chosen, and
+/// may be drawn in the search field after the Query.
 fn answer(name: &str, query: &str, copied: &str, note: &str) -> Shown {
     Shown {
         name: name.to_string(),
@@ -55,10 +58,13 @@ fn answer(name: &str, query: &str, copied: &str, note: &str) -> Shown {
         copied: copied.to_string(),
         note: note.to_string(),
         lead: String::new(),
+        choosable: true,
+        may_show_in_field: true,
     }
 }
 
-/// An app, file or folder as it should cross the boundary.
+/// An app, file or folder as it should cross the boundary: it can be chosen,
+/// and is always a row.
 fn item(name: &str, locator: &str, kind: u32, tier: u32) -> Shown {
     Shown {
         name: name.to_string(),
@@ -68,6 +74,8 @@ fn item(name: &str, locator: &str, kind: u32, tier: u32) -> Shown {
         copied: String::new(),
         note: String::new(),
         lead: String::new(),
+        choosable: true,
+        may_show_in_field: false,
     }
 }
 
@@ -111,6 +119,8 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 content_kind: 0,
                 pinned: false,
                 forgettable: false,
+                choosable: false,
+                may_show_in_field: true,
             };
             // SAFETY: `results` is alive and `result` is a valid place to write one.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });
@@ -122,6 +132,8 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 copied: text(result.copied, result.copied_len),
                 note: text(result.note, result.note_len),
                 lead: text(result.lead, result.lead_len),
+                choosable: result.choosable,
+                may_show_in_field: result.may_show_in_field,
             }
         })
         .collect();
@@ -333,6 +345,43 @@ fn exchange_rates_handed_to_the_core_convert_currencies_and_are_not_due_again_th
 }
 
 #[test]
+fn an_answer_converting_at_an_old_exchange_rate_is_a_row_where_its_note_is_read_in_full() {
+    let data = TempFolder::new("rates-old");
+    let core = ferrolight_core_new();
+    assert!(set_data_directory(core, data.text()));
+    // The rupee's rate is eight days older than the dollar's.
+    assert!(accept_exchange_rates(
+        core,
+        br#"[
+            {"date":"2026-12-03","base":"EUR","quote":"USD","rate":1.0885},
+            {"date":"2026-11-25","base":"EUR","quote":"NPR","rate":160.0}
+        ]"#
+    ));
+
+    // 100 / 1.0885 × 160 = 14,699.13...
+    assert_eq!(
+        search(core, "100 usd to npr"),
+        [Shown {
+            may_show_in_field: false,
+            ..answer(
+                "14,699.13 NPR",
+                "100 usd to npr",
+                "14699.13 NPR",
+                "Rate for NPR from 25 Nov 2026, older than the others · Frankfurter"
+            )
+        }]
+    );
+    // Converting with the dollar's rate alone uses no old rate.
+    assert_eq!(
+        search(core, "100 eur to usd")
+            .first()
+            .map(|shown| shown.may_show_in_field),
+        Some(true)
+    );
+    free(core);
+}
+
+#[test]
 fn exchange_rates_kept_by_one_core_are_used_by_the_next_with_the_same_data_directory() {
     let data = TempFolder::new("rates-kept");
     let first = ferrolight_core_new();
@@ -482,37 +531,72 @@ fn record(core: *mut FerrolightCore, query: &str, answer: &str) -> bool {
 }
 
 /// A recalled calculation as it should cross the boundary: the answer as its
-/// name, led by its Query and an equals sign, shown more quietly.
+/// name, led by its Query and an equals sign, shown more quietly. It can be
+/// chosen, and is always a row, where its Query is read before it.
 fn recalled(query: &str, answer: &str) -> Shown {
     Shown {
         lead: format!("{query} ="),
+        may_show_in_field: false,
         ..self::answer(answer, query, answer, "")
     }
 }
 
-/// What the Query `=` shows while no calculation is kept: one answer Result
-/// with nothing to copy, saying how the history fills up.
-fn empty_history() -> Shown {
+/// What the Query `=` shows while no calculation is kept: a notice, an answer
+/// Result with nothing to copy that cannot be chosen, saying in `hint` how the
+/// history fills up.
+fn empty_history(hint: &str) -> Shown {
     Shown {
-        // The key as its own keyboard names it: Return on a Mac, Enter elsewhere.
-        note: if cfg!(target_os = "macos") {
-            "Press Return on an answer to keep it here"
-        } else {
-            "Press Enter on an answer to keep it here"
-        }
-        .to_string(),
+        note: hint.to_string(),
+        choosable: false,
+        may_show_in_field: false,
         ..self::answer("No calculations yet", "=", "", "")
     }
+}
+
+/// The notice `=` shows while no calculation is kept, naming the key as a Mac's
+/// keyboard does.
+#[cfg(target_os = "macos")]
+fn no_calculations() -> Shown {
+    empty_history("Press Return on an answer to keep it here")
+}
+
+/// The notice `=` shows while no calculation is kept, naming the key as the
+/// keyboards of Windows and Linux do.
+#[cfg(not(target_os = "macos"))]
+fn no_calculations() -> Shown {
+    empty_history("Press Enter on an answer to keep it here")
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn on_a_mac_the_empty_history_says_to_press_return() {
+    let core = ferrolight_core_new();
+
+    let shown = search(core, "=");
+
+    assert_eq!(shown[0].note, "Press Return on an answer to keep it here");
+    free(core);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn elsewhere_than_on_a_mac_the_empty_history_says_to_press_enter() {
+    let core = ferrolight_core_new();
+
+    let shown = search(core, "=");
+
+    assert_eq!(shown[0].note, "Press Enter on an answer to keep it here");
+    free(core);
 }
 
 #[test]
 fn the_query_made_of_an_equals_sign_says_how_the_history_fills_up_while_it_is_empty() {
     let data = TempFolder::new("recall-empty");
     let core = ferrolight_core_new();
-    assert_eq!(search(core, "="), [empty_history()]);
+    assert_eq!(search(core, "="), [no_calculations()]);
     assert!(set_data_directory(core, data.text()));
 
-    assert_eq!(search(core, " = "), [empty_history()]);
+    assert_eq!(search(core, " = "), [no_calculations()]);
 
     assert!(record(core, "1 + 1", "2"));
     assert_eq!(search(core, "="), [recalled("1 + 1", "2")]);
@@ -599,7 +683,7 @@ fn recalling_finds_no_items_even_with_an_equals_sign_in_their_names() {
     let core = ferrolight_core_new();
     replace_apps(core, &[("x = y", "/Applications/Equals.app")]);
     assert!(set_data_directory(core, data.text()));
-    assert_eq!(search(core, "="), [empty_history()]);
+    assert_eq!(search(core, "="), [no_calculations()]);
 
     assert!(record(core, "1 + 1", "2"));
 
@@ -623,7 +707,7 @@ fn a_calculation_is_not_recorded_without_a_data_directory_or_with_a_blank_query_
     assert!(!record(core, &"1".repeat(5000), "2"));
     assert!(!record(ptr::null_mut(), "1 + 1", "2"));
 
-    assert_eq!(search(core, "="), [empty_history()]);
+    assert_eq!(search(core, "="), [no_calculations()]);
     free(core);
 }
 
@@ -642,11 +726,11 @@ fn clearing_the_history_forgets_every_calculation_for_this_core_and_the_next() {
 
     assert!(clear_calculations(core));
 
-    assert_eq!(search(core, "="), [empty_history()]);
+    assert_eq!(search(core, "="), [no_calculations()]);
     free(core);
     let next = ferrolight_core_new();
     assert!(set_data_directory(next, data.text()));
-    assert_eq!(search(next, "="), [empty_history()]);
+    assert_eq!(search(next, "="), [no_calculations()]);
     // Recording starts again from nothing.
     assert!(record(next, "3 + 3", "6"));
     assert_eq!(search(next, "="), [recalled("3 + 3", "6")]);

@@ -91,6 +91,12 @@ public unsafe partial struct FerrolightResult
 
     [NativeTypeName("_Bool")]
     public bool forgettable;
+
+    [NativeTypeName("_Bool")]
+    public bool choosable;
+
+    [NativeTypeName("_Bool")]
+    public bool may_show_in_field;
 }
 
 public partial struct FerrolightIndexStatus
