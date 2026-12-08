@@ -33,12 +33,19 @@ public class OwnIconCloudTests
         using var syncRoot = CloudSyncRoot.Make(root, log, out var refused);
         if (syncRoot is null)
         {
-            File.WriteAllText(ready, $"refused: {refused}");
+            Tell(ready, $"refused: {refused}");
             return;
         }
         syncRoot.Placeholder("Setup.exe", 4_000_000);
-        File.WriteAllText(ready, "ready");
+        Tell(ready, "ready");
         Wait.Until(() => File.Exists(log + ".done"), TimeSpan.FromMinutes(5));
+    }
+
+    /// <summary>Writes <paramref name="text"/> to the file at <paramref name="path"/> whole: written under another name, then renamed, so the test never reads it half written.</summary>
+    private static void Tell(string path, string text)
+    {
+        File.WriteAllText(path + ".writing", text);
+        File.Move(path + ".writing", path);
     }
 
     private static string[] Fetches(string log) => File.Exists(log) ? File.ReadAllLines(log) : [];
