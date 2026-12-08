@@ -470,7 +470,7 @@ internal static class Snapshots
                 OpenMenus.Close(owner);
             }
         });
-        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true));
+        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true, QueryHistoryPaused: false));
         return await picture;
     }
 
