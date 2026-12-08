@@ -27,6 +27,10 @@ public enum TrayChoice
     DownloadExchangeRates,
     /// <summary>Forget every calculation kept.</summary>
     ClearCalculationHistory,
+    /// <summary>"Pause query history": stop keeping the Queries something is chosen for, which come back as Suggestions, or keep them again.</summary>
+    PauseQueryHistory,
+    /// <summary>Forget every past Query, so none comes back as a Suggestion.</summary>
+    ClearQueryHistory,
     /// <summary>Forget what Ferrolight learned, once the person confirms it.</summary>
     ForgetLearned,
     Quit,
@@ -40,7 +44,8 @@ public enum TrayChoice
 /// it is closed.
 /// </param>
 /// <param name="DownloadExchangeRates">Whether the daily download of exchange rates is on, ticking "Download exchange rates".</param>
-public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates);
+/// <param name="QueryHistoryPaused">Whether keeping the Query History is paused, ticking "Pause query history".</param>
+public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused = false);
 
 /// <summary>
 /// One line of the menu: a <see cref="Choice"/>, a greyed line saying how
@@ -63,7 +68,7 @@ public sealed record TrayMenuItem(string Text, TrayChoice Choice = TrayChoice.No
 /// while the panel is hidden: no taskbar button and no Alt+Tab entry. Its menu
 /// says whether the hotkey works and how far the file index has got, shows and
 /// clears the Calculation History, turns the exchange-rate download off and on,
-/// forgets what was learned, and quits.
+/// pauses and clears the Query History, forgets what was learned, and quits.
 /// </summary>
 public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
 {
@@ -144,6 +149,8 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         TrayMenuItem.Separator,
         new("&Download exchange rates", TrayChoice.DownloadExchangeRates, Ticked: state.DownloadExchangeRates),
         new("C&lear calculation history", TrayChoice.ClearCalculationHistory),
+        new("&Pause query history", TrayChoice.PauseQueryHistory, Ticked: state.QueryHistoryPaused),
+        new("Clear query &history", TrayChoice.ClearQueryHistory),
         // The dots say it asks first.
         new("&Forget what Ferrolight learned…", TrayChoice.ForgetLearned),
         TrayMenuItem.Separator,

@@ -9,8 +9,8 @@ namespace Ferrolight.Win32.Tests;
 /// </summary>
 public class TrayMenuTests
 {
-    private static TrayMenuState State(bool downloadExchangeRates = true) =>
-        new("Alt+Space shows Ferrolight", () => "48,210 files indexed", downloadExchangeRates);
+    private static TrayMenuState State(bool downloadExchangeRates = true, bool queryHistoryPaused = false) =>
+        new("Alt+Space shows Ferrolight", () => "48,210 files indexed", downloadExchangeRates, queryHistoryPaused);
 
     [Fact]
     public void The_menu_lists_its_lines_in_the_Macs_order()
@@ -26,6 +26,8 @@ public class TrayMenuTests
                 "-",
                 "&Download exchange rates",
                 "C&lear calculation history",
+                "&Pause query history",
+                "Clear query &history",
                 "&Forget what Ferrolight learned…",
                 "-",
                 "&Quit Ferrolight",
@@ -60,6 +62,26 @@ public class TrayMenuTests
         var items = TrayIcon.MenuItems(State(on));
 
         Assert.Equal(on, Assert.Single(items, item => item.Choice == TrayChoice.DownloadExchangeRates).Ticked);
-        Assert.DoesNotContain(items, item => item.Ticked && item.Choice != TrayChoice.DownloadExchangeRates);
+        Assert.DoesNotContain(items, item => item.Ticked && item.Choice is not (TrayChoice.DownloadExchangeRates or TrayChoice.PauseQueryHistory));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pause_query_history_is_ticked_while_recording_queries_is_paused(bool paused)
+    {
+        var items = TrayIcon.MenuItems(State(queryHistoryPaused: paused));
+
+        Assert.Equal(paused, Assert.Single(items, item => item.Choice == TrayChoice.PauseQueryHistory).Ticked);
+    }
+
+    [Fact]
+    public void No_two_choices_share_the_letter_that_chooses_them()
+    {
+        var letters = TrayIcon.MenuItems(State())
+            .Where(item => item.Choice != TrayChoice.None)
+            .Select(item => char.ToLowerInvariant(item.Text[item.Text.IndexOf('&') + 1]));
+
+        Assert.Equal(letters.Count(), letters.Distinct().Count());
     }
 }

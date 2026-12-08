@@ -16,6 +16,9 @@ public enum Key
     Control,
     Shift,
     Delete,
+    Tab,
+    Backspace,
+    Home,
 }
 
 /// <summary>
@@ -61,10 +64,13 @@ public static unsafe class Keyboard
             Key.Control => VIRTUAL_KEY.VK_CONTROL,
             Key.Shift => VIRTUAL_KEY.VK_SHIFT,
             Key.Delete => VIRTUAL_KEY.VK_DELETE,
+            Key.Tab => VIRTUAL_KEY.VK_TAB,
+            Key.Backspace => VIRTUAL_KEY.VK_BACK,
+            Key.Home => VIRTUAL_KEY.VK_HOME,
             _ => throw new ArgumentOutOfRangeException(nameof(key)),
         };
-        // Delete is on the keyboard's own block, not the number pad's, as a keyboard sends it.
-        var flags = (up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0) | (key == Key.Delete ? KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY : 0);
+        // Delete and Home are on the keyboard's own block, not the number pad's, as a keyboard sends them.
+        var flags = (up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0) | (key is Key.Delete or Key.Home ? KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY : 0);
         var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
         input.Anonymous.ki = new KEYBDINPUT { wVk = code, dwFlags = flags };
         return input;
