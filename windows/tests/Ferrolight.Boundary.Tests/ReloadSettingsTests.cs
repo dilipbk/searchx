@@ -32,6 +32,17 @@ public sealed class ReloadSettingsTests : IDisposable
     }
 
     [Fact]
+    public void The_core_says_where_its_settings_file_is()
+    {
+        using var core = new Core();
+        Assert.Null(core.SettingsPath);
+
+        Assert.True(core.SetDataDirectory(_data.Path));
+
+        Assert.Equal(_data.At("settings.toml"), core.SettingsPath);
+    }
+
+    [Fact]
     public void Without_a_data_folder_there_is_no_file_to_read_again()
     {
         using var core = new Core();

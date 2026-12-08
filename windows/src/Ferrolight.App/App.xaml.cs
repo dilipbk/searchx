@@ -38,9 +38,6 @@ public partial class App : Application
     private SettingsFileWatcher? _settingsFile;
     private volatile string? _exchangeRatesProblem;
 
-    /// <summary>The file the core keeps its settings in, in the data folder (ADR 0005).</summary>
-    private const string SettingsFileName = "settings.toml";
-
     /// <summary>
     /// Why the last download of the exchange rates failed; null if none has, or
     /// one has succeeded since. Written on the thread that downloaded them, so
@@ -289,16 +286,16 @@ public partial class App : Application
     /// </summary>
     private void FollowSettingsFile()
     {
-        if (DataFolder is null)
+        if (DataFolder is null || _core!.SettingsPath is not string settingsPath)
         {
             return;
         }
         try
         {
             // The watcher needs the folder, which the core makes only once it saves something.
-            Directory.CreateDirectory(DataFolder);
+            Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
             _settingsFile = new SettingsFileWatcher(
-                Path.Combine(DataFolder, SettingsFileName),
+                settingsPath,
                 () => _dispatcher!.TryEnqueue(ReloadSettings));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)

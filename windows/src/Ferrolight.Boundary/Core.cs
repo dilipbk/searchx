@@ -573,6 +573,34 @@ public sealed unsafe class Core : IDisposable
         using var core = Hold();
         return Native.ferrolight_core_reload_settings(core.Pointer);
     }
+
+    /// <summary>
+    /// Where the core keeps its settings file, for following it when it is
+    /// edited by hand; null without a data folder.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public string? SettingsPath
+    {
+        get
+        {
+            using var core = Hold();
+            var settings = Native.ferrolight_core_settings(core.Pointer);
+            if (settings == null)
+            {
+                return null;
+            }
+            try
+            {
+                nuint length;
+                var path = Native.ferrolight_settings_path(settings, &length);
+                return Utf8.Read(path, length);
+            }
+            finally
+            {
+                Native.ferrolight_settings_free(settings);
+            }
+        }
+    }
 }
 
 /// <summary>Text crossing the boundary: UTF-8 pointer and length pairs, never NUL-terminated.</summary>
