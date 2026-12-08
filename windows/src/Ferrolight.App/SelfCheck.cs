@@ -673,7 +673,9 @@ internal static class SelfCheck
             // Enter on the file opens it in its app.
             await CheckOpensAsync(app, report, $"ferrolight renamed {tag}", renamed, Kind.File);
 
-            File.Delete(renamed);
+            // An app that opened it can hold it a moment after it ends.
+            var freed = await Until(() => TryDelete(renamed), TimeSpan.FromSeconds(10));
+            report.Check(freed, $"the file opened could be deleted once its app had ended{(freed ? "" : ": still in use after 10 s")}");
             clock.Restart();
             var deleted = await Until(() => !Found($"ferrolight renamed {tag}", Kind.File, renamed), TimeSpan.FromSeconds(5));
             report.Check(deleted, $"the file deleted is no longer found ({(deleted ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 5 s")})");
@@ -753,7 +755,9 @@ internal static class SelfCheck
             report.Check(started is not null, $"Enter on the file opened it in its app ({(started is null ? "no new notepad or OpenWith process" : $"a new {started.ProcessName} process")})");
             try
             {
+                // Waited for, so the file it opened is let go before it is deleted.
                 started?.Kill(entireProcessTree: true);
+                started?.WaitForExit(TimeSpan.FromSeconds(5));
             }
             catch (Exception)
             {
@@ -915,6 +919,20 @@ internal static class SelfCheck
         catch (Exception)
         {
             return $"process {processId}";
+        }
+    }
+
+    /// <summary>Deletes <paramref name="path"/>; false while another process holds it.</summary>
+    private static bool TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
         }
     }
 
