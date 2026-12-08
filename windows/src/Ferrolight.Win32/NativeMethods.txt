@@ -157,3 +157,17 @@ FindFirstFileEx
 FindClose
 RtlSetThreadPlaceholderCompatibilityMode
 STGM
+// Copying an answer: plain text on the clipboard.
+OpenClipboard
+CloseClipboard
+EmptyClipboard
+SetClipboardData
+GetClipboardData
+IsClipboardFormatAvailable
+GlobalAlloc
+GlobalLock
+GlobalUnlock
+GlobalFree
+CLIPBOARD_FORMAT
+// The country or region Windows is set to, for which currency "rs" means.
+GetUserDefaultGeoName

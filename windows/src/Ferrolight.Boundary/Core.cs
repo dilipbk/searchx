@@ -93,6 +93,20 @@ public enum IndexFolderOutcome : uint
 public readonly record struct IndexStatus(
     ulong Files, ulong Folders, ulong UnreadableFolders, ulong NonUnicodeNames, IndexState State, bool LoadedSavedIndex);
 
+/// <summary>What changing a setting came to: a FERROLIGHT_SET_SETTING_ code.</summary>
+public enum SetSettingOutcome : uint
+{
+    /// <summary>Changed, saved and applied.</summary>
+    Saved = Native.FERROLIGHT_SET_SETTING_SAVED,
+    UnknownKey = Native.FERROLIGHT_SET_SETTING_UNKNOWN_KEY,
+    WrongType = Native.FERROLIGHT_SET_SETTING_WRONG_TYPE,
+    Invalid = Native.FERROLIGHT_SET_SETTING_INVALID,
+    /// <summary>The settings file is not TOML, so it was not changed.</summary>
+    Damaged = Native.FERROLIGHT_SET_SETTING_DAMAGED,
+    /// <summary>No data folder, or the file could not be written.</summary>
+    Failed = Native.FERROLIGHT_SET_SETTING_FAILED,
+}
+
 /// <summary>A call on the core's raw handle, made through <see cref="Core.Call{T}"/>.</summary>
 public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 
@@ -442,6 +456,47 @@ public sealed unsafe class Core : IDisposable
         fixed (byte* start = response)
         {
             return Native.ferrolight_core_accept_exchange_rates(core.Pointer, start, (nuint)response.Length);
+        }
+    }
+
+    /// <summary>
+    /// The true-or-false setting <paramref name="key"/>, such as
+    /// "privacy.download_exchange_rates", as the core holds it now; null without
+    /// a data folder, or if <paramref name="key"/> is no such setting.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool? SettingBool(string key)
+    {
+        var keyBytes = Encoding.UTF8.GetBytes(key);
+        using var core = Hold();
+        var settings = Native.ferrolight_core_settings(core.Pointer);
+        if (settings == null)
+        {
+            return null;
+        }
+        try
+        {
+            bool value;
+            fixed (byte* keyStart = keyBytes)
+            {
+                return Native.ferrolight_settings_bool(settings, keyStart, (nuint)keyBytes.Length, &value) ? value : null;
+            }
+        }
+        finally
+        {
+            Native.ferrolight_settings_free(settings);
+        }
+    }
+
+    /// <summary>Changes the true-or-false setting <paramref name="key"/> to <paramref name="value"/> and saves it. Writes a small file.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public SetSettingOutcome SetSetting(string key, bool value)
+    {
+        var keyBytes = Encoding.UTF8.GetBytes(key);
+        using var core = Hold();
+        fixed (byte* keyStart = keyBytes)
+        {
+            return (SetSettingOutcome)Native.ferrolight_core_set_setting_bool(core.Pointer, keyStart, (nuint)keyBytes.Length, value);
         }
     }
 
