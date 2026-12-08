@@ -168,42 +168,60 @@ internal static class SelfCheck
     /// <summary>
     /// Instant Answers (#53), typed as a person types: an answer that fits is
     /// drawn in the field after the Query, selected first, with no row of its
-    /// own; Down moves into the rows and Up back to it; Enter copies it, hides
-    /// the panel and keeps the calculation, which "Show calculation history"
-    /// then lists first.
+    /// own, above a file the Query also finds, made for the check; Down moves
+    /// into the rows and Up back to it; Enter copies it, hides the panel and
+    /// keeps the calculation, which "Show calculation history" then lists first.
     /// </summary>
     private static async Task CheckAnswersAsync(App app, CheckReport report)
     {
         var panel = app.Panel;
         var model = app.Model;
         const string Query = "120 + 15%";
-        panel.ShowPanel();
-        await Task.Delay(Settle);
-        Keyboard.Type(Query);
-        await Until(() => model.Query == Query, TimeSpan.FromSeconds(3));
-        await Task.Delay(Settle);
-        report.Check(model.SelectedIndex == 0 && model.Selected is { Kind: Kind.Answer, Name: "138" },
-            $"typing \"{Query}\" selects its answer, 138, first ({model.Selected?.Name ?? "nothing"}, typed \"{model.Query}\")");
-        report.Check(panel.AnswerInField.Answer == "  = 138",
-            $"the answer is drawn in the field after the Query (\"{model.Query}{panel.AnswerInField.Answer}\")");
-        var (workArea, scale) = Monitors.UnderPointer();
-        CheckPlace(report, panel, PanelLayout.Place(workArea, scale, InlineAnswer.Rows(model.Results.Count, panel.ShowsAnswerInField), panel.TextScale),
-            $"with no row for the answer drawn in the field ({model.Results.Count} Results)");
-        if (model.Results.Count > 1)
+
+        // A file the Query finds too, so the answer drawn in the field has a row under it to move to.
+        var profile = app.IndexedFolder ?? "";
+        var documents = Path.Combine(profile, "Documents");
+        var receipt = Path.Combine(Directory.Exists(documents) ? documents : profile, $"{Query} receipt {Environment.ProcessId}.txt");
+        try
         {
+            File.WriteAllText(receipt, "Ferrolight's self-check");
+            var found = await Until(() => app.Core.Search(Query, 10).Any(r => r.Kind == Kind.File && r.Locator == receipt), TimeSpan.FromSeconds(5));
+            report.Check(found, $"a file named after the Query is found by it, so the answer has a row under it ({receipt})");
+
+            panel.ShowPanel();
+            await Task.Delay(Settle);
+            Keyboard.Type(Query);
+            await Until(() => model.Query == Query, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(model.SelectedIndex == 0 && model.Selected is { Kind: Kind.Answer, Name: "138" },
+                $"typing \"{Query}\" selects its answer, 138, first ({model.Selected?.Name ?? "nothing"}, typed \"{model.Query}\")");
+            report.Check(panel.ShowsAnswerInField && panel.AnswerInField.Answer == "= 138",
+                $"the answer is drawn in the field after the Query (\"{model.Query}{InlineAnswer.QueryGap}{panel.AnswerInField.Answer}\")");
+            report.Check(model.Results.Count >= 2 && panel.RowCount == model.Results.Count - 1,
+                $"the answer drawn in the field has no row ({model.Results.Count} Results, {panel.RowCount} rows)");
+            CheckPlace(report, panel, panel.Placement, $"sized for its {panel.RowCount} rows");
+
             Keyboard.Press(Key.DownArrow);
             await Task.Delay(Settle);
             report.Check(model.SelectedIndex == 1, $"the down arrow moves from the answer to the first row ({model.Selected?.Name ?? "nothing"})");
             Keyboard.Press(Key.UpArrow);
             await Task.Delay(Settle);
-            report.Check(model.SelectedIndex == 0, $"the up arrow moves back to the answer ({model.Selected?.Name ?? "nothing"})");
-        }
+            report.Check(model.SelectedIndex == 0 && model.Selected is { Kind: Kind.Answer },
+                $"the up arrow moves back to the answer ({model.Selected?.Name ?? "nothing"})");
 
-        Clipboard.CopyText(panel.Handle, "not the answer");
-        Keyboard.Press(Key.Enter);
-        report.Check(await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2)), "Enter on the answer hides the panel");
-        var copied = Clipboard.ReadText(panel.Handle);
-        report.Check(copied == "138", $"and puts the answer on the clipboard (\"{copied}\")");
+            Clipboard.CopyText(panel.Handle, "not the answer");
+            Keyboard.Press(Key.Enter);
+            report.Check(await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2)), "Enter on the answer hides the panel");
+            var copied = Clipboard.ReadText(panel.Handle);
+            report.Check(copied == "138", $"and puts the answer on the clipboard (\"{copied}\")");
+        }
+        finally
+        {
+            if (!await Until(() => TryDelete(receipt), TimeSpan.FromSeconds(5)))
+            {
+                report.Note($"the file made for the answer's row could not be deleted: {receipt}");
+            }
+        }
 
         app.ShowCalculationHistory();
         await Task.Delay(Settle);
@@ -219,16 +237,17 @@ internal static class SelfCheck
     /// <summary>
     /// The exchange-rate download (ADR 0006): turned off for the self-check, the
     /// rates are not due, so nothing was asked for; turned on, as the menu does,
-    /// they are downloaded at once and converted with. If the download fails, as
-    /// when the runner cannot reach the source, that is noted with why, not failed.
+    /// they are downloaded at once and converted with. If they do not arrive, the
+    /// check fails, saying why the download failed when it did: a conversion
+    /// never checked is not a pass.
     /// </summary>
     private static async Task CheckExchangeRatesAsync(App app, CheckReport report)
     {
         var core = app.Core;
-        report.Check(!app.DownloadsExchangeRates && !core.ExchangeRatesDue(),
+        report.Check(!app.DownloadExchangeRates && !core.ExchangeRatesDue(),
             "with \"Download exchange rates\" off, the rates are not due, so they were never asked for");
-        var download = app.SetDownloadsExchangeRates(true);
-        report.Check(app.DownloadsExchangeRates, "\"Download exchange rates\" turns the download on");
+        var download = app.SetDownloadExchangeRates(true);
+        report.Check(app.DownloadExchangeRates, "\"Download exchange rates\" turns the download on");
         if (!report.Check(download is not null, "turned on, the rates are downloaded at once, being due"))
         {
             return;
@@ -243,7 +262,7 @@ internal static class SelfCheck
         }
         else if (app.ExchangeRatesProblem is string problem)
         {
-            report.Note($"the exchange rates were asked for but did not arrive, so currency conversions were not checked: {problem}");
+            report.Fail($"the exchange rates were asked for but did not arrive, so currency conversions could not be checked: {problem}");
         }
         else
         {
@@ -922,7 +941,12 @@ internal static class SelfCheck
         }
     }
 
-    /// <summary>Deletes <paramref name="path"/>; false while another process holds it.</summary>
+    /// <summary>
+    /// Deletes <paramref name="path"/>; false while another process holds it,
+    /// which Windows reports as the file in use or, while the process that had it
+    /// is still letting it go, as access denied. Tried again by the caller, for
+    /// a few seconds at most.
+    /// </summary>
     private static bool TryDelete(string path)
     {
         try
@@ -930,7 +954,7 @@ internal static class SelfCheck
             File.Delete(path);
             return true;
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return false;
         }
