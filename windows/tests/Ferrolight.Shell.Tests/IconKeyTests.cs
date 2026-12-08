@@ -41,11 +41,19 @@ public class IconKeyTests
     [Fact]
     public void A_file_of_a_type_that_carries_its_own_icon_shows_its_own()
     {
-        foreach (var name in new[] { "setup.exe", "Chrome.lnk", "Site.url", "app.ICO", "pointer.cur", "busy.ani" })
+        foreach (var name in new[] { "setup.exe", "Chrome.lnk", "app.ICO", "pointer.cur", "busy.ani" })
         {
             var path = $@"C:\Users\dilip\Downloads\{name}";
             Assert.Equal(IconKey.OwnIcon(path), For(Kind.File, path));
         }
+    }
+
+    [Fact]
+    public void An_internet_shortcut_shows_the_icon_of_its_type_because_its_own_can_be_on_another_computer()
+    {
+        // Its IconFile can name a share on another computer, and reading it there sends the person's credentials (#75).
+        Assert.Equal(IconKey.FileType(".url"), For(Kind.File, @"C:\Users\dilip\Downloads\Site.url"));
+        Assert.Equal(IconKey.FileType(".url"), For(Kind.File, @"C:\Users\dilip\Downloads\INVOICE.URL"));
     }
 
     [Fact]

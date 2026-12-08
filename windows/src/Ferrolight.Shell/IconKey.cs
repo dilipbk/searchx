@@ -21,11 +21,17 @@ public enum IconSource
 /// per type, unless it is of a type that carries its own icon (a program, a
 /// shortcut, an icon); a folder shows the folder icon, unless it is one of the
 /// person's own folders such as Downloads, which Windows draws with their own.
+/// An internet shortcut (.url) always shows its type's icon: the icon it names
+/// can be on another computer, and reading it there would be a network request
+/// that sends the person's credentials (ADR 0006).
 /// </summary>
 public readonly record struct IconKey(IconSource Source, string Value)
 {
-    /// <summary>File types whose every file has an icon of its own, compared without regard to case.</summary>
-    public static readonly IReadOnlyList<string> OwnIconTypes = [".exe", ".lnk", ".url", ".ico", ".cur", ".ani"];
+    /// <summary>
+    /// File types whose every file has an icon of its own, compared without regard to case.
+    /// A shortcut's own icon is fetched only from a file on this computer; see <c>Icons</c>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> OwnIconTypes = [".exe", ".lnk", ".ico", ".cur", ".ani"];
 
     public static IconKey App(string appUserModelId) => new(IconSource.App, appUserModelId);
 
