@@ -365,10 +365,10 @@ public partial class App : Application
         }
         var why = outcome switch
         {
-            SetSettingOutcome.Damaged => $"The settings file, {SettingsFileName} in {DataFolder}, could not be read, so it was not changed. Correct it in a text editor, then try again.",
-            SetSettingOutcome.Failed => DataFolder is null
-                ? "Windows did not say where Ferrolight may keep its settings."
-                : $"The settings file, {SettingsFileName} in {DataFolder}, could not be saved.",
+            SetSettingOutcome.Damaged => $"The settings file, {_core!.SettingsPath}, could not be read, so it was not changed. Correct it in a text editor, then try again.",
+            SetSettingOutcome.Failed => _core!.SettingsPath is string path
+                ? $"The settings file, {path}, could not be saved."
+                : "Windows did not say where Ferrolight may keep its settings.",
             _ => $"The setting was refused ({outcome}).",
         };
         ErrorBox.Show($"Ferrolight could not turn the exchange-rate download {(download ? "on" : "off")}.\n\n{why}");
