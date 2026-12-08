@@ -43,6 +43,10 @@ public sealed partial class PanelWindow : Window
     private bool _composing;
     private int _keysPressed;
     private int _charactersReceived;
+    /// <summary>The Query the field and the model last held together.</summary>
+    private string _agreedQuery = "";
+    /// <summary>How often the model was drawn while the field held typing it had not seen yet, which was kept.</summary>
+    private int _typingKept;
     private Icons? _icons;
 
     /// <summary>The pictures made from icons, ready to draw, by icon and pixel size.</summary>
@@ -143,7 +147,7 @@ public sealed partial class PanelWindow : Window
     /// self-check to say where typed text stopped when it did not arrive.
     /// </summary>
     public string TypingSeen =>
-        $"{_keysPressed} keys pressed, {_charactersReceived} characters received, text \"{SearchBox.Text}\", composing: {(_composing ? "yes" : "no")}";
+        $"{_keysPressed} keys pressed, {_charactersReceived} characters received, text \"{SearchBox.Text}\", composing: {(_composing ? "yes" : "no")}, typing kept from being overwritten: {_typingKept} times";
 
     /// <summary>Whether the search field is loaded, as it is once the window has first been activated.</summary>
     public bool SearchFieldIsLoaded => SearchBox.IsLoaded;
@@ -318,11 +322,20 @@ public sealed partial class PanelWindow : Window
     /// <summary>Draws what the model holds: the Query in the field, and the rows, made again only when the Results are new.</summary>
     private void Render()
     {
-        if (SearchBox.Text != _model.Query)
+        switch (SearchField.Decide(SearchBox.Text, _model.Query, _agreedQuery))
         {
-            SearchBox.Text = _model.Query;
-            SearchBox.SelectionStart = SearchBox.Text.Length;
+            case FieldDraw.TellModel:
+                // Typed a moment ago, and the field has not said so yet: the model
+                // is told now, and is drawn again from it, keeping what was typed.
+                _typingKept++;
+                _model.Edit(SearchBox.Text);
+                return;
+            case FieldDraw.ShowQuery:
+                SearchBox.Text = _model.Query;
+                SearchBox.SelectionStart = SearchBox.Text.Length;
+                break;
         }
+        _agreedQuery = _model.Query;
         if (!ReferenceEquals(_listed, _model.Results))
         {
             ListResults();
