@@ -287,7 +287,7 @@ internal static class SelfCheck
 
         await ShowEmptyAsync();
         await TypeAsync("/f", "/f");
-        report.Check(model.Results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual(new[] { ("/file", Kind.Suggestion), ("/folder", Kind.Suggestion) }),
+        report.Check(Snapshots.OffersFileAndFolderFirst(model.Results),
             $"\"/f\" offers /file and /folder first, as Suggestions ({string.Join(", ", model.Results.Take(3).Select(r => r.Name))})");
         Keyboard.Press(Key.Enter);
         await Until(() => panel.ChipText.Length > 0, TimeSpan.FromSeconds(2));

@@ -116,11 +116,22 @@ internal static class Snapshots
     ];
 
     /// <summary>
+    /// Whether the first two <paramref name="results"/> offer the Scopes "/f"
+    /// fits, /file then /folder, as Suggestions; for the pictures' checks and the
+    /// self-check. Compared with an array, as WinRT's check of the app compiled
+    /// ahead of time asks.
+    /// </summary>
+    internal static bool OffersFileAndFolderFirst(IReadOnlyList<Result> results) =>
+        results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual(new[] { ("/file", Kind.Suggestion), ("/folder", Kind.Suggestion) });
+
+    /// <summary>
     /// What some screen states must show, checked as they are pictured, so a
     /// picture that no longer shows what its name says fails the run.
     /// </summary>
     private static readonly Dictionary<string, (Func<PanelWindow, SearchModel, bool> Holds, string What)> Expected = new()
     {
+        ["empty-query"] = ((panel, _) => panel.ChipText.Length == 0 && panel.PlaceholderShown == SearchField.DefaultPlaceholder,
+            $"the empty field says \"{SearchField.DefaultPlaceholder}\", with no chip"),
         ["answer-in-field-up-returns"] = ((panel, model) => panel.ShowsAnswerInField && model.SelectedIndex == 0,
             "Up from the first row selects the answer drawn in the field again"),
         ["answer-in-field-with-note"] = ((panel, _) => panel.ShowsAnswerInField && panel.AnswerInField.Note.Length > 0,
@@ -130,10 +141,7 @@ internal static class Snapshots
         ["answer-row-cut-in-its-middle"] = ((panel, model) => !panel.ShowsAnswerInField && model.Selected is { Kind: Kind.Answer }
                 && panel.LastAnswerRowName.Contains('…') && panel.LastAnswerRowName.EndsWith(" EUR", StringComparison.Ordinal),
             "the answer too long for its row is cut in its middle, its currency still shown"),
-        ["empty-query"] = ((panel, _) => panel.ChipText.Length == 0 && panel.PlaceholderShown == SearchField.DefaultPlaceholder,
-            $"the empty field says \"{SearchField.DefaultPlaceholder}\", with no chip"),
-        ["suggestions-scopes"] = ((panel, model) => panel.ChipText.Length == 0
-                && model.Results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual(new[] { ("/file", Kind.Suggestion), ("/folder", Kind.Suggestion) }),
+        ["suggestions-scopes"] = ((panel, model) => panel.ChipText.Length == 0 && OffersFileAndFolderFirst(model.Results),
             "the Scopes /f fits, /file and /folder, are offered first as Suggestions, and no chip is shown"),
         ["scope-chip-from-suggestion"] = ((panel, _) => panel.ChipText == "Files" && panel.FieldShows.Length == 0 && panel.PlaceholderShown == "Search files",
             "choosing /file shows the Files chip, empties the field and says \"Search files\""),
