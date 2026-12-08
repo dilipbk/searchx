@@ -299,7 +299,8 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// panel to select so typing replaces it, and the core is asked for it again;
     /// later, it is cleared. With nothing typed, the core is asked again, so the
     /// panel opens on what was opened most. A Scope kept with the Query is
-    /// written out in the field, so selecting the field selects all of it.
+    /// written out in the field, so selecting the field selects all of it; but
+    /// not when the panel was not hidden first.
     /// </summary>
     public void PanelShowing(DateTimeOffset time)
     {
@@ -309,8 +310,14 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         }
         else
         {
+            // Shown again after being hidden: the Scope is written out, so selecting
+            // the field selects all of it. Shown while it already is, as when
+            // Ferrolight is started again, the field is left as it is, as on the Mac.
+            if (_hiddenAt is not null)
+            {
+                ScopeIsWritten = Scope is not null;
+            }
             // What was chosen before it was hidden changed what the core returns, as on the Mac.
-            ScopeIsWritten = Scope is not null;
             Refresh();
         }
         _hiddenAt = null;

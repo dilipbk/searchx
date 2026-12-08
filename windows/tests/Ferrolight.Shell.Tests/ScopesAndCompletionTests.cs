@@ -236,6 +236,46 @@ public sealed class ScopesAndCompletionTests : IDisposable
     }
 
     [Fact]
+    public void Reopened_at_exactly_a_minute_the_scope_is_kept_and_written_out()
+    {
+        _model.Edit("/settings blue");
+        var hidden = DateTimeOffset.Now;
+        _model.PanelHidden(hidden);
+
+        _model.PanelShowing(hidden + SearchModel.KeepsQueryFor);
+
+        Assert.Equal("/settings blue", _model.Query);
+        Assert.True(_model.ScopeIsWritten);
+    }
+
+    [Fact]
+    public void Shown_again_without_being_hidden_the_chip_stays_as_on_the_mac()
+    {
+        // As when Ferrolight is started again while its panel is shown.
+        _model.Edit("/settings blue");
+
+        _model.PanelShowing(DateTimeOffset.Now);
+
+        Assert.False(_model.ScopeIsWritten);
+        Assert.Equal("Settings pages", _model.Chip?.Label);
+        Assert.Equal("blue", _model.FieldText);
+    }
+
+    [Fact]
+    public void Shown_again_without_being_hidden_a_scope_written_out_stays_written_out()
+    {
+        _model.Edit("/settings blue");
+        var hidden = DateTimeOffset.Now;
+        _model.PanelHidden(hidden);
+        _model.PanelShowing(hidden + TimeSpan.FromSeconds(10));
+
+        _model.PanelShowing(hidden + TimeSpan.FromSeconds(20));
+
+        Assert.True(_model.ScopeIsWritten);
+        Assert.Equal("/settings blue", _model.FieldText);
+    }
+
+    [Fact]
     public void Reopened_after_a_minute_the_scope_is_gone_with_the_query()
     {
         _model.Edit("/settings blue");
