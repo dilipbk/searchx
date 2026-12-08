@@ -582,6 +582,17 @@ public sealed unsafe class Core : IDisposable
 
         public void Dispose() => _handle.DangerousRelease();
     }
+
+    /// <summary>
+    /// Reads the settings file again, as after it was edited in a text editor, and
+    /// applies it. False without a data folder. Reads a small file.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ReloadSettings()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_reload_settings(core.Pointer);
+    }
 }
 
 /// <summary>Text crossing the boundary: UTF-8 pointer and length pairs, never NUL-terminated.</summary>
