@@ -386,29 +386,35 @@ public sealed partial class PanelWindow : Window
         var end = text.X + _measure.DesiredSize.Width;
         var right = FieldRight();
 
-        Typeset(InlineAnswerText);
-        InlineAnswerText.Text = InlineAnswer.Shown(answer);
-        InlineAnswerText.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var width = InlineAnswerText.DesiredSize.Width;
+        // Measured in the never-shown block too: a collapsed one measures as nothing.
+        _measure.Text = InlineAnswer.Shown(answer);
+        _measure.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var (width, height) = (_measure.DesiredSize.Width, _measure.DesiredSize.Height);
         if (!InlineAnswer.Fits(end, width, right))
         {
             InlineAnswerText.Visibility = Visibility.Collapsed;
             InlineNoteText.Visibility = Visibility.Collapsed;
             return false;
         }
+        Typeset(InlineAnswerText);
+        InlineAnswerText.Text = _measure.Text;
         Canvas.SetLeft(InlineAnswerText, end);
         // On the Query's own line, the same size: centred where the field centres its text.
-        Canvas.SetTop(InlineAnswerText, text.Y + (text.Height - InlineAnswerText.DesiredSize.Height) / 2);
+        Canvas.SetTop(InlineAnswerText, text.Y + (text.Height - height) / 2);
         AnswerPlacement = $"the Query's text starts at {text.X:0.#},{text.Y:0.#} in a line {text.Height:0.#} high and ends at {end:0.#}; "
-            + $"the answer is {width:0.#}×{InlineAnswerText.DesiredSize.Height:0.#}; the field's room ends at {right:0.#} of {FieldArea.ActualWidth:0.#}";
+            + $"the answer is {width:0.#}×{height:0.#}; the field's room ends at {right:0.#} of {FieldArea.ActualWidth:0.#}";
         InlineAnswerText.Visibility = Visibility.Visible;
 
         InlineNoteText.Text = answer.Note;
         InlineNoteText.Margin = new Thickness(0, 0, FieldArea.ActualWidth - right, 0);
+        // Shown before it is measured, as a collapsed block measures as nothing; its size counts its margin.
+        InlineNoteText.Visibility = Visibility.Visible;
         InlineNoteText.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end + width, InlineNoteText.DesiredSize.Width, right)
+        var noteWidth = InlineNoteText.DesiredSize.Width - InlineNoteText.Margin.Left - InlineNoteText.Margin.Right;
+        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end + width, noteWidth, right)
             ? Visibility.Visible
             : Visibility.Collapsed;
+        AnswerPlacement += $"; the note is {noteWidth:0.#} wide";
         return true;
     }
 
