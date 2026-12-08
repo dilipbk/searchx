@@ -89,7 +89,10 @@ The core indexes the user folder (`C:\Users\<name>`, from `FOLDERID_Profile`) an
 - **Watching:** the core watches the user folder itself and each of its folders whose contents it reads, not the whole of it, so apps writing in `AppData` all day wake nothing. A folder made in the user folder is watched before it is read. When Windows reports it lost changes, the whole folder is read again.
 - **Saving:** the index is saved in `%LOCALAPPDATA%\Ferrolight\file-index.bin`, which is inside `AppData`, so saving it wakes nothing. Started again, Ferrolight finds files at once from it, then catches up.
 - **Opening:** Enter opens a file or folder with its default action, as a double-click in Explorer does: a file in its app, a folder in Explorer. A path that is no longer there is only logged, as on the Mac, rather than showing Windows' error box.
-- **Icons:** a file shows its type's icon, fetched once per type with `SHGetFileInfo` told not to touch the file; programs, shortcuts and icons (`.exe`, `.lnk`, `.url`, `.ico`, `.cur`, `.ani`) show their own, unless they are cloud files not on the computer. A folder shows the folder icon; the person's own folders (Documents, Downloads, OneDrive and the rest) show theirs. They are fetched on the icons thread and kept, 512 at most.
+- **Icons:** a file shows its type's icon, fetched once per type with `SHGetFileInfo` told not to touch the file; programs, shortcuts and icons (`.exe`, `.lnk`, `.ico`, `.cur`, `.ani`) show their own, and the person's own folders (Documents, Downloads, OneDrive and the rest) show theirs. Any other folder shows the folder icon. They are fetched on the icons thread and kept, 512 at most.
+- **Icons that would reach elsewhere:** an icon is read from a file only if that file is all on a fixed drive of this computer: no other computer's share (`\\server\share`), no mapped network or removable drive, and no cloud file waiting to be fetched (its attributes are read with placeholders exposed, as the core reads them). Otherwise the row shows its type's icon. Reading another computer's file is a network request, which ADR 0006 does not allow, and it sends the person's Windows credentials to that computer (#75); reading a cloud file downloads it (#79).
+  - An internet shortcut (`.url`) always shows its type's icon, as the icon file it names can be anywhere.
+  - A shortcut (`.lnk`) is read, without being resolved, for the icon file it names and the path it opens. If it names an icon file, it shows its own icon only if that file passes the rule above. If not, it shows its own icon only if it opens a program or icon (`.exe`, `.ico`, `.cur`, `.ani`) that passes. Anything else, such as a `.url`, another `.lnk` or a folder with a `desktop.ini`, can name an icon anywhere. Otherwise the shortcut shows the icon of the type of what it opens: a PDF's, the folder icon, or a program's.
 - **The menu:** right-clicking the icon shows "Indexing files…", then "Indexing… 12,345 files" while the user folder is read, then "48,210 files indexed". The line is read again every second while the menu is open, and never while it is closed. While the panel is shown, the Results are searched again when the index changes, so files appear as a first reading finds them.
 
 ## What is learned
@@ -157,10 +160,23 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - `.gitconfig` (or another dotfile) is found when typing ".git", and not when typing "gitconfig".
 - With OneDrive signed in and Files On-Demand on: files that are online-only (a cloud in the Status column) are found by name, and after indexing and after showing them in the panel they are still online-only; OneDrive's own window shows nothing downloading.
 - A file saved in Documents is found within a second or two; renamed, it is found by its new name; deleted, it is gone. A folder made in the user folder, and a file made in it, are found too.
-- Icons: a PDF, a Word document, a picture, a zip, a program (`.exe`) and a shortcut (`.lnk`) each show their own icon, as in Explorer; folders show the folder icon; Documents, Downloads, Pictures and OneDrive show theirs. Sharp at 100% and at 150% scale, in light and dark mode.
+- Icons: a PDF, a Word document, a picture, a zip, a program (`.exe`) and a shortcut (`.lnk`) to a program each show their own icon, as in Explorer; folders show the folder icon; Documents, Downloads, Pictures and OneDrive show theirs. Sharp at 100% and at 150% scale, in light and dark mode.
 - Enter on a file opens it in its app, in front; on a folder, opens it in Explorer, in front. A file deleted from Explorer while the panel lists it does nothing on Enter (no error box) and disappears from the list.
 - With the panel hidden and a browser open playing a video (which writes in AppData all along), Task Manager shows Ferrolight at 0% CPU.
 - After Quit and starting Ferrolight again, files are found at once, before "N files indexed" shows again, and `%LOCALAPPDATA%\Ferrolight\file-index.bin` exists.
+
+### Icons that would reach elsewhere (issues #75 and #79)
+
+- Make the two files from PowerShell, so that Explorer never shows them: it would itself reach for their icons. With Explorer closed on Documents, run:
+
+  ```powershell
+  Set-Content "$env:USERPROFILE\Documents\invoice.url" "[InternetShortcut]`r`nURL=https://example.com/`r`nIconFile=\\192.0.2.1\share\x.ico`r`nIconIndex=0"
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:USERPROFILE\Documents\invoice.lnk")
+  $link.TargetPath = "$env:WINDIR\System32\notepad.exe"; $link.IconLocation = "\\192.0.2.1\share\x.ico,0"; $link.Save()
+  ```
+
+  Then run `netstat -ano | findstr 192.0.2.1` in a loop, or Process Monitor filtered to `Path begins with \\192.0.2.1`. Typing "invoice" shows both rows, with the internet shortcut type's icon and the program type's icon, and nothing tries to reach 192.0.2.1. Delete both files afterwards.
+- With OneDrive's Files On-Demand on, put a program (`.exe`) in OneDrive and make it online-only, and make a shortcut to it on the Desktop from PowerShell, as above, with no icon set. Typing its name shows both rows with the program type's icon, and the program is still online-only afterwards; OneDrive's window shows nothing downloading.
 
 ## Regenerate the declarations
 

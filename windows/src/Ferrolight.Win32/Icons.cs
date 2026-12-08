@@ -26,7 +26,8 @@ public sealed record IconImage(byte[] Bgra, int Width, int Height);
 /// <item>the folder icon;</item>
 /// <item>the icon of a file that carries its own (a program, a shortcut, an
 /// icon) or of one of the person's own folders, from the file itself, unless
-/// the file is a cloud file not on the computer, which shows its type's.</item>
+/// reading it could reach another computer or fetch a cloud file, which shows
+/// its type's instead (<see cref="IconFiles"/>).</item>
 /// </list>
 /// Rows ask for the icons they show; each one fetched is announced by
 /// <see cref="Loaded"/>, on the icon thread. While nothing is asked, the thread
@@ -36,11 +37,6 @@ public sealed unsafe class Icons : IDisposable
 {
     /// <summary>The most icons kept: a few screens of rows, and every file type among them.</summary>
     public const int Capacity = 512;
-
-    // Windows' attributes of a cloud file whose contents are not all on the computer.
-    private const uint Offline = 0x1000;
-    private const uint RecallOnOpen = 0x4_0000;
-    private const uint RecallOnDataAccess = 0x40_0000;
 
     private readonly LruCache<(IconKey Key, int Size), IconImage?> _cache = new(Capacity);
     private readonly BlockingCollection<(IconKey Key, int Size)> _queue = new();
@@ -116,26 +112,32 @@ public sealed unsafe class Icons : IDisposable
     };
 
     /// <summary>
-    /// The icon of the file or folder at <paramref name="path"/> itself; for a cloud
-    /// file not on the computer, the icon of its type instead, so nothing is downloaded.
+    /// The icon of the file or folder at <paramref name="path"/> itself, read only
+    /// where that reaches no other computer and fetches no cloud file (see
+    /// <see cref="IconFiles"/>); otherwise the icon of its type. A shortcut is read
+    /// for its icon file and target first, and drawn with its own icon only when
+    /// both of those rules hold for the file Windows would draw it from.
     /// </summary>
     private static IconImage? OwnIcon(string path, int size)
     {
-        uint attributes;
-        fixed (char* name = path)
+        // A key for an own icon is a file of a type that carries one, or one of the person's own folders.
+        var extension = IconKey.Extension(path);
+        var carriesOwn = IconKey.OwnIconTypes.Contains(extension, StringComparer.OrdinalIgnoreCase);
+        var ofType = carriesOwn ? IconKey.FileType(extension) : IconKey.Folder;
+        if (!IconFiles.IsWholeLocal(path, out var isFolder))
         {
-            attributes = PInvoke.GetFileAttributes(name);
+            return Load(ofType, size);
         }
-        if (attributes == uint.MaxValue)
+        if (!isFolder && !carriesOwn)
         {
-            return null;
+            // Any other file, such as a .url, is drawn by a handler that can name an icon anywhere.
+            return Load(IconKey.FileType(extension), size);
         }
-        var isFolder = (attributes & (uint)FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_DIRECTORY) != 0;
-        if ((attributes & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0)
+        if (!isFolder && extension == ".lnk" && IconFiles.Shortcut(path) is { Source: not IconSource.OwnIcon } instead)
         {
-            return OfType(isFolder ? "" : IconKey.Extension(path), isFolder, size);
+            return Load(instead, size);
         }
-        return FromShellItem(path, size) ?? OfType(isFolder ? "" : IconKey.Extension(path), isFolder, size);
+        return FromShellItem(path, size) ?? Load(isFolder ? IconKey.Folder : IconKey.FileType(extension), size);
     }
 
     /// <summary>The icon of the shell item Windows parses <paramref name="name"/> as.</summary>

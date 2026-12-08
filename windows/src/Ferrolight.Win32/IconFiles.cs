@@ -37,8 +37,14 @@ internal static unsafe class IconFiles
     /// Its attributes are read from its folder's listing, with cloud placeholders
     /// shown to this thread as they are, so nothing is opened or fetched.
     /// </summary>
-    public static bool IsWholeLocal(string path)
+    public static bool IsWholeLocal(string path) => IsWholeLocal(path, out _);
+
+    /// <inheritdoc cref="IsWholeLocal(string)"/>
+    /// <param name="path">The file or folder.</param>
+    /// <param name="isFolder">Whether it is a folder, when it is all on this computer.</param>
+    public static bool IsWholeLocal(string path, out bool isFolder)
     {
+        isFolder = false;
         if (LocalPath.DriveOf(path) is not string drive || PInvoke.GetDriveType(drive) != FixedDrive)
         {
             return false;
@@ -49,7 +55,12 @@ internal static unsafe class IconFiles
         var name = path.Length >= 248 && !path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\" + path : path;
         WIN32_FIND_DATAW data;
         using var found = PInvoke.FindFirstFileEx(name, FINDEX_INFO_LEVELS.FindExInfoBasic, &data, FINDEX_SEARCH_OPS.FindExSearchNameMatch, 0);
-        return !found.IsInvalid && (data.dwFileAttributes & (Offline | RecallOnOpen | RecallOnDataAccess)) == 0;
+        if (found.IsInvalid || (data.dwFileAttributes & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0)
+        {
+            return false;
+        }
+        isFolder = (data.dwFileAttributes & (uint)FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_DIRECTORY) != 0;
+        return true;
     }
 
     /// <summary>
