@@ -12,10 +12,11 @@ namespace Ferrolight.App;
 /// <summary>
 /// Ferrolight on Windows: an icon in the notification area and a panel shown
 /// by Alt+Space. It hands the core what Windows has (the apps Start shows and
-/// the Settings pages, the region Windows is set to) and the user folder to
-/// index, shows what the core returns, opens what is chosen and copies the
-/// answer chosen, and downloads the exchange rates when the core says they are
-/// due (ADR 0004, ADR 0006).
+/// the Settings pages, the region Windows is set to, now and whenever it
+/// changes) and the user folder to index, has the core read its settings file
+/// again whenever it changes on disk, shows what the core returns, opens what
+/// is chosen and copies the answer chosen, and downloads the exchange rates
+/// when the core says they are due (ADR 0004, ADR 0006).
 /// </summary>
 public partial class App : Application
 {
@@ -34,12 +35,18 @@ public partial class App : Application
     private DispatcherQueue? _dispatcher;
     private ExchangeRateRefresher? _rates;
     private Timer? _ratesTimer;
+    private SettingsFileWatcher? _settingsFile;
+    private volatile string? _exchangeRatesProblem;
 
-    /// <summary>The setting the menu's "Download exchange rates" turns off and on.</summary>
-    internal const string DownloadExchangeRatesSetting = "privacy.download_exchange_rates";
+    /// <summary>The file the core keeps its settings in, in the data folder (ADR 0005).</summary>
+    private const string SettingsFileName = "settings.toml";
 
-    /// <summary>Why the last download of the exchange rates failed; null if none has.</summary>
-    internal string? ExchangeRatesProblem { get; private set; }
+    /// <summary>
+    /// Why the last download of the exchange rates failed; null if none has, or
+    /// one has succeeded since. Written on the thread that downloaded them, so
+    /// read from any thread.
+    /// </summary>
+    internal string? ExchangeRatesProblem => _exchangeRatesProblem;
 
     public App()
     {
@@ -160,15 +167,14 @@ public partial class App : Application
         {
             Log.Error($"what Ferrolight learns will not be kept: the data folder ({DataFolder ?? "none"}) could not be used.");
         }
-        _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
-        // Which currency a name several countries share means, such as "rs"; a region of several countries is refused, and none is used.
-        var region = Region.Code();
-        if (!_core.SetRegion(region))
+        if (_options.SelfCheckReport is not null)
         {
-            _core.SetRegion("");
+            PrepareCoreForSelfCheck(_core);
         }
+        _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
+        GiveCoreTheRegion();
         _model = new SearchModel(_core, Open, () => _panel?.HidePanel(), Copy);
-        _model.NotSaved += () => Log.Error($"what was chosen could not be saved in {DataFolder}, so it is learned only until Ferrolight quits.");
+        _model.NotSaved += () => Log.Error($"what was chosen could not be saved in {DataFolder}: what was learned from it, or a calculation copied, is kept only until Ferrolight quits.");
         _icons = new Icons();
         _panel = new PanelWindow(_model) { Icons = _icons, FoldersWithOwnIcons = KnownFolders.WithOwnIcons() };
         _model.Edit("");
@@ -190,60 +196,185 @@ public partial class App : Application
         _tray.Add();
         HotKeyStatus = HotKey.Register(_messages.Handle);
         StartExchangeRates();
+        FollowSettingsFile();
     }
 
-    /// <summary>Puts an answer chosen on the clipboard, as plain text.</summary>
-    private void Copy(string text)
+    /// <summary>
+    /// For the self-check only, before anything asks the core whether the
+    /// exchange rates are due: turns their download off, in the self-check's data
+    /// folder of its own, so it can see that nothing is requested then; it turns
+    /// the download on later, as the menu does, to see the rates arrive.
+    /// </summary>
+    private static void PrepareCoreForSelfCheck(CoreLibrary core)
     {
-        if (_messages is null || !Clipboard.CopyText(_messages.Handle, text))
+        var outcome = core.SetSetting(SettingKeys.DownloadExchangeRates, false);
+        if (outcome != SetSettingOutcome.Saved)
         {
-            Log.Error("the answer could not be copied: another app holds the clipboard.");
+            Log.Error($"the self-check could not turn the exchange-rate download off ({outcome}).");
         }
+    }
+
+    /// <summary>
+    /// Gives the core the region Windows is set to, which decides what a
+    /// currency name several countries share means ("rs" in Nepal is the
+    /// Nepalese rupee), at launch and whenever the person changes it. The core
+    /// refuses a region made of several countries, keeping the one it had.
+    /// </summary>
+    private void GiveCoreTheRegion()
+    {
+        var region = Region.Code();
+        if (!_core!.SetRegion(region))
+        {
+            Log.Error($"currency names could not be read for the region \"{region}\".");
+        }
+    }
+
+    /// <summary>
+    /// Puts an answer chosen on the clipboard, as plain text. False if it could
+    /// not, which is logged with why; the panel then stays, so the person can
+    /// try again.
+    /// </summary>
+    private bool Copy(string text)
+    {
+        var outcome = _messages is null ? (CopyOutcome?)null : Clipboard.CopyText(_messages.Handle, text);
+        if (outcome == CopyOutcome.Copied)
+        {
+            return true;
+        }
+        var why = outcome switch
+        {
+            null => "Ferrolight has no window yet to own the clipboard",
+            CopyOutcome.HeldByAnotherApp => "another app holds the clipboard",
+            CopyOutcome.NotEmptied => "what was on the clipboard could not be cleared",
+            CopyOutcome.OutOfMemory => "Windows had no memory to give for it",
+            _ => "Windows did not take it onto the clipboard",
+        };
+        Log.Error($"the answer could not be copied: {why}.");
+        return false;
     }
 
     /// <summary>
     /// Asks the core now, then about once an hour, whether the exchange rates are
     /// due, and downloads them if so: the one request Ferrolight makes on its own
-    /// (ADR 0006). The self-check turns the download off first, in its data
-    /// folder of its own, to see that nothing is requested then, and turns it on
-    /// later to see the rates arrive.
+    /// (ADR 0006).
     /// </summary>
     private void StartExchangeRates()
     {
         var core = _core!;
-        if (_options.SelfCheckReport is not null)
-        {
-            core.SetSetting(DownloadExchangeRatesSetting, false);
-        }
         _rates = new ExchangeRateRefresher(
             core.ExchangeRatesDue,
-            () => ExchangeRates.DownloadAsync(CoreLibrary.ExchangeRatesUrl),
-            body => core.AcceptExchangeRates(body),
+            () => PlainRequest.GetAsync(CoreLibrary.ExchangeRatesUrl, "application/json"),
+            body =>
+            {
+                var used = core.AcceptExchangeRates(body);
+                if (used)
+                {
+                    _exchangeRatesProblem = null;
+                }
+                return used;
+            },
             problem =>
             {
-                ExchangeRatesProblem = problem;
+                _exchangeRatesProblem = problem;
                 Log.Error(problem);
             });
         _rates.Check();
         _ratesTimer = new Timer(_ => _rates.Check(), null, ExchangeRateRefresher.CheckEvery, ExchangeRateRefresher.CheckEvery);
     }
 
-    /// <summary>Whether the menu's "Download exchange rates" is ticked: the setting, as the core holds it.</summary>
-    internal bool DownloadsExchangeRates => _core!.SettingBool(DownloadExchangeRatesSetting) == true;
+    /// <summary>
+    /// Has the core read its settings file again whenever it changes on disk, as
+    /// after an edit in a text editor, and applies what it holds then, as the Mac
+    /// does. Without a data folder there is no file to follow.
+    /// </summary>
+    private void FollowSettingsFile()
+    {
+        if (DataFolder is null)
+        {
+            return;
+        }
+        try
+        {
+            // The watcher needs the folder, which the core makes only once it saves something.
+            Directory.CreateDirectory(DataFolder);
+            _settingsFile = new SettingsFileWatcher(
+                Path.Combine(DataFolder, SettingsFileName),
+                () => _dispatcher!.TryEnqueue(ReloadSettings));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Log.Error($"changes to the settings file will apply only once Ferrolight starts again: its folder ({DataFolder}) cannot be watched ({exception.Message}).");
+        }
+    }
+
+    /// <summary>The settings file changed on disk: the core reads it again, and what it holds then is applied.</summary>
+    private void ReloadSettings()
+    {
+        if (!_core!.ReloadSettings())
+        {
+            Log.Error("the settings could not be read again.");
+        }
+        ApplySettings();
+    }
+
+    /// <summary>
+    /// Applies the settings as the core holds them now, after any change, as the
+    /// Mac's applySettings: the core applies them itself, so the rates are
+    /// downloaded at once if the download was turned on and they are due, and the
+    /// Results are asked for again, to follow what changed.
+    /// </summary>
+    private void ApplySettings()
+    {
+        _rates?.Check();
+        _model?.Refresh();
+    }
+
+    /// <summary>
+    /// Whether the menu's "Download exchange rates" is ticked: the setting, as
+    /// the core holds it; on, its default, if it cannot be read, as on the Mac.
+    /// </summary>
+    internal bool DownloadExchangeRates => _core!.SettingBool(SettingKeys.DownloadExchangeRates) ?? true;
 
     /// <summary>
     /// Turns the daily download of exchange rates off or on, as the Mac's menu
-    /// does, and, turned on, downloads them at once if they are due. Returns the
-    /// download started, if any.
+    /// does, and applies the settings; turned on, the rates are downloaded at
+    /// once if they are due. Returns the download started, if any.
     /// </summary>
-    internal Task? SetDownloadsExchangeRates(bool downloads)
+    internal Task? SetDownloadExchangeRates(bool download) => SetDownloadExchangeRates(download, out _);
+
+    private Task? SetDownloadExchangeRates(bool download, out SetSettingOutcome outcome)
     {
-        var outcome = _core!.SetSetting(DownloadExchangeRatesSetting, downloads);
+        outcome = _core!.SetSetting(SettingKeys.DownloadExchangeRates, download);
         if (outcome != SetSettingOutcome.Saved)
         {
-            Log.Error($"the exchange-rate download could not be turned {(downloads ? "on" : "off")} ({outcome}).");
+            Log.Error($"the exchange-rate download could not be turned {(download ? "on" : "off")} ({outcome}).");
         }
-        return downloads ? _rates?.Check() : null;
+        _model?.Refresh();
+        return download ? _rates?.Check() : null;
+    }
+
+    /// <summary>
+    /// "Download exchange rates" chosen in the menu: turns the download the other
+    /// way and, if that could not be saved, says so in a message box, since the
+    /// menu has closed and would otherwise show nothing.
+    /// </summary>
+    private void ChooseDownloadExchangeRates()
+    {
+        var download = !DownloadExchangeRates;
+        SetDownloadExchangeRates(download, out var outcome);
+        if (outcome == SetSettingOutcome.Saved)
+        {
+            return;
+        }
+        var why = outcome switch
+        {
+            SetSettingOutcome.Damaged => $"The settings file, {SettingsFileName} in {DataFolder}, could not be read, so it was not changed. Correct it in a text editor, then try again.",
+            SetSettingOutcome.Failed => DataFolder is null
+                ? "Windows did not say where Ferrolight may keep its settings."
+                : $"The settings file, {SettingsFileName} in {DataFolder}, could not be saved.",
+            _ => $"The setting was refused ({outcome}).",
+        };
+        ErrorBox.Show($"Ferrolight could not turn the exchange-rate download {(download ? "on" : "off")}.\n\n{why}");
     }
 
     /// <summary>"Show calculation history": the panel, with <c>=</c> typed, so the calculations are listed at once.</summary>
@@ -410,13 +541,14 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    switch (_tray.ShowMenu(x, y, HotKeyStatus.MenuText, () => IndexLine, DownloadsExchangeRates))
+                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates);
+                    switch (_tray.ShowMenu(x, y, state))
                     {
                         case TrayChoice.ShowCalculationHistory:
                             ShowCalculationHistory();
                             break;
-                        case TrayChoice.ToggleExchangeRates:
-                            SetDownloadsExchangeRates(!DownloadsExchangeRates);
+                        case TrayChoice.DownloadExchangeRates:
+                            ChooseDownloadExchangeRates();
                             break;
                         case TrayChoice.ClearCalculationHistory:
                             if (!_model!.ClearCalculationHistory())
@@ -438,6 +570,12 @@ public partial class App : Application
         if (message == Messages.TaskbarCreated)
         {
             _tray?.Add();
+        }
+        if (Region.ChangedBy(message, lParam))
+        {
+            // Language & region changed: the region may have, and with it what a currency name means.
+            GiveCoreTheRegion();
+            _model?.Refresh();
         }
         return false;
     }
@@ -478,6 +616,7 @@ public partial class App : Application
             HotKey.Unregister(_messages.Handle);
         }
         _followIndex?.Stop();
+        _settingsFile?.Dispose();
         _ratesTimer?.Dispose();
         _tray?.Dispose();
         _messages?.Dispose();

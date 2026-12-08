@@ -4,7 +4,11 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Ferrolight.Win32;
 
-/// <summary>Tells the person why Ferrolight cannot start, in a message box, since it has no window yet to say it in.</summary>
+/// <summary>
+/// Tells the person, in a message box, what went wrong where Ferrolight has no
+/// window to say it in: why it cannot start, before it has one, or why a choice
+/// from its menu did not take effect, once the menu has closed.
+/// </summary>
 public static class ErrorBox
 {
     public static void Show(string text) =>
