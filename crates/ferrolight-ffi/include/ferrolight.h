@@ -213,6 +213,22 @@ typedef struct FerrolightResult {
      * Suggestion. False for every other Result.
      */
     bool forgettable;
+    /*
+     * Whether choosing it does anything: true for every Result but a notice,
+     * which is an answer with nothing to copy (what the Query `=` shows while
+     * no calculation is kept) or a clipboard Result without an entry (such as
+     * "Clipboard history is off").
+     */
+    bool choosable;
+    /*
+     * Whether it is an Instant Answer that may be drawn in the search field
+     * after the Query, when it fits there, instead of as a row. False for a
+     * recalled calculation, whose Query is read before it in its row; for a
+     * notice; for an answer converting money at an exchange rate more than a
+     * week older than the others, whose note says so and is read in full in
+     * its row; and for every Result that is not an answer.
+     */
+    bool may_show_in_field;
 } FerrolightResult;
 
 /*
@@ -233,7 +249,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 16. Check it before making any other call. */
+/* The version of this boundary: 17. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -687,7 +703,8 @@ void ferrolight_release_check_free(FerrolightReleaseCheck *check);
  * "Query =" in their lead, copying the answer, with the Query as the locator;
  * it finds no Items. While no calculation is kept (or no data directory is
  * set), `=` returns one notice instead (see FERROLIGHT_KIND_ANSWER): its name
- * "No calculations yet", its note "Press Return on an answer to keep it here",
+ * "No calculations yet", its note "Press Return on an answer to keep it here"
+ * ("Enter" in place of "Return" outside macOS, as the key is named there),
  * nothing to copy, and `=` as its locator. The history is kept in the data
  * directory, in a plain file holding only the Queries and answers.
  */

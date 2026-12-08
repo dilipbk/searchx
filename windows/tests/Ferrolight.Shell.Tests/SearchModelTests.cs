@@ -8,6 +8,9 @@ public sealed class SearchModelTests : IDisposable
 {
     private readonly Boundary.Core _core = new();
     private readonly List<Result> _opened = [];
+    private readonly List<string> _copied = [];
+    /// <summary>Whether the clipboard takes what is copied; another app may hold it.</summary>
+    private bool _copies = true;
     private int _dismissed;
     private readonly SearchModel _model;
 
@@ -21,10 +24,32 @@ public sealed class SearchModelTests : IDisposable
             new Item("Paint", @"C:\Windows\System32\mspaint.exe"),
         ]);
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
-        _model = new SearchModel(_core, _opened.Add, () => _dismissed++);
+        _model = new SearchModel(_core, _opened.Add, () => _dismissed++, Copy);
     }
 
-    public void Dispose() => _core.Dispose();
+    public void Dispose()
+    {
+        _core.Dispose();
+        _data.Dispose();
+    }
+
+    /// <summary>Where the core keeps what it saves, such as the Calculation History, for the tests that give it a data folder.</summary>
+    private readonly TempFolder _data = new("model");
+
+    /// <summary>The clipboard: notes what was copied, and takes it unless <see cref="_copies"/> says another app holds it.</summary>
+    private bool Copy(string text)
+    {
+        _copied.Add(text);
+        return _copies;
+    }
+
+    /// <summary>A data folder that can never be made, inside a file, so nothing the core learns can be saved there.</summary>
+    private string UnwritableDataFolder()
+    {
+        var file = _data.At("not-a-folder");
+        File.WriteAllText(file, "");
+        return Path.Combine(file, "Ferrolight");
+    }
 
     [Fact]
     public void Typing_lists_the_cores_results_in_its_order_and_selects_the_first()
@@ -86,7 +111,7 @@ public sealed class SearchModelTests : IDisposable
     public void With_no_results_nothing_is_selected_and_the_keys_do_nothing()
     {
         using var nothing = new Boundary.Core();
-        var empty = new SearchModel(nothing, _opened.Add, () => _dismissed++);
+        var empty = new SearchModel(nothing, _opened.Add, () => _dismissed++, Copy);
         Assert.Null(empty.SelectedIndex);
         empty.SelectNext();
         empty.OpenSelection();
@@ -155,17 +180,155 @@ public sealed class SearchModelTests : IDisposable
     }
 
     [Fact]
-    public void An_answer_is_left_alone_until_this_interface_handles_answers()
+    public void Enter_on_an_answer_copies_it_keeps_the_calculation_then_dismisses()
     {
-        // The core lists answers; copying one comes with Instant Answers (#53).
-        _model.Edit("2+2");
+        Assert.True(_core.SetDataDirectory(_data.Path));
+        var reported = 0;
+        _model.NotSaved += () => reported++;
+        _model.NotCopied += () => reported++;
+        _model.Edit("120 + 15%");
         Assert.Equal(Kind.Answer, _model.Selected!.Kind);
 
         _model.OpenSelection();
 
+        Assert.Equal(["138"], _copied);
         Assert.Empty(_opened);
+        Assert.Equal(1, _dismissed);
+        Assert.Equal(0, reported);
+        var recalled = _core.Search("=", 10)[0];
+        Assert.Equal("138", recalled.Name);
+        Assert.Equal("120 + 15% =", recalled.Lead);
+    }
+
+    [Fact]
+    public void An_answer_the_clipboard_would_not_take_is_reported_not_kept_and_the_panel_stays()
+    {
+        Assert.True(_core.SetDataDirectory(_data.Path));
+        _copies = false;
+        var notCopied = 0;
+        _model.NotCopied += () => notCopied++;
+        _model.Edit("120 + 15%");
+
+        _model.OpenSelection();
+
+        Assert.Equal(["138"], _copied);
+        Assert.Equal(1, notCopied);
         Assert.Equal(0, _dismissed);
-        Assert.Equal("2+2", _model.Query);
+        Assert.Equal("120 + 15%", _model.Query);
+        // Nothing was copied, so = has no calculation to recall: only the notice of how they are kept.
+        Assert.False(Assert.Single(_core.Search("=", 10)).IsChoosable);
+    }
+
+    [Fact]
+    public void A_calculation_the_core_could_not_keep_is_reported_and_the_panel_still_hides()
+    {
+        Assert.True(_core.SetDataDirectory(UnwritableDataFolder()));
+        var notSaved = 0;
+        _model.NotSaved += () => notSaved++;
+        _model.Edit("2+2");
+
+        _model.OpenSelection();
+
+        Assert.Equal(["4"], _copied);
+        Assert.Equal(1, notSaved);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void Down_moves_from_the_answer_into_the_results_and_up_returns_to_it()
+    {
+        _core.ReplaceItems(Kind.App, [new Item("Budget 120 + 15%", @"C:\Program Files\Budget\budget.exe")]);
+        _model.Edit("120 + 15%");
+        Assert.Equal([Kind.Answer, Kind.App], _model.Results.Select(r => r.Kind));
+        Assert.Equal(0, _model.SelectedIndex);
+
+        _model.SelectNext();
+        Assert.Equal(1, _model.SelectedIndex);
+
+        _model.SelectPrevious();
+        Assert.Equal(0, _model.SelectedIndex);
+
+        _model.SelectPrevious();
+        Assert.Equal(0, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void With_only_an_answer_the_arrows_stay_on_it()
+    {
+        _model.Edit("2+2");
+        Assert.Equal(Kind.Answer, Assert.Single(_model.Results).Kind);
+
+        _model.SelectNext();
+        Assert.Equal(0, _model.SelectedIndex);
+        _model.SelectPrevious();
+        Assert.Equal(0, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void Clicking_an_answer_copies_it_as_Enter_does()
+    {
+        _model.Edit("2+2");
+
+        _model.Activate(0);
+
+        Assert.Equal(["4"], _copied);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void A_recalled_calculation_copies_its_answer_again()
+    {
+        Assert.True(_core.SetDataDirectory(_data.Path));
+        Assert.True(_core.RecordCalculation("1 + 1", "2"));
+        _model.Edit("=");
+
+        _model.OpenSelection();
+
+        Assert.Equal(["2"], _copied);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void The_notice_shown_while_no_calculation_is_kept_cannot_be_chosen()
+    {
+        Assert.True(_core.SetDataDirectory(_data.Path));
+        _model.Edit("=");
+        Assert.False(_model.Selected!.IsChoosable);
+
+        _model.OpenSelection();
+        _model.Activate(0);
+
+        Assert.Empty(_copied);
+        Assert.Equal(0, _dismissed);
+        Assert.Equal("=", _model.Query);
+    }
+
+    [Fact]
+    public void Showing_the_calculation_history_types_the_equals_sign_and_keeps_it_when_shown()
+    {
+        Assert.True(_core.SetDataDirectory(_data.Path));
+        Assert.True(_core.RecordCalculation("1 + 1", "2"));
+        _model.Edit("calc");
+        // Hidden long ago: the panel would open cleared, but the history asked for is shown.
+        _model.PanelHidden(DateTimeOffset.Now - TimeSpan.FromHours(1));
+
+        _model.ShowCalculationHistory();
+        _model.PanelShowing(DateTimeOffset.Now);
+
+        Assert.Equal(SearchModel.CalculationHistoryQuery, _model.Query);
+        Assert.Equal("2", _model.Selected!.Name);
+    }
+
+    [Fact]
+    public void Clearing_the_calculation_history_lists_the_notice_in_its_place()
+    {
+        Assert.True(_core.SetDataDirectory(_data.Path));
+        Assert.True(_core.RecordCalculation("1 + 1", "2"));
+        _model.ShowCalculationHistory();
+
+        Assert.True(_model.ClearCalculationHistory());
+
+        Assert.False(Assert.Single(_model.Results).IsChoosable);
     }
 
     [Fact]
@@ -268,7 +431,7 @@ public sealed class SearchModelTests : IDisposable
         _model.Edit("paint");
         _model.OpenSelection();
 
-        var model = new SearchModel(_core, _ => { }, () => { });
+        var model = new SearchModel(_core, _ => { }, () => { }, _ => true);
         model.PanelShowing(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero));
 
         Assert.Equal("", model.Query);
@@ -398,23 +561,14 @@ public sealed class SearchModelTests : IDisposable
     [Fact]
     public void A_choice_the_core_could_not_keep_is_reported()
     {
-        var file = Path.GetTempFileName();
-        try
-        {
-            // A data folder inside a file can never be made, so nothing learned can be saved there.
-            Assert.True(_core.SetDataDirectory(Path.Combine(file, "Ferrolight")));
-            var reported = 0;
-            _model.NotSaved += () => reported++;
-            _model.Edit("calc");
+        Assert.True(_core.SetDataDirectory(UnwritableDataFolder()));
+        var reported = 0;
+        _model.NotSaved += () => reported++;
+        _model.Edit("calc");
 
-            _model.OpenSelection();
+        _model.OpenSelection();
 
-            Assert.Equal(1, reported);
-        }
-        finally
-        {
-            File.Delete(file);
-        }
+        Assert.Equal(1, reported);
     }
 
     [Fact]

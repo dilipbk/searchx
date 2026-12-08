@@ -275,6 +275,7 @@ fn time_there(there: &ZonedDateTime, here: &ZonedDateTime, clock: Clock) -> Inst
         copied: shown.clone(),
         shown,
         note: Some(zone_note(there)),
+        uses_old_rate: false,
     }
 }
 

@@ -34,6 +34,10 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The exchange-rate provider's response, written once for the tests and the screenshots. -->
+    <Compile Include="../../tests/Shared/SampleExchangeRates.cs" Link="SampleExchangeRates.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Ferrolight.Shell/Ferrolight.Shell.csproj" />
     <ProjectReference Include="../Ferrolight.Win32/Ferrolight.Win32.csproj" />
   </ItemGroup>

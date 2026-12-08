@@ -43,9 +43,6 @@ public struct SearchView: View {
     static let answerEndPadding: CGFloat = 12
     /// Kept clear between an answer drawn in the field and its note.
     static let noteGap: CGFloat = 20
-    /// The words a note uses to warn that an exchange rate is old. Such an
-    /// answer stays a row, where its note is shown in full.
-    static let oldRateWarning = "older than the others"
 
     /// A Result listed as a row, with its position in the model's Results.
     typealias ListedRow = (offset: Int, element: SearchResult)
@@ -209,13 +206,11 @@ public struct SearchView: View {
     }
 
     /// The first Result when it is drawn in the field after the Query instead
-    /// of as a row: an Instant Answer that fits. Nil when the first Result is
-    /// anything else, a recalled calculation (one of the list `=` shows), a
-    /// notice that cannot be chosen (what `=` shows while no calculation is
-    /// kept), or an answer whose note warns that an exchange rate is old.
+    /// of as a row: one the core marks as an answer that may be drawn there
+    /// (`mayShowInField`, ADR 0004), and that fits. Nil when the core keeps the
+    /// first Result as a row, or when it does not fit.
     static func inlineAnswer(in results: [SearchResult], query: String) -> SearchResult? {
-        guard let first = results.first, first.kind == .answer, first.lead == nil,
-            first.isChoosable, first.note?.contains(oldRateWarning) != true,
+        guard let first = results.first, first.mayShowInField,
             answerFits(query: query, answer: first.name, font: fieldFont, width: fieldWidth)
         else { return nil }
         return first

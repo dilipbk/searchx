@@ -74,6 +74,8 @@ struct Shown {
     source_app: String,
     content_kind: u32,
     pinned: bool,
+    choosable: bool,
+    may_show_in_field: bool,
 }
 
 /// Copies `len` bytes at `pointer` out as text.
@@ -109,6 +111,8 @@ fn unwritten_result() -> FerrolightResult {
         content_kind: u32::MAX - 1,
         pinned: true,
         forgettable: true,
+        choosable: false,
+        may_show_in_field: true,
     }
 }
 
@@ -137,6 +141,8 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 source_app: text(result.source_app, result.source_app_len),
                 content_kind: result.content_kind,
                 pinned: result.pinned,
+                choosable: result.choosable,
+                may_show_in_field: result.may_show_in_field,
             }
         })
         .collect();
@@ -165,6 +171,8 @@ fn entry(name: &str, id: i64, content_kind: u32, source_app: &str, copied_at_ms:
         source_app: source_app.to_string(),
         content_kind,
         pinned: false,
+        choosable: true,
+        may_show_in_field: false,
     }
 }
 
@@ -600,6 +608,8 @@ fn notice(name: &str, hint: &str) -> Shown {
         source_app: String::new(),
         content_kind: CONTENT_NONE,
         pinned: false,
+        choosable: false,
+        may_show_in_field: false,
     }
 }
 

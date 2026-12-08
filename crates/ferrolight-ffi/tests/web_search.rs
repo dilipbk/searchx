@@ -26,6 +26,8 @@ struct Shown {
     lead: String,
     tier: u32,
     forgettable: bool,
+    choosable: bool,
+    may_show_in_field: bool,
 }
 
 fn text(pointer: *const u8, len: usize) -> String {
@@ -67,6 +69,8 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 content_kind: 0,
                 pinned: false,
                 forgettable: false,
+                choosable: false,
+                may_show_in_field: true,
             };
             // SAFETY: `results` is alive and `result` is a valid place to write.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });
@@ -78,6 +82,8 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 lead: text(result.lead, result.lead_len),
                 tier: result.tier,
                 forgettable: result.forgettable,
+                choosable: result.choosable,
+                may_show_in_field: result.may_show_in_field,
             }
         })
         .collect();
@@ -157,6 +163,8 @@ fn a_query_that_finds_nothing_offers_to_search_the_web_for_it_with_google() {
             lead: "Search the web for".to_string(),
             tier: TIER_NONE,
             forgettable: false,
+            choosable: true,
+            may_show_in_field: false,
         }]
     );
     free(core);
@@ -238,6 +246,9 @@ fn past_queries_suggested_do_not_stop_the_web_row_which_comes_last() {
     );
     assert_eq!(shown[0].name, "zettlr");
     assert_eq!(shown[1].name, "zet");
+    // A past Query can be chosen, to type it again; it is a row.
+    assert!(shown[0].choosable);
+    assert!(!shown[0].may_show_in_field);
     free(core);
 }
 

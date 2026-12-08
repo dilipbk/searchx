@@ -8,11 +8,11 @@ import XCTest
 final class ResultActionsTests: XCTestCase {
     private func result(
         _ kind: Kind, name: String = "Report.pdf", locator: String = "/Users/ana/Report.pdf",
-        copied: String = "", clipboard: ClipboardDetails? = nil
+        copied: String = "", clipboard: ClipboardDetails? = nil, isChoosable: Bool = true
     ) -> SearchResult {
         SearchResult(
             name: name, locator: locator, kind: kind, tier: nil, copied: copied,
-            clipboard: clipboard)
+            clipboard: clipboard, isChoosable: isChoosable)
     }
 
     private func entry(_ content: ClipboardContentKind, pinned: Bool = false) -> SearchResult {
@@ -60,8 +60,10 @@ final class ResultActionsTests: XCTestCase {
     }
 
     func testANoticeThatCannotBeChosenHasNoActions() {
-        let noCalculations = result(.answer, name: "No calculations yet", locator: "=")
-        let historyOff = result(.clipboard, name: "Clipboard history is off", locator: "")
+        let noCalculations = result(
+            .answer, name: "No calculations yet", locator: "=", isChoosable: false)
+        let historyOff = result(
+            .clipboard, name: "Clipboard history is off", locator: "", isChoosable: false)
 
         XCTAssertEqual(ResultAction.actions(for: noCalculations), [])
         XCTAssertEqual(ResultAction.actions(for: historyOff), [])

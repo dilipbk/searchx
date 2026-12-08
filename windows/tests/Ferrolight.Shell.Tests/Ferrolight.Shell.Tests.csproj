@@ -15,4 +15,9 @@
     <!-- The core itself: the model is tested against a real one, as on the Mac. -->
     <None Include="$(FerrolightNativeDir)*ferrolight_ffi.*" Exclude="$(FerrolightNativeDir)*.pdb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Helpers every test project shares. -->
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <Using Include="Ferrolight.Tests" />
+  </ItemGroup>
 </Project>

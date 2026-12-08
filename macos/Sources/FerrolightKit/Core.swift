@@ -406,19 +406,18 @@ public struct SearchResult: Sendable, Hashable {
     /// it can be forgotten (see `Core.forget(query:result:)`): it was chosen for
     /// this very Query, so it is first, or it is listed with nothing typed.
     public let isForgettable: Bool
-
-    /// Whether Return or a click does anything with this Result. A notice
-    /// cannot be chosen: an answer with nothing to copy, such as "No
-    /// calculations yet", which `=` shows while the Calculation History is
+    /// Whether Return or a click does anything with this Result, as the core
+    /// says. A notice cannot be chosen: an answer with nothing to copy, such as
+    /// "No calculations yet", which `=` shows while the Calculation History is
     /// empty, or a clipboard Result without an entry, such as "Clipboard
     /// history is off".
-    public var isChoosable: Bool {
-        switch kind {
-        case .answer: return !copied.isEmpty
-        case .clipboard: return clipboard != nil
-        case .app, .file, .folder, .settingsPage, .suggestion, .command, .webSearch: return true
-        }
-    }
+    public let isChoosable: Bool
+    /// Whether the core marks this as an Instant Answer that may be drawn in
+    /// the search field after the Query, when it fits there, instead of as a
+    /// row. Not a recalled calculation, whose Query is read before it in its
+    /// row, a notice, or an answer converting money at an exchange rate a week
+    /// older than the others, whose note says so and is read in full in its row.
+    public let mayShowInField: Bool
 
     /// Whether this is the same Item or entry as `other`, wherever and however
     /// it is listed now.
@@ -430,7 +429,7 @@ public struct SearchResult: Sendable, Hashable {
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
         note: String? = nil, lead: String? = nil, clipboard: ClipboardDetails? = nil,
-        isForgettable: Bool = false
+        isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
     ) {
         self.name = name
         self.locator = locator
@@ -441,6 +440,8 @@ public struct SearchResult: Sendable, Hashable {
         self.lead = lead
         self.clipboard = clipboard
         self.isForgettable = isForgettable
+        self.isChoosable = isChoosable
+        self.mayShowInField = mayShowInField
     }
 }
 
@@ -485,7 +486,7 @@ public struct Found: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 16
+    public static let expectedABIVersion: UInt32 = 17
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -587,7 +588,9 @@ public final class Core: @unchecked Sendable {
                     note: note.isEmpty ? nil : note,
                     lead: lead.isEmpty ? nil : lead,
                     clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
-                    isForgettable: result.forgettable))
+                    isForgettable: result.forgettable,
+                    isChoosable: result.choosable,
+                    mayShowInField: result.may_show_in_field))
         }
         return Found(results: results, completion: completion, scope: scope)
     }

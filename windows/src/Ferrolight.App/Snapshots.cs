@@ -64,7 +64,53 @@ internal static class Snapshots
         ("files-third-selected", model => { model.Edit("sample"); model.SelectNext(); model.SelectNext(); }),
         // Two files of one name, deep in folders too long for the row: their last folders tell them apart (#77).
         ("files-deep-folders", model => model.Edit("acme contract")),
+        // Instant Answers (#53): one that fits is drawn in the field, selected; Down moves into the rows, and Up back to it.
+        ("answer-in-field", model => model.Edit("120 + 15%")),
+        ("answer-in-field-row-selected", model => { model.Edit("120 + 15%"); model.SelectNext(); }),
+        ("answer-in-field-up-returns", model => { model.Edit("120 + 15%"); model.SelectNext(); model.SelectPrevious(); }),
+        ("answer-in-field-with-note", model => model.Edit("100 usd in eur")),
+        // An answer that fits whose note does not: the answer alone is drawn in the field.
+        ("answer-in-field-note-does-not-fit", model => model.Edit("12345678 usd in eur")),
+        // Too long for the field, and warning of an old rate: rows, where the whole note is read.
+        ("answer-too-long", model => model.Edit("5 kilometres per hour to metres per second")),
+        ("answer-old-rate", model => model.Edit("100 usd to npr")),
+        // Too long for its row too: cut in its middle, so its ISO code stays in sight.
+        ("answer-row-cut-in-its-middle", model => model.Edit("1e90 usd in eur")),
+        // The Calculation History: empty, then after two answers were copied with Enter.
+        ("calculation-history-empty", model => model.ShowCalculationHistory()),
+        ("calculation-history", model =>
+        {
+            model.Edit("1 + 1");
+            model.OpenSelection();
+            model.Edit("120 + 15%");
+            model.OpenSelection();
+            model.ShowCalculationHistory();
+        }),
     ];
+
+    /// <summary>
+    /// What some screen states must show, checked as they are pictured, so a
+    /// picture that no longer shows what its name says fails the run.
+    /// </summary>
+    private static readonly Dictionary<string, (Func<PanelWindow, SearchModel, bool> Holds, string What)> Expected = new()
+    {
+        ["answer-in-field-up-returns"] = ((panel, model) => panel.ShowsAnswerInField && model.SelectedIndex == 0,
+            "Up from the first row selects the answer drawn in the field again"),
+        ["answer-in-field-with-note"] = ((panel, _) => panel.ShowsAnswerInField && panel.AnswerInField.Note.Length > 0,
+            "the answer is drawn in the field with its note"),
+        ["answer-in-field-note-does-not-fit"] = ((panel, _) => panel.ShowsAnswerInField && panel.AnswerInField.Note.Length == 0,
+            "the answer is drawn in the field without its note, which does not fit"),
+        ["answer-row-cut-in-its-middle"] = ((panel, model) => !panel.ShowsAnswerInField && model.Selected is { Kind: Kind.Answer }
+                && panel.LastAnswerRowName.Contains('…') && panel.LastAnswerRowName.EndsWith(" EUR", StringComparison.Ordinal),
+            "the answer too long for its row is cut in its middle, its currency still shown"),
+    };
+
+    /// <summary>
+    /// Exchange rates for the pictures, as the source writes them: each against the
+    /// euro, the Nepalese rupee's a week older than the rest. Only data for the pictures.
+    /// </summary>
+    private static byte[] SampleRates() =>
+        Ferrolight.Tests.SampleExchangeRates.Body(("USD", 1.0885, 0), ("GBP", 0.8412, 0), ("NPR", 160.0, 8));
 
     /// <summary>The sample folder's files and folders, each found by "sample", of the types a person has most.</summary>
     private static readonly string[] SampleFiles =
@@ -78,6 +124,8 @@ internal static class Snapshots
         @"Sample folder\inside.txt",
         @"Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Signed\acme contract.pdf",
         @"Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Drafts\acme contract.pdf",
+        // Found by a calculation too, so the answer drawn in the field has a row under it.
+        @"Documents\120 + 15% receipt.pdf",
     ];
 
     /// <summary>
@@ -116,10 +164,20 @@ internal static class Snapshots
     {
         var themeName = theme == PanelTheme.Dark ? "dark" : "light";
         var report = new CheckReport(Path.Combine(folder, $"snapshots-{themeName}.txt"));
+        // A data folder of its own, for the exchange rates and the calculations copied in the pictures,
+        // and a sample folder of files to index: both emptied first, so nothing from an earlier run is
+        // pictured, and removed at the end.
+        var data = Path.Combine(Path.GetTempPath(), $"Ferrolight snapshot data {themeName} {Environment.ProcessId}");
+        var sample = Path.Combine(Path.GetTempPath(), $"Ferrolight sample {themeName} {Environment.ProcessId}");
+        CoreLibrary? core = null;
         try
         {
             Directory.CreateDirectory(folder);
-            var core = new CoreLibrary();
+            Remove(data);
+            Remove(sample);
+            core = new CoreLibrary();
+            report.Check(core.SetDataDirectory(data), "the pictures' core has a data folder of its own");
+            report.Check(core.AcceptExchangeRates(SampleRates()), "the pictures' core took the sample exchange rates");
             core.ReplaceItems(Kind.App, SampleApps);
             core.ReplaceItems(Kind.Settings, SettingsPages.Items);
             // A few apps opened before, so the empty Query lists them as it would on a used PC.
@@ -138,13 +196,12 @@ internal static class Snapshots
                 core.RecordPick(query, core.Search(query, 10).First(r => r.Name == name));
             }
 
-            // Files and folders from a sample folder of their own, indexed without saving.
-            var sample = Path.Combine(Path.GetTempPath(), $"Ferrolight sample {themeName} {Environment.ProcessId}");
+            // Files and folders from the sample folder, indexed without saving.
             WriteSampleFolder(sample);
             core.IndexFolders(sample, "");
             report.Check(await IndexedAsync(core), $"the sample folder was indexed ({core.IndexStatus().Files} files)");
 
-            var model = new SearchModel(core, _ => { }, () => { });
+            var model = new SearchModel(core, _ => { }, () => { }, _ => true);
             var panel = new PanelWindow(model) { HidesWhenDeactivated = false };
             panel.UseSolidBackground();
             var (workArea, scale) = Monitors.UnderPointer();
@@ -159,6 +216,15 @@ internal static class Snapshots
                 await bitmap.RenderAsync(panel.Contents);
                 var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
                 await CheckAndSaveAsync(folder, $"search-{name}-{themeName}.png", image, scale, panelSize, report);
+                if (Expected.TryGetValue(name, out var expected))
+                {
+                    report.Check(expected.Holds(panel, model), $"search-{name}: {expected.What}");
+                }
+                if (panel.ShowsAnswerInField)
+                {
+                    report.Check(panel.AnswerGap > 0, $"search-{name}: a gap is left between the Query and the answer drawn after it");
+                    report.Note($"search-{name}: the field draws \"{model.Query}{InlineAnswer.QueryGap}{panel.AnswerInField.Answer}\"{(panel.AnswerInField.Note.Length > 0 ? $" and \"{panel.AnswerInField.Note}\" at its right" : ", with no note")}; {panel.AnswerPlacement}");
+                }
             }
 
             // The real window, acrylic and corners, as Windows drew it on screen.
@@ -207,7 +273,7 @@ internal static class Snapshots
                 using var profileCore = new CoreLibrary();
                 profileCore.IndexFolders(profile, "");
                 report.Check(await IndexedAsync(profileCore), $"the user folder was indexed for its folders' icons ({profileCore.IndexStatus().Folders} folders)");
-                var profileModel = new SearchModel(profileCore, _ => { }, () => { });
+                var profileModel = new SearchModel(profileCore, _ => { }, () => { }, _ => true);
                 var profilePanel = new PanelWindow(profileModel) { HidesWhenDeactivated = false, FoldersWithOwnIcons = KnownFolders.WithOwnIcons() };
                 using var icons = new Icons();
                 profilePanel.Icons = icons;
@@ -274,7 +340,33 @@ internal static class Snapshots
             report.Fail($"the snapshots stopped: {exception}");
         }
 
+        // The core lets go of the sample folder it watches and the data folder it writes before they are removed.
+        core?.Dispose();
+        foreach (var made in new[] { data, sample })
+        {
+            if (!Remove(made))
+            {
+                report.Note($"{made} could not be removed; it is left for the runner to clean up");
+            }
+        }
         report.WriteAndExit();
+    }
+
+    /// <summary>Removes the folder at <paramref name="path"/> with everything in it, if it is there; false if it is still there.</summary>
+    private static bool Remove(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -307,7 +399,7 @@ internal static class Snapshots
                 OpenMenus.Close(owner);
             }
         });
-        tray.ShowMenu(x, y, hotKeyLine, () => indexLine);
+        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true));
         return await picture;
     }
 

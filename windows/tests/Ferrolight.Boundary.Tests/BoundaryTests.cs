@@ -17,7 +17,7 @@ public unsafe class BoundaryTests
     [Fact]
     public void The_core_speaks_the_boundary_version_this_app_was_written_for()
     {
-        Assert.Equal(16u, Core.ExpectedAbiVersion);
+        Assert.Equal(17u, Core.ExpectedAbiVersion);
         Assert.Equal(Core.ExpectedAbiVersion, Native.ferrolight_abi_version());
         Assert.Equal(Core.ExpectedAbiVersion, Core.AbiVersion);
     }

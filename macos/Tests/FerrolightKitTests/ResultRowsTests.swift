@@ -21,8 +21,14 @@ final class ResultRowsTests: XCTestCase {
             tier: .substring)
     }
 
-    private func answer(_ text: String, to query: String, lead: String? = nil) -> SearchResult {
-        SearchResult(name: text, locator: query, kind: .answer, tier: nil, copied: text, lead: lead)
+    /// An answer as the core gives it, which the core marks as one that may be
+    /// drawn in the field unless `inField` is false.
+    private func answer(
+        _ text: String, to query: String, lead: String? = nil, inField: Bool = true
+    ) -> SearchResult {
+        SearchResult(
+            name: text, locator: query, kind: .answer, tier: nil, copied: text, lead: lead,
+            mayShowInField: inField)
     }
 
     private func rows(
@@ -86,7 +92,8 @@ final class ResultRowsTests: XCTestCase {
 
     func testARecalledCalculationLeadsWithItsQuery() throws {
         let row = try XCTUnwrap(
-            rows([answer("138", to: "120 + 15%", lead: "120 + 15% =")], query: "=").first)
+            rows([answer("138", to: "120 + 15%", lead: "120 + 15% =", inField: false)], query: "=")
+                .first)
 
         XCTAssertEqual(row.title, .lead("120 + 15% =", "138"))
         XCTAssertEqual(row.accessibilityLabel, "120 + 15% = 138, Answer")
@@ -95,7 +102,7 @@ final class ResultRowsTests: XCTestCase {
     func testANoticeIsPlainTextNeverSelectedAndHasNoShortcut() throws {
         let notice = SearchResult(
             name: "No calculations yet", locator: "=", kind: .answer, tier: nil,
-            note: "Press Return on an answer to keep it")
+            note: "Press Return on an answer to keep it", isChoosable: false)
         let row = try XCTUnwrap(rows([notice], query: "=", shortcuts: true).first)
 
         XCTAssertEqual(row.title, .notice("No calculations yet"))
@@ -134,7 +141,7 @@ final class ResultRowsTests: XCTestCase {
             clipboard: details)
         let off = SearchResult(
             name: "Clipboard history is off", locator: "", kind: .clipboard, tier: nil,
-            note: "Turn it on from the Ferrolight menu in the menu bar")
+            note: "Turn it on from the Ferrolight menu in the menu bar", isChoosable: false)
 
         let made = rows([image, off], query: "/clipboard ")
 

@@ -18,8 +18,11 @@ namespace Ferrolight.App;
 /// removed, the user folder indexed by the core's Windows rules and kept
 /// current, file and folder icons, opening a file and a folder with Enter, using
 /// no processor while hidden even as apps write in AppData, what is learned from
-/// what is chosen and forgetting it, in a data folder of its own, and that no
-/// network connection was open whenever it looked — and exits 0 when all pass.
+/// what is chosen and forgetting it, in a data folder of its own, Instant
+/// Answers drawn in the field and copied with Enter, the Calculation History,
+/// and that no network connection was open whenever it looked, with the
+/// exchange-rate download turned off; then it turns the download on and sees
+/// the rates arrive — and exits 0 when all pass.
 /// </summary>
 internal static class SelfCheck
 {
@@ -130,12 +133,15 @@ internal static class SelfCheck
             LookAtNetwork("after the files");
             await CheckIdleAsync(app, report);
             await CheckLearningAsync(app, report);
+            await CheckAnswersAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
             report.Check(open.Count == 0, open.Count == 0
                 ? $"no network connection was open at any of its {looks.Count} looks ({string.Join(", ", looks.Select(look => look.When))})"
                 : $"network connections were open {string.Join(", ", open.Select(look => $"{look.When} ({look.Connections})"))}");
+            // The one request Ferrolight makes on its own, once it is allowed: last, after the looks.
+            await CheckExchangeRatesAsync(app, report);
         }
         catch (Exception exception)
         {
@@ -158,6 +164,111 @@ internal static class SelfCheck
             }
         }
         report.WriteAndExit();
+    }
+
+    /// <summary>
+    /// Instant Answers (#53), typed as a person types: an answer that fits is
+    /// drawn in the field after the Query, selected first, with no row of its
+    /// own, above a file the Query also finds, made for the check; Down moves
+    /// into the rows and Up back to it; Enter copies it, hides the panel and
+    /// keeps the calculation, which "Show calculation history" then lists first.
+    /// </summary>
+    private static async Task CheckAnswersAsync(App app, CheckReport report)
+    {
+        var panel = app.Panel;
+        var model = app.Model;
+        const string Query = "120 + 15%";
+
+        // A file the Query finds too, so the answer drawn in the field has a row under it to move to.
+        var profile = app.IndexedFolder ?? "";
+        var documents = Path.Combine(profile, "Documents");
+        var receipt = Path.Combine(Directory.Exists(documents) ? documents : profile, $"{Query} receipt {Environment.ProcessId}.txt");
+        try
+        {
+            File.WriteAllText(receipt, "Ferrolight's self-check");
+            var found = await Until(() => app.Core.Search(Query, 10).Any(r => r.Kind == Kind.File && r.Locator == receipt), TimeSpan.FromSeconds(5));
+            report.Check(found, $"a file named after the Query is found by it, so the answer has a row under it ({receipt})");
+
+            panel.ShowPanel();
+            await Task.Delay(Settle);
+            Keyboard.Type(Query);
+            await Until(() => model.Query == Query, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(model.SelectedIndex == 0 && model.Selected is { Kind: Kind.Answer, Name: "138" },
+                $"typing \"{Query}\" selects its answer, 138, first ({model.Selected?.Name ?? "nothing"}, typed \"{model.Query}\")");
+            report.Check(panel.ShowsAnswerInField && panel.AnswerInField.Answer == "= 138",
+                $"the answer is drawn in the field after the Query (\"{model.Query}{InlineAnswer.QueryGap}{panel.AnswerInField.Answer}\")");
+            report.Check(model.Results.Count >= 2 && panel.RowCount == model.Results.Count - 1,
+                $"the answer drawn in the field has no row ({model.Results.Count} Results, {panel.RowCount} rows)");
+            CheckPlace(report, panel, panel.Placement, $"sized for its {panel.RowCount} rows");
+
+            Keyboard.Press(Key.DownArrow);
+            await Task.Delay(Settle);
+            report.Check(model.SelectedIndex == 1, $"the down arrow moves from the answer to the first row ({model.Selected?.Name ?? "nothing"})");
+            Keyboard.Press(Key.UpArrow);
+            await Task.Delay(Settle);
+            report.Check(model.SelectedIndex == 0 && model.Selected is { Kind: Kind.Answer },
+                $"the up arrow moves back to the answer ({model.Selected?.Name ?? "nothing"})");
+
+            Clipboard.CopyText(panel.Handle, "not the answer");
+            Keyboard.Press(Key.Enter);
+            report.Check(await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2)), "Enter on the answer hides the panel");
+            var copied = Clipboard.ReadText(panel.Handle);
+            report.Check(copied == "138", $"and puts the answer on the clipboard (\"{copied}\")");
+        }
+        finally
+        {
+            if (!await Until(() => TryDelete(receipt), TimeSpan.FromSeconds(5)))
+            {
+                report.Note($"the file made for the answer's row could not be deleted: {receipt}");
+            }
+        }
+
+        app.ShowCalculationHistory();
+        await Task.Delay(Settle);
+        report.Check(panel.IsShown && model.Query == SearchModel.CalculationHistoryQuery,
+            $"\"Show calculation history\" shows the panel with = typed (\"{model.Query}\")");
+        report.Check(model.Selected is { Kind: Kind.Answer, Name: "138", Lead: "120 + 15% =" },
+            $"and lists the calculation just copied first ({model.Selected?.Lead} {model.Selected?.Name})");
+        report.Check(!panel.ShowsAnswerInField, "a recalled calculation is a row, not drawn in the field");
+        Keyboard.Press(Key.Escape);
+        await Task.Delay(Settle);
+    }
+
+    /// <summary>
+    /// The exchange-rate download (ADR 0006): turned off for the self-check, the
+    /// rates are not due, so nothing was asked for; turned on, as the menu does,
+    /// they are downloaded at once and converted with. If they do not arrive, the
+    /// check fails, saying why the download failed when it did: a conversion
+    /// never checked is not a pass.
+    /// </summary>
+    private static async Task CheckExchangeRatesAsync(App app, CheckReport report)
+    {
+        var core = app.Core;
+        report.Check(!app.DownloadExchangeRates && !core.ExchangeRatesDue(),
+            "with \"Download exchange rates\" off, the rates are not due, so they were never asked for");
+        var download = app.SetDownloadExchangeRates(true);
+        report.Check(app.DownloadExchangeRates, "\"Download exchange rates\" turns the download on");
+        if (!report.Check(download is not null, "turned on, the rates are downloaded at once, being due"))
+        {
+            return;
+        }
+        var clock = Stopwatch.StartNew();
+        await Task.WhenAny(download!, Task.Delay(TimeSpan.FromSeconds(45)));
+        if (!core.ExchangeRatesDue())
+        {
+            var converted = core.Search("100 usd in eur", 5).FirstOrDefault();
+            report.Check(converted is { Kind: Kind.Answer },
+                $"the rates arrived after {clock.Elapsed.TotalSeconds:0.0} s, and \"100 usd in eur\" is answered ({converted?.Name ?? "nothing"}{(converted?.Note is { Length: > 0 } note ? $", {note}" : "")})");
+        }
+        else if (app.ExchangeRatesProblem is string problem)
+        {
+            report.Fail($"the exchange rates were asked for but did not arrive, so currency conversions could not be checked: {problem}");
+        }
+        else
+        {
+            report.Fail($"the exchange rates neither arrived nor failed within {clock.Elapsed.TotalSeconds:0} s");
+        }
     }
 
     /// <summary>Notes, <paramref name="when"/>, whether the search field is loaded and has the keyboard.</summary>
@@ -582,7 +693,9 @@ internal static class SelfCheck
             // Enter on the file opens it in its app.
             await CheckOpensAsync(app, report, $"ferrolight renamed {tag}", renamed, Kind.File);
 
-            File.Delete(renamed);
+            // An app that opened it can hold it a moment after it ends.
+            var freed = await Until(() => TryDelete(renamed), TimeSpan.FromSeconds(10));
+            report.Check(freed, $"the file opened could be deleted once its app had ended{(freed ? "" : ": still in use after 10 s")}");
             clock.Restart();
             var deleted = await Until(() => !Found($"ferrolight renamed {tag}", Kind.File, renamed), TimeSpan.FromSeconds(5));
             report.Check(deleted, $"the file deleted is no longer found ({(deleted ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 5 s")})");
@@ -662,7 +775,9 @@ internal static class SelfCheck
             report.Check(started is not null, $"Enter on the file opened it in its app ({(started is null ? "no new notepad or OpenWith process" : $"a new {started.ProcessName} process")})");
             try
             {
+                // Waited for, so the file it opened is let go before it is deleted.
                 started?.Kill(entireProcessTree: true);
+                started?.WaitForExit(TimeSpan.FromSeconds(5));
             }
             catch (Exception)
             {
@@ -824,6 +939,25 @@ internal static class SelfCheck
         catch (Exception)
         {
             return $"process {processId}";
+        }
+    }
+
+    /// <summary>
+    /// Deletes <paramref name="path"/>; false while another process holds it,
+    /// which Windows reports as the file in use or, while the process that had it
+    /// is still letting it go, as access denied. Tried again by the caller, for
+    /// a few seconds at most.
+    /// </summary>
+    private static bool TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

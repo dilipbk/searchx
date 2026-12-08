@@ -46,7 +46,7 @@ use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALI
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 16;
+pub const ABI_VERSION: u32 = 17;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -139,6 +139,12 @@ struct Row {
     content_kind: u32,
     pinned: bool,
     forgettable: bool,
+    /// A notice, which cannot be chosen: an answer with nothing to copy, or a
+    /// clipboard Result without an entry. Every other Result can be.
+    notice: bool,
+    /// An Instant Answer that may be drawn in the search field after the Query
+    /// instead of as a row; false for every other Result.
+    may_show_in_field: bool,
 }
 
 impl From<AnswerRow> for Row {
@@ -148,9 +154,11 @@ impl From<AnswerRow> for Row {
             locator: answer.query,
             kind: KIND_ANSWER,
             tier: TIER_NONE,
-            copied: answer.copied,
             note: answer.note,
             lead: answer.lead,
+            notice: answer.copied.is_empty(),
+            may_show_in_field: answer.may_show_in_field,
+            copied: answer.copied,
             ..Row::default()
         }
     }
@@ -168,6 +176,7 @@ impl From<ClipboardRow> for Row {
             source_app: entry.source_app,
             content_kind: entry.content_kind.map_or(CONTENT_NONE, content_code),
             pinned: entry.pinned,
+            notice: entry.entry_id == 0,
             ..Row::default()
         }
     }
@@ -343,6 +352,14 @@ pub struct FerrolightResult {
     /// [`ferrolight_core_forget`] can undo it: it was chosen for this very
     /// Query, or it is listed with nothing typed. False for every other Result.
     pub forgettable: bool,
+    /// Whether choosing it does anything: true for every Result but a notice,
+    /// an answer with nothing to copy or a clipboard Result without an entry.
+    pub choosable: bool,
+    /// Whether it is an Instant Answer that may be drawn in the search field
+    /// after the Query, when it fits there, instead of as a row: false for a
+    /// recalled calculation, a notice, an answer converting money at an old
+    /// exchange rate, and every Result that is not an answer.
+    pub may_show_in_field: bool,
 }
 
 /// UTF-8 text as a pointer and a length, one of a list.
@@ -1137,6 +1154,8 @@ pub unsafe extern "C" fn ferrolight_results_get(
             content_kind: row.content_kind,
             pinned: row.pinned,
             forgettable: row.forgettable,
+            choosable: !row.notice,
+            may_show_in_field: row.may_show_in_field,
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Result.

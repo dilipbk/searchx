@@ -81,6 +81,8 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> (Ve
                 content_kind: 0,
                 pinned: false,
                 forgettable: false,
+                choosable: false,
+                may_show_in_field: true,
             };
             // SAFETY: `results` is alive and `result` is a valid place to write.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });

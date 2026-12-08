@@ -157,3 +157,20 @@ FindFirstFileEx
 FindClose
 RtlSetThreadPlaceholderCompatibilityMode
 STGM
+// Copying an answer: plain text on the clipboard.
+OpenClipboard
+CloseClipboard
+EmptyClipboard
+SetClipboardData
+GetClipboardData
+IsClipboardFormatAvailable
+GlobalAlloc
+GlobalLock
+GlobalUnlock
+GlobalFree
+GlobalSize
+CLIPBOARD_FORMAT
+// The country or region Windows is set to, for which currency "rs" means.
+GetUserDefaultGeoName
+// Following it: the message every top-level window gets when Language & region changes.
+WM_SETTINGCHANGE

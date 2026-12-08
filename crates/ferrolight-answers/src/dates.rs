@@ -71,6 +71,7 @@ fn moved(date: Date, count: i64, unit: &str) -> Option<InstantAnswer> {
         copied: shown.clone(),
         shown,
         note: None,
+        uses_old_rate: false,
     })
 }
 
@@ -98,6 +99,7 @@ fn count_between(words: &[&str], today: Date) -> Option<InstantAnswer> {
         copied: shown.clone(),
         shown,
         note: Some(date.strftime(DATE).to_string()),
+        uses_old_rate: false,
     })
 }
 

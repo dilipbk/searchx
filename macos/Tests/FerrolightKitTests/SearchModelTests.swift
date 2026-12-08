@@ -406,7 +406,7 @@ extension SearchModelTests {
     private var noCalculations: SearchResult {
         SearchResult(
             name: "No calculations yet", locator: "=", kind: .answer, tier: nil, copied: "",
-            note: "Press Return on an answer to keep it here")
+            note: "Press Return on an answer to keep it here", isChoosable: false)
     }
 
     func testWithNoCalculationKeptEqualsShowsOneRowSayingHowToKeepOne() throws {

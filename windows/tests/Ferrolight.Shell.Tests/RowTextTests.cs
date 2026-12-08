@@ -67,6 +67,32 @@ public class RowTextTests
         Assert.Equal("Search the web for zzqqxx, Google, Web, 1 of 1", RowText.Spoken(Web, index: 0, count: 1));
     }
 
+    private static readonly Result Answer = new("138", "120 + 15%", Kind.Answer, Tier.None, Note: "Exact");
+
+    [Fact]
+    public void With_the_answer_drawn_in_the_field_the_rows_are_counted_without_it()
+    {
+        // Three Results, the first drawn in the field: two rows, the first of them "1 of 2".
+        Assert.Equal(0, RowText.RowPosition(index: 1, answerInField: true));
+        Assert.Equal(1, RowText.RowPosition(index: 1, answerInField: false));
+        Assert.Equal("Bluetooth & devices, Settings, 1 of 2", RowText.Announcement(Bluetooth, index: 1, results: 3, answerInField: true));
+        Assert.Equal("Bluetooth & devices, Settings, 2 of 3", RowText.Announcement(Bluetooth, index: 1, results: 3, answerInField: false));
+    }
+
+    [Fact]
+    public void The_answer_drawn_in_the_field_is_read_out_as_after_the_query_not_as_a_row()
+    {
+        Assert.Equal("138, Exact, Answer, after the Query, Enter copies it", RowText.SpokenInField(Answer));
+        Assert.Equal("138, Answer, after the Query, Enter copies it", RowText.SpokenInField(Answer with { Note = "" }));
+        Assert.Equal(RowText.SpokenInField(Answer), RowText.Announcement(Answer, index: 0, results: 3, answerInField: true));
+    }
+
+    [Fact]
+    public void An_answer_listed_as_a_row_is_read_out_as_a_row()
+    {
+        Assert.Equal("138, Exact, Answer, 1 of 3", RowText.Announcement(Answer, index: 0, results: 3, answerInField: false));
+    }
+
     [Fact]
     public void Only_the_selected_row_learning_put_there_shows_how_to_forget_it()
     {

@@ -17,7 +17,12 @@ const RECALL: &str = "=";
 /// What the Query `=` shows while no calculation is kept: a notice, an answer
 /// Result with nothing to copy, saying how the history fills up.
 const NO_CALCULATIONS: &str = "No calculations yet";
-const HOW_CALCULATIONS_ARE_KEPT: &str = "Press Return on an answer to keep it here";
+/// Names the key as its own keyboard does: Return on a Mac, Enter elsewhere.
+const HOW_CALCULATIONS_ARE_KEPT: &str = if cfg!(target_os = "macos") {
+    "Press Return on an answer to keep it here"
+} else {
+    "Press Enter on an answer to keep it here"
+};
 
 /// The longest Query or answer a calculation is recorded with, in bytes.
 const MAX_RECORDED: usize = 4096;
@@ -42,8 +47,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// An answer Result: what is shown, what is copied, the note beside it, the
-/// Query it answers, and the text shown more quietly before it (for a recalled
-/// calculation, its Query and an equals sign).
+/// Query it answers, the text shown more quietly before it (for a recalled
+/// calculation, its Query and an equals sign), and whether it may be drawn in
+/// the search field after the Query instead of as a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AnswerRow {
     pub shown: String,
@@ -51,6 +57,7 @@ pub(crate) struct AnswerRow {
     pub note: String,
     pub query: String,
     pub lead: String,
+    pub may_show_in_field: bool,
 }
 
 /// What Instant Answers are computed from besides the Query, safe to use from
@@ -159,6 +166,7 @@ impl Answers {
     /// The past calculations as answer Results, newest first: each shows its
     /// answer, led by "Query =", and copies the answer. With none kept, one
     /// notice instead, with nothing to copy, saying how the history fills up.
+    /// None is drawn in the search field.
     fn recalled(&self) -> Vec<AnswerRow> {
         let history = lock(&self.history);
         let calculations = history.as_ref().map_or(&[][..], History::calculations);
@@ -169,6 +177,7 @@ impl Answers {
                 note: HOW_CALCULATIONS_ARE_KEPT.to_string(),
                 query: RECALL.to_string(),
                 lead: String::new(),
+                may_show_in_field: false,
             }];
         }
         calculations
@@ -179,6 +188,8 @@ impl Answers {
                 note: String::new(),
                 query: calculation.query.clone(),
                 lead: format!("{} =", calculation.query),
+                // A row, where its Query is read before it.
+                may_show_in_field: false,
             })
             .collect()
     }
@@ -214,7 +225,9 @@ impl Answers {
     }
 
     /// The answer Results that come first for `query`: the past calculations
-    /// if it [`recalls`] them, or else its Instant Answer, if it has one.
+    /// if it [`recalls`] them, or else its Instant Answer, if it has one, which
+    /// may be drawn in the search field unless it converts money at an old
+    /// exchange rate.
     pub fn rows(&self, query: &str) -> Vec<AnswerRow> {
         if recalls(query) {
             return self.recalled();
@@ -237,6 +250,9 @@ impl Answers {
                 note: answer.note.unwrap_or_default(),
                 query: query.to_string(),
                 lead: String::new(),
+                // One converted at an old exchange rate is a row, where the
+                // note that says so is read in full.
+                may_show_in_field: !answer.uses_old_rate,
             })
             .into_iter()
             .collect()
