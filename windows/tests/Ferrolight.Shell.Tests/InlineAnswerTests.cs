@@ -36,7 +36,7 @@ public class InlineAnswerTests
     [Fact]
     public void A_notice_with_nothing_to_copy_stays_a_row()
     {
-        Assert.Null(InlineAnswer.Candidate([Answer("No calculations yet", "=", note: "Press Return on an answer to keep it here", copied: "")], "="));
+        Assert.Null(InlineAnswer.Candidate([Answer("No calculations yet", "=", note: "Press Enter on an answer to keep it here", copied: "")], "="));
     }
 
     [Fact]

@@ -69,7 +69,7 @@ internal static class Snapshots
         ("answer-in-field-row-selected", model => { model.Edit("120 + 15%"); model.SelectNext(); }),
         ("answer-in-field-with-note", model => model.Edit("100 usd in eur")),
         // Too long for the field, and warning of an old rate: rows, where the whole note is read.
-        ("answer-too-long", model => model.Edit("2^200")),
+        ("answer-too-long", model => model.Edit("5 kilometres per hour to metres per second")),
         ("answer-old-rate", model => model.Edit("100 usd to npr")),
         // The Calculation History: empty, then after two answers were copied with Enter.
         ("calculation-history-empty", model => model.ShowCalculationHistory()),
@@ -196,7 +196,7 @@ internal static class Snapshots
                 await CheckAndSaveAsync(folder, $"search-{name}-{themeName}.png", image, scale, panelSize, report);
                 if (panel.ShowsAnswerInField)
                 {
-                    report.Note($"search-{name}: the field draws \"{model.Query}{panel.AnswerInField.Answer}\"{(panel.AnswerInField.Note.Length > 0 ? $" and \"{panel.AnswerInField.Note}\" at its right" : "")}");
+                    report.Note($"search-{name}: the field draws \"{model.Query}{panel.AnswerInField.Answer}\"{(panel.AnswerInField.Note.Length > 0 ? $" and \"{panel.AnswerInField.Note}\" at its right" : "")}; {panel.AnswerPlacement}");
                 }
             }
 

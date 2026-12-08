@@ -687,7 +687,8 @@ void ferrolight_release_check_free(FerrolightReleaseCheck *check);
  * "Query =" in their lead, copying the answer, with the Query as the locator;
  * it finds no Items. While no calculation is kept (or no data directory is
  * set), `=` returns one notice instead (see FERROLIGHT_KIND_ANSWER): its name
- * "No calculations yet", its note "Press Return on an answer to keep it here",
+ * "No calculations yet", its note "Press Return on an answer to keep it here"
+ * ("Enter" in place of "Return" outside macOS, as the key is named there),
  * nothing to copy, and `=` as its locator. The history is kept in the data
  * directory, in a plain file holding only the Queries and answers.
  */

@@ -43,6 +43,9 @@ public sealed partial class PanelWindow : Window
     private IReadOnlyList<Result>? _listed;
     /// <summary>Whether the first of the Results listed is drawn in the field, and so has no row.</summary>
     private bool _listedInField;
+
+    /// <summary>Never shown: measures how wide the Query is in the field's font.</summary>
+    private readonly TextBlock _measure = new() { TextWrapping = TextWrapping.NoWrap };
     private int? _selectedRow;
     private Result? _announced;
     private DateTimeOffset? _hiddenByClickingAwayAt;
@@ -274,6 +277,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>Whether an answer is drawn in the search field now, after the Query; for the self-check.</summary>
     public bool ShowsAnswerInField => InlineAnswerText.Visibility == Visibility.Visible;
 
+    /// <summary>Where the answer drawn in the field was placed, and why, in words for the screenshots' notes.</summary>
+    public string AnswerPlacement { get; private set; } = "";
+
     /// <summary>What the field draws after the Query, such as "  = 138", and the note at its right; empty when none.</summary>
     public (string Answer, string Note) AnswerInField => ShowsAnswerInField
         ? (InlineAnswerText.Text, InlineNoteText.Visibility == Visibility.Visible ? InlineNoteText.Text : "")
@@ -369,33 +375,72 @@ public sealed partial class PanelWindow : Window
             InlineNoteText.Visibility = Visibility.Collapsed;
             return false;
         }
-        // Where the Query's text ends, once the field has laid out what it holds now.
+        // Where the Query's text ends: measured in the field's own font from where
+        // its text starts, once the field has laid out what it holds now. (The
+        // caret rectangle the field reports is not in the field's own place.)
         SearchBox.UpdateLayout();
-        var last = SearchBox.GetRectFromCharacterIndex(SearchBox.Text.Length - 1, true);
-        var end = SearchBox.TransformToVisual(AnswerLayer).TransformPoint(new global::Windows.Foundation.Point(last.Right, last.Top));
+        var text = TextArea();
+        Typeset(_measure);
+        _measure.Text = SearchBox.Text;
+        _measure.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var end = text.X + _measure.DesiredSize.Width;
         var right = FieldRight();
 
+        Typeset(InlineAnswerText);
         InlineAnswerText.Text = InlineAnswer.Shown(answer);
         InlineAnswerText.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var width = InlineAnswerText.DesiredSize.Width;
-        if (!InlineAnswer.Fits(end.X, width, right))
+        if (!InlineAnswer.Fits(end, width, right))
         {
             InlineAnswerText.Visibility = Visibility.Collapsed;
             InlineNoteText.Visibility = Visibility.Collapsed;
             return false;
         }
-        Canvas.SetLeft(InlineAnswerText, end.X);
-        // On the Query's own line: the answer is the same size as the Query.
-        Canvas.SetTop(InlineAnswerText, end.Y + (last.Height - InlineAnswerText.DesiredSize.Height) / 2);
+        Canvas.SetLeft(InlineAnswerText, end);
+        // On the Query's own line, the same size: centred where the field centres its text.
+        Canvas.SetTop(InlineAnswerText, text.Y + (text.Height - InlineAnswerText.DesiredSize.Height) / 2);
+        AnswerPlacement = $"the Query's text starts at {text.X:0.#},{text.Y:0.#} in a line {text.Height:0.#} high and ends at {end:0.#}; "
+            + $"the answer is {width:0.#}×{InlineAnswerText.DesiredSize.Height:0.#}; the field's room ends at {right:0.#} of {FieldArea.ActualWidth:0.#}";
         InlineAnswerText.Visibility = Visibility.Visible;
 
         InlineNoteText.Text = answer.Note;
         InlineNoteText.Margin = new Thickness(0, 0, FieldArea.ActualWidth - right, 0);
         InlineNoteText.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end.X + width, InlineNoteText.DesiredSize.Width, right)
+        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end + width, InlineNoteText.DesiredSize.Width, right)
             ? Visibility.Visible
             : Visibility.Collapsed;
         return true;
+    }
+
+    /// <summary>
+    /// Where the field lays out its text, in the answer's layer: its left edge,
+    /// and the band its line is centred in, inside the field's padding.
+    /// </summary>
+    private global::Windows.Foundation.Rect TextArea()
+    {
+        // The field's text is held by the scroll viewer its template names
+        // ContentElement, inside that viewer's padding.
+        Control holder = Descendant(SearchBox, "ContentElement") as ScrollViewer is { } content ? content : SearchBox;
+        var padding = holder.Padding;
+        var border = holder == SearchBox ? SearchBox.BorderThickness : default;
+        var origin = holder.TransformToVisual(AnswerLayer).TransformPoint(default);
+        var scrolled = holder is ScrollViewer viewer ? viewer.HorizontalOffset : 0;
+        return new global::Windows.Foundation.Rect(
+            origin.X + border.Left + padding.Left - scrolled,
+            origin.Y + border.Top + padding.Top,
+            0,
+            Math.Max(holder.ActualHeight - border.Top - border.Bottom - padding.Top - padding.Bottom, 0));
+    }
+
+    /// <summary>Gives <paramref name="block"/> the field's own font, so text in it is as wide as in the field.</summary>
+    private void Typeset(TextBlock block)
+    {
+        block.FontFamily = SearchBox.FontFamily;
+        block.FontSize = SearchBox.FontSize;
+        block.FontWeight = SearchBox.FontWeight;
+        block.FontStyle = SearchBox.FontStyle;
+        block.FontStretch = SearchBox.FontStretch;
+        block.CharacterSpacing = SearchBox.CharacterSpacing;
     }
 
     /// <summary>Where the field's room for text ends, from its left: before the button that empties it, while that shows.</summary>

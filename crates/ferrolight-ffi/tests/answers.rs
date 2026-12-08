@@ -494,7 +494,13 @@ fn recalled(query: &str, answer: &str) -> Shown {
 /// with nothing to copy, saying how the history fills up.
 fn empty_history() -> Shown {
     Shown {
-        note: "Press Return on an answer to keep it here".to_string(),
+        // The key as its own keyboard names it: Return on a Mac, Enter elsewhere.
+        note: if cfg!(target_os = "macos") {
+            "Press Return on an answer to keep it here"
+        } else {
+            "Press Enter on an answer to keep it here"
+        }
+        .to_string(),
         ..self::answer("No calculations yet", "=", "", "")
     }
 }

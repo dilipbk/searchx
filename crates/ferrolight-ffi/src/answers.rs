@@ -17,7 +17,12 @@ const RECALL: &str = "=";
 /// What the Query `=` shows while no calculation is kept: a notice, an answer
 /// Result with nothing to copy, saying how the history fills up.
 const NO_CALCULATIONS: &str = "No calculations yet";
-const HOW_CALCULATIONS_ARE_KEPT: &str = "Press Return on an answer to keep it here";
+/// Names the key as its own keyboard does: Return on a Mac, Enter elsewhere.
+const HOW_CALCULATIONS_ARE_KEPT: &str = if cfg!(target_os = "macos") {
+    "Press Return on an answer to keep it here"
+} else {
+    "Press Enter on an answer to keep it here"
+};
 
 /// The longest Query or answer a calculation is recorded with, in bytes.
 const MAX_RECORDED: usize = 4096;
