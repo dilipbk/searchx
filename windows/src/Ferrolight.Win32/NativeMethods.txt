@@ -174,3 +174,37 @@ CLIPBOARD_FORMAT
 GetUserDefaultGeoName
 // Following it: the message every top-level window gets when Language & region changes.
 WM_SETTINGCHANGE
+// The clipboard history (#55): told of each copy, reading every form kept and
+// writing them back to paste, the key protected for the person, and pasting
+// into the app that was in front, unless Windows would drop the keys.
+AddClipboardFormatListener
+RemoveClipboardFormatListener
+WM_CLIPBOARDUPDATE
+EnumClipboardFormats
+GetClipboardFormatName
+RegisterClipboardFormat
+DragQueryFile
+DROPFILES
+CryptProtectData
+CryptUnprotectData
+CRYPTPROTECT_UI_FORBIDDEN
+OpenProcess
+OpenProcessToken
+GetCurrentProcess
+GetTokenInformation
+TOKEN_MANDATORY_LABEL
+GetSidSubAuthority
+GetSidSubAuthorityCount
+QueryFullProcessImageName
+GetAsyncKeyState
+CoCreateInstance
+CoInitializeEx
+CoUninitialize
+CLSID_WICImagingFactory
+IWICImagingFactory
+WICConvertBitmapSource
+GUID_WICPixelFormat32bppBGRA
+GUID_ContainerFormatPng
+CreateStreamOnHGlobal
+GetHGlobalFromStream
+GetClipboardSequenceNumber

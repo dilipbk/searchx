@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using Ferrolight.Boundary;
 
 namespace Ferrolight.Shell;
@@ -35,4 +37,21 @@ public static class ClipboardWriting
         ContentKind.Files when entry.Paths.Count > 0 => new(string.Join("\r\n", entry.Paths), null, null, null, entry.Paths),
         _ => new(null, null, null, null, []),
     };
+
+    /// <summary>
+    /// <paramref name="paths"/> as CF_HDROP holds them: a DROPFILES header saying
+    /// the paths are wide and start after it, then each path ending with a NUL,
+    /// and one more NUL after the last.
+    /// </summary>
+    public static byte[] DropFiles(IReadOnlyList<string> paths)
+    {
+        const int HeaderSize = 20;
+        var list = string.Concat(paths.Select(path => path + "\0")) + "\0";
+        var bytes = new byte[HeaderSize + Encoding.Unicode.GetByteCount(list)];
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes, HeaderSize);
+        // fWide: the paths are UTF-16.
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(16), 1);
+        Encoding.Unicode.GetBytes(list, bytes.AsSpan(HeaderSize));
+        return bytes;
+    }
 }

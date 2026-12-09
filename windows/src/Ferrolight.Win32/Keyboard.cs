@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Ferrolight.Shell;
 using Windows.Win32;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 
@@ -47,6 +48,22 @@ public static unsafe class Keyboard
         {
             inputs[2 * i] = Unicode(text[i], up: false);
             inputs[2 * i + 1] = Unicode(text[i], up: true);
+        }
+        Send(inputs);
+    }
+
+    /// <summary>Presses and lets go of keys by their virtual-key codes, in order, as one sequence no other input comes between.</summary>
+    public static void Send(IReadOnlyList<KeyStroke> strokes)
+    {
+        var inputs = new INPUT[strokes.Count];
+        for (var i = 0; i < strokes.Count; i++)
+        {
+            inputs[i] = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+            inputs[i].Anonymous.ki = new KEYBDINPUT
+            {
+                wVk = (VIRTUAL_KEY)strokes[i].VirtualKey,
+                dwFlags = strokes[i].Up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0,
+            };
         }
         Send(inputs);
     }

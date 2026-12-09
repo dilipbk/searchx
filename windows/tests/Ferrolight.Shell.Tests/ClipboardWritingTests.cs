@@ -92,4 +92,14 @@ public sealed class ClipboardWritingTests
         Assert.True(ClipboardWriting.ForPaste(new Copied(ContentKind.None), keepFormatting: false).IsEmpty);
         Assert.False(ClipboardWriting.ForPaste(new Copied(ContentKind.Text) { Text = "" }, keepFormatting: false).IsEmpty);
     }
+
+    [Fact]
+    public void Files_are_put_on_the_clipboard_as_a_DROPFILES_list_of_wide_paths()
+    {
+        var bytes = ClipboardWriting.DropFiles([@"C:\a.txt", @"D:\ü"]);
+
+        Assert.Equal(20u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes));
+        Assert.Equal(1u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(16)));
+        Assert.Equal("C:\\a.txt\0D:\\ü\0\0", Encoding.Unicode.GetString(bytes, 20, bytes.Length - 20));
+    }
 }

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Ferrolight.Shell;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.Shell;
@@ -34,6 +35,29 @@ public enum TrayChoice
     /// <summary>Forget what Ferrolight learned, once the person confirms it.</summary>
     ForgetLearned,
     Quit,
+    /// <summary>Show the panel narrowed to the clipboard history.</summary>
+    ShowClipboardHistory,
+    /// <summary>"Keep clipboard history": start keeping what is copied, or stop, keeping what is kept.</summary>
+    KeepClipboardHistory,
+    /// <summary>"Pause clipboard history": stop recording copies for now, or record them again.</summary>
+    PauseClipboardHistory,
+    KeepClipboardFor1Day,
+    KeepClipboardFor7Days,
+    KeepClipboardFor30Days,
+    KeepClipboardFor90Days,
+    /// <summary>Delete every clipboard entry that is not pinned.</summary>
+    ClearClipboardHistory,
+}
+
+/// <summary>
+/// How the clipboard history stands as the menu opens: whether the person keeps
+/// one (<paramref name="On"/>), whether recording is paused, how many days
+/// entries are kept, and, when it is kept but could not be opened, why.
+/// </summary>
+public sealed record ClipboardMenuState(bool On, bool Paused, uint KeepDays, string? Problem)
+{
+    /// <summary>Whether it is open, so it can be paused and cleared.</summary>
+    public bool IsOpen => On && Problem is null;
 }
 
 /// <summary>How things stand as the menu opens, which its lines say.</summary>
@@ -45,22 +69,30 @@ public enum TrayChoice
 /// </param>
 /// <param name="DownloadExchangeRates">Whether the daily download of exchange rates is on, ticking "Download exchange rates".</param>
 /// <param name="QueryHistoryPaused">Whether keeping the Query History is paused, ticking "Pause query history".</param>
-public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused);
+/// <param name="Clipboard">How the clipboard history stands.</param>
+public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused, ClipboardMenuState Clipboard);
 
 /// <summary>
-/// One line of the menu: a <see cref="Choice"/>, a greyed line saying how
-/// something stands, or a separator. The underlined letter of a choice, after
-/// its <c>&amp;</c>, chooses it from the keyboard.
+/// One line of the menu: a <see cref="Choice"/>, a submenu of
+/// <see cref="Children"/>, a greyed line saying how something stands, or a
+/// separator. The underlined letter of a choice, after its <c>&amp;</c>, chooses
+/// it from the keyboard. A choice that cannot be made now is greyed
+/// (<see cref="Enabled"/> false).
 /// </summary>
-public sealed record TrayMenuItem(string Text, TrayChoice Choice = TrayChoice.None, bool Ticked = false, bool IsIndexLine = false)
+public sealed record TrayMenuItem(
+    string Text, TrayChoice Choice = TrayChoice.None, bool Ticked = false, bool IsIndexLine = false, bool Enabled = true,
+    IReadOnlyList<TrayMenuItem>? Submenu = null)
 {
     /// <summary>The line between groups of entries.</summary>
     public static TrayMenuItem Separator { get; } = new("");
 
+    /// <summary>The lines of the submenu it opens; empty for any other line.</summary>
+    public IReadOnlyList<TrayMenuItem> Children => Submenu ?? [];
+
     public bool IsSeparator => Text.Length == 0 && Choice == TrayChoice.None;
 
     /// <summary>Whether it says how something stands, greyed, and chooses nothing.</summary>
-    public bool IsStatus => !IsSeparator && Choice == TrayChoice.None;
+    public bool IsStatus => !IsSeparator && Choice == TrayChoice.None && Children.Count == 0;
 }
 
 /// <summary>
@@ -68,7 +100,9 @@ public sealed record TrayMenuItem(string Text, TrayChoice Choice = TrayChoice.No
 /// while the panel is hidden: no taskbar button and no Alt+Tab entry. Its menu
 /// says whether the hotkey works and how far the file index has got, shows and
 /// clears the Calculation History, turns the exchange-rate download off and on,
-/// pauses and clears the Query History, forgets what was learned, and quits.
+/// pauses and clears the Query History, keeps, shows, pauses and clears the
+/// clipboard history, forgets what was learned, and quits. It also tells of
+/// what happened out of sight, as a notification.
 /// </summary>
 public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
 {
@@ -134,28 +168,61 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         };
     }
 
+    /// <summary>The days clipboard entries can be kept for from the menu, as on the Mac, with the choice of each.</summary>
+    private static readonly (uint Days, TrayChoice Choice, string Text)[] KeepForChoices =
+    [
+        (1, TrayChoice.KeepClipboardFor1Day, "&1 day"),
+        (7, TrayChoice.KeepClipboardFor7Days, "&7 days"),
+        (30, TrayChoice.KeepClipboardFor30Days, "&30 days"),
+        (90, TrayChoice.KeepClipboardFor90Days, "&90 days"),
+    ];
+
+    /// <summary>How many days <paramref name="choice"/> keeps clipboard entries for; null for any other choice.</summary>
+    public static uint? KeepDays(TrayChoice choice) =>
+        KeepForChoices.FirstOrDefault(keep => keep.Choice == choice) is { Days: > 0 } keep ? keep.Days : null;
+
     /// <summary>
     /// The menu's lines as things stand in <paramref name="state"/>, in the Mac's
-    /// order: showing the Calculation History first, then whether the hotkey works
-    /// and how far the file index has got, then the setting and what forgets, and
-    /// quitting last. Reads the file index's line once.
+    /// order: showing the Calculation History and the clipboard history first,
+    /// then whether the hotkey works, how far the file index has got and why the
+    /// clipboard history could not be opened, if it could not, then the settings
+    /// and what forgets, and quitting last. Reads the file index's line once.
     /// </summary>
-    public static IReadOnlyList<TrayMenuItem> MenuItems(TrayMenuState state) =>
-    [
-        new("Show &calculation history", TrayChoice.ShowCalculationHistory),
-        TrayMenuItem.Separator,
-        new(state.HotKeyLine),
-        new(state.IndexLine(), IsIndexLine: true),
-        TrayMenuItem.Separator,
-        new("&Download exchange rates", TrayChoice.DownloadExchangeRates, Ticked: state.DownloadExchangeRates),
-        new("C&lear calculation history", TrayChoice.ClearCalculationHistory),
-        new("&Pause query history", TrayChoice.PauseQueryHistory, Ticked: state.QueryHistoryPaused),
-        new("Clear query &history", TrayChoice.ClearQueryHistory),
-        // The dots say it asks first.
-        new("&Forget what Ferrolight learned…", TrayChoice.ForgetLearned),
-        TrayMenuItem.Separator,
-        new("&Quit Ferrolight", TrayChoice.Quit),
-    ];
+    public static IReadOnlyList<TrayMenuItem> MenuItems(TrayMenuState state)
+    {
+        var clipboard = state.Clipboard;
+        List<TrayMenuItem> items =
+        [
+            new("Show &calculation history", TrayChoice.ShowCalculationHistory),
+            new("&Show clipboard history", TrayChoice.ShowClipboardHistory),
+            TrayMenuItem.Separator,
+            new(state.HotKeyLine),
+            new(state.IndexLine(), IsIndexLine: true),
+        ];
+        if (clipboard.On && clipboard.Problem is string problem)
+        {
+            items.Add(new(ClipboardHistoryOpener.UnavailableLine(problem)));
+        }
+        items.AddRange(
+        [
+            TrayMenuItem.Separator,
+            new("&Download exchange rates", TrayChoice.DownloadExchangeRates, Ticked: state.DownloadExchangeRates),
+            new("C&lear calculation history", TrayChoice.ClearCalculationHistory),
+            new("&Pause query history", TrayChoice.PauseQueryHistory, Ticked: state.QueryHistoryPaused),
+            new("Clear query &history", TrayChoice.ClearQueryHistory),
+            TrayMenuItem.Separator,
+            new("&Keep clipboard history", TrayChoice.KeepClipboardHistory, Ticked: clipboard.On),
+            new("Pa&use clipboard history", TrayChoice.PauseClipboardHistory, Ticked: clipboard.Paused, Enabled: clipboard.IsOpen),
+            new("Keep e&ntries for", Submenu: [.. KeepForChoices.Select(keep => new TrayMenuItem(keep.Text, keep.Choice, Ticked: keep.Days == clipboard.KeepDays))]),
+            new("Clear clip&board history", TrayChoice.ClearClipboardHistory, Enabled: clipboard.IsOpen),
+            TrayMenuItem.Separator,
+            // The dots say it asks first.
+            new("&Forget what Ferrolight learned…", TrayChoice.ForgetLearned),
+            TrayMenuItem.Separator,
+            new("&Quit Ferrolight", TrayChoice.Quit),
+        ]);
+        return items;
+    }
 
     /// <summary>
     /// Shows the menu at (<paramref name="x"/>, <paramref name="y"/>), its lines as
@@ -164,38 +231,10 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     /// </summary>
     public TrayChoice ShowMenu(int x, int y, TrayMenuState state)
     {
-        var items = MenuItems(state);
-        var menu = PInvoke.CreatePopupMenu();
+        // A submenu is destroyed with the menu it is in.
+        var menu = Menu(MenuItems(state));
         try
         {
-            for (var position = 0; position < items.Count; position++)
-            {
-                var item = items[position];
-                if (item.IsSeparator)
-                {
-                    PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
-                    continue;
-                }
-                var command = item.IsStatus ? StatusCommands + (uint)position : (uint)item.Choice;
-                var itemFlags = MENU_ITEM_FLAGS.MF_STRING;
-                if (item.IsStatus)
-                {
-                    itemFlags |= MENU_ITEM_FLAGS.MF_GRAYED;
-                }
-                if (item.Ticked)
-                {
-                    itemFlags |= MENU_ITEM_FLAGS.MF_CHECKED;
-                }
-                fixed (char* text = item.Text)
-                {
-                    PInvoke.AppendMenu(menu, itemFlags, command, text);
-                }
-                if (item.IsIndexLine)
-                {
-                    s_indexCommand = command;
-                    s_shownIndexLine = item.Text;
-                }
-            }
             // The menu closes when clicked away only if its window is in front.
             PInvoke.SetForegroundWindow((HWND)hwnd);
             const TRACK_POPUP_MENU_FLAGS flags = TRACK_POPUP_MENU_FLAGS.TPM_RETURNCMD | TRACK_POPUP_MENU_FLAGS.TPM_RIGHTBUTTON | TRACK_POPUP_MENU_FLAGS.TPM_NONOTIFY;
@@ -216,6 +255,70 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         {
             PInvoke.DestroyMenu(menu);
         }
+    }
+
+    /// <summary>A menu of <paramref name="items"/>, its submenus made with it.</summary>
+    private static HMENU Menu(IReadOnlyList<TrayMenuItem> items)
+    {
+        var menu = PInvoke.CreatePopupMenu();
+        for (var position = 0; position < items.Count; position++)
+        {
+            var item = items[position];
+            if (item.IsSeparator)
+            {
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
+                continue;
+            }
+            var itemFlags = MENU_ITEM_FLAGS.MF_STRING;
+            nuint command;
+            if (item.Children.Count > 0)
+            {
+                itemFlags |= MENU_ITEM_FLAGS.MF_POPUP;
+                command = (nuint)Menu(item.Children).Value;
+            }
+            else
+            {
+                command = item.IsStatus ? StatusCommands + (uint)position : (uint)item.Choice;
+            }
+            if (item.IsStatus || !item.Enabled)
+            {
+                itemFlags |= MENU_ITEM_FLAGS.MF_GRAYED;
+            }
+            if (item.Ticked)
+            {
+                itemFlags |= MENU_ITEM_FLAGS.MF_CHECKED;
+            }
+            fixed (char* text = item.Text)
+            {
+                PInvoke.AppendMenu(menu, itemFlags, command, text);
+            }
+            if (item.IsIndexLine)
+            {
+                s_indexCommand = (uint)command;
+                s_shownIndexLine = item.Text;
+            }
+        }
+        return menu;
+    }
+
+    /// <summary>
+    /// Tells the person something that happened out of sight, as a notification
+    /// from the icon: <paramref name="title"/> in bold, then <paramref name="text"/>.
+    /// Windows keeps it quiet while the person does not want to be disturbed.
+    /// False if Windows did not take it.
+    /// </summary>
+    public bool Notify(string title, string text)
+    {
+        if (!IsAdded)
+        {
+            return false;
+        }
+        var data = IconIdentity();
+        data.uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_INFO;
+        data.szInfoTitle = title;
+        data.szInfo = text;
+        data.dwInfoFlags = NOTIFY_ICON_INFOTIP_FLAGS.NIIF_INFO | NOTIFY_ICON_INFOTIP_FLAGS.NIIF_RESPECT_QUIET_TIME;
+        return PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in data);
     }
 
     /// <summary>While the menu is open: reads the file index's line again and, if it changed, shows it.</summary>
