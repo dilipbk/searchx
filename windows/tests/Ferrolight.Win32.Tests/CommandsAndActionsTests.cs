@@ -69,8 +69,9 @@ public sealed class CommandsAndActionsTests : IDisposable
         // What the type has instead, to say why when it has no "Run with PowerShell".
         var verbs = string.Join("; ", new[] { "0", "open", "edit", "runas", "runasuser", "Windows.PowerShell.Run" }
             .Select(verb => $"{verb}: {Opener.Command(".ps1", verb) ?? "none"}"));
-        Assert.True(command is not null, $"Windows has no \"Run with PowerShell\" for .ps1 files; its verbs: {verbs}; it opens with {Opener.DefaultProgram(".ps1") ?? "nothing"}");
-        Assert.Contains("%1", command);
+        // Then .ps1 files offer no Run as administrator, as the owner chose (see the PR): said, not failed.
+        Assert.SkipWhen(command is null, $"Windows has no \"Run with PowerShell\" for .ps1 files here; its verbs: {verbs}; it opens with {Opener.DefaultProgram(".ps1") ?? "nothing"}");
+        Assert.Contains("%1", command!);
         Assert.Contains("powershell", command, StringComparison.OrdinalIgnoreCase);
         var launch = RunAsAdministrator.Launch(new Boundary.Result("fix.ps1", @"C:\Users\me\fix.ps1", Boundary.Kind.File, Boundary.Tier.ExactName), null, command);
         Assert.NotNull(launch);
