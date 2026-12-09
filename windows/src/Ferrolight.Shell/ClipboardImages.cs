@@ -89,4 +89,48 @@ public static class ClipboardImages
         }
         return (BinaryPrimitives.ReadUInt32BigEndian(png[16..]), BinaryPrimitives.ReadUInt32BigEndian(png[20..]));
     }
+
+    /// <summary>
+    /// A clipboard image's thumbnail for its row: <paramref name="width"/> by
+    /// <paramref name="height"/> pixels of top-down straight-alpha BGRA, fitted
+    /// within <paramref name="size"/> pixels square keeping its shape, each pixel
+    /// the average of those it covers, never made larger, and with its alpha
+    /// premultiplied, as the rows draw icons.
+    /// </summary>
+    public static (int Width, int Height, byte[] Bgra) Thumbnail(int width, int height, ReadOnlySpan<byte> bgra, int size)
+    {
+        var scale = Math.Min(1.0, (double)size / Math.Max(width, height));
+        var fitWidth = Math.Max(1, (int)Math.Round(width * scale));
+        var fitHeight = Math.Max(1, (int)Math.Round(height * scale));
+        var pixels = new byte[fitWidth * fitHeight * 4];
+        for (var y = 0; y < fitHeight; y++)
+        {
+            int top = y * height / fitHeight, bottom = Math.Max(top + 1, (y + 1) * height / fitHeight);
+            for (var x = 0; x < fitWidth; x++)
+            {
+                int left = x * width / fitWidth, right = Math.Max(left + 1, (x + 1) * width / fitWidth);
+                long blue = 0, green = 0, red = 0, alpha = 0;
+                for (var sy = top; sy < bottom; sy++)
+                {
+                    for (var sx = left; sx < right; sx++)
+                    {
+                        var at = (sy * width + sx) * 4;
+                        int a = bgra[at + 3];
+                        // Premultiplied as it is summed, so a transparent pixel adds no colour.
+                        blue += bgra[at] * a;
+                        green += bgra[at + 1] * a;
+                        red += bgra[at + 2] * a;
+                        alpha += a;
+                    }
+                }
+                var count = (bottom - top) * (right - left);
+                var to = (y * fitWidth + x) * 4;
+                pixels[to] = (byte)((blue + 127 * count) / (255 * count));
+                pixels[to + 1] = (byte)((green + 127 * count) / (255 * count));
+                pixels[to + 2] = (byte)((red + 127 * count) / (255 * count));
+                pixels[to + 3] = (byte)((alpha + count / 2) / count);
+            }
+        }
+        return (fitWidth, fitHeight, pixels);
+    }
 }

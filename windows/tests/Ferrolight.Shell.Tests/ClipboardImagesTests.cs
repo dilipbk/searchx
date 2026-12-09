@@ -105,4 +105,27 @@ public sealed class ClipboardImagesTests
         Assert.Null(ClipboardImages.PngSize([]));
         Assert.Null(ClipboardImages.PngSize(new byte[24]));
     }
+
+    [Fact]
+    public void A_thumbnail_fits_the_size_keeping_its_shape_and_averages_the_pixels_it_covers()
+    {
+        // Four by two: the left half black, the right half white, opaque.
+        byte[] bgra = [.. Enumerable.Range(0, 8).SelectMany(i => i % 4 < 2 ? new byte[] { 0, 0, 0, 255 } : [255, 255, 255, 255])];
+
+        var (width, height, pixels) = ClipboardImages.Thumbnail(4, 2, bgra, size: 2);
+
+        Assert.Equal(2, width);
+        Assert.Equal(1, height);
+        Assert.Equal([0, 0, 0, 255, 255, 255, 255, 255], pixels);
+    }
+
+    [Fact]
+    public void A_thumbnail_of_an_image_smaller_than_the_size_is_the_image_premultiplied()
+    {
+        // One half-transparent white pixel.
+        var (width, height, pixels) = ClipboardImages.Thumbnail(1, 1, [255, 255, 255, 128], size: 32);
+
+        Assert.Equal((1, 1), (width, height));
+        Assert.Equal([128, 128, 128, 128], pixels);
+    }
 }

@@ -15,8 +15,9 @@ namespace Ferrolight.App;
 /// the Settings pages, the region Windows is set to, now and whenever it
 /// changes) and the user folder to index, has the core read its settings file
 /// again whenever it changes on disk, shows what the core returns, opens what
-/// is chosen and copies the answer chosen, and downloads the exchange rates
-/// when the core says they are due (ADR 0004, ADR 0006).
+/// is chosen and copies the answer chosen, records what is copied while the
+/// person keeps a clipboard history and pastes an entry chosen, and downloads
+/// the exchange rates when the core says they are due (ADR 0004, ADR 0006).
 /// </summary>
 public partial class App : Application
 {
@@ -170,10 +171,16 @@ public partial class App : Application
         }
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
         GiveCoreTheRegion();
-        _model = new SearchModel(_core, Open, () => _panel?.HidePanel(), Copy);
+        _model = new SearchModel(_core, Open, () => _panel?.HidePanel(), Copy, Paste);
         _model.NotSaved += () => Log.Error($"what was chosen could not be saved in {DataFolder}: what was learned from it, or a calculation copied, is kept only until Ferrolight quits.");
         _icons = new Icons();
-        _panel = new PanelWindow(_model) { Icons = _icons, FoldersWithOwnIcons = KnownFolders.WithOwnIcons() };
+        var core = _core;
+        _panel = new PanelWindow(_model)
+        {
+            Icons = _icons,
+            FoldersWithOwnIcons = KnownFolders.WithOwnIcons(),
+            ClipboardImage = id => core.ClipboardEntry(id) is { ImageFormat: ImageFormat.Png, Image: byte[] png } ? png : null,
+        };
         _model.Edit("");
         _dispatcher = DispatcherQueue.GetForCurrentThread();
         FollowIndexWhileShown();
@@ -194,6 +201,7 @@ public partial class App : Application
         HotKeyStatus = HotKey.Register(_messages.Handle);
         StartExchangeRates();
         FollowSettingsFile();
+        ApplyClipboardSetting();
     }
 
     /// <summary>
@@ -323,6 +331,7 @@ public partial class App : Application
     private void ApplySettings()
     {
         _rates?.Check();
+        ApplyClipboardSetting();
         _model?.Refresh();
     }
 
@@ -570,6 +579,11 @@ public partial class App : Application
             _panel?.ShowPanel();
             return true;
         }
+        if (message == ClipboardContent.UpdateMessage)
+        {
+            ClipboardChanged();
+            return true;
+        }
         if (message == Messages.TrayIcon && _tray is not null)
         {
             switch (TrayIcon.Read(wParam, lParam, out var x, out var y))
@@ -578,8 +592,13 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused);
-                    switch (_tray.ShowMenu(x, y, state))
+                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused, ClipboardMenu);
+                    var choice = _tray.ShowMenu(x, y, state);
+                    if (ChooseFromClipboardMenu(choice, state.Clipboard))
+                    {
+                        break;
+                    }
+                    switch (choice)
                     {
                         case TrayChoice.ShowCalculationHistory:
                             ShowCalculationHistory();
@@ -659,6 +678,8 @@ public partial class App : Application
             HotKey.Unregister(_messages.Handle);
         }
         _followIndex?.Stop();
+        StopListeningToClipboard();
+        _copies.CompleteAdding();
         _settingsFile?.Dispose();
         _ratesTimer?.Dispose();
         _tray?.Dispose();

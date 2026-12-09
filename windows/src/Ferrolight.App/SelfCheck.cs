@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
@@ -20,7 +22,7 @@ namespace Ferrolight.App;
 /// no processor while hidden even as apps write in AppData, what is learned from
 /// what is chosen and forgetting it, in a data folder of its own, Instant
 /// Answers drawn in the field and copied with Enter, the Calculation History,
-/// and that no network connection was open whenever it looked, with the
+/// Scopes, the clipboard history recorded and pasted from, and that no network connection was open whenever it looked, with the
 /// exchange-rate download turned off; then it turns the download on and sees
 /// the rates arrive — and exits 0 when all pass.
 /// </summary>
@@ -135,6 +137,7 @@ internal static class SelfCheck
             await CheckLearningAsync(app, report);
             await CheckAnswersAsync(app, report);
             await CheckScopesAsync(app, report);
+            await CheckClipboardAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
@@ -354,6 +357,183 @@ internal static class SelfCheck
         report.Check(model.Query == "calc" && panel.ChipText.Length == 0, $"and typing replaces all of it (\"{model.Query}\")");
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
+    }
+
+    /// <summary>
+    /// The clipboard history (#55), as a person uses it: off at first, its Notice
+    /// says where to turn it on; turned on, as the menu does, it keeps its key
+    /// protected in the data folder, records text, rich text, a bitmap and files
+    /// copied in another app, refuses what a password manager conceals, and lists
+    /// the newest first. Enter pastes an entry into the window that was in front
+    /// as plain text, and Alt+Enter with its formatting; Ctrl+P pins one first and
+    /// Ctrl+Delete deletes one. Paused, it records nothing, and it is still paused,
+    /// its entries still there, when turned off and on again, which reads its key back.
+    /// </summary>
+    private static async Task CheckClipboardAsync(App app, CheckReport report)
+    {
+        var panel = app.Panel;
+        var model = app.Model;
+        report.Check(!app.KeepsClipboardHistory && !app.ClipboardIsOpen, "the clipboard history is off until it is turned on");
+        model.ShowClipboardHistory();
+        report.Check(model.Results is [{ Name: "Clipboard history is off", Note: var how }] && how.Contains("notification area", StringComparison.Ordinal),
+            $"while it is off, /clipboard says where to turn it on ({string.Join(", ", model.Results.Select(r => r.Name))})");
+
+        app.SetKeepClipboardHistory(true);
+        await app.ClipboardOpened;
+        if (!report.Check(app.ClipboardIsOpen, $"\"Keep clipboard history\" opens it ({app.ClipboardMenu.Problem ?? "no problem"})"))
+        {
+            return;
+        }
+        var keyFile = Path.Combine(app.DataFolder!, ClipboardKeyFile.FileName);
+        report.Check(File.Exists(keyFile) && new FileInfo(keyFile).Length > CoreLibrary.ClipboardKeyLength,
+            "its key is kept in the data folder, protected for the person, not as it is");
+
+        var outcomes = new ConcurrentQueue<RecordClipboardOutcome>();
+        void Recorded(RecordClipboardOutcome outcome) => outcomes.Enqueue(outcome);
+        app.ClipboardRecorded += Recorded;
+        var file = Path.Combine(Path.GetTempPath(), $"Ferrolight copied file {Environment.ProcessId}.txt");
+        try
+        {
+            File.WriteAllText(file, "Ferrolight's self-check");
+
+            // Put on the clipboard as another app puts it, then handed to the core.
+            async Task<RecordClipboardOutcome?> CopyAsync(string what, IReadOnlyList<(string Format, byte[] Data)> forms)
+            {
+                var before = outcomes.Count;
+                var put = ClipboardContent.PutAsAnotherApp(panel.Handle, forms);
+                if (!report.Check(put == CopyOutcome.Copied, $"{what} is put on the clipboard ({put})"))
+                {
+                    return null;
+                }
+                return await Until(() => outcomes.Count > before, TimeSpan.FromSeconds(5)) ? outcomes.ElementAt(before) : null;
+            }
+            static byte[] Text(string text) => Encoding.Unicode.GetBytes(text + "\0");
+
+            const string Plain = "Ferrolight plain text", Bold = "Ferrolight bold text";
+            var copies = new (string What, (string, byte[])[] Forms, RecordClipboardOutcome Expected)[]
+            {
+                ("text", [(ClipboardFormatNames.UnicodeText, Text(Plain))], RecordClipboardOutcome.Added),
+                ("rich text", [
+                    (ClipboardFormatNames.UnicodeText, Text(Bold)),
+                    (ClipboardFormatNames.Html, Encoding.UTF8.GetBytes($"Version:0.9\r\nStartHTML:0\r\n<b>{Bold}</b>\0")),
+                    (ClipboardFormatNames.Rtf, Encoding.ASCII.GetBytes($@"{{\rtf1\ansi\b {Bold}\b0}}" + "\0")),
+                ], RecordClipboardOutcome.Added),
+                ("a bitmap", [(ClipboardFormatNames.Dib, ClipboardImages.DibFromBgra(4, 3, Enumerable.Repeat((byte)0x80, 4 * 3 * 4).ToArray()))], RecordClipboardOutcome.Added),
+                ("a file", [(ClipboardFormatNames.Hdrop, ClipboardWriting.DropFiles([file]))], RecordClipboardOutcome.Added),
+                ("a password, as a password manager marks it", [
+                    (ClipboardFormatNames.UnicodeText, Text("hunter2")),
+                    (ClipboardFormatNames.ExcludeFromMonitoring, [0]),
+                ], RecordClipboardOutcome.Concealed),
+            };
+            foreach (var (what, forms, expected) in copies)
+            {
+                var outcome = await CopyAsync(what, forms);
+                report.Check(outcome == expected, $"{what} copied is {(expected == RecordClipboardOutcome.Added ? "recorded" : "not recorded")} ({outcome?.ToString() ?? "never handed to the core"})");
+            }
+
+            model.ShowClipboardHistory();
+            var listed = model.Results.Select(r => r.Entry?.Content).ToArray();
+            report.Check(listed.SequenceEqual(new ContentKind?[] { ContentKind.Files, ContentKind.Image, ContentKind.RichText, ContentKind.Text }),
+                $"/clipboard lists the four copies kept, the newest first ({string.Join(", ", model.Results.Select(r => r.Name))})");
+            report.Check(model.Results.Count > 1 && model.Results[0].Name.Contains(Path.GetFileName(file), StringComparison.Ordinal)
+                    && model.Results[1].Name == "Image 4 × 3",
+                "the file is listed by its name, and the bitmap, kept as a PNG, by its size");
+            report.Note($"the copies were said to come from: {string.Join(", ", model.Results.Select(r => r.Entry?.SourceApp is { Length: > 0 } source ? source : "no app").Distinct())}");
+
+            // Pasted into a rich edit window, which is in front when the panel is shown. Made while the
+            // panel is in front, so Windows lets it come in front of it, and Ferrolight bring it back later.
+            app.ShowClipboardHistory();
+            await Task.Delay(Settle);
+            using var target = new PasteTarget("Ferrolight self-check paste target");
+            if (report.Check(target.Handle != 0, "a rich edit window is made to paste into"))
+            {
+                async Task<bool> PasteAsync(bool keepFormatting)
+                {
+                    target.Clear();
+                    ForegroundApp.BringToFront(target.Handle);
+                    if (!await Until(() => ForegroundApp.Window == target.Handle, TimeSpan.FromSeconds(2)))
+                    {
+                        report.Note($"the rich edit window did not come in front before pasting ({TopWindows.Title(ForegroundApp.Window)} was)");
+                    }
+                    app.ShowClipboardHistory();
+                    await Task.Delay(Settle);
+                    // The rich text, third.
+                    Keyboard.Press(Key.DownArrow);
+                    Keyboard.Press(Key.DownArrow);
+                    await Task.Delay(Settle);
+                    if (keepFormatting)
+                    {
+                        Keyboard.Hold(Key.Alt);
+                        Keyboard.Press(Key.Enter);
+                        Keyboard.Release(Key.Alt);
+                    }
+                    else
+                    {
+                        Keyboard.Press(Key.Enter);
+                    }
+                    return await Until(() => target.Text.Trim() == Bold, TimeSpan.FromSeconds(3));
+                }
+                report.Check(await PasteAsync(keepFormatting: false) && !target.AllBold && !panel.IsShown,
+                    $"Enter hides the panel and pastes the rich text into the window in front, as plain text (\"{target.Text.Trim()}\", {(target.AllBold ? "bold" : "not bold")}, {app.LastPasteNotice?.Text ?? "no notification"})");
+                report.Check(await PasteAsync(keepFormatting: true) && target.AllBold,
+                    $"Alt+Enter pastes it with its formatting (\"{target.Text.Trim()}\", {(target.AllBold ? "bold" : "not bold")}, {app.LastPasteNotice?.Text ?? "no notification"})");
+                report.Check(outcomes.Count == copies.Length, $"what Ferrolight pastes is not recorded again ({outcomes.Count} copies handed to the core)");
+            }
+
+            // The oldest, the plain text, pinned with Ctrl+P: listed first.
+            app.ShowClipboardHistory();
+            await Task.Delay(Settle);
+            for (var i = 0; i < 3; i++)
+            {
+                Keyboard.Press(Key.DownArrow);
+            }
+            await Task.Delay(Settle);
+            Keyboard.Hold(Key.Control);
+            Keyboard.Press(Key.P);
+            Keyboard.Release(Key.Control);
+            await Until(() => model.Results.FirstOrDefault()?.Entry?.Pinned == true, TimeSpan.FromSeconds(2));
+            report.Check(model.Results is [{ Name: Plain, Entry.Pinned: true }, ..] && model.SelectedIndex == 0,
+                $"Ctrl+P pins the selected entry, listed first and still selected ({model.Results.FirstOrDefault()?.Name}, row {(model.SelectedIndex ?? -1) + 1})");
+
+            // The file, now second, deleted with Ctrl+Delete.
+            Keyboard.Press(Key.DownArrow);
+            await Task.Delay(Settle);
+            Keyboard.Hold(Key.Control);
+            Keyboard.Press(Key.Delete);
+            Keyboard.Release(Key.Control);
+            await Until(() => model.Results.All(r => r.Entry?.Content != ContentKind.Files), TimeSpan.FromSeconds(2));
+            report.Check(model.Results.Count == 3 && model.Results.All(r => r.Entry?.Content != ContentKind.Files),
+                $"Ctrl+Delete deletes the selected entry ({string.Join(", ", model.Results.Select(r => r.Name))})");
+            Keyboard.Press(Key.Escape);
+            await Task.Delay(Settle);
+
+            // Paused, as the menu pauses it: a copy is not recorded, and it stays paused when opened again.
+            app.SetClipboardPaused(true);
+            report.Check(model.ClipboardPaused && app.ClipboardMenu.Paused, "\"Pause clipboard history\" pauses it");
+            var paused = await CopyAsync("text copied while paused", [(ClipboardFormatNames.UnicodeText, Text("Ferrolight paused copy"))]);
+            report.Check(paused == RecordClipboardOutcome.Paused, $"and a copy is then not recorded ({paused?.ToString() ?? "never handed to the core"})");
+
+            app.SetKeepClipboardHistory(false);
+            model.ShowClipboardHistory();
+            report.Check(!app.ClipboardIsOpen && model.Results is [{ Name: "Clipboard history is off" }],
+                "turned off, it is closed and /clipboard says it is off");
+            app.SetKeepClipboardHistory(true);
+            await app.ClipboardOpened;
+            model.ShowClipboardHistory();
+            report.Check(app.ClipboardIsOpen && model.ClipboardPaused && model.Results.Count == 3,
+                $"turned on again, its key is read back: it is still paused and lists its {model.Results.Count} entries");
+            app.SetClipboardPaused(false);
+            report.Check(!model.ClipboardPaused, "and it can be resumed");
+        }
+        finally
+        {
+            app.ClipboardRecorded -= Recorded;
+            app.SetKeepClipboardHistory(false);
+            if (!TryDelete(file))
+            {
+                report.Note($"the file made to be copied could not be deleted: {file}");
+            }
+        }
     }
 
     /// <summary>

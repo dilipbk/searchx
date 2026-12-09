@@ -20,6 +20,7 @@ public enum Key
     Tab,
     Backspace,
     Home,
+    P,
 }
 
 /// <summary>
@@ -84,6 +85,7 @@ public static unsafe class Keyboard
             Key.Tab => VIRTUAL_KEY.VK_TAB,
             Key.Backspace => VIRTUAL_KEY.VK_BACK,
             Key.Home => VIRTUAL_KEY.VK_HOME,
+            Key.P => VIRTUAL_KEY.VK_P,
             _ => throw new ArgumentOutOfRangeException(nameof(key)),
         };
         // Delete and Home are on the keyboard's own block, not the number pad's, as a keyboard sends them.
