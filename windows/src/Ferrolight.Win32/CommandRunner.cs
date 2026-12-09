@@ -165,4 +165,23 @@ public static unsafe class CommandRunner
             return PInvoke.RegSetKeyValue(HKEY.HKEY_CURRENT_USER, key, valueName, (uint)REG_VALUE_TYPE.REG_DWORD, &value, sizeof(uint)) == WIN32_ERROR.NO_ERROR;
         }
     }
+
+    /// <summary>
+    /// Sends the file at <paramref name="path"/> to the Recycle Bin, as Explorer's
+    /// Delete does, showing nothing. For the self-check, so emptying the bin has
+    /// something to empty. True once it is gone from its folder.
+    /// </summary>
+    public static bool Recycle(string path)
+    {
+        fixed (char* from = path + "\0\0")
+        {
+            var operation = new SHFILEOPSTRUCTW
+            {
+                wFunc = 3, // FO_DELETE
+                pFrom = from,
+                fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400, // FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI
+            };
+            return PInvoke.SHFileOperation(ref operation) == 0 && !File.Exists(path);
+        }
+    }
 }

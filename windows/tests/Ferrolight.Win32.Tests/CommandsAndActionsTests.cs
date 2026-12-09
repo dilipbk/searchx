@@ -1,6 +1,4 @@
 using Ferrolight.Shell;
-using Windows.Win32;
-using Windows.Win32.UI.Shell;
 using Xunit;
 
 namespace Ferrolight.Win32.Tests;
@@ -11,7 +9,7 @@ namespace Ferrolight.Win32.Tests;
 /// administrator rights: that each is allowed, and that each file type run as
 /// administrator is one Windows itself can elevate.
 /// </summary>
-public sealed unsafe class CommandsAndActionsTests : IDisposable
+public sealed class CommandsAndActionsTests : IDisposable
 {
     private readonly TempFolder _folder = new("commands-win32");
 
@@ -42,7 +40,7 @@ public sealed unsafe class CommandsAndActionsTests : IDisposable
         Assert.SkipUnless(Environment.GetEnvironmentVariable("CI") == "true", "Empties the Recycle Bin: only on CI.");
         var file = _folder.At("recycled.txt");
         File.WriteAllText(file, "to the bin");
-        Recycle(file);
+        Assert.True(CommandRunner.Recycle(file), "the file was not sent to the Recycle Bin");
         Assert.False(File.Exists(file));
         Assert.True(CommandRunner.RecycleBinItems() > 0, $"the bin holds {CommandRunner.RecycleBinItems()} items after recycling");
 
@@ -68,7 +66,10 @@ public sealed unsafe class CommandsAndActionsTests : IDisposable
     {
         OnWindows();
         var command = Opener.PowerShellCommand();
-        Assert.NotNull(command);
+        // What the type has instead, to say why when it has no "Run with PowerShell".
+        var verbs = string.Join("; ", new[] { "0", "open", "edit", "runas", "runasuser", "Windows.PowerShell.Run" }
+            .Select(verb => $"{verb}: {Opener.Command(".ps1", verb) ?? "none"}"));
+        Assert.True(command is not null, $"Windows has no \"Run with PowerShell\" for .ps1 files; its verbs: {verbs}; it opens with {Opener.DefaultProgram(".ps1") ?? "nothing"}");
         Assert.Contains("%1", command);
         Assert.Contains("powershell", command, StringComparison.OrdinalIgnoreCase);
         var launch = RunAsAdministrator.Launch(new Boundary.Result("fix.ps1", @"C:\Users\me\fix.ps1", Boundary.Kind.File, Boundary.Tier.ExactName), null, command);
@@ -104,20 +105,5 @@ public sealed unsafe class CommandsAndActionsTests : IDisposable
         Assert.Equal(Opener.Gone, Explorer.Reveal(gone));
         Assert.Equal(Opener.Gone, Opener.RunAsAdministrator(new ElevatedLaunch(gone, "", _folder.Path)));
         Assert.False(OpenWith.Open(gone, new OpenWithApp("Notepad", @"C:\Windows\System32\notepad.exe", true)));
-    }
-
-    /// <summary>Sends <paramref name="path"/> to the Recycle Bin, as Explorer's Delete does, with nothing shown.</summary>
-    private static void Recycle(string path)
-    {
-        fixed (char* from = path + "\0\0")
-        {
-            var operation = new SHFILEOPSTRUCTW
-            {
-                wFunc = 3, // FO_DELETE
-                pFrom = from,
-                fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400, // FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI
-            };
-            Assert.Equal(0, PInvoke.SHFileOperation(ref operation));
-        }
     }
 }

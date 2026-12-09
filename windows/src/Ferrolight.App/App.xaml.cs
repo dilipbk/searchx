@@ -593,8 +593,20 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// For the self-check: handed what would be opened in its place, so choosing a
+    /// row with Ctrl and a number, or the web search, is seen without starting a
+    /// browser or Settings on the runner. Null as the app runs.
+    /// </summary>
+    internal static Action<Result>? OpenInstead { get; set; }
+
     internal static void Open(Result result)
     {
+        if (OpenInstead is { } instead)
+        {
+            instead(result);
+            return;
+        }
         var error = result.Kind switch
         {
             Kind.App => Opener.OpenApp(result.Locator),

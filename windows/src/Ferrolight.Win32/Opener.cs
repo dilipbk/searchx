@@ -85,7 +85,10 @@ public static unsafe class Opener
     /// there is none. Read from Windows each time, so Ferrolight runs scripts the way
     /// Windows itself does, execution policy and all.
     /// </summary>
-    public static string? PowerShellCommand() => Associated(".ps1", ASSOCSTR.ASSOCSTR_COMMAND, "0");
+    public static string? PowerShellCommand() => Command(".ps1", "0");
+
+    /// <summary>The command Windows runs for <paramref name="extension"/>'s <paramref name="verb"/>; null when the type has no such verb.</summary>
+    public static string? Command(string extension, string verb) => Associated(extension, ASSOCSTR.ASSOCSTR_COMMAND, verb);
 
     /// <summary>
     /// The command Windows runs for <paramref name="extension"/>'s "runas" verb,
