@@ -71,6 +71,11 @@ public sealed partial class SetupWindow : Window
     /// <summary>Asked to be closed: on Done, or by the person midway.</summary>
     public event Action? Finished;
 
+    /// <summary>What has the keyboard, and how it got it; for the self-check's report.</summary>
+    internal string KeyboardDescribed => Root.XamlRoot is XamlRoot root && FocusManager.GetFocusedElement(root) is Control control
+        ? $"{control.GetType().Name} \"{(control as ContentControl)?.Content}\" ({control.FocusState})"
+        : "nothing";
+
     /// <summary>The words shown on the page, in order; for the checks.</summary>
     internal IReadOnlyList<string> WordsShown => _page.Children.OfType<TextBlock>().Select(text => text.Text).ToArray();
 
@@ -132,9 +137,17 @@ public sealed partial class SetupWindow : Window
                 {
                     _next.Focus(FocusState.Programmatic);
                 }
-                else
+                else if (_answer is Control answer)
                 {
-                    _answer?.Focus(FocusState.Programmatic);
+                    // Drawn just now, it can take the keyboard only once it is loaded.
+                    if (answer.IsLoaded)
+                    {
+                        answer.Focus(FocusState.Programmatic);
+                    }
+                    else
+                    {
+                        answer.Loaded += (_, _) => answer.Focus(FocusState.Programmatic);
+                    }
                 }
             }
         }
@@ -312,8 +325,9 @@ public sealed partial class SetupWindow : Window
         }
         else if (e.Key == VirtualKey.Enter && Ui.Held() == Modifiers.None)
         {
-            // Another button with the keyboard, such as Back or Change…, takes Enter itself.
-            if (FocusManager.GetFocusedElement(Root.XamlRoot) is Button other && !ReferenceEquals(other, _next))
+            // Another button a person moved the keyboard to with Tab, such as Back or Change…, takes Enter itself;
+            // not one the keyboard fell to when Continue waited for an answer and could not have it.
+            if (FocusManager.GetFocusedElement(Root.XamlRoot) is Button { FocusState: FocusState.Keyboard } other && !ReferenceEquals(other, _next))
             {
                 return;
             }

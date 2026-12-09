@@ -73,9 +73,10 @@ internal static partial class SelfCheck
             report.Check(setup.Page == SetupPage.Clipboard && !setup.CanContinue, "the clipboard page waits for an answer");
             setup.SetKeepClipboardHistory(false);
             await Task.Delay(Settle);
+            var keyboard = window.KeyboardDescribed;
             Keyboard.Press(Key.Enter);
             await Until(() => setup.Page == SetupPage.StartAtLogin, TimeSpan.FromSeconds(3));
-            report.Check(setup.Page == SetupPage.StartAtLogin, $"answered, Enter continues to start at login ({setup.Page})");
+            report.Check(setup.Page == SetupPage.StartAtLogin, $"answered, Enter continues to start at login ({setup.Page}; the keyboard was with {keyboard})");
             setup.SetStartAtLogin(true);
             await Task.Delay(Settle);
             var command = RunAtLogin.Read(app.RunKey);
