@@ -56,6 +56,8 @@ internal static partial class SelfCheck
             var activations = new List<string>();
             panel.Activated += (_, args) => activations.Add(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated");
 
+            // As "Check for updates" compares it; the Release workflow checks this line names the release's version.
+            report.Note($"version: {App.AppVersion}");
             report.Check(CoreLibrary.AbiVersion == CoreLibrary.ExpectedAbiVersion, $"the core speaks boundary version {CoreLibrary.AbiVersion}");
             report.Check(!panel.IsShown, "the panel starts hidden");
             report.Check(!panel.AppWindow.IsShownInSwitchers, "the panel is left out of the taskbar and Alt+Tab");
