@@ -68,11 +68,21 @@ enum ActionListStep {
     case openWith(down: Int)
 }
 
+/// Where the caret is in the Query field: after the Query, as when it is typed;
+/// moved back to a place in it; with a range of it selected; or with its last
+/// letter still being composed by an input method.
+enum FieldEditing {
+    case caretAtEnd
+    case caret(at: Int)
+    case selected(NSRange)
+    case composingLastLetter
+}
+
 /// Each screen state, named for its file: a Query typed, the arrow presses after
 /// it, what is searched, how many times Return is pressed then (a Command that
 /// asks before it runs asks after one press; it is never run here), whether
-/// Command is held, so the rows show their shortcuts, and the list Command-K
-/// opens, if it is open.
+/// Command is held, so the rows show their shortcuts, the list Command-K
+/// opens, if it is open, and where the caret is in the field.
 struct SnapshotState {
     let name: String
     let query: String
@@ -81,10 +91,12 @@ struct SnapshotState {
     let returnPresses: Int
     let holdsCommand: Bool
     let actionList: ActionListStep?
+    let editing: FieldEditing
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
-        returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil
+        returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil,
+        editing: FieldEditing = .caretAtEnd
     ) {
         self.name = name
         self.query = query
@@ -93,6 +105,7 @@ struct SnapshotState {
         self.returnPresses = returnPresses
         self.holdsCommand = holdsCommand
         self.actionList = actionList
+        self.editing = editing
     }
 }
 
@@ -151,8 +164,15 @@ let states: [SnapshotState] = [
     // it, and with nothing after it, the field saying what it searches.
     SnapshotState("scope-chip", "/file notes", 0, .learned),
     SnapshotState("scope-chip-nothing-after", "/settings ", 0, .learned),
-    // Terminal was chosen for "term", so "ter" is completed in grey.
+    // Terminal was chosen for "term", so "ter" is completed in grey, after the
+    // caret only: not with the caret moved back, with text selected, or while
+    // an input method is still composing the last letter.
     SnapshotState("completion", "ter", 0, .learned),
+    SnapshotState("completion-caret-moved-back", "ter", 0, .learned, editing: .caret(at: 1)),
+    SnapshotState(
+        "completion-text-selected", "ter", 0, .learned,
+        editing: .selected(NSRange(location: 0, length: 3))),
+    SnapshotState("completion-composing", "ter", 0, .learned, editing: .composingLastLetter),
     // Commands, each with its symbol: one found by the start of its name, one
     // by a later word; and Restart after Return, asking before it runs.
     SnapshotState("commands-lock", "lock", 0, .commands),
@@ -509,7 +529,8 @@ enum SnapshotError: Error, CustomStringConvertible {
 /// means controls backed by AppKit, such as an editable text field, are drawn too.
 @MainActor
 func render<Content: View>(
-    _ view: Content, appearance: NSAppearance.Name, editsQuery: Bool = true
+    _ view: Content, appearance: NSAppearance.Name, editsQuery: Bool = true,
+    editing: FieldEditing = .caretAtEnd
 ) throws -> NSBitmapImageRep {
     guard let nsAppearance = NSAppearance(named: appearance) else {
         throw SnapshotError.render("no appearance named \(appearance.rawValue)")
@@ -533,7 +554,7 @@ func render<Content: View>(
     hosting.layoutSubtreeIfNeeded()
     // Let SwiftUI finish its first update before drawing.
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-    if editsQuery { editQuery(in: hosting, window: window) }
+    if editsQuery { editQuery(in: hosting, window: window, editing: editing) }
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     hosting.layoutSubtreeIfNeeded()
 
@@ -561,19 +582,35 @@ func render<Content: View>(
 }
 
 /// Makes the Query field the window's first responder with the caret after the
-/// Query, as in the app, where the field is being edited whenever the panel is
-/// open: the field editor then draws the Query, and the field draws an answer
-/// after it from where the field editor put the Query. The window is never key,
-/// so no caret is drawn.
+/// Query, or as `editing` says, as in the app, where the field is being edited
+/// whenever the panel is open: the field editor then draws the Query, and the
+/// field draws an answer after it from where the field editor put the Query.
+/// The window is never key, so no caret is drawn.
 @MainActor
-func editQuery(in view: NSView, window: NSWindow) {
+func editQuery(in view: NSView, window: NSWindow, editing: FieldEditing = .caretAtEnd) {
     guard let field = queryField(in: view), window.makeFirstResponder(field),
-        let editor = field.currentEditor()
+        let editor = field.currentEditor() as? NSTextView
     else {
         print("note: the Query field could not be edited; it is drawn by its cell")
         return
     }
-    editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+    let length = (editor.string as NSString).length
+    switch editing {
+    case .caretAtEnd:
+        editor.setSelectedRange(NSRange(location: length, length: 0))
+    case .caret(let location):
+        editor.setSelectedRange(NSRange(location: location, length: 0))
+    case .selected(let range):
+        editor.setSelectedRange(range)
+    case .composingLastLetter:
+        // The last letter is typed again as marked text, as an input method
+        // shows it while composing, with the caret after it.
+        let last = (editor.string as NSString).substring(from: length - 1)
+        editor.setMarkedText(
+            last, selectedRange: NSRange(location: (last as NSString).length, length: 0),
+            replacementRange: NSRange(location: length - 1, length: 1))
+    }
+    field.needsDisplay = true
 }
 
 @MainActor
@@ -647,7 +684,8 @@ func run() throws {
                 let view = SearchView(
                     model: model(for: state, cores: cores), icons: icons,
                     home: state.sample == .learned ? learnedHome : home)
-                let bitmap = try render(view, appearance: appearance.appearance)
+                let bitmap = try render(
+                    view, appearance: appearance.appearance, editing: state.editing)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")
                 }

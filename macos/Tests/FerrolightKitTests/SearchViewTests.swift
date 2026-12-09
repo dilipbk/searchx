@@ -78,6 +78,45 @@ final class SearchViewTests: XCTestCase {
                 noteFont: SearchView.noteFont, width: width))
     }
 
+    // Whether the Completion is drawn: only after the caret, as on Windows.
+
+    private func drawsCompletion(
+        _ completion: String = "minal", caret: Int = 3, selected: Int = 0, in text: String = "ter",
+        composing: Bool = false
+    ) -> Bool {
+        QueryTextField.drawsCompletion(
+            completion, selection: NSRange(location: caret, length: selected),
+            textLength: (text as NSString).length, composing: composing)
+    }
+
+    func testTheCompletionIsDrawnWithTheCaretAfterTheLastLetter() {
+        XCTAssertTrue(drawsCompletion())
+    }
+
+    func testThereIsNothingToDrawWithoutACompletion() {
+        XCTAssertFalse(drawsCompletion(""))
+    }
+
+    func testTheCompletionIsNotDrawnWithTheCaretMovedBack() {
+        XCTAssertFalse(drawsCompletion(caret: 2))
+        XCTAssertFalse(drawsCompletion(caret: 0))
+    }
+
+    func testTheCompletionIsNotDrawnWithTextSelected() {
+        XCTAssertFalse(drawsCompletion(caret: 2, selected: 1))
+        XCTAssertFalse(drawsCompletion(caret: 0, selected: 3))
+    }
+
+    func testTheCompletionIsNotDrawnWhileAnInputMethodIsComposing() {
+        XCTAssertFalse(drawsCompletion(composing: true))
+    }
+
+    func testTheCaretAfterALetterOutsideTheBasicPlaneEndsTheText() {
+        // The field's ranges count UTF-16 units, as its length does.
+        XCTAssertTrue(drawsCompletion("x", caret: 3, in: "a😀"))
+        XCTAssertFalse(drawsCompletion("x", caret: 1, in: "a😀"))
+    }
+
     // Which Result, if any, is drawn in the field.
 
     func testAnInstantAnswerFirstThatFitsIsDrawnInTheField() {

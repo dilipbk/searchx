@@ -6,7 +6,8 @@ import SwiftUI
 /// decides nothing about them (ADR 0004), only how to draw them: an Instant
 /// Answer that fits is drawn in the field after the Query, the rest as rows; a
 /// Scope the core chose is drawn as a chip before the field, which then holds
-/// only the words after it; and the Completion is drawn in grey after the Query.
+/// only the words after it; and the Completion is drawn in grey after the Query,
+/// only while the caret ends it.
 public struct SearchView: View {
     public static let width: CGFloat = 680
     static let fieldHeight: CGFloat = 56
@@ -608,11 +609,13 @@ struct QueryField: NSViewRepresentable {
             case #selector(NSResponder.deleteBackward(_:)):
                 let atStart = textView.selectedRange() == NSRange(location: 0, length: 0)
                 return atStart && model.removeScope()
-            // Tab types the Completion; with none, it does nothing, so the
-            // field keeps the keyboard.
+            // Tab, or Shift-Tab, types the Completion drawn after the caret, and
+            // only one that is drawn; either way the field keeps the keyboard.
             case #selector(NSResponder.insertTab(_:)),
                 #selector(NSResponder.insertBacktab(_:)):
-                model.acceptCompletion()
+                if (control as? QueryTextField)?.drawsCompletion == true {
+                    model.acceptCompletion()
+                }
             case #selector(NSResponder.moveUp(_:)):
                 model.selectPrevious()
             case #selector(NSResponder.moveDown(_:)):
@@ -636,7 +639,7 @@ struct QueryField: NSViewRepresentable {
 /// focus it. It draws an Instant Answer that fits after the Query, in grey and
 /// outside the Query's text ("120 + 15%  = 138"), with the answer's note small
 /// at its right when there is room; or else the Completion, in grey right
-/// after the Query ("ter" then "minal").
+/// after the Query ("ter" then "minal"), only while the caret ends the Query.
 public final class QueryTextField: NSTextField {
     /// An Instant Answer drawn after the Query, instead of as a row.
     struct InlineAnswer: Equatable {
@@ -659,10 +662,62 @@ public final class QueryTextField: NSTextField {
     }
 
     /// The Completion drawn after the Query when no answer is; empty draws none.
+    /// It is drawn only after the caret: see `drawsCompletion`.
     var completion: String = "" {
         didSet {
             if completion != oldValue || !completion.isEmpty { needsDisplay = true }
         }
+    }
+
+    /// Whether `completion` is drawn after a field's text of `textLength`
+    /// UTF-16 units with `selection` in it: there is one, the caret ends the
+    /// text with nothing selected, and no input method is composing. It finishes
+    /// what was typed, so it is "greyed text shown after the caret", as on Windows.
+    static func drawsCompletion(
+        _ completion: String, selection: NSRange, textLength: Int, composing: Bool
+    ) -> Bool {
+        !completion.isEmpty && !composing && selection.length == 0
+            && selection.location == textLength
+    }
+
+    /// Whether the field draws its Completion now, which Tab then types. A field
+    /// not being edited has no caret; it is taken to be after the Query.
+    var drawsCompletion: Bool {
+        guard inlineAnswer == nil else { return false }
+        guard let editor = currentEditor() as? NSTextView else {
+            let length = (stringValue as NSString).length
+            return Self.drawsCompletion(
+                completion, selection: NSRange(location: length, length: 0),
+                textLength: length, composing: false)
+        }
+        return Self.drawsCompletion(
+            completion, selection: editor.selectedRange(),
+            textLength: (editor.string as NSString).length, composing: editor.hasMarkedText())
+    }
+
+    override public init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        watchTheCaret()
+    }
+
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        watchTheCaret()
+    }
+
+    /// Draws the field again whenever the caret moves or the selection or
+    /// marked text changes in its editor, so the Completion comes and goes with
+    /// the caret.
+    private func watchTheCaret() {
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(editorSelectionDidChange(_:)),
+            name: NSTextView.didChangeSelectionNotification, object: nil)
+    }
+
+    @objc private func editorSelectionDidChange(_ notification: Notification) {
+        guard let editor = currentEditor(), notification.object as AnyObject? === editor
+        else { return }
+        needsDisplay = true
     }
 
     /// Puts `text` in the field in place of what it holds, with the caret after
@@ -679,7 +734,7 @@ public final class QueryTextField: NSTextField {
         super.draw(dirtyRect)
         guard let font, let end = queryEnd(font: font) else { return }
         guard let answer = inlineAnswer else {
-            if !completion.isEmpty {
+            if drawsCompletion {
                 let shown = NSAttributedString(
                     string: completion,
                     attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
