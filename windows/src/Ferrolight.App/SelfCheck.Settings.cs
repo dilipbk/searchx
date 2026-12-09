@@ -69,6 +69,8 @@ internal static partial class SelfCheck
             await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.Clipboard, TimeSpan.FromSeconds(3));
             report.Check(setup.Page == SetupPage.Clipboard && !setup.CanContinue, "the clipboard page waits for an answer");
+            await Task.Delay(Settle);
+            report.Note($"on the clipboard page, before an answer, the keyboard is with {window.KeyboardDescribed}");
             setup.SetKeepClipboardHistory(false);
             await Task.Delay(Settle);
             var keyboard = window.KeyboardDescribed;

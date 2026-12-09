@@ -295,12 +295,13 @@ public sealed partial class SettingsWindow : Window
 
     private void ShowBanner(InfoBarSeverity severity, string title, string message)
     {
+        // Opened as an error, or turned into one from a warning, as when a file with problems is then broken.
+        var becomesError = severity == InfoBarSeverity.Error && (!_banner.IsOpen || _banner.Severity != severity);
         _banner.Severity = severity;
         _banner.Title = title;
         _banner.Message = message;
-        var opening = !_banner.IsOpen;
         _banner.IsOpen = true;
-        if (opening && severity == InfoBarSeverity.Error)
+        if (becomesError)
         {
             // Every setting is turned off, so the keyboard would fall to the buttons at the bottom and scroll the
             // window past the banner: it is given the banner's own button, once the banner is drawn, keeping it in view.
