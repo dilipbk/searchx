@@ -12,8 +12,8 @@ public class TrayMenuTests
 {
     private static readonly ClipboardMenuState ClipboardOn = new(On: true, Paused: false, KeepDays: 30, Problem: null);
 
-    private static TrayMenuState State(bool downloadExchangeRates = true, bool queryHistoryPaused = false, ClipboardMenuState? clipboard = null) =>
-        new("Alt+Space shows Ferrolight", () => "48,210 files indexed", downloadExchangeRates, queryHistoryPaused, clipboard ?? ClipboardOn);
+    private static TrayMenuState State(bool downloadExchangeRates = true, bool queryHistoryPaused = false, ClipboardMenuState? clipboard = null, bool setupDue = false) =>
+        new("Alt+Space shows Ferrolight", () => "48,210 files indexed", downloadExchangeRates, queryHistoryPaused, clipboard ?? ClipboardOn, setupDue);
 
     /// <summary>Every line, those of submenus after their own, indented.</summary>
     private static IEnumerable<string> Lines(IReadOnlyList<TrayMenuItem> items, string indent = "") =>
@@ -53,15 +53,27 @@ public class TrayMenuTests
                 "-",
                 "&Forget what Ferrolight learned…",
                 "-",
+                "Se&ttings…",
+                "Check for upd&ates…",
+                "-",
                 "&Quit Ferrolight",
             ],
             lines);
     }
 
     [Fact]
+    public void While_first_run_setup_is_due_the_menu_offers_to_continue_it()
+    {
+        var lines = Lines(TrayIcon.MenuItems(State(setupDue: true))).ToList();
+
+        Assert.Equal(["Se&ttings…", "Continue s&etup…", "Check for upd&ates…"], lines.SkipWhile(line => line != "Se&ttings…").Take(3));
+        Assert.DoesNotContain("Continue s&etup…", Lines(TrayIcon.MenuItems(State())));
+    }
+
+    [Fact]
     public void Each_choice_is_listed_once_and_the_lines_saying_how_things_stand_choose_nothing()
     {
-        var items = AllItems(TrayIcon.MenuItems(State())).ToList();
+        var items = AllItems(TrayIcon.MenuItems(State(setupDue: true))).ToList();
 
         Assert.Equal(
             Enum.GetValues<TrayChoice>().Where(choice => choice != TrayChoice.None),
@@ -116,6 +128,7 @@ public class TrayMenuTests
         }
 
         Check(TrayIcon.MenuItems(State()));
+        Check(TrayIcon.MenuItems(State(setupDue: true)));
     }
 
     [Fact]
