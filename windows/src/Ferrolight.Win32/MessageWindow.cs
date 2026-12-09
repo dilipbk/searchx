@@ -48,6 +48,7 @@ public sealed unsafe class MessageWindow : IDisposable
             // Registered already by an earlier window of this process, as the tests make one after another.
             if (PInvoke.RegisterClassEx(&windowClass) == 0 && Marshal.GetLastPInvokeError() != ErrorClassAlreadyExists)
             {
+                s_instance = null;
                 throw new InvalidOperationException($"The message window's class could not be registered (error {Marshal.GetLastPInvokeError()}).");
             }
             _hwnd = PInvoke.CreateWindowEx(
@@ -56,6 +57,7 @@ public sealed unsafe class MessageWindow : IDisposable
         }
         if (_hwnd.IsNull)
         {
+            s_instance = null;
             throw new InvalidOperationException($"The message window could not be made (error {Marshal.GetLastPInvokeError()}).");
         }
     }
