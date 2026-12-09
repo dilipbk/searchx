@@ -176,7 +176,7 @@ internal static class Snapshots
         foreach (var (copied, pinned) in copies)
         {
             if (copied.Content == ContentKind.Image && copied.Image is null
-                || core.RecordClipboard(copied, out var id) != RecordClipboardOutcome.Recorded
+                || core.RecordClipboard(copied, out var id) != RecordClipboardOutcome.Added
                 || pinned && !core.PinClipboardEntry(id, true))
             {
                 return false;
@@ -234,7 +234,7 @@ internal static class Snapshots
                 {
                     (ContentKind.Text, true), (ContentKind.Text, false), (ContentKind.RichText, false), (ContentKind.Image, false), (ContentKind.Files, false),
                 })
-                && RowText.Subtitle(model.Results[0]).StartsWith("Pinned · Microsoft Edge · ", StringComparison.Ordinal),
+                && RowText.Subtitle(model.Results[0]) is string subtitle && subtitle.StartsWith("Pinned · Microsoft Edge · ", StringComparison.Ordinal),
             "the five copies are listed, the pinned one first and said to be pinned, then the newest first"),
         ["clipboard-image-selected"] = ((panel, model) => model.Selected is { Name: "Image 96 × 64", Entry.Content: ContentKind.Image } && panel.ThumbnailsShown == 1,
             "the image copied is selected, named by its size, and drawn as a thumbnail"),
