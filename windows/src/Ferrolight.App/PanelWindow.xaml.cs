@@ -313,6 +313,12 @@ public sealed partial class PanelWindow : Window
         Shown?.Invoke();
     }
 
+    /// <summary>Draws the panel in <paramref name="theme"/>, as general.theme says; Default follows Windows.</summary>
+    public void ApplyTheme(ElementTheme theme) => Root.RequestedTheme = theme;
+
+    /// <summary>The theme the panel is drawn in now; for the checks.</summary>
+    public ElementTheme DrawnTheme => Root.ActualTheme;
+
     /// <summary>Hides the panel, keeping it ready to show again.</summary>
     public void HidePanel() => Hide(clickedAway: false);
 

@@ -6,12 +6,19 @@ namespace Ferrolight.Shell.Tests;
 public class HotKeyStatusTests
 {
     [Fact]
-    public void Registered() => Assert.Equal("Hotkey: Alt+Space", HotKeyStatus.Registered.MenuText);
+    public void Registered() => Assert.Equal("Hotkey: Alt+Space", HotKeyStatus.RegisteredAs("Alt+Space").MenuText);
+
+    [Fact]
+    public void It_names_the_keys_registered()
+    {
+        Assert.Equal("Hotkey: Win+Alt+Space", HotKeyStatus.RegisteredAs("Win+Alt+Space").MenuText);
+        Assert.Equal("Win+Alt+Space", HotKeyStatus.RegisteredAs("Win+Alt+Space").Keys);
+    }
 
     [Fact]
     public void Taken_by_another_app_is_error_1409()
     {
-        var status = HotKeyStatus.FromError(1409);
+        var status = HotKeyStatus.FromError(1409, "Alt+Space");
         Assert.Equal(HotKeyState.TakenByAnotherApp, status.State);
         Assert.Equal("Alt+Space is used by another app", status.MenuText);
     }
@@ -19,8 +26,16 @@ public class HotKeyStatusTests
     [Fact]
     public void Any_other_failure_says_its_error()
     {
-        var status = HotKeyStatus.FromError(5);
+        var status = HotKeyStatus.FromError(5, "Alt+Shift+Space");
         Assert.Equal(HotKeyState.Failed, status.State);
-        Assert.Equal("Alt+Space could not be set up (error 5)", status.MenuText);
+        Assert.Equal("Alt+Shift+Space could not be set up (error 5)", status.MenuText);
+    }
+
+    [Fact]
+    public void Keys_that_cannot_be_read_are_said_so()
+    {
+        var status = HotKeyStatus.Unreadable("Alt+Enter");
+        Assert.Equal(HotKeyState.Failed, status.State);
+        Assert.Equal("Alt+Enter cannot be used as the hotkey", status.MenuText);
     }
 }

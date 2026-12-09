@@ -26,12 +26,17 @@ namespace Ferrolight.App;
 /// Ctrl+K lists, Ctrl and a number, the web search row with the engine chosen
 /// in settings, and that no network connection was open whenever it looked, with the
 /// exchange-rate download turned off; then it turns the download on and sees
-/// the rates arrive — and exits 0 when all pass.
+/// the rates arrive, shows a mistake in settings.toml and resets it, and checks
+/// for updates once — and exits 0 when all pass. First-run setup, the settings
+/// window and start at login are checked in SelfCheck.Settings.cs.
 /// </summary>
 internal static partial class SelfCheck
 {
     /// <summary>How long Windows is given to deliver keys and redraw the panel before it is looked at.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Where each self-check writes start at login, under a key named for its process, never the per-user Run key.</summary>
+    internal const string SelfCheckRunKeys = @"Software\Ferrolight Self-Check";
 
     public static async Task RunAsync(App app, CheckReport report)
     {
@@ -63,6 +68,9 @@ internal static partial class SelfCheck
             var found = app.Core.Search("bluetooth", 5);
             report.Check(found.Count > 0 && found[0] is { Name: "Bluetooth & devices", Locator: "ms-settings:bluetooth", Kind: Kind.Settings },
                 $"\"bluetooth\" puts Bluetooth & devices first ({(found.Count > 0 ? found[0].Name : "nothing")})");
+            // First-run setup shows at launch, the data folder being new; Alt+Space is the hotkey again after it.
+            await CheckSetupAsync(app, report);
+            LookAtNetwork("after setup");
             report.Note($"hotkey: {app.HotKeyStatus.MenuText}");
             report.Note($"text size: {panel.TextScale:0.##}×");
             // What had the keys before the panel was asked for, in case it keeps them.
@@ -146,6 +154,7 @@ internal static partial class SelfCheck
             LookAtNetwork("after Ctrl+K's actions");
             await CheckRowShortcutsAsync(app, report);
             await CheckWebSearchAsync(app, report, LookAtNetwork);
+            await CheckSettingsAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
@@ -154,12 +163,17 @@ internal static partial class SelfCheck
                 : $"network connections were open {string.Join(", ", open.Select(look => $"{look.When} ({look.Connections})"))}");
             // The one request Ferrolight makes on its own, once it is allowed: last, after the looks.
             await CheckExchangeRatesAsync(app, report);
+            await CheckSettingsFileAsync(app, report);
+            // The other request, made only when "Check for updates" is chosen (ADR 0006).
+            await CheckUpdatesAsync(app, report);
         }
         catch (Exception exception)
         {
             report.Fail($"the self-check stopped: {exception}");
         }
 
+        // The self-check's own Run key, so nothing it wrote is left in the registry.
+        RunAtLogin.DeleteKey(SelfCheckRunKeys);
         foreach (var line in AppListNotes(app))
         {
             report.Note(line);

@@ -8,26 +8,31 @@ public enum HotKeyState
     Failed,
 }
 
-/// <summary>What registering the hotkey came to, and what the notification-area menu says about it.</summary>
-public readonly record struct HotKeyStatus(HotKeyState State, int Error)
+/// <summary>What registering the hotkey <see cref="Keys"/> came to, and what the notification-area menu says about it.</summary>
+public readonly record struct HotKeyStatus(HotKeyState State, int Error, string Keys)
 {
-    /// <summary>The keys, as the menu names them.</summary>
-    public const string Keys = "Alt+Space";
+    /// <summary>The hotkey before one is chosen, as the core writes it on Windows.</summary>
+    public const string DefaultKeys = "Alt+Space";
 
     /// <summary>RegisterHotKey's error when another app already holds the keys: ERROR_HOTKEY_ALREADY_REGISTERED.</summary>
     public const int AlreadyRegistered = 1409;
 
-    public static HotKeyStatus Registered => new(HotKeyState.Registered, 0);
+    /// <summary>The status once <paramref name="keys"/> were registered.</summary>
+    public static HotKeyStatus RegisteredAs(string keys) => new(HotKeyState.Registered, 0, keys);
 
-    /// <summary>The status for RegisterHotKey's failure with Win32 error <paramref name="error"/>.</summary>
-    public static HotKeyStatus FromError(int error) =>
-        new(error == AlreadyRegistered ? HotKeyState.TakenByAnotherApp : HotKeyState.Failed, error);
+    /// <summary>The status for RegisterHotKey's failure to register <paramref name="keys"/> with Win32 error <paramref name="error"/>.</summary>
+    public static HotKeyStatus FromError(int error, string keys) =>
+        new(error == AlreadyRegistered ? HotKeyState.TakenByAnotherApp : HotKeyState.Failed, error, keys);
+
+    /// <summary>The status for keys that cannot be read as a hotkey, which the core never writes; error 0.</summary>
+    public static HotKeyStatus Unreadable(string keys) => new(HotKeyState.Failed, 0, keys);
 
     /// <summary>The menu's line about the hotkey.</summary>
     public string MenuText => State switch
     {
         HotKeyState.Registered => $"Hotkey: {Keys}",
         HotKeyState.TakenByAnotherApp => $"{Keys} is used by another app",
+        _ when Error == 0 => $"{Keys} cannot be used as the hotkey",
         _ => $"{Keys} could not be set up (error {Error})",
     };
 }

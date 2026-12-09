@@ -199,7 +199,7 @@ public partial class App : Application
         _messages = new MessageWindow(OnMessage);
         _tray = new TrayIcon(_messages.Handle);
         _tray.Add();
-        HotKeyStatus = HotKey.Register(_messages.Handle);
+        StartSettings();
         StartExchangeRates();
         FollowSettingsFile();
         ApplyClipboardSetting();
@@ -333,6 +333,8 @@ public partial class App : Application
     {
         _rates?.Check();
         ApplyClipboardSetting();
+        _settingsModel?.Refresh();
+        ApplyAppSettings();
         _model?.Refresh();
     }
 
@@ -649,7 +651,7 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused, ClipboardMenu);
+                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused, ClipboardMenu, _core!.SetupDue);
                     var choice = _tray.ShowMenu(x, y, state);
                     if (ChooseFromClipboardMenu(choice, state.Clipboard))
                     {
@@ -677,6 +679,15 @@ public partial class App : Application
                             break;
                         case TrayChoice.ForgetLearned:
                             ForgetLearned();
+                            break;
+                        case TrayChoice.Settings:
+                            ShowSettings();
+                            break;
+                        case TrayChoice.ContinueSetup:
+                            ShowSetup();
+                            break;
+                        case TrayChoice.CheckForUpdates:
+                            CheckForUpdates();
                             break;
                         case TrayChoice.Quit:
                             Quit();
@@ -735,6 +746,7 @@ public partial class App : Application
             HotKey.Unregister(_messages.Handle);
         }
         _followIndex?.Stop();
+        CloseSettingsWindows();
         StopListeningToClipboard();
         _copies.CompleteAdding();
         _settingsFile?.Dispose();

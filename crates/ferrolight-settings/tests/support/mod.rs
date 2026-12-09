@@ -67,9 +67,27 @@ pub fn option() -> &'static str {
 pub fn command() -> &'static str {
     if cfg!(target_os = "macos") {
         "Command"
+    } else if cfg!(windows) {
+        "Win"
     } else {
         "Super"
     }
+}
+
+/// A hotkey as this operating system writes it, from its modifier keys in the
+/// order Control, Option or Alt, Shift, Command (as [`control`], [`option`],
+/// `"Shift"` and [`command`] name them) and its key: on Windows the Windows
+/// key comes first, as Windows writes it ("Win+Alt+Space").
+pub fn written(modifiers: &[&str], key: &str) -> String {
+    let mut parts: Vec<&str> = modifiers.to_vec();
+    if cfg!(windows) {
+        if let Some(at) = parts.iter().position(|part| *part == command()) {
+            let win = parts.remove(at);
+            parts.insert(0, win);
+        }
+    }
+    parts.push(key);
+    parts.join("+")
 }
 
 pub fn control() -> &'static str {

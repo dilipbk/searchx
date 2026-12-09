@@ -47,6 +47,12 @@ public enum TrayChoice
     KeepClipboardFor90Days,
     /// <summary>Delete every clipboard entry that is not pinned.</summary>
     ClearClipboardHistory,
+    /// <summary>Open the settings window.</summary>
+    Settings,
+    /// <summary>Show first-run setup again, where it was left; offered only while it is due.</summary>
+    ContinueSetup,
+    /// <summary>Ask GitHub, once, whether a newer version has been released (ADR 0006).</summary>
+    CheckForUpdates,
 }
 
 /// <summary>
@@ -70,7 +76,8 @@ public sealed record ClipboardMenuState(bool On, bool Paused, uint KeepDays, str
 /// <param name="DownloadExchangeRates">Whether the daily download of exchange rates is on, ticking "Download exchange rates".</param>
 /// <param name="QueryHistoryPaused">Whether keeping the Query History is paused, ticking "Pause query history".</param>
 /// <param name="Clipboard">How the clipboard history stands.</param>
-public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused, ClipboardMenuState Clipboard);
+/// <param name="SetupDue">Whether first-run setup is still to be finished, offering "Continue setup…".</param>
+public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused, ClipboardMenuState Clipboard, bool SetupDue = false);
 
 /// <summary>
 /// One line of the menu: a <see cref="Choice"/>, a submenu of
@@ -218,6 +225,17 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             TrayMenuItem.Separator,
             // The dots say it asks first.
             new("&Forget what Ferrolight learned…", TrayChoice.ForgetLearned),
+            TrayMenuItem.Separator,
+            new("Se&ttings…", TrayChoice.Settings),
+        ]);
+        if (state.SetupDue)
+        {
+            items.Add(new("Continue s&etup…", TrayChoice.ContinueSetup));
+        }
+        items.AddRange(
+        [
+            // Asks GitHub only when chosen, and sends nothing about the person (ADR 0006).
+            new("Check for upd&ates…", TrayChoice.CheckForUpdates),
             TrayMenuItem.Separator,
             new("&Quit Ferrolight", TrayChoice.Quit),
         ]);

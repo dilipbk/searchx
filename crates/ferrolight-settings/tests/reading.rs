@@ -4,7 +4,7 @@
 mod support;
 
 use ferrolight_settings::{SearchEngine, Settings, SettingsFile, Theme, Value, KEYS};
-use support::{command, control, option, TempFolder};
+use support::{command, control, option, written, TempFolder};
 
 #[test]
 fn with_no_file_every_setting_has_its_default_and_a_commented_file_is_written() {
@@ -90,7 +90,7 @@ download_exchange_rates = false
 
     assert!(file.problems().is_empty(), "{:?}", file.problems());
     let settings = file.settings();
-    assert_eq!(settings.hotkey, format!("Shift+{}+K", command()));
+    assert_eq!(settings.hotkey, written(&["Shift", command()], "K"));
     assert_eq!(settings.theme, Theme::Dark);
     assert!(settings.start_at_login);
     assert_eq!(settings.indexed_folders, ["~/Documents", "/Volumes/Work"]);
@@ -144,7 +144,7 @@ fn choices_and_hotkeys_ignore_case_and_spaces_and_are_written_one_way() {
     assert!(file.problems().is_empty(), "{:?}", file.problems());
     assert_eq!(
         file.settings().hotkey,
-        format!("{}+{}+Space", control(), command())
+        written(&[control(), command()], "Space")
     );
     assert_eq!(file.settings().theme, Theme::Light);
     assert_eq!(file.settings().search_engine, SearchEngine::DuckDuckGo);
@@ -205,6 +205,44 @@ fn hotkeys_that_cannot_work_are_refused() {
         assert_eq!(file.problems().len(), 1, "{hotkey}");
         assert_eq!(file.problems()[0].key, "general.hotkey");
     }
+}
+
+#[test]
+fn every_name_for_the_command_or_windows_key_is_read_and_written_as_this_system_names_it() {
+    for name in ["cmd", "Command", "super", "Win", "windows", "Meta"] {
+        let folder = TempFolder::with_settings(
+            "names",
+            &format!("[general]\nhotkey = \"alt+{name}+space\"\n"),
+        );
+
+        let file = SettingsFile::load(folder.path());
+
+        assert!(file.problems().is_empty(), "{name}: {:?}", file.problems());
+        assert_eq!(
+            file.settings().hotkey,
+            written(&[option(), command()], "Space"),
+            "{name}"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn on_windows_the_windows_key_is_win_and_comes_first_as_windows_writes_it() {
+    let folder = TempFolder::with_settings(
+        "win",
+        "[general]\nhotkey = \"Shift + Ctrl + Super + Alt + k\"\n",
+    );
+
+    let file = SettingsFile::load(folder.path());
+
+    assert!(file.problems().is_empty(), "{:?}", file.problems());
+    assert_eq!(file.settings().hotkey, "Win+Ctrl+Alt+Shift+K");
+    let template = TempFolder::new("win-template");
+    SettingsFile::load(template.path());
+    assert!(template
+        .settings_text()
+        .contains("modifier keys (Win, Ctrl, Alt, Shift)"));
 }
 
 #[test]

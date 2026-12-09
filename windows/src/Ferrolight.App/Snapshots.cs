@@ -492,6 +492,9 @@ internal static class Snapshots
             model.SetClipboardPaused(false);
             core.CloseClipboard();
 
+            // The settings window, first-run setup and "Check for updates" (#57), over a core and data folder of their own.
+            await PictureSettingsWindowsAsync(folder, themeName, scale, report);
+
             // The real window, acrylic and corners, as Windows drew it on screen.
             model.Edit("cal");
             panel.UseAcrylic();
@@ -565,19 +568,21 @@ internal static class Snapshots
                 var indexed = IndexStatusText.MenuText(IndexFolderOutcome.Started, new IndexStatus(48_210, 5_312, 0, 0, IndexState.Watching, true), culture);
                 var reading = IndexStatusText.MenuText(IndexFolderOutcome.Started, new IndexStatus(12_345, 1_024, 0, 0, IndexState.Scanning, false), culture);
                 var clipboardOn = new ClipboardMenuState(On: true, Paused: false, KeepDays: 30, Problem: null);
-                foreach (var (name, status, indexLine, clipboard) in new[]
+                foreach (var (name, status, indexLine, clipboard, setupDue) in new[]
                 {
-                    ("hotkey-registered", HotKeyStatus.Registered, indexed, clipboardOn),
-                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered), indexed, clipboardOn),
-                    ("indexing", HotKeyStatus.Registered, reading, clipboardOn),
+                    ("hotkey-registered", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), indexed, clipboardOn, false),
+                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, HotKeyStatus.DefaultKeys), indexed, clipboardOn, false),
+                    ("indexing", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), reading, clipboardOn, false),
                     // Not turned on: "Pause clipboard history" and "Clear clipboard history" are greyed.
-                    ("clipboard-off", HotKeyStatus.Registered, indexed, new ClipboardMenuState(On: false, Paused: false, KeepDays: 30, Problem: null)),
-                    ("clipboard-paused", HotKeyStatus.Registered, indexed, clipboardOn with { Paused = true, KeepDays = 7 }),
+                    ("clipboard-off", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), indexed, new ClipboardMenuState(On: false, Paused: false, KeepDays: 30, Problem: null), false),
+                    ("clipboard-paused", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), indexed, clipboardOn with { Paused = true, KeepDays = 7 }, false),
+                    // First-run setup closed before it was finished: "Continue setup…" is offered (#57).
+                    ("setup-due", HotKeyStatus.RegisteredAs("Win+Alt+Space"), indexed, clipboardOn, true),
                 })
                 {
                     var file = $"tray-menu-{name}.png";
                     // In the middle of the screen, not by the notification area: Windows' notifications appear over that corner.
-                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText, indexLine, clipboard);
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText, indexLine, clipboard, setupDue);
                     if (menu is { } picture)
                     {
                         await CheckAndSaveAsync(folder, file, picture.Image, scale, menuSize, report,
@@ -621,6 +626,147 @@ internal static class Snapshots
         report.WriteAndExit();
     }
 
+    /// <summary>A release as GitHub's API gives it, cut to what the core reads; only data for the pictures.</summary>
+    private const string SampleRelease = "{\"tag_name\":\"v0.2.0\",\"html_url\":\"https://github.com/dilipbk/searchx/releases/tag/v0.2.0\",\"draft\":false,\"prerelease\":false}";
+
+    /// <summary>
+    /// The settings window, first-run setup and the "Check for updates" window
+    /// (#57), each state rendered to a picture over a core with a data folder of its
+    /// own, so changing its folders or resetting its settings touches nothing else
+    /// pictured. Every window is drawn in the theme of the run, as settings.toml's
+    /// theme is "system" there.
+    /// </summary>
+    private static async Task PictureSettingsWindowsAsync(string folder, string themeName, double scale, CheckReport report)
+    {
+        var data = Path.Combine(Path.GetTempPath(), $"Ferrolight settings pictures {themeName} {Environment.ProcessId}");
+        Remove(data);
+        using var core = new CoreLibrary();
+        if (!report.Check(core.SetDataDirectory(data), "the settings pictures' core has a data folder of its own"))
+        {
+            return;
+        }
+        const string Home = @"C:\Users\Sample";
+        var minimum = (Width: (int)(300 * scale), Height: (int)(150 * scale));
+        var settingsFile = Path.Combine(data, "settings.toml");
+        try
+        {
+            async Task PictureAsync(string file, Microsoft.UI.Xaml.FrameworkElement contents, Func<bool>? holds = null, string? what = null)
+            {
+                await Task.Delay(400);
+                var bitmap = new RenderTargetBitmap();
+                await bitmap.RenderAsync(contents);
+                var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
+                await CheckAndSaveAsync(folder, $"{file}-{themeName}.png", image, scale, minimum, report);
+                if (holds is not null)
+                {
+                    report.Check(holds(), $"{file}: {what}");
+                }
+            }
+
+            // The settings window.
+            var settings = SettingsModel.Over(core, Home)!;
+            var window = new SettingsWindow(settings, (_, _) => null, () => { });
+            window.Activate();
+            await PictureAsync("settings-defaults", window.Contents,
+                () => window.HotKeyButtonText == "Alt+Space" && window.BannerTitle.Length == 0, "Alt+Space on the hotkey's button, and no banner");
+            settings.SetHotKey("Win+Alt+Space");
+            settings.SetStartAtLogin(true);
+            settings.AddFolder(@"D:\Projects", SettingKeys.IndexedFolders);
+            settings.AddFolder(@"C:\Users\Sample\Documents\Archive", SettingKeys.ExcludedFolders);
+            settings.SetKeepClipboardHistory(true);
+            settings.SetClipboardKeepDays(7);
+            settings.SetSearchEngine("duckduckgo");
+            settings.SetDownloadExchangeRates(false);
+            await PictureAsync("settings-chosen", window.Contents,
+                () => HotKeyKeys.Same(window.HotKeyButtonText, "Win+Alt+Space") && settings.Settings.ExcludedFolders is [@"~\Documents\Archive"],
+                "the choices made are shown, the folder in the user folder written from ~");
+            settings.StartRecordingHotKey();
+            await PictureAsync("settings-recording-hotkey", window.Contents,
+                () => window.HotKeyButtonText == "Type the new hotkey…", "the hotkey's button asks for the new keys");
+            settings.RecordHotKey(0x4B, Modifiers.None);
+            await PictureAsync("settings-hotkey-refused", window.Contents,
+                () => window.NoticesShown.Any(notice => notice.Contains("modifier", StringComparison.Ordinal)), "keys without a modifier are refused with the core's reason");
+            settings.CancelRecordingHotKey();
+            settings.SetHotKey("Alt+Space");
+            settings.HotKeyApplied(HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Alt+Space"));
+            await PictureAsync("settings-hotkey-taken", window.Contents,
+                () => window.NoticesShown.Any(notice => notice.Contains("Copilot or PowerToys Run", StringComparison.Ordinal)), "Alt+Space held by another app is said under the hotkey");
+            settings.HotKeyApplied(HotKeyStatus.RegisteredAs("Alt+Space"));
+            File.WriteAllText(settingsFile, File.ReadAllText(settingsFile).Replace("theme = \"system\"", "theme = \"purple\"", StringComparison.Ordinal));
+            core.ReloadSettings();
+            settings.Refresh();
+            await PictureAsync("settings-problems", window.Contents,
+                () => window.BannerTitle == "One line in settings.toml could not be used", "a value the core cannot use is a problem in the banner");
+            File.WriteAllText(settingsFile, "not [toml\n");
+            core.ReloadSettings();
+            settings.Refresh();
+            await PictureAsync("settings-damaged", window.Contents,
+                () => window.BannerTitle == "settings.toml is not valid TOML", "a file that is not TOML is said to be damaged");
+            settings.Reset();
+            window.Close();
+
+            // First-run setup, with Alt+Space held by another app on the page that says so.
+            var setupSettings = SettingsModel.Over(core, Home)!;
+            var setup = new SetupModel(setupSettings, Home, new SetupSenses { IsFree = keys => !HotKeyKeys.Same(keys, "Alt+Space"), Finish = core.FinishSetup });
+            var setupWindow = new SetupWindow(setup, (_, _) => null);
+            setupWindow.Activate();
+            await PictureAsync("setup-hotkey", setupWindow.Contents,
+                () => setup.Page == SetupPage.Hotkey && setup.HotKeyProblem is null, "the hotkey page, Alt+Space chosen");
+            setup.HotKeyApplied(HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Alt+Space"));
+            await PictureAsync("setup-hotkey-taken", setupWindow.Contents,
+                () => HotKeyKeys.Same(setup.HotKey, "Win+Alt+Space") && setup.HotKeyProblem?.Contains("Copilot or PowerToys Run", StringComparison.Ordinal) == true,
+                "Alt+Space held by another app is said, and Win+Alt+Space chosen instead");
+            setup.StartRecordingHotKey();
+            await PictureAsync("setup-hotkey-recording", setupWindow.Contents, () => setupSettings.IsRecordingHotKey, "other keys are being recorded");
+            setupSettings.CancelRecordingHotKey();
+            setup.Open(SetupPage.Files);
+            await PictureAsync("setup-files", setupWindow.Contents,
+                () => setupWindow.WordsShown.Contains(@"Ferrolight finds the files and folders in C:\Users\Sample by their names."), "one line says what is indexed");
+            setup.ChooseFolder(@"D:\Work");
+            await PictureAsync("setup-files-changed", setupWindow.Contents,
+                () => setupWindow.WordsShown.Contains(@"Ferrolight finds the files and folders in D:\Work by their names."), "the folder chosen is indexed instead");
+            setup.Open(SetupPage.Clipboard);
+            await PictureAsync("setup-clipboard", setupWindow.Contents, () => !setup.CanContinue, "Continue waits for an answer");
+            setup.SetKeepClipboardHistory(true);
+            await PictureAsync("setup-clipboard-keep", setupWindow.Contents, () => setup.CanContinue, "keeping it shows how long, and Continue is allowed");
+            setup.Open(SetupPage.StartAtLogin);
+            await PictureAsync("setup-start-at-login", setupWindow.Contents);
+            setup.Open(SetupPage.Done);
+            await PictureAsync("setup-done", setupWindow.Contents,
+                () => setup.IsFinished && setupWindow.WordsShown.Any(words => words.StartsWith("Press ", StringComparison.Ordinal)), "setup is finished, and says how to try it");
+            setupWindow.Close();
+
+            // "Check for updates", each state, GitHub's answers read by the core.
+            var updates = new UpdateCheckWindow();
+            updates.Activate();
+            var release = System.Text.Encoding.UTF8.GetBytes(SampleRelease);
+            foreach (var (name, screen) in new (string, UpdateCheckScreen)[]
+            {
+                ("checking", UpdateCheckText.Checking),
+                ("up-to-date", UpdateCheckText.For(CoreLibrary.ReadLatestRelease(200, release, "0.2.0"), "0.2.0")),
+                ("newer", UpdateCheckText.For(CoreLibrary.ReadLatestRelease(200, release, "0.1.0"), "0.1.0")),
+                ("no-release-yet", UpdateCheckText.For(CoreLibrary.ReadLatestRelease(404, "{\"message\":\"Not Found\"}"u8, "0.1.0"), "0.1.0")),
+                ("offline", UpdateCheckText.For(CoreLibrary.ReadLatestRelease(0, [], "0.1.0"), "0.1.0")),
+                ("rate-limited", UpdateCheckText.For(CoreLibrary.ReadLatestRelease(403, "{\"message\":\"API rate limit exceeded for 192.0.2.1.\"}"u8, "0.1.0"), "0.1.0")),
+                ("refused", UpdateCheckText.For(CoreLibrary.ReadLatestRelease(503, "<html>busy</html>"u8, "0.1.0"), "0.1.0")),
+                ("unreadable", UpdateCheckText.For(CoreLibrary.ReadLatestRelease(200, "<html></html>"u8, "0.1.0"), "0.1.0")),
+            })
+            {
+                updates.Show(screen);
+                await PictureAsync($"updates-{name}", updates.Contents, () => updates.Screen.Title.Length > 0, $"says \"{screen.Title}\"");
+            }
+            updates.Close();
+        }
+        catch (Exception exception)
+        {
+            report.Fail($"the settings pictures stopped: {exception}");
+        }
+        finally
+        {
+            Remove(data);
+        }
+    }
+
     /// <summary>Removes the folder at <paramref name="path"/> with everything in it, if it is there; false if it is still there.</summary>
     private static bool Remove(string path)
     {
@@ -645,7 +791,7 @@ internal static class Snapshots
     /// another thread waits for it to show, copies it and closes it; null when
     /// it never showed.
     /// </summary>
-    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine, string indexLine, ClipboardMenuState clipboard)
+    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine, string indexLine, ClipboardMenuState clipboard, bool setupDue = false)
     {
         var picture = Task.Run(async () =>
         {
@@ -668,7 +814,7 @@ internal static class Snapshots
                 OpenMenus.Close(owner);
             }
         });
-        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true, QueryHistoryPaused: false, clipboard));
+        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true, QueryHistoryPaused: false, clipboard, setupDue));
         return await picture;
     }
 

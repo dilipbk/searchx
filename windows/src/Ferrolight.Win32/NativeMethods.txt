@@ -241,3 +241,12 @@ BHID_DataObject
 IDataObject
 // The self-check sends a file of its own to the Recycle Bin, so emptying it has something to empty.
 SHFileOperation
+// Piece 8 (#57): start at login through the per-user Run key, and Windows' folder picker.
+RegDeleteKeyValue
+RegDeleteTree
+FileOpenDialog
+IFileOpenDialog
+CoCreateInstance
+CLSCTX
+FILEOPENDIALOGOPTIONS
+SIGDN

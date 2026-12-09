@@ -632,7 +632,7 @@ bool ferrolight_core_accept_exchange_rates(FerrolightCore *core, const uint8_t *
 #define FERROLIGHT_RELEASE_NEWER 1u
 /* The repository has published no release yet. */
 #define FERROLIGHT_RELEASE_NO_RELEASE_YET 2u
-/* Nothing answered: the Mac is offline or GitHub could not be reached. */
+/* Nothing answered: the computer is offline or GitHub could not be reached. */
 #define FERROLIGHT_RELEASE_UNREACHABLE 3u
 /* GitHub's limit on checks from one address was reached. */
 #define FERROLIGHT_RELEASE_RATE_LIMITED 4u

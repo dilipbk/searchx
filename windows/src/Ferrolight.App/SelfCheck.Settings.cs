@@ -1,0 +1,233 @@
+using Ferrolight.Boundary;
+using Ferrolight.Shell;
+using Ferrolight.Win32;
+using Microsoft.UI.Xaml;
+using CoreLibrary = Ferrolight.Boundary.Core;
+
+namespace Ferrolight.App;
+
+/// <summary>
+/// The settings window, first-run setup and "Check for updates" (#57), checked as
+/// a person meets them: setup at the first launch, with Alt+Space held by another
+/// app; the hotkey recorded from keys pressed in the settings window; the theme;
+/// start at login, written under a Run key of the self-check's own; a mistake in
+/// settings.toml and resetting it; and, last, one real request to GitHub.
+/// </summary>
+internal static partial class SelfCheck
+{
+    /// <summary>
+    /// First-run setup, shown at launch over the self-check's new data folder.
+    /// Another window takes Alt+Space, as Copilot or PowerToys Run would, and the
+    /// hotkey is registered again: the hotkey page says Alt+Space is used by another
+    /// app and Win+Alt+Space is chosen instead, which Enter takes. The clipboard and
+    /// start-at-login pages are answered through setup's model, Enter moves on, and
+    /// Done finishes setup; then Alt+Space is let go and made the hotkey again for
+    /// the checks after.
+    /// </summary>
+    private static async Task CheckSetupAsync(App app, CheckReport report)
+    {
+        var core = app.Core;
+        report.Check(core.SetupDue, "with a new data folder, setup is due");
+        if (!report.Check(app.Setup is not null && app.SetupWindowShown is not null, "first-run setup shows at launch") || app.Settings is not SettingsModel settings)
+        {
+            return;
+        }
+        var setup = app.Setup!;
+        // Another holder of the keys, as Copilot or PowerToys Run would be: this thread with no window, as Windows allows, since the app has its one message window.
+        const nint holder = 0;
+        try
+        {
+            var held = HotKey.Register(holder, HotKeyStatus.DefaultKeys);
+            if (!report.Check(held.State == HotKeyState.Registered || app.HotKeyStatus.State == HotKeyState.Registered,
+                "another window can hold Alt+Space while the app lets it go"))
+            {
+                return;
+            }
+            if (held.State != HotKeyState.Registered)
+            {
+                // The app has it: let go, so the other window takes it, and the app asks again, as at a launch where it was taken.
+                HotKey.Unregister(app.MessageHandle);
+                held = HotKey.Register(holder, HotKeyStatus.DefaultKeys);
+                report.Check(held.State == HotKeyState.Registered, $"another window takes Alt+Space ({held.MenuText})");
+            }
+            app.RegisterHotKey();
+            await Task.Delay(Settle);
+            report.Check(HotKeyKeys.Same(setup.HotKey, "Win+Alt+Space") && app.HotKeyStatus is { State: HotKeyState.Registered } registered && HotKeyKeys.Same(registered.Keys, "Win+Alt+Space"),
+                $"with Alt+Space held by another app, setup chooses Win+Alt+Space, and it is registered ({setup.HotKey}; {app.HotKeyStatus.MenuText})");
+            report.Check(setup.HotKeyProblem?.Contains("Alt+Space is used by another app", StringComparison.Ordinal) == true,
+                $"the hotkey page says Alt+Space is used by another app ({setup.HotKeyProblem ?? "nothing"})");
+
+            var window = app.SetupWindowShown!;
+            await PressEnterAsync(window, report);
+            await Until(() => setup.Page == SetupPage.Files, TimeSpan.FromSeconds(3));
+            if (!report.Check(setup.Page == SetupPage.Files, $"Enter continues to the files page ({setup.Page})"))
+            {
+                return;
+            }
+            report.Check(window.WordsShown.Contains(setup.FilesLine) && setup.FilesLine.Contains(app.IndexedFolder ?? "~", StringComparison.OrdinalIgnoreCase),
+                $"the files page names the folder indexed ({setup.FilesLine})");
+            await PressEnterAsync(window, report);
+            await Until(() => setup.Page == SetupPage.Clipboard, TimeSpan.FromSeconds(3));
+            report.Check(setup.Page == SetupPage.Clipboard && !setup.CanContinue, "the clipboard page waits for an answer");
+            await Task.Delay(Settle);
+            report.Note($"on the clipboard page, before an answer, the keyboard is with {window.KeyboardDescribed}");
+            setup.SetKeepClipboardHistory(false);
+            await Task.Delay(Settle);
+            var keyboard = window.KeyboardDescribed;
+            await PressEnterAsync(window, report);
+            await Until(() => setup.Page == SetupPage.StartAtLogin, TimeSpan.FromSeconds(3));
+            report.Check(setup.Page == SetupPage.StartAtLogin, $"answered, Enter continues to start at login ({setup.Page}; the keyboard was with {keyboard})");
+            setup.SetStartAtLogin(true);
+            await Task.Delay(Settle);
+            var command = RunAtLogin.Read(app.RunKey);
+            report.Check(command == StartAtLogin.Command(App.ExePath),
+                $"start at login writes the Run value, under the self-check's own key, naming this program ({command ?? "nothing"})");
+            await PressEnterAsync(window, report);
+            await Until(() => setup.Page == SetupPage.Done, TimeSpan.FromSeconds(3));
+            report.Check(setup.IsFinished && !core.SetupDue, "reaching the last page records setup as finished");
+            report.Check(window.WordsShown.Contains(setup.TryItText) && HotKeyKeys.Same(setup.HotKey, "Win+Alt+Space"),
+                $"the last page says \"{setup.TryItText}\"");
+            await PressEnterAsync(window, report);
+            await Until(() => app.SetupWindowShown is null, TimeSpan.FromSeconds(3));
+            report.Check(app.SetupWindowShown is null, "Done closes setup");
+            var file = core.SettingsPath is string path ? File.ReadAllText(path) : "";
+            report.Check(file.Contains("keep_history = false", StringComparison.Ordinal) && file.Contains("start_at_login = true", StringComparison.Ordinal),
+                "settings.toml keeps setup's answers");
+        }
+        finally
+        {
+            HotKey.Unregister(holder);
+            app.Setup?.Settings.CancelRecordingHotKey();
+            app.SetupWindowShown?.Close();
+            settings.SetHotKey(HotKeyStatus.DefaultKeys);
+            await Task.Delay(Settle);
+            report.Check(app.HotKeyStatus is { State: HotKeyState.Registered } status && HotKeyKeys.Same(status.Keys, HotKeyStatus.DefaultKeys),
+                $"let go by the other app, Alt+Space is the hotkey again ({app.HotKeyStatus.MenuText})");
+        }
+    }
+
+    /// <summary>Presses Enter in setup, as a person would with it in front, noting when Windows kept another window in front.</summary>
+    private static async Task PressEnterAsync(SetupWindow window, CheckReport report)
+    {
+        var handle = Ui.Handle(window);
+        WindowStyle.BringToFront(handle);
+        await Task.Delay(Settle);
+        if (!WindowStyle.IsInFront(handle))
+        {
+            report.Note($"setup was not in front for Enter; the keyboard was with {window.KeyboardDescribed}");
+        }
+        Keyboard.Press(Key.Enter);
+    }
+
+    /// <summary>
+    /// The settings window: a hotkey recorded from Ctrl, Shift and K pressed in it,
+    /// which the menu then names; Light and Dark drawn on the panel; and start at
+    /// login written and taken away again.
+    /// </summary>
+    private static async Task CheckSettingsAsync(App app, CheckReport report)
+    {
+        if (app.Settings is not SettingsModel settings)
+        {
+            report.Fail("the settings could not be read, so the settings window could not be checked");
+            return;
+        }
+        app.ShowSettings();
+        await Task.Delay(Settle);
+        if (!report.Check(app.SettingsWindowShown is not null, "\"Settings…\" shows the settings window"))
+        {
+            return;
+        }
+        var window = app.SettingsWindowShown!;
+        try
+        {
+            report.Check(window.HotKeyButtonText == HotKeyStatus.DefaultKeys && window.BannerTitle.Length == 0,
+                $"the window shows the hotkey, and no banner ({window.HotKeyButtonText}; {(window.BannerTitle.Length == 0 ? "no banner" : window.BannerTitle)})");
+
+            settings.StartRecordingHotKey();
+            WindowStyle.BringToFront(Ui.Handle(window));
+            await Task.Delay(Settle);
+            report.Check(window.HotKeyButtonText == "Type the new hotkey…", "recording, the hotkey's button asks for the new keys");
+            Keyboard.Hold(Key.Control);
+            Keyboard.Hold(Key.Shift);
+            Keyboard.Press(Key.K);
+            Keyboard.Release(Key.Shift);
+            Keyboard.Release(Key.Control);
+            await Until(() => !settings.IsRecordingHotKey, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(HotKeyKeys.Same(settings.Settings.Hotkey, "Ctrl+Shift+K") && app.HotKeyStatus is { State: HotKeyState.Registered } recorded && HotKeyKeys.Same(recorded.Keys, "Ctrl+Shift+K"),
+                $"Ctrl+Shift+K pressed in the window is the new hotkey, registered ({settings.Settings.Hotkey}; {app.HotKeyStatus.MenuText})");
+            report.Check(app.HotKeyStatus.MenuText == $"Hotkey: {settings.Settings.Hotkey}", $"the menu names it (\"{app.HotKeyStatus.MenuText}\")");
+            settings.SetHotKey(HotKeyStatus.DefaultKeys);
+            await Task.Delay(Settle);
+            report.Check(app.HotKeyStatus is { State: HotKeyState.Registered } back && HotKeyKeys.Same(back.Keys, HotKeyStatus.DefaultKeys),
+                $"Alt+Space is the hotkey again ({app.HotKeyStatus.MenuText})");
+
+            foreach (var (theme, drawn) in new[] { ("dark", ElementTheme.Dark), ("light", ElementTheme.Light) })
+            {
+                settings.SetTheme(theme);
+                await Task.Delay(Settle);
+                report.Check(app.Panel.DrawnTheme == drawn, $"the theme {theme} is drawn on the panel ({app.Panel.DrawnTheme})");
+            }
+            settings.SetTheme("system");
+
+            settings.SetStartAtLogin(true);
+            report.Check(RunAtLogin.Read(app.RunKey) == StartAtLogin.Command(App.ExePath), "start at login ticked writes the Run value");
+            settings.SetStartAtLogin(false);
+            report.Check(RunAtLogin.Read(app.RunKey) is null, "start at login unticked takes the Run value away");
+        }
+        finally
+        {
+            settings.CancelRecordingHotKey();
+        }
+    }
+
+    /// <summary>
+    /// A mistake made in settings.toml, as in Notepad, is shown in the settings
+    /// window's banner once the file is read again; resetting replaces the file
+    /// with the defaults and keeps the old one as settings.toml.old.
+    /// </summary>
+    private static async Task CheckSettingsFileAsync(App app, CheckReport report)
+    {
+        if (app.Settings is not SettingsModel settings || app.Core.SettingsPath is not string path)
+        {
+            report.Fail("the settings could not be read, so a mistake in settings.toml could not be checked");
+            return;
+        }
+        app.ShowSettings();
+        var window = app.SettingsWindowShown;
+        try
+        {
+            var text = File.ReadAllText(path);
+            File.WriteAllText(path, text.Replace("search_engine = ", "search_engine = 7 #", StringComparison.Ordinal));
+            var shown = await Until(() => window?.BannerTitle.Contains("settings.toml could not be used", StringComparison.Ordinal) == true, TimeSpan.FromSeconds(10));
+            report.Check(shown, $"a mistake made in settings.toml is shown in the window's banner once it is read again ({window?.BannerTitle ?? "no window"})");
+            settings.Reset();
+            await Task.Delay(Settle);
+            report.Check(File.Exists(path + ".old") && File.ReadAllText(path + ".old").Contains("search_engine = 7", StringComparison.Ordinal),
+                "resetting keeps the old settings as settings.toml.old");
+            report.Check(window?.BannerTitle.Length == 0 && settings.Settings.Problems.Count == 0, "reset, the settings have no problem");
+        }
+        finally
+        {
+            window?.Close();
+        }
+    }
+
+    /// <summary>
+    /// "Check for updates" (ADR 0006): one real request to GitHub, made last, after
+    /// the looks for open connections. Any answer the core reads counts; one it
+    /// cannot read, or none, fails, saying why.
+    /// </summary>
+    private static async Task CheckUpdatesAsync(App app, CheckReport report)
+    {
+        app.CheckForUpdates();
+        var answered = await Until(() => app.LastUpdateOutcome is not null, TimeSpan.FromSeconds(45));
+        var outcome = app.LastUpdateOutcome;
+        var screen = app.UpdateWindowShown?.Screen;
+        report.Check(answered && outcome?.Kind is ReleaseOutcomeKind.UpToDate or ReleaseOutcomeKind.Newer or ReleaseOutcomeKind.NoReleaseYet or ReleaseOutcomeKind.RateLimited,
+            answered
+                ? $"\"Check for updates\" asked GitHub, and the core read its answer: {outcome!.Kind}{(outcome.Version is { Length: > 0 } version ? $" {version}" : "")}, shown as \"{screen?.Title}\"{(outcome.Reason is { Length: > 0 } reason ? $" ({reason})" : "")}"
+                : "\"Check for updates\" had no answer from GitHub within 45 s");
+        app.UpdateWindowShown?.Close();
+    }
+}

@@ -1,11 +1,11 @@
 //! The settings file written when there is none: every setting at its
 //! default, with a comment saying what it does and what it can be.
 
-use crate::hotkey::{default_hotkey, MODIFIERS};
+use crate::hotkey::{default_hotkey, SPELLING};
 
 /// The text of a settings file listing every setting at its default.
 pub(crate) fn template() -> String {
-    let modifiers = MODIFIERS.join(", ");
+    let modifiers = SPELLING.written().join(", ");
     let hotkey = default_hotkey();
     format!(
         r#"# Ferrolight settings
@@ -46,7 +46,8 @@ search_engine = "google"
 
 [privacy]
 # Download public exchange rates once a day, for converting currencies. This
-# is the only time Ferrolight connects to the internet.
+# is one of only two times Ferrolight connects to the internet; the other is
+# Check for updates, and only when you choose it.
 download_exchange_rates = true
 "#
     )

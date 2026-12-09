@@ -1,0 +1,364 @@
+using Ferrolight.Boundary;
+
+namespace Ferrolight.Shell;
+
+/// <summary>The settings the interface applies itself; the core applies the rest (ADR 0005).</summary>
+[Flags]
+public enum AppliedSettings
+{
+    None = 0,
+    Hotkey = 1,
+    Theme = 2,
+    StartAtLogin = 4,
+    ClipboardHistory = 8,
+}
+
+/// <summary>
+/// Every setting as the core read it from settings.toml, with what it could not
+/// use, whether the file is damaged, where it is, and why the last change asked
+/// for was refused; read again after each change, as the Mac's AppSettings.
+/// </summary>
+public sealed record AppSettings(
+    string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, IReadOnlyList<string> ExcludedFolders,
+    bool? KeepClipboardHistory, uint ClipboardKeepDays, string SearchEngine, bool DownloadExchangeRates,
+    IReadOnlyList<SettingsProblem> Problems, bool Damaged, string FilePath, string? Refusal)
+{
+    /// <summary>The settings <paramref name="core"/> keeps in its data folder; null without one.</summary>
+    public static AppSettings? Read(Boundary.Core core) =>
+        core.SettingsPath is not string path
+            ? null
+            : new AppSettings(
+                core.SettingText(SettingKeys.Hotkey) ?? HotKeyStatus.DefaultKeys,
+                core.SettingText(SettingKeys.Theme) ?? "system",
+                core.SettingBool(SettingKeys.StartAtLogin) ?? false,
+                core.SettingList(SettingKeys.IndexedFolders) ?? Array.Empty<string>(),
+                core.SettingList(SettingKeys.ExcludedFolders) ?? Array.Empty<string>(),
+                core.SettingBool(SettingKeys.KeepClipboardHistory),
+                core.SettingNumber(SettingKeys.ClipboardKeepDays) ?? 30,
+                core.SettingText(SettingKeys.SearchEngine) ?? "google",
+                core.SettingBool(SettingKeys.DownloadExchangeRates) ?? true,
+                core.SettingsProblems(),
+                core.SettingsDamaged,
+                path,
+                core.SettingsRefusal);
+
+    /// <summary>
+    /// Which of the settings the interface applies changed from <paramref name="before"/>
+    /// to <paramref name="after"/>; all of them when there was nothing before, as at launch.
+    /// </summary>
+    public static AppliedSettings Changes(AppSettings? before, AppSettings after)
+    {
+        if (before is null)
+        {
+            return AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory;
+        }
+        var changes = AppliedSettings.None;
+        if (before.Hotkey != after.Hotkey)
+        {
+            changes |= AppliedSettings.Hotkey;
+        }
+        if (before.Theme != after.Theme)
+        {
+            changes |= AppliedSettings.Theme;
+        }
+        if (before.StartAtLogin != after.StartAtLogin)
+        {
+            changes |= AppliedSettings.StartAtLogin;
+        }
+        if (before.KeepClipboardHistory != after.KeepClipboardHistory)
+        {
+            changes |= AppliedSettings.ClipboardHistory;
+        }
+        return changes;
+    }
+}
+
+/// <summary>A value for a setting, of the kind it takes.</summary>
+public abstract record SettingValue
+{
+    public sealed record Bool(bool Value) : SettingValue;
+    public sealed record Number(uint Value) : SettingValue;
+    public sealed record Text(string Value) : SettingValue;
+    public sealed record List(IReadOnlyList<string> Value) : SettingValue;
+}
+
+/// <summary>Where the settings are read from and changed: the core, or for pictures, settings held elsewhere.</summary>
+public sealed class SettingsStore(Func<AppSettings?> read, Func<string, SettingValue, SetSettingOutcome> write, Func<bool> reset)
+{
+    public AppSettings? Read() => read();
+
+    public SetSettingOutcome Write(string key, SettingValue value) => write(key, value);
+
+    public bool Reset() => reset();
+
+    /// <summary>The settings <paramref name="core"/> keeps in its data folder.</summary>
+    public static SettingsStore Over(Boundary.Core core) => new(
+        () => AppSettings.Read(core),
+        (key, value) => value switch
+        {
+            SettingValue.Bool flag => core.SetSetting(key, flag.Value),
+            SettingValue.Number number => core.SetSetting(key, number.Value),
+            SettingValue.Text text => core.SetSetting(key, text.Value),
+            SettingValue.List list => core.SetSetting(key, list.Value),
+            _ => SetSettingOutcome.WrongType,
+        },
+        core.ResetSettings);
+}
+
+/// <summary>Why a change was not made, shown under the setting it was for; an empty key for the whole file.</summary>
+public sealed record SettingsNotice(string Key, string Text);
+
+/// <summary>
+/// What the settings window shows and changes, as the Mac's SettingsModel: the
+/// settings as the core read them, changed only through the core, which decides
+/// what can be used and says why it refused anything (ADR 0004, ADR 0005).
+/// </summary>
+public sealed class SettingsModel
+{
+    private readonly SettingsStore _store;
+    private readonly string _home;
+
+    /// <summary>A model over <paramref name="store"/>'s settings, <paramref name="settings"/> until they are read again; folders in <paramref name="home"/> are written from <c>~</c>.</summary>
+    public SettingsModel(AppSettings settings, SettingsStore store, string home)
+    {
+        Settings = settings;
+        _store = store;
+        _home = home;
+    }
+
+    /// <summary>A model over the settings <paramref name="core"/> keeps; null without a data folder.</summary>
+    public static SettingsModel? Over(Boundary.Core core, string home)
+    {
+        var store = SettingsStore.Over(core);
+        return store.Read() is AppSettings settings ? new SettingsModel(settings, store, home) : null;
+    }
+
+    /// <summary>The settings as last read.</summary>
+    public AppSettings Settings { get; private set; }
+
+    /// <summary>Why the last change was not made; null once one is.</summary>
+    public SettingsNotice? Notice { get; private set; }
+
+    /// <summary>Whether the next keys pressed in the window become the hotkey.</summary>
+    public bool IsRecordingHotKey { get; private set; }
+
+    /// <summary>Why the hotkey saved does not work, as another app holds it; null while it is registered.</summary>
+    public string? HotKeyProblem { get; private set; }
+
+    /// <summary>Anything the window shows changed.</summary>
+    public event Action? Changed;
+
+    /// <summary>Runs after each change is saved, for the app to apply it.</summary>
+    public Action OnChange { get; set; } = () => { };
+
+    /// <summary>Runs as recording the hotkey starts and stops, so the app can stop the hotkey in use from taking the keys pressed meanwhile.</summary>
+    public Action<bool> OnRecordingHotKey { get; set; } = _ => { };
+
+    /// <summary>Reads the settings again, as after the file was edited elsewhere.</summary>
+    public void Refresh()
+    {
+        if (_store.Read() is AppSettings read)
+        {
+            Settings = read;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Makes the keys <paramref name="text"/> names, as settings.toml writes them, such as "Win+Alt+Space", the hotkey.</summary>
+    public void SetHotKey(string text) => Set(SettingKeys.Hotkey, new SettingValue.Text(text));
+
+    /// <summary>"system", "light" or "dark".</summary>
+    public void SetTheme(string theme) => Set(SettingKeys.Theme, new SettingValue.Text(theme));
+
+    public void SetStartAtLogin(bool starts) => Set(SettingKeys.StartAtLogin, new SettingValue.Bool(starts));
+
+    public void SetKeepClipboardHistory(bool keeps) => Set(SettingKeys.KeepClipboardHistory, new SettingValue.Bool(keeps));
+
+    public void SetClipboardKeepDays(uint days) => Set(SettingKeys.ClipboardKeepDays, new SettingValue.Number(days));
+
+    /// <summary>Chooses the search engine by its key, such as "duckduckgo".</summary>
+    public void SetSearchEngine(string engine) => Set(SettingKeys.SearchEngine, new SettingValue.Text(engine));
+
+    public void SetDownloadExchangeRates(bool downloads) => Set(SettingKeys.DownloadExchangeRates, new SettingValue.Bool(downloads));
+
+    /// <summary>Makes the list setting <paramref name="key"/> the folders at <paramref name="paths"/>, each written from <c>~</c> when it is in the user folder.</summary>
+    public void SetFolders(string key, IEnumerable<string> paths) =>
+        Set(key, new SettingValue.List(paths.Select(path => FolderText(path, _home)).ToArray()));
+
+    /// <summary>Adds the folder at <paramref name="path"/> to the list setting <paramref name="key"/>, written from <c>~</c> when it is in the user folder, so the file works on another PC.</summary>
+    public void AddFolder(string path, string key) =>
+        Set(key, new SettingValue.List(Folders(key).Append(FolderText(path, _home)).ToArray()));
+
+    /// <summary>Removes the folder at <paramref name="index"/> from the list setting <paramref name="key"/>.</summary>
+    public void RemoveFolder(int index, string key)
+    {
+        var list = Folders(key).ToList();
+        if (index < 0 || index >= list.Count)
+        {
+            return;
+        }
+        list.RemoveAt(index);
+        Set(key, new SettingValue.List(list));
+    }
+
+    /// <summary>Starts taking the next keys pressed as the hotkey.</summary>
+    public void StartRecordingHotKey()
+    {
+        if (IsRecordingHotKey)
+        {
+            return;
+        }
+        Notice = null;
+        IsRecordingHotKey = true;
+        OnRecordingHotKey(true);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Stops recording, keeping the hotkey as it is; why keys pressed were refused goes with it.</summary>
+    public void CancelRecordingHotKey()
+    {
+        if (!IsRecordingHotKey)
+        {
+            return;
+        }
+        if (Notice?.Key == SettingKeys.Hotkey)
+        {
+            Notice = null;
+        }
+        IsRecordingHotKey = false;
+        OnRecordingHotKey(false);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Takes the key <paramref name="virtualKey"/> pressed with <paramref name="held"/>
+    /// as the hotkey while recording: Esc alone stops recording, a modifier alone
+    /// waits for the key, and keys the core refuses are explained while recording
+    /// goes on. False, doing nothing, while not recording, so the key goes where it would have.
+    /// </summary>
+    public bool RecordHotKey(int virtualKey, Modifiers held)
+    {
+        if (!IsRecordingHotKey)
+        {
+            return false;
+        }
+        if (HotKeyKeys.Cancels(virtualKey, held))
+        {
+            Notice = null;
+            CancelRecordingHotKey();
+            return true;
+        }
+        if (HotKeyKeys.FromPress(virtualKey, held) is not string text || !Write(SettingKeys.Hotkey, new SettingValue.Text(text)))
+        {
+            Changed?.Invoke();
+            return true;
+        }
+        // Recording stops before the change is applied, so the new hotkey is the one registered.
+        IsRecordingHotKey = false;
+        OnRecordingHotKey(false);
+        Changed?.Invoke();
+        OnChange();
+        return true;
+    }
+
+    /// <summary>What came of registering the hotkey, from the app: another app holding the keys is said under it.</summary>
+    public void HotKeyApplied(HotKeyStatus status)
+    {
+        HotKeyProblem = status.State switch
+        {
+            HotKeyState.Registered => null,
+            HotKeyState.TakenByAnotherApp => HotKeyChoice.TakenMessage(status.Keys),
+            _ when status.Error == 0 => $"{status.Keys} cannot be used as the hotkey.",
+            _ => $"{status.Keys} could not be set up (error {status.Error}).",
+        };
+        Changed?.Invoke();
+    }
+
+    /// <summary>Replaces settings.toml with every setting's default, keeping the old one beside it as settings.toml.old.</summary>
+    public void Reset()
+    {
+        if (!_store.Reset())
+        {
+            Notice = new SettingsNotice("", "The settings file could not be written.");
+            Changed?.Invoke();
+            return;
+        }
+        Notice = null;
+        Refresh();
+        OnChange();
+    }
+
+    /// <summary><paramref name="path"/> as settings.toml writes a folder: <c>~</c> for the user folder and <c>~\</c> followed by the rest for one in it, otherwise in full; compared ignoring case, as Windows compares paths.</summary>
+    public static string FolderText(string path, string home)
+    {
+        path = path.TrimEnd('\\', '/');
+        home = home.TrimEnd('\\', '/');
+        if (string.Equals(path, home, StringComparison.OrdinalIgnoreCase))
+        {
+            return "~";
+        }
+        return path.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase) ? "~\\" + path[(home.Length + 1)..] : path;
+    }
+
+    /// <summary>A folder as settings.toml writes it, as the settings window shows it: a path on this PC, since <c>~</c> means little on Windows.</summary>
+    public string FolderShown(string folder) => FolderPath(folder, _home);
+
+    /// <summary>A folder as settings.toml writes it, as a path on this PC: <c>~</c> is the user folder.</summary>
+    public static string FolderPath(string folder, string home) =>
+        folder == "~" ? home
+        : folder.StartsWith("~\\", StringComparison.Ordinal) || folder.StartsWith("~/", StringComparison.Ordinal)
+            ? home.TrimEnd('\\') + "\\" + folder[2..].Replace('/', '\\')
+            : folder;
+
+    /// <summary>A problem in the file, as the window lists it: "Line 2, general.theme: …".</summary>
+    public static string Describe(SettingsProblem problem)
+    {
+        var where = problem.Key.Length > 0 ? problem.Key : "settings.toml";
+        return problem.Line > 0 ? $"Line {problem.Line}, {where}: {problem.Message}" : $"{where}: {problem.Message}";
+    }
+
+    /// <summary><paramref name="text"/> as a sentence: a capital first letter and a full stop.</summary>
+    public static string Sentence(string text)
+    {
+        if (text.Length == 0)
+        {
+            return text;
+        }
+        var sentence = char.ToUpperInvariant(text[0]) + text[1..];
+        return sentence[^1] is '.' or '!' or '?' ? sentence : sentence + ".";
+    }
+
+    private IReadOnlyList<string> Folders(string key) =>
+        key == SettingKeys.ExcludedFolders ? Settings.ExcludedFolders : Settings.IndexedFolders;
+
+    private void Set(string key, SettingValue value)
+    {
+        var saved = Write(key, value);
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    /// <summary>Asks the store to change <paramref name="key"/>, then reads the settings back; true if it was saved, and otherwise the core's reason is the notice.</summary>
+    private bool Write(string key, SettingValue value)
+    {
+        var outcome = _store.Write(key, value);
+        if (_store.Read() is AppSettings read)
+        {
+            Settings = read;
+        }
+        if (outcome != SetSettingOutcome.Saved)
+        {
+            Notice = new SettingsNotice(key, Settings.Refusal ?? outcome switch
+            {
+                SetSettingOutcome.Damaged => "settings.toml is not valid TOML: fix it in a text editor, or reset it.",
+                _ => $"The setting could not be changed ({outcome}).",
+            });
+            return false;
+        }
+        Notice = null;
+        return true;
+    }
+}
