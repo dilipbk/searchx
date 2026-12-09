@@ -650,7 +650,7 @@ internal static class Snapshots
         var settingsFile = Path.Combine(data, "settings.toml");
         try
         {
-            async Task PictureAsync(string file, FrameworkElement contents, Func<bool>? holds = null, string? what = null)
+            async Task PictureAsync(string file, Microsoft.UI.Xaml.FrameworkElement contents, Func<bool>? holds = null, string? what = null)
             {
                 await Task.Delay(400);
                 var bitmap = new RenderTargetBitmap();
