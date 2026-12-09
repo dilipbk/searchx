@@ -11,20 +11,29 @@ namespace Ferrolight.Shell;
 /// core and keeps what comes back, in the order it comes back. Opening a Result
 /// tells the core it was chosen for the Query, and the core learns from that;
 /// choosing an answer hands its text to <paramref name="copy"/>, for the
-/// clipboard, and once it is copied the core keeps the calculation.
+/// clipboard, and once it is copied the core keeps the calculation; choosing a
+/// clipboard entry hides the panel and hands the entry to <paramref name="paste"/>.
 /// Called on the thread that draws the panel.
 /// </summary>
 /// <param name="core">The core asked for the Results and told what was chosen.</param>
 /// <param name="open">Opens an app, file, folder, settings page or web search chosen.</param>
 /// <param name="dismiss">Hides the panel.</param>
 /// <param name="copy">Puts an answer's text on the clipboard; false if it could not, as when another app holds it.</param>
-public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action dismiss, Func<string, bool> copy)
+/// <param name="paste">
+/// Pastes a clipboard entry into the app that was in front, once the panel is
+/// hidden; true to keep its formatting (Alt+Enter).
+/// </param>
+public sealed class SearchModel(
+    CoreLibrary core, Action<Result> open, Action dismiss, Func<string, bool> copy, Action<ClipboardEntry, bool>? paste = null)
 {
     /// <summary>The most Results asked of the core for one Query.</summary>
     public const int ResultLimit = 50;
 
     /// <summary>The Query for which the core lists the Calculation History.</summary>
     public const string CalculationHistoryQuery = "=";
+
+    /// <summary>The Query that narrows to the clipboard history, before anything is typed after it.</summary>
+    public const string ClipboardHistoryQuery = "/clipboard ";
 
     /// <summary>How long after the panel is hidden its Query is kept for when it is shown again.</summary>
     public static readonly TimeSpan KeepsQueryFor = TimeSpan.FromSeconds(60);
@@ -165,7 +174,10 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     }
 
     /// <summary>
-    /// Enter: opens the selected Result and asks to be dismissed. An app, file,
+    /// Enter, or Alt+Enter with <paramref name="keepFormatting"/>: opens the
+    /// selected Result and asks to be dismissed. A clipboard entry is pasted once
+    /// the panel is dismissed, into the app that was in front, rich text with its
+    /// formatting only with Alt+Enter. An app, file,
     /// folder or settings page is first recorded with the core as chosen for the
     /// Query; the web search is not an Item, so nothing is learned from it. A
     /// Suggestion, a past Query, is put in the field as if typed. An answer is
@@ -174,7 +186,7 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
     /// answer with nothing to copy, does nothing.
     /// Kinds this interface does not handle yet are left alone.
     /// </summary>
-    public void OpenSelection()
+    public void OpenSelection(bool keepFormatting = false)
     {
         if (Selected is not { IsChoosable: true } result)
         {
@@ -182,6 +194,11 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         }
         switch (result.Kind)
         {
+            case Kind.Clipboard when result.Entry is { } entry && paste is not null:
+                // Hidden first, so the app it is pasted into is in front again.
+                dismiss();
+                paste(entry, keepFormatting);
+                break;
             case Kind.Answer:
                 if (!copy(result.Copied))
                 {
@@ -239,6 +256,77 @@ public sealed class SearchModel(CoreLibrary core, Action<Result> open, Action di
         core.Forget(Query, result);
         AskAgain(otherwise: index);
         return true;
+    }
+
+    /// <summary>
+    /// Ctrl+P: pins the selected clipboard entry, or unpins it if it is pinned,
+    /// and asks the core again; the entry stays selected wherever it now is,
+    /// first among the pinned once pinned. False, doing nothing, when the
+    /// selected Result is not a clipboard entry, so the search field has the key.
+    /// </summary>
+    public bool TogglePinSelection()
+    {
+        if (Selected?.Entry is not { } entry)
+        {
+            return false;
+        }
+        // False when the entry is gone or the history could not be written: either
+        // way the list is asked for again, to show what the core holds now.
+        core.PinClipboardEntry(entry.Id, !entry.Pinned);
+        Refresh();
+        return true;
+    }
+
+    /// <summary>
+    /// Ctrl+Delete: deletes the selected clipboard entry, with no question, as on
+    /// the Mac, and asks the core again; the entry that took its place is
+    /// selected. False, doing nothing, when the selected Result is not a
+    /// clipboard entry, so the search field has the key, which deletes a word.
+    /// </summary>
+    public bool DeleteSelection()
+    {
+        if (SelectedIndex is not int index || Selected?.Entry is not { } entry)
+        {
+            return false;
+        }
+        core.DeleteClipboardEntry(entry.Id);
+        AskAgain(otherwise: index);
+        return true;
+    }
+
+    /// <summary>
+    /// "Show clipboard history" in the notification-area menu: narrows the Query
+    /// to the clipboard history, so the core lists its entries, pinned first and
+    /// the first selected, or says why there are none. Kept when the panel is
+    /// then shown, however long it was hidden.
+    /// </summary>
+    public void ShowClipboardHistory()
+    {
+        _hiddenAt = null;
+        Edit(ClipboardHistoryQuery);
+    }
+
+    /// <summary>Whether recording copies in the clipboard history is paused; false while it is off.</summary>
+    public bool ClipboardPaused => core.ClipboardPaused;
+
+    /// <summary>
+    /// "Pause clipboard history": pauses recording copies, or takes it up again,
+    /// and asks the core again, whose notice says so. False if no history is open
+    /// or that could not be saved.
+    /// </summary>
+    public bool SetClipboardPaused(bool paused)
+    {
+        var changed = core.SetClipboardPaused(paused);
+        Refresh();
+        return changed;
+    }
+
+    /// <summary>"Clear clipboard history": deletes every entry that is not pinned, and asks the core again. False if no history is open or that could not be saved.</summary>
+    public bool ClearClipboardHistory()
+    {
+        var cleared = core.ClearClipboard();
+        Refresh();
+        return cleared;
     }
 
     /// <summary>

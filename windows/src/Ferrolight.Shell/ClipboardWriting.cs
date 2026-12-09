@@ -1,0 +1,38 @@
+using Ferrolight.Boundary;
+
+namespace Ferrolight.Shell;
+
+/// <summary>
+/// What is put on the clipboard to paste an entry: its <see cref="Text"/>
+/// (rich text's plain form, or files' paths, one a line), rich text's
+/// <see cref="Html"/> and <see cref="Rtf"/> forms, an image's
+/// <see cref="Png"/> bytes, from which a bitmap is offered too, and copied
+/// <see cref="Files"/>. What is not put is null or empty.
+/// </summary>
+public sealed record PasteContent(string? Text, byte[]? Html, byte[]? Rtf, byte[]? Png, IReadOnlyList<string> Files)
+{
+    /// <summary>Whether there is nothing to put, as for an image in a format Windows apps do not take.</summary>
+    public bool IsEmpty => Text is null && Html is null && Rtf is null && Png is null && Files.Count == 0;
+}
+
+/// <summary>Decides what is put on the clipboard to paste an entry, as the Mac's ClipboardPaster.</summary>
+public static class ClipboardWriting
+{
+    /// <summary>
+    /// What pasting <paramref name="entry"/> puts on the clipboard: its text;
+    /// for rich text, its plain form, and its HTML and RTF forms only with
+    /// <paramref name="keepFormatting"/> (Alt+Enter); an image kept as PNG, which
+    /// is how Windows keeps every image, as PNG; files as files, with their
+    /// paths as text for an app that takes only text.
+    /// </summary>
+    public static PasteContent ForPaste(Copied entry, bool keepFormatting) => entry.Content switch
+    {
+        ContentKind.Text => new(entry.Text, null, null, null, []),
+        ContentKind.RichText => keepFormatting
+            ? new(entry.Text, entry.Html, entry.Rtf, null, [])
+            : new(entry.Text, null, null, null, []),
+        ContentKind.Image when entry.ImageFormat == ImageFormat.Png && entry.Image is not null => new(null, null, null, entry.Image, []),
+        ContentKind.Files when entry.Paths.Count > 0 => new(string.Join("\r\n", entry.Paths), null, null, null, entry.Paths),
+        _ => new(null, null, null, null, []),
+    };
+}

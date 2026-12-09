@@ -6,18 +6,70 @@ namespace Ferrolight.Shell;
 /// What a row says beyond its name, and what Narrator reads out for it. As on
 /// the Mac, the line under the name is the note of an answer, a Suggestion or
 /// the web search (its search engine), and the folder a file or folder is in,
-/// as its full path (Windows people do not read the Mac's `~`); apps and
-/// settings pages have none.
+/// as its full path (Windows people do not read the Mac's `~`); for a
+/// clipboard entry, the app it was copied from and how long ago ("Notepad · 5
+/// min ago"), after "Pinned" if it is; apps and settings pages have none.
 /// </summary>
 public static class RowText
 {
-    /// <summary>The line under <paramref name="result"/>'s name, or null when it has none.</summary>
-    public static string? Subtitle(Result result) => result.Kind switch
+    /// <summary>
+    /// The line under <paramref name="result"/>'s name, or null when it has none;
+    /// a clipboard entry's says how long before <paramref name="now"/> (by default
+    /// the time now) it was copied.
+    /// </summary>
+    public static string? Subtitle(Result result, DateTimeOffset? now = null) => result switch
     {
-        Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Clipboard when result.Note.Length > 0 => result.Note,
-        Kind.File or Kind.Folder => FolderOf(result.Locator),
+        { Kind: Kind.Clipboard, Entry: { } entry } => ClipboardSubtitle(entry, now ?? DateTimeOffset.Now),
+        { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Clipboard, Note.Length: > 0 } => result.Note,
+        { Kind: Kind.File or Kind.Folder } => FolderOf(result.Locator),
         _ => null,
     };
+
+    /// <summary>
+    /// The line under a clipboard entry: "Pinned" if it is, the app it was copied
+    /// from if known, and how long before <paramref name="now"/> it was copied,
+    /// joined by " · ", as on the Mac.
+    /// </summary>
+    public static string ClipboardSubtitle(ClipboardEntry entry, DateTimeOffset now)
+    {
+        List<string> parts = [];
+        if (entry.Pinned)
+        {
+            parts.Add("Pinned");
+        }
+        if (entry.SourceApp.Length > 0)
+        {
+            parts.Add(entry.SourceApp);
+        }
+        parts.Add(TimeAgo(entry.CopiedAt, now));
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// How long before <paramref name="now"/> <paramref name="time"/> was, in the
+    /// Mac's words: "just now" within a minute (or for a time after now), then
+    /// "5 min ago", "1 hour ago", "3 hours ago", "yesterday" from 24 hours and
+    /// "4 days ago" from 48.
+    /// </summary>
+    public static string TimeAgo(DateTimeOffset time, DateTimeOffset now)
+    {
+        var minutes = (long)Math.Floor((now - time).TotalMinutes);
+        if (minutes < 1)
+        {
+            return "just now";
+        }
+        if (minutes < 60)
+        {
+            return $"{minutes} min ago";
+        }
+        var hours = minutes / 60;
+        if (hours < 24)
+        {
+            return hours == 1 ? "1 hour ago" : $"{hours} hours ago";
+        }
+        var days = hours / 24;
+        return days == 1 ? "yesterday" : $"{days} days ago";
+    }
 
     /// <summary>
     /// The line under <paramref name="result"/>'s name in two parts, so a line too
@@ -28,9 +80,9 @@ public static class RowText
     /// at a drive's root, and for any other line, the tail is empty. Null when
     /// <see cref="Subtitle"/> is.
     /// </summary>
-    public static (string Head, string Tail)? SubtitleParts(Result result)
+    public static (string Head, string Tail)? SubtitleParts(Result result, DateTimeOffset? now = null)
     {
-        if (Subtitle(result) is not string line)
+        if (Subtitle(result, now) is not string line)
         {
             return null;
         }
@@ -92,14 +144,20 @@ public static class RowText
     /// <summary>
     /// What Narrator reads when <paramref name="result"/>, at <paramref name="index"/>
     /// of <paramref name="count"/> rows, is selected: its lead and name, the line
-    /// under them, its Kind's label, where it is in the list, and, where learning
-    /// put it, the key that forgets that.
+    /// under them, its Kind's label, where it is in the list, and the keys it
+    /// takes: where learning put it, the key that forgets that; for a clipboard
+    /// entry, the keys that paste it with its formatting, pin and delete it.
     /// </summary>
-    public static string Spoken(Result result, int index, int count)
+    public static string Spoken(Result result, int index, int count, DateTimeOffset? now = null)
     {
         var title = result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : result.Name;
-        var subtitle = Subtitle(result) is string line ? $", {line}" : "";
-        var forget = result.Forgettable ? ", Ctrl+Shift+Delete forgets it" : "";
-        return $"{title}{subtitle}, {KindLabel.For(result.Kind)}, {index + 1} of {count}{forget}";
+        var subtitle = Subtitle(result, now) is string line ? $", {line}" : "";
+        var keys = result.Forgettable ? ", Ctrl+Shift+Delete forgets it" : "";
+        if (result.Entry is { } entry)
+        {
+            var formatted = entry.Content == ContentKind.RichText ? ", Alt+Enter pastes it with its formatting" : "";
+            keys = $"{formatted}, Ctrl+P {(entry.Pinned ? "unpins" : "pins")} it, Ctrl+Delete deletes it";
+        }
+        return $"{title}{subtitle}, {KindLabel.For(result.Kind)}, {index + 1} of {count}{keys}";
     }
 }
