@@ -9,6 +9,8 @@ namespace Ferrolight.Win32.Tests;
 /// start at login written to and taken from a Run key (a test key of its own,
 /// never the real one), and Windows' folder picker made ready.
 /// </summary>
+// It makes the message window, which a process has one of at a time.
+[Collection(ClipboardCollection.Name)]
 public sealed class SettingsAndSetupTests : IDisposable
 {
     private readonly string _testKey = $@"Software\Ferrolight Tests\Run {Guid.NewGuid():N}";
