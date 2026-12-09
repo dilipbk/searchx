@@ -34,6 +34,8 @@ public sealed partial class SettingsWindow : Window
 
     private readonly InfoBar _banner = new() { IsClosable = false, Margin = new Thickness(0, 0, 0, 12) };
     private readonly ScrollViewer _scroll = new() { Padding = new Thickness(24, 20, 24, 20) };
+    /// <summary>The banner's own "Open settings.toml", so what fixes the file is beside what says it is wrong.</summary>
+    private readonly Button _openFromBanner = new() { Content = "Open settings.toml" };
     private readonly Button _hotkey = new() { MinWidth = 180 };
     private readonly TextBlock _hotkeyHint = Ui.Words("Press the new keys. Esc cancels.", secondary: true, size: 12);
     private readonly StackPanel _hotkeyNotes = new() { Spacing = 2 };
@@ -60,6 +62,8 @@ public sealed partial class SettingsWindow : Window
         _model = model;
         _pickFolder = pickFolder;
         _openFile = openFile;
+        _openFromBanner.Click += (_, _) => _openFile();
+        _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
         _scroll.Content = Build();
         Root.Children.Add(_scroll);
@@ -294,14 +298,18 @@ public sealed partial class SettingsWindow : Window
         _banner.Severity = severity;
         _banner.Title = title;
         _banner.Message = message;
-        if (!_banner.IsOpen)
-        {
-            // Opened, it is scrolled into view, at the top, as it says why the settings below may not apply: once the
-            // window is laid out again, as the keyboard leaving a control turned off scrolls to where it goes.
-            _scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-                () => _scroll.ChangeView(null, 0, null, disableAnimation: true));
-        }
+        var opening = !_banner.IsOpen;
         _banner.IsOpen = true;
+        if (opening && severity == InfoBarSeverity.Error)
+        {
+            // Every setting is turned off, so the keyboard would fall to the buttons at the bottom and scroll the
+            // window past the banner: it is given the banner's own button, once the banner is drawn, keeping it in view.
+            _scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                _openFromBanner.Focus(FocusState.Programmatic);
+                _scroll.ChangeView(null, 0, null, disableAnimation: true);
+            });
+        }
     }
 
     private void Folders(StackPanel list, IReadOnlyList<string> folders, string key, string empty)

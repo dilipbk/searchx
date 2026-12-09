@@ -58,9 +58,7 @@ internal static partial class SelfCheck
                 $"the hotkey page says Alt+Space is used by another app ({setup.HotKeyProblem ?? "nothing"})");
 
             var window = app.SetupWindowShown!;
-            WindowStyle.BringToFront(Ui.Handle(window));
-            await Task.Delay(Settle);
-            Keyboard.Press(Key.Enter);
+            await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.Files, TimeSpan.FromSeconds(3));
             if (!report.Check(setup.Page == SetupPage.Files, $"Enter continues to the files page ({setup.Page})"))
             {
@@ -68,13 +66,13 @@ internal static partial class SelfCheck
             }
             report.Check(window.WordsShown.Contains(setup.FilesLine) && setup.FilesLine.Contains(app.IndexedFolder ?? "~", StringComparison.OrdinalIgnoreCase),
                 $"the files page names the folder indexed ({setup.FilesLine})");
-            Keyboard.Press(Key.Enter);
+            await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.Clipboard, TimeSpan.FromSeconds(3));
             report.Check(setup.Page == SetupPage.Clipboard && !setup.CanContinue, "the clipboard page waits for an answer");
             setup.SetKeepClipboardHistory(false);
             await Task.Delay(Settle);
             var keyboard = window.KeyboardDescribed;
-            Keyboard.Press(Key.Enter);
+            await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.StartAtLogin, TimeSpan.FromSeconds(3));
             report.Check(setup.Page == SetupPage.StartAtLogin, $"answered, Enter continues to start at login ({setup.Page}; the keyboard was with {keyboard})");
             setup.SetStartAtLogin(true);
@@ -82,12 +80,12 @@ internal static partial class SelfCheck
             var command = RunAtLogin.Read(app.RunKey);
             report.Check(command == StartAtLogin.Command(App.ExePath),
                 $"start at login writes the Run value, under the self-check's own key, naming this program ({command ?? "nothing"})");
-            Keyboard.Press(Key.Enter);
+            await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.Done, TimeSpan.FromSeconds(3));
             report.Check(setup.IsFinished && !core.SetupDue, "reaching the last page records setup as finished");
             report.Check(window.WordsShown.Contains(setup.TryItText) && HotKeyKeys.Same(setup.HotKey, "Win+Alt+Space"),
                 $"the last page says \"{setup.TryItText}\"");
-            Keyboard.Press(Key.Enter);
+            await PressEnterAsync(window, report);
             await Until(() => app.SetupWindowShown is null, TimeSpan.FromSeconds(3));
             report.Check(app.SetupWindowShown is null, "Done closes setup");
             var file = core.SettingsPath is string path ? File.ReadAllText(path) : "";
@@ -104,6 +102,19 @@ internal static partial class SelfCheck
             report.Check(app.HotKeyStatus is { State: HotKeyState.Registered } status && HotKeyKeys.Same(status.Keys, HotKeyStatus.DefaultKeys),
                 $"let go by the other app, Alt+Space is the hotkey again ({app.HotKeyStatus.MenuText})");
         }
+    }
+
+    /// <summary>Presses Enter in setup, as a person would with it in front, noting when Windows kept another window in front.</summary>
+    private static async Task PressEnterAsync(SetupWindow window, CheckReport report)
+    {
+        var handle = Ui.Handle(window);
+        WindowStyle.BringToFront(handle);
+        await Task.Delay(Settle);
+        if (!WindowStyle.IsInFront(handle))
+        {
+            report.Note($"setup was not in front for Enter; the keyboard was with {window.KeyboardDescribed}");
+        }
+        Keyboard.Press(Key.Enter);
     }
 
     /// <summary>

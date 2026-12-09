@@ -73,10 +73,10 @@ public sealed partial class SetupWindow : Window
     /// <summary>Asked to be closed: on Done, or by the person midway.</summary>
     public event Action? Finished;
 
-    /// <summary>What has the keyboard, and how it got it; for the self-check's report.</summary>
-    internal string KeyboardDescribed => Root.XamlRoot is XamlRoot root && FocusManager.GetFocusedElement(root) is Control control
+    /// <summary>What has the keyboard, how it got it, and whether Continue can be pressed; for the self-check's report.</summary>
+    internal string KeyboardDescribed => (Root.XamlRoot is XamlRoot root && FocusManager.GetFocusedElement(root) is Control control
         ? $"{control.GetType().Name} \"{(control as ContentControl)?.Content}\" ({control.FocusState})"
-        : "nothing";
+        : "nothing") + $", Continue {(_next.IsEnabled ? "on" : "off")}";
 
     /// <summary>The words shown on the page, in order; for the checks.</summary>
     internal IReadOnlyList<string> WordsShown =>
@@ -150,14 +150,14 @@ public sealed partial class SetupWindow : Window
                     // yet, RadioButtons gives it to no choice, so the first is given it, without choosing it.
                     void FocusAnswer() =>
                         ((answer as RadioButtons)?.ContainerFromIndex(0) as Control ?? answer).Focus(FocusState.Programmatic);
-                    if (answer.IsLoaded)
+                    // Once the page is laid out, when its choices are made.
+                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                     {
-                        FocusAnswer();
-                    }
-                    else
-                    {
-                        answer.Loaded += (_, _) => FocusAnswer();
-                    }
+                        if (ReferenceEquals(_answer, answer))
+                        {
+                            FocusAnswer();
+                        }
+                    });
                 }
             }
         }
