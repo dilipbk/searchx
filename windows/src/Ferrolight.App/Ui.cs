@@ -1,0 +1,94 @@
+using Ferrolight.Shell;
+using Ferrolight.Win32;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using Windows.System;
+
+namespace Ferrolight.App;
+
+/// <summary>
+/// What the settings, setup and update windows share: their words' styles, the
+/// theme chosen in settings, their size and place, and the modifier keys held.
+/// They are built in code, as the panel's rows are, from Windows' own theme
+/// resources, which follow light, dark and contrast themes.
+/// </summary>
+internal static class Ui
+{
+    /// <summary>The modifier keys held as the key being handled was pressed.</summary>
+    public static Modifiers Held() =>
+        (IsDown(VirtualKey.Control) ? Modifiers.Control : Modifiers.None)
+        | (IsDown(VirtualKey.Shift) ? Modifiers.Shift : Modifiers.None)
+        | (IsDown(VirtualKey.Menu) ? Modifiers.Alt : Modifiers.None)
+        | (IsDown(VirtualKey.LeftWindows) || IsDown(VirtualKey.RightWindows) ? Modifiers.Windows : Modifiers.None);
+
+    private static bool IsDown(VirtualKey key) =>
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+    /// <summary>The theme general.theme names, for a window's root: as Windows is set for "system".</summary>
+    public static ElementTheme Theme(string theme) => theme switch
+    {
+        "light" => ElementTheme.Light,
+        "dark" => ElementTheme.Dark,
+        _ => ElementTheme.Default,
+    };
+
+    /// <summary>A brush from Windows' theme resources.</summary>
+    public static Brush Brush(string key) => (Brush)Application.Current.Resources[key];
+
+    /// <summary>A page's or section's title.</summary>
+    public static TextBlock Title(string text, double size = 20) => new()
+    {
+        Text = text,
+        FontSize = size,
+        FontWeight = FontWeights.SemiBold,
+        TextWrapping = TextWrapping.Wrap,
+    };
+
+    /// <summary>Words, wrapped, quieter when <paramref name="secondary"/>.</summary>
+    public static TextBlock Words(string text, bool secondary = false, double size = 14) => new()
+    {
+        Text = text,
+        FontSize = size,
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = Brush(secondary ? "TextFillColorSecondaryBrush" : "TextFillColorPrimaryBrush"),
+    };
+
+    /// <summary>Why something could not be done, in Windows' colour for it.</summary>
+    public static TextBlock Problem(string text) => new()
+    {
+        Text = text,
+        FontSize = 12,
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = Brush("SystemFillColorCriticalBrush"),
+    };
+
+    /// <summary>
+    /// Sets up <paramref name="window"/> as an ordinary window of its own, titled
+    /// <paramref name="title"/>: not resizable, <paramref name="width"/> by
+    /// <paramref name="height"/> at the scale of the monitor the pointer is on, in
+    /// the middle of that monitor's work area. It is in the taskbar while open, as
+    /// a window the person works in.
+    /// </summary>
+    public static void Place(Window window, string title, int width, int height)
+    {
+        window.AppWindow.Title = title;
+        var presenter = OverlappedPresenter.Create();
+        presenter.IsResizable = false;
+        presenter.IsMaximizable = false;
+        presenter.IsMinimizable = true;
+        window.AppWindow.SetPresenter(presenter);
+        var (area, scale) = Monitors.UnderPointer();
+        var size = new SizeInt32((int)(width * scale), (int)(height * scale));
+        window.AppWindow.Resize(size);
+        window.AppWindow.Move(new PointInt32(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2));
+    }
+
+    /// <summary>The window's handle, as Windows' folder picker and message boxes take it.</summary>
+    public static nint Handle(Window window) => Win32Interop.GetWindowFromWindowId(window.AppWindow.Id);
+}

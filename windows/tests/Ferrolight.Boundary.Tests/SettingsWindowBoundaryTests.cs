@@ -168,6 +168,16 @@ public sealed class ReleaseCheckTests
     }
 
     [Fact]
+    public void The_short_answers_the_pictures_use_are_read_as_githubs()
+    {
+        const string Release = "{\"tag_name\":\"v0.2.0\",\"html_url\":\"https://github.com/dilipbk/searchx/releases/tag/v0.2.0\",\"draft\":false,\"prerelease\":false}";
+        Assert.Equal(ReleaseOutcomeKind.Newer, Core.ReadLatestRelease(200, System.Text.Encoding.UTF8.GetBytes(Release), "0.1.0").Kind);
+        Assert.Equal(ReleaseOutcomeKind.UpToDate, Core.ReadLatestRelease(200, System.Text.Encoding.UTF8.GetBytes(Release), "0.2.0").Kind);
+        Assert.Equal(ReleaseOutcomeKind.NoReleaseYet, Core.ReadLatestRelease(404, "{\"message\":\"Not Found\"}"u8, "0.1.0").Kind);
+        Assert.Equal(ReleaseOutcomeKind.RateLimited, Core.ReadLatestRelease(403, "{\"message\":\"API rate limit exceeded for 192.0.2.1.\"}"u8, "0.1.0").Kind);
+    }
+
+    [Fact]
     public void A_body_that_is_not_githubs_answer_is_unreadable()
     {
         Assert.Equal(ReleaseOutcomeKind.Unreadable, Core.ReadLatestRelease(200, "<html></html>"u8, "0.1.0").Kind);
