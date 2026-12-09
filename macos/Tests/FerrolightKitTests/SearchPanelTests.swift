@@ -573,4 +573,86 @@ extension SearchPanelTests {
 
         XCTAssertNil(model.actionList)
     }
+
+    // Tab types the Completion only while it is drawn, after the caret.
+
+    /// A panel whose model completes "ter" as "minal", Terminal having been
+    /// chosen for "term", with "ter" being edited and the caret after it.
+    private func completingPanel() throws -> (SearchPanel, SearchModel, NSTextView) {
+        let (panel, model) = try makePanel(apps: ["Terminal", "TextEdit"])
+        model.query = "term"
+        model.openSelection()
+        let editor = try editQuery("ter", in: panel, model: model)
+        XCTAssertEqual(model.completion, "minal")
+        return (panel, model, editor)
+    }
+
+    func testTabTypesTheCompletionDrawnAfterTheCaret() throws {
+        let (panel, model, editor) = try completingPanel()
+        XCTAssertTrue(try XCTUnwrap(panel.queryField).drawsCompletion)
+
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+
+        XCTAssertEqual(model.query, "terminal")
+        XCTAssertTrue(panel.firstResponder === editor, "the keyboard stays in the field")
+    }
+
+    func testShiftTabTypesItToo() throws {
+        let (_, model, editor) = try completingPanel()
+
+        editor.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+
+        XCTAssertEqual(model.query, "terminal")
+    }
+
+    func testTabDoesNothingWithTheCaretMovedBack() throws {
+        let (panel, model, editor) = try completingPanel()
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertFalse(try XCTUnwrap(panel.queryField).drawsCompletion)
+
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        editor.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+
+        XCTAssertEqual(model.query, "ter")
+        XCTAssertEqual(editor.string, "ter")
+        XCTAssertTrue(panel.firstResponder === editor, "the keyboard stays in the field")
+    }
+
+    func testTabDoesNothingWithTextSelected() throws {
+        let (panel, model, editor) = try completingPanel()
+        editor.setSelectedRange(NSRange(location: 0, length: 3))
+        XCTAssertFalse(try XCTUnwrap(panel.queryField).drawsCompletion)
+
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+
+        XCTAssertEqual(model.query, "ter")
+        XCTAssertTrue(panel.firstResponder === editor, "the keyboard stays in the field")
+    }
+
+    func testTabDoesNothingWhileAnInputMethodIsComposing() throws {
+        let (panel, model, editor) = try completingPanel()
+        // The last letter is still being composed, with the caret after it.
+        editor.setMarkedText(
+            "r", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: 2, length: 1))
+        XCTAssertTrue(editor.hasMarkedText())
+        XCTAssertEqual(editor.string, "ter")
+        XCTAssertEqual(model.completion, "minal")
+        XCTAssertFalse(try XCTUnwrap(panel.queryField).drawsCompletion)
+
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+
+        XCTAssertEqual(model.query, "ter")
+    }
+
+    func testTheCompletionIsDrawnAgainOnceTheCaretIsBackAtTheEnd() throws {
+        let (panel, model, editor) = try completingPanel()
+        editor.setSelectedRange(NSRange(location: 1, length: 0))
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+        XCTAssertTrue(try XCTUnwrap(panel.queryField).drawsCompletion)
+
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+
+        XCTAssertEqual(model.query, "terminal")
+    }
 }

@@ -177,8 +177,10 @@ learned about like apps. Return opens the page.
 
 When the first row was chosen before and its name starts with what was typed,
 the rest of its name is drawn in grey after the Query ("ter" then "minal"): the
-Completion. Tab types it. There is none once a space ends what was typed, and
-none when an Instant Answer is first.
+Completion. It is drawn only after the caret: with the caret after the last
+letter, nothing selected and no input method composing. Tab, or Shift-Tab, types
+it, and only while it is drawn. There is none once a space ends what was typed,
+and none when an Instant Answer is first.
 
 Each Query something is chosen for (an app, file, folder or settings page
 opened, or an answer copied) is kept in the Query History, `queries.txt` in the
@@ -581,6 +583,13 @@ Scopes, Completion and Suggestions:
   drawn in grey after it, lined up with the typed text, and Tab types it (the
   caret moves to the end). Tab with no grey text does nothing, and focus stays
   in the field.
+- With "ter" typed and "minal" in grey: moving the caret back (Left Arrow) hides
+  the grey text, and Tab then does nothing, focus staying in the field; moving
+  it to the end (Right Arrow) shows it again. Selecting text (Shift-Left Arrow,
+  or Command-A) hides it too, and Tab does nothing.
+- With an input method that composes (Japanese Romaji, or Pinyin), type "ter":
+  no grey text is drawn while letters are underlined as being composed; once
+  they are committed and the caret ends the text, it is drawn if there is one.
 - After that, typing "te" shows "term" as a row right after the first; Return
   on it puts "term" in the field. Shift-Command-Delete on it forgets it. "Pause
   query history" shows a checkmark, and Queries chosen while it is checked are
