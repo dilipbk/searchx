@@ -3,6 +3,7 @@ using Xunit;
 namespace Ferrolight.Win32.Tests;
 
 /// <summary>An answer copied with Enter, on the real clipboard: plain text, any text.</summary>
+[Collection(ClipboardCollection.Name)]
 public class ClipboardTests
 {
     [Fact]

@@ -11,6 +11,7 @@ namespace Ferrolight.Win32.Tests;
 /// a password manager marks left unread, entries written back to paste, images
 /// kept as PNG, and the key protected for the person.
 /// </summary>
+[Collection(ClipboardCollection.Name)]
 public sealed class ClipboardHistoryTests : IDisposable
 {
     private readonly TempFolder _data = new("clipboard-win32");
