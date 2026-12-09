@@ -23,8 +23,13 @@ namespace Ferrolight.Shell;
 /// Pastes a clipboard entry into the app that was in front, once the panel is
 /// hidden; true to keep its formatting (Alt+Enter).
 /// </param>
+/// <param name="actions">
+/// What Windows is asked to do with a Result besides opening it: run a
+/// Command, reveal, open with another app, run as administrator.
+/// </param>
 public sealed class SearchModel(
-    CoreLibrary core, Action<Result> open, Action dismiss, Func<string, bool> copy, Action<ClipboardEntry, bool>? paste = null)
+    CoreLibrary core, Action<Result> open, Action dismiss, Func<string, bool> copy, Action<ClipboardEntry, bool>? paste = null,
+    SystemActions? actions = null)
 {
     /// <summary>The most Results asked of the core for one Query.</summary>
     public const int ResultLimit = 50;
@@ -93,11 +98,44 @@ public sealed class SearchModel(
     /// <summary>The selected Result, if any.</summary>
     public Result? Selected => SelectedIndex is int index ? Results[index] : null;
 
+    /// <summary>What Windows is asked to do with a Result besides opening it; the self-check swaps some for recorders.</summary>
+    public SystemActions Actions { get; } = actions ?? new SystemActions();
+
+    /// <summary>
+    /// The Command asking before it runs, such as Restart: chosen once, it runs
+    /// only if chosen again while still selected. Null while none is asking.
+    /// </summary>
+    public Result? Confirming { get; private set; }
+
+    /// <summary>
+    /// The list Ctrl+K opens in place of the Results, of what can be done with the
+    /// selected Result; null while the Results are shown. The arrows, Enter and Esc
+    /// work in it while it is open.
+    /// </summary>
+    public ActionList? ActionList { get; private set; }
+
+    /// <summary>Whether the first nine rows show their shortcuts, Ctrl+1 to Ctrl+9: while Ctrl alone is held.</summary>
+    public bool ShowsRowShortcuts
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                Changed?.Invoke();
+            }
+        }
+    }
+
     /// <summary>The Query became <paramref name="query"/>, Scope and all: asks the core and selects the first Result.</summary>
     public void Edit(string query)
     {
         Query = query;
         ScopeIsWritten = false;
+        // Typing stops a Command asking, even if it stays selected, and goes back to the Results.
+        Confirming = null;
+        ActionList = null;
         Take(core.Find(Query, ResultLimit));
         SelectedIndex = Results.Count > 0 ? 0 : null;
         Changed?.Invoke();
@@ -146,18 +184,28 @@ public sealed class SearchModel(
     /// </summary>
     public void Refresh() => AskAgain(otherwise: 0);
 
-    /// <summary>The down arrow: selects the next Result, staying on the last.</summary>
+    /// <summary>The down arrow: selects the next Result, staying on the last; or, while the list Ctrl+K opened is shown, its next entry.</summary>
     public void SelectNext()
     {
+        if (ActionList is { } list)
+        {
+            SelectEntry(list.SelectedIndex + 1);
+            return;
+        }
         if (SelectedIndex is int index)
         {
             SetSelection(Math.Min(index + 1, Results.Count - 1));
         }
     }
 
-    /// <summary>The up arrow: selects the previous Result, staying on the first.</summary>
+    /// <summary>The up arrow: selects the previous Result, staying on the first; or, while the list Ctrl+K opened is shown, its previous entry.</summary>
     public void SelectPrevious()
     {
+        if (ActionList is { } list)
+        {
+            SelectEntry(list.SelectedIndex - 1);
+            return;
+        }
         if (SelectedIndex is int index)
         {
             SetSelection(Math.Max(index - 1, 0));
@@ -183,11 +231,19 @@ public sealed class SearchModel(
     /// Suggestion, a past Query, is put in the field as if typed. An answer is
     /// copied, and the core keeps the calculation, so <c>=</c> recalls it; if it
     /// could not be copied, nothing is kept and the panel stays. A notice, an
-    /// answer with nothing to copy, does nothing.
-    /// Kinds this interface does not handle yet are left alone.
+    /// answer with nothing to copy, does nothing. A Command is recorded as chosen,
+    /// the panel is hidden, then it runs; one that asks first (Restart, Shut down
+    /// and Empty Recycle Bin) only asks, and runs on the next Enter while it is
+    /// still selected. While the list Ctrl+K opened is shown, chooses its selected
+    /// entry instead.
     /// </summary>
     public void OpenSelection(bool keepFormatting = false)
     {
+        if (ActionList is { } list)
+        {
+            ChooseEntry(list.SelectedIndex);
+            return;
+        }
         if (Selected is not { IsChoosable: true } result)
         {
             return;
@@ -217,6 +273,19 @@ public sealed class SearchModel(
             case Kind.WebSearch:
                 open(result);
                 dismiss();
+                break;
+            case Kind.Command when SystemCommands.From(result) is SystemCommand command:
+                if (command.Confirmation() is not null && Confirming?.IsSame(result) != true)
+                {
+                    Confirming = result;
+                    Changed?.Invoke();
+                    break;
+                }
+                Confirming = null;
+                ReportUnless(core.RecordPick(Query, result));
+                // Hidden first, so the Command acts on the app the person was in.
+                dismiss();
+                Actions.Run(command);
                 break;
             case Kind.Suggestion:
                 // A past Query: put in the field as if typed, and the panel stays.
@@ -253,6 +322,7 @@ public sealed class SearchModel(
         // False when there was nothing left to forget, as when the list was older
         // than what the core knows, or when it could not be saved: either way the
         // list is asked for again, to show what the core holds now.
+        ActionList = null;
         core.Forget(Query, result);
         AskAgain(otherwise: index);
         return true;
@@ -272,6 +342,7 @@ public sealed class SearchModel(
         }
         // False when the entry is gone or the history could not be written: either
         // way the list is asked for again, to show what the core holds now.
+        ActionList = null;
         core.PinClipboardEntry(entry.Id, !entry.Pinned);
         Refresh();
         return true;
@@ -289,6 +360,7 @@ public sealed class SearchModel(
         {
             return false;
         }
+        ActionList = null;
         core.DeleteClipboardEntry(entry.Id);
         AskAgain(otherwise: index);
         return true;
@@ -375,11 +447,244 @@ public sealed class SearchModel(
         return cleared;
     }
 
-    /// <summary>Esc: asks to be dismissed without opening anything.</summary>
-    public void Cancel() => dismiss();
+    /// <summary>
+    /// Esc: while the list Ctrl+K opened shows the apps Open with offers, goes
+    /// back to what can be done, Open with selected; while it shows that, closes
+    /// it. While a Command is asking before it runs, stops it asking and keeps
+    /// the panel; otherwise asks to be dismissed without opening anything.
+    /// </summary>
+    public void Cancel()
+    {
+        if (ActionList is { } list)
+        {
+            ActionList = list.IsOpenWith
+                ? list with { IsOpenWith = false, SelectedIndex = Math.Max(0, IndexOf(list.Actions, ResultAction.OpenWith)) }
+                : null;
+            Changed?.Invoke();
+            return;
+        }
+        if (Confirming is not null)
+        {
+            Confirming = null;
+            Changed?.Invoke();
+            return;
+        }
+        dismiss();
+    }
 
-    /// <summary>The panel was hidden at <paramref name="time"/>.</summary>
-    public void PanelHidden(DateTimeOffset time) => _hiddenAt = time;
+    /// <summary>
+    /// The panel was hidden at <paramref name="time"/>. A Command asking before it
+    /// runs stops asking, the list Ctrl+K opened closes, and the rows stop showing
+    /// their shortcuts, as on the Mac.
+    /// </summary>
+    public void PanelHidden(DateTimeOffset time)
+    {
+        _hiddenAt = time;
+        Confirming = null;
+        ActionList = null;
+        ShowsRowShortcuts = false;
+    }
+
+    /// <summary>
+    /// Ctrl+K: opens the list of what can be done with the selected Result, in
+    /// place of the Results, its first entry, what Enter does, selected; or closes
+    /// the list if it is open. Open with is listed only when Windows offers an app
+    /// to open the file with. A Command asking before it runs stops asking.
+    /// Returns false, doing nothing, when nothing that can be chosen is selected.
+    /// </summary>
+    public bool ToggleActions()
+    {
+        if (ActionList is not null)
+        {
+            ActionList = null;
+            Changed?.Invoke();
+            return true;
+        }
+        if (MakeActionList() is not { } list)
+        {
+            return false;
+        }
+        Confirming = null;
+        ActionList = list;
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>The pointer moved onto the entry at <paramref name="index"/> of the list Ctrl+K opened: selects it, or the nearest end.</summary>
+    public void SelectEntry(int index)
+    {
+        if (ActionList is not { Count: > 0 } list)
+        {
+            return;
+        }
+        var clamped = Math.Clamp(index, 0, list.Count - 1);
+        if (clamped != list.SelectedIndex)
+        {
+            ActionList = list with { SelectedIndex = clamped };
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// A click on the entry at <paramref name="index"/> of the list Ctrl+K opened,
+    /// or Enter on the one selected: does that action with its Result, or opens
+    /// the Result with that app. Does nothing for a position outside the list.
+    /// </summary>
+    public void ChooseEntry(int index)
+    {
+        if (ActionList is not { } list || index < 0 || index >= list.Count)
+        {
+            return;
+        }
+        if (list.IsOpenWith)
+        {
+            ActionList = null;
+            ReportUnless(core.RecordPick(Query, list.Result));
+            Actions.OpenWith(list.Result.Locator, list.Apps[index]);
+            dismiss();
+        }
+        else
+        {
+            CarryOut(list.Actions[index], list);
+        }
+    }
+
+    /// <summary>
+    /// Does <paramref name="action"/> with the selected Result at once, as
+    /// Ctrl+Enter, Ctrl+Shift+C and Ctrl+Shift+Enter do; with the list Ctrl+K
+    /// opened shown, with the Result it is about. Open with shows the apps that
+    /// can open it. Returns false, doing nothing, when the Result has no such action.
+    /// </summary>
+    public bool Perform(ResultAction action)
+    {
+        if ((ActionList ?? MakeActionList()) is not { } list || !list.Actions.Contains(action))
+        {
+            return false;
+        }
+        Confirming = null;
+        CarryOut(action, list);
+        return true;
+    }
+
+    /// <summary>
+    /// Ctrl and the number <paramref name="number"/>: opens the Result on that row,
+    /// as a click on it does, while the Results are shown; an answer drawn in the
+    /// search field (<paramref name="firstIsInField"/>) has no row. False, doing
+    /// nothing, when there is no such row or the list Ctrl+K opened is shown.
+    /// </summary>
+    public bool ActivateRow(int number, bool firstIsInField)
+    {
+        if (ActionList is not null || RowShortcuts.ResultIndex(number, Results.Count, firstIsInField) is not int index)
+        {
+            return false;
+        }
+        Activate(index);
+        return true;
+    }
+
+    /// <summary>The list of what can be done with the selected Result, with the apps that can open it if any; null when nothing that can be chosen is selected.</summary>
+    private ActionList? MakeActionList()
+    {
+        if (Selected is not { } result)
+        {
+            return null;
+        }
+        var app = result.Kind == Kind.App ? Actions.AppFor(result.Locator) : null;
+        var listed = ResultActions.For(result, app, Actions.PowerShellCommand);
+        if (listed.Count == 0)
+        {
+            return null;
+        }
+        IReadOnlyList<OpenWithApp> apps = [];
+        if (listed.Contains(ResultAction.OpenWith))
+        {
+            apps = OpenWithApp.Ordered(Actions.AppsToOpen(result.Locator));
+            if (apps.Count == 0)
+            {
+                listed = listed.Where(action => action != ResultAction.OpenWith).ToArray();
+            }
+        }
+        return new ActionList(result, listed, apps);
+    }
+
+    /// <summary>
+    /// Does <paramref name="action"/> with the Result <paramref name="list"/> is
+    /// about, which is the selected one. Revealing, copying a path or a name,
+    /// opening with another app and running as administrator each tell the core
+    /// the Item was chosen for the Query, then ask to be dismissed; a path or name
+    /// that could not be copied keeps the panel and records nothing. Open with
+    /// shows the apps the list holds in place of the actions.
+    /// </summary>
+    private void CarryOut(ResultAction action, ActionList list)
+    {
+        var result = list.Result;
+        // The Results were asked for again under the list, and it is gone.
+        if (Selected?.IsSame(result) != true)
+        {
+            ActionList = null;
+            Changed?.Invoke();
+            return;
+        }
+        var app = result.Kind == Kind.App ? Actions.AppFor(result.Locator) : null;
+        switch (action)
+        {
+            case ResultAction.Choose:
+                ActionList = null;
+                Changed?.Invoke();
+                OpenSelection();
+                break;
+            case ResultAction.RevealInExplorer when ResultActions.PathOf(result, app) is { } path:
+                ActionList = null;
+                ReportUnless(core.RecordPick(Query, result));
+                Actions.Reveal(path);
+                dismiss();
+                break;
+            case ResultAction.CopyPath or ResultAction.CopyName:
+                var text = action == ResultAction.CopyName ? result.Name : ResultActions.PathOf(result, app);
+                ActionList = null;
+                if (text is null || !copy(text))
+                {
+                    NotCopied?.Invoke();
+                    Changed?.Invoke();
+                    break;
+                }
+                ReportUnless(core.RecordPick(Query, result));
+                dismiss();
+                break;
+            case ResultAction.OpenWith:
+                ActionList = list with { IsOpenWith = true, SelectedIndex = 0 };
+                Changed?.Invoke();
+                break;
+            case ResultAction.RunAsAdministrator when RunAsAdministrator.Launch(result, app, Actions.PowerShellCommand) is { } launch:
+                ActionList = null;
+                ReportUnless(core.RecordPick(Query, result));
+                Actions.RunAsAdministrator(launch);
+                dismiss();
+                break;
+            case ResultAction.PasteWithFormatting:
+                ActionList = null;
+                OpenSelection(keepFormatting: true);
+                break;
+            case ResultAction.TogglePin:
+                TogglePinSelection();
+                break;
+            case ResultAction.Delete:
+                DeleteSelection();
+                break;
+        }
+    }
+
+    private static int IndexOf(IReadOnlyList<ResultAction> actions, ResultAction action)
+    {
+        for (var i = 0; i < actions.Count; i++)
+        {
+            if (actions[i] == action)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     /// <summary>
     /// The panel is about to be shown at <paramref name="time"/>. Within
@@ -422,6 +727,7 @@ public sealed class SearchModel(
         Take(core.Find(Query, ResultLimit));
         var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
         SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? Math.Min(otherwise, Results.Count - 1) : null;
+        KeepConfirmationOnlyWhileSelected();
         Changed?.Invoke();
     }
 
@@ -455,7 +761,17 @@ public sealed class SearchModel(
         if (SelectedIndex != index)
         {
             SelectedIndex = index;
+            KeepConfirmationOnlyWhileSelected();
             Changed?.Invoke();
+        }
+    }
+
+    /// <summary>A Command asks only while it is the selected Result: moving to another stops it asking.</summary>
+    private void KeepConfirmationOnlyWhileSelected()
+    {
+        if (Confirming is { } asking && Selected?.IsSame(asking) != true)
+        {
+            Confirming = null;
         }
     }
 }
