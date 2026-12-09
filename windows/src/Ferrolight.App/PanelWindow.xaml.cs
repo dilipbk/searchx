@@ -200,6 +200,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>How the panel last read Delete: the modifiers held, whether it was a repeat, and whether an input method was composing; for the self-check to say why a forget did not happen.</summary>
     public string LastDeleteKey { get; private set; } = "never pressed";
 
+    /// <summary>The modifiers held at the last Enter, for the self-check's report.</summary>
+    public string LastEnterKey { get; private set; } = "never pressed";
+
     /// <summary>How many times the panel has read Delete as a repeat, the key held down; for the self-check to know a held key reached it.</summary>
     public int DeleteRepeatsSeen { get; private set; }
 
@@ -1146,6 +1149,7 @@ public sealed partial class PanelWindow : Window
                 break;
             case VirtualKey.Enter:
                 // Alt+Enter pastes a clipboard entry keeping its formatting; for anything else it is Enter.
+                LastEnterKey = $"{HeldModifiers()} held";
                 _model.OpenSelection(keepFormatting: HeldModifiers() == Modifiers.Alt);
                 break;
             case VirtualKey.P when HeldModifiers() == Modifiers.Control:

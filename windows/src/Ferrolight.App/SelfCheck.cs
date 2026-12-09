@@ -450,6 +450,7 @@ internal static class SelfCheck
                 async Task<bool> PasteAsync(bool keepFormatting)
                 {
                     target.Clear();
+                    var cleared = target.Text;
                     ForegroundApp.BringToFront(target.Handle);
                     if (!await Until(() => ForegroundApp.Window == target.Handle, TimeSpan.FromSeconds(2)))
                     {
@@ -471,7 +472,10 @@ internal static class SelfCheck
                     {
                         Keyboard.Press(Key.Enter);
                     }
-                    return await Until(() => target.Text.Trim() == Bold, TimeSpan.FromSeconds(3));
+                    var pasted = await Until(() => target.Text.Trim() == Bold, TimeSpan.FromSeconds(3));
+                    report.Note($"{(keepFormatting ? "Alt+Enter" : "Enter")}: the window held \"{cleared}\" once emptied; the panel read Enter as {panel.LastEnterKey} and is {(panel.IsShown ? "shown" : "hidden")}; "
+                        + $"the clipboard then held {string.Join(", ", ClipboardContent.FormatNames(panel.Handle))}");
+                    return pasted;
                 }
                 report.Check(await PasteAsync(keepFormatting: false) && !target.AllBold && !panel.IsShown,
                     $"Enter hides the panel and pastes the rich text into the window in front, as plain text (\"{target.Text.Trim()}\", {(target.AllBold ? "bold" : "not bold")}, {app.LastPasteNotice?.Text ?? "no notification"})");
