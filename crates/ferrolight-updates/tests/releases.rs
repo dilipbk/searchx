@@ -252,6 +252,9 @@ fn each_problem_has_a_reason_in_plain_words() {
         "{unreachable}"
     );
     assert!(unreachable.contains("internet"), "{unreachable}");
+    // Read on Windows and Linux too, so it names no one system.
+    assert!(unreachable.contains("this computer"), "{unreachable}");
+    assert!(!unreachable.contains("Mac"), "{unreachable}");
 
     let limited = Problem::RateLimited.reason();
     assert!(limited.contains("too many"), "{limited}");

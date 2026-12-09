@@ -49,7 +49,7 @@ pub enum Outcome {
 /// Why checking for updates found nothing either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
-    /// Nothing answered: the Mac is offline, or GitHub could not be reached.
+    /// Nothing answered: this computer is offline, or GitHub could not be reached.
     Unreachable,
     /// GitHub limits how often one address may ask, and this one asked too
     /// often.
@@ -64,8 +64,8 @@ impl Problem {
     /// Why the check could not be made, in a sentence a person can act on.
     pub fn reason(&self) -> String {
         match self {
-            Problem::Unreachable => "Ferrolight couldn't reach GitHub. Check that this Mac is \
-                connected to the internet, then try again."
+            Problem::Unreachable => "Ferrolight couldn't reach GitHub. Check that this \
+                computer is connected to the internet, then try again."
                 .to_string(),
             Problem::RateLimited => "GitHub has had too many checks from your network. It \
                 allows about sixty an hour, so try again in an hour."
