@@ -80,12 +80,13 @@ public static unsafe class Opener
     }
 
     /// <summary>
-    /// The command Windows registers to run a PowerShell script, its "Run with
-    /// PowerShell" (the .ps1 type's verb "0"), with "%1" for the script; null when
-    /// there is none. Read from Windows each time, so Ferrolight runs scripts the way
+    /// The command Windows registers to run a PowerShell script, with "%1" for the
+    /// script: its "Run with PowerShell" (the .ps1 type's verb "0"), or where that is
+    /// missing, as on Windows Server, its "Windows.PowerShell.Run"; null when there
+    /// is neither. Read from Windows each time, so Ferrolight runs scripts the way
     /// Windows itself does, execution policy and all.
     /// </summary>
-    public static string? PowerShellCommand() => Command(".ps1", "0");
+    public static string? PowerShellCommand() => Command(".ps1", "0") ?? Command(".ps1", "Windows.PowerShell.Run");
 
     /// <summary>The command Windows runs for <paramref name="extension"/>'s <paramref name="verb"/>; null when the type has no such verb.</summary>
     public static string? Command(string extension, string verb) => Associated(extension, ASSOCSTR.ASSOCSTR_COMMAND, verb);

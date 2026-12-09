@@ -387,8 +387,10 @@ internal static partial class SelfCheck
             await Task.Delay(Settle);
             Keyboard.Release(Key.Control);
             await Task.Delay(Settle);
-            var chose = third is not null && model.SelectedIndex == 2
-                && (opened.Any(r => r.IsSame(third)) || ran.Any(c => c.Locator() == third.Locator) || model.Confirming?.IsSame(third) == true);
+            // A past Query offered as a Suggestion is put in the field when chosen; anything else is opened, run or asks first.
+            var chose = third is not null
+                && (third.Kind == Kind.Suggestion ? model.Query == third.Locator
+                    : opened.Any(r => r.IsSame(third)) || ran.Any(c => c.Locator() == third.Locator) || model.Confirming?.IsSame(third) == true);
             report.Check(chose, $"Ctrl+3 chooses the third row ({third?.Name ?? "none"}, {third?.Kind.ToString() ?? "-"})");
             if (panel.IsShown)
             {
