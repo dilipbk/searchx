@@ -160,4 +160,28 @@ public static class RowText
         }
         return $"{title}{subtitle}, {KindLabel.For(result.Kind)}, {index + 1} of {count}{keys}";
     }
+
+    /// <summary>
+    /// What the row of <paramref name="result"/> shows in place of its name and the
+    /// line under it while it is the Command <paramref name="confirming"/>, asking
+    /// before it runs: its question and what Enter and Esc do. Null otherwise.
+    /// </summary>
+    public static CommandConfirmation? Asking(Result result, Result? confirming) =>
+        confirming is not null && confirming.IsSame(result) && SystemCommands.From(result) is SystemCommand command
+            ? command.Confirmation()
+            : null;
+
+    /// <summary>What Narrator reads when a Command asks before it runs.</summary>
+    public static string SpokenAsking(CommandConfirmation asking) => $"{asking.Question}, {asking.Hint}";
+
+    /// <summary>What Narrator reads when <paramref name="action"/>, at <paramref name="index"/> of <paramref name="count"/> in the list Ctrl+K opened, is selected: its words, its keys, and where it is.</summary>
+    public static string SpokenAction(ResultAction action, Result result, int index, int count)
+    {
+        var keys = action.Shortcut() is string shortcut ? $", {shortcut}" : "";
+        return $"{action.Title(result)}{keys}, {index + 1} of {count}";
+    }
+
+    /// <summary>What Narrator reads when <paramref name="app"/>, at <paramref name="index"/> of <paramref name="count"/> apps Open with lists, is selected.</summary>
+    public static string SpokenApp(OpenWithApp app, int index, int count) =>
+        $"{app.Name}{(app.IsDefault ? ", default" : "")}, {index + 1} of {count}";
 }
