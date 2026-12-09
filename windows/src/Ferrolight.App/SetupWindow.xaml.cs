@@ -23,6 +23,8 @@ public sealed partial class SetupWindow : Window
     private readonly Button _back = new() { Content = "Back", MinWidth = 96 };
     private readonly Button _next = new() { MinWidth = 96, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
     private Button? _otherKeys;
+    /// <summary>The page's first choice, which has the keyboard while Continue waits for an answer.</summary>
+    private Control? _answer;
     private bool _setting;
     private SetupPage? _drawn;
 
@@ -90,8 +92,11 @@ public sealed partial class SetupWindow : Window
             Root.RequestedTheme = Ui.Theme(_model.Settings.Settings.Theme);
             var pageChanged = _drawn != _model.Page;
             _drawn = _model.Page;
+            // The page is drawn anew, so a choice on it that had the keyboard is gone with it.
+            var focusWasOnPage = IsOnPage(FocusManager.GetFocusedElement(Root.XamlRoot) as DependencyObject);
             _page.Children.Clear();
             _otherKeys = null;
+            _answer = null;
             switch (_model.Page)
             {
                 case SetupPage.Hotkey:
@@ -118,16 +123,37 @@ public sealed partial class SetupWindow : Window
             {
                 _otherKeys?.Focus(FocusState.Programmatic);
             }
-            else if (pageChanged)
+            else if (pageChanged || focusWasOnPage)
             {
-                // Enter chooses Continue, as the default button.
-                _next.Focus(FocusState.Programmatic);
+                // Enter chooses Continue, as the default button; while Continue waits for an
+                // answer, the first choice has the keyboard rather than Back, which Enter would press.
+                if (_next.IsEnabled)
+                {
+                    _next.Focus(FocusState.Programmatic);
+                }
+                else
+                {
+                    _answer?.Focus(FocusState.Programmatic);
+                }
             }
         }
         finally
         {
             _setting = false;
         }
+    }
+
+    /// <summary>Whether <paramref name="element"/> is on the page drawn, not in the footer.</summary>
+    private bool IsOnPage(DependencyObject? element)
+    {
+        for (var at = element; at is not null; at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
+        {
+            if (ReferenceEquals(at, _page))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void Add(params UIElement[] elements)
@@ -153,15 +179,21 @@ public sealed partial class SetupWindow : Window
         AutomationProperties.SetName(choices, "Hotkey");
         choices.SelectionChanged += (_, _) =>
         {
+            // RadioButtons says what was selected after the page is drawn as well, so only a change from what is chosen counts.
             if (_setting || choices.SelectedIndex < 0)
             {
                 return;
             }
+            var recording = _model.Settings.IsRecordingHotKey;
+            var chosen = Array.FindIndex(HotKeyChoice.Offered, keys => HotKeyKeys.Same(keys, _model.HotKey));
             if (choices.SelectedIndex < HotKeyChoice.Offered.Length)
             {
-                _model.ChooseHotKey(HotKeyChoice.Offered[choices.SelectedIndex]);
+                if (recording || choices.SelectedIndex != chosen)
+                {
+                    _model.ChooseHotKey(HotKeyChoice.Offered[choices.SelectedIndex]);
+                }
             }
-            else
+            else if (!recording && chosen >= 0)
             {
                 _model.StartRecordingHotKey();
             }
@@ -211,12 +243,14 @@ public sealed partial class SetupWindow : Window
         AutomationProperties.SetName(choices, "Clipboard history");
         choices.SelectionChanged += (_, _) =>
         {
-            if (!_setting && choices.SelectedIndex >= 0)
+            // Also said after the page is drawn: only a change from the answer counts.
+            if (!_setting && choices.SelectedIndex >= 0 && _model.Settings.Settings.KeepClipboardHistory != (choices.SelectedIndex == 0))
             {
                 _model.SetKeepClipboardHistory(choices.SelectedIndex == 0);
             }
         };
         Add(choices);
+        _answer = choices;
         if (_model.Settings.Settings.KeepClipboardHistory == true)
         {
             var days = new ComboBox { Header = "Keep entries for", MinWidth = 180 };
@@ -227,7 +261,7 @@ public sealed partial class SetupWindow : Window
             days.SelectedIndex = Array.IndexOf(SettingsWindow.KeepDays, _model.Settings.Settings.ClipboardKeepDays);
             days.SelectionChanged += (_, _) =>
             {
-                if (!_setting && days.SelectedItem is ComboBoxItem { Tag: uint keep })
+                if (!_setting && days.SelectedItem is ComboBoxItem { Tag: uint keep } && keep != _model.Settings.Settings.ClipboardKeepDays)
                 {
                     _model.SetClipboardKeepDays(keep);
                 }
@@ -248,7 +282,7 @@ public sealed partial class SetupWindow : Window
         AutomationProperties.SetName(choices, "Start at sign-in");
         choices.SelectionChanged += (_, _) =>
         {
-            if (!_setting && choices.SelectedIndex >= 0)
+            if (!_setting && choices.SelectedIndex >= 0 && _model.Settings.Settings.StartAtLogin != (choices.SelectedIndex == 0))
             {
                 _model.SetStartAtLogin(choices.SelectedIndex == 0);
             }
