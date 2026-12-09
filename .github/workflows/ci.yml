@@ -218,6 +218,20 @@ jobs:
           if (Test-Path "$app/Ferrolight.dll") { throw 'the app is not compiled ahead of time' }
           $size = (Get-ChildItem $app -Recurse | Measure-Object -Property Length -Sum).Sum
           Write-Host ("Published app: {0:N1} MB" -f ($size / 1MB))
+      # As the Release workflow zips and checks it, with the version local and CI builds have;
+      # before the self-check, so its own checks run whatever the self-check finds (#121).
+      - name: Test the release's packaging and check
+        run: scripts/test-windows-release-scripts.ps1 -App "$env:RUNNER_TEMP/app" -Version 0.0.0 -Arch ${{ matrix.arch }}
+      - name: Zip the app
+        run: |
+          $zip = scripts/package-windows-app.ps1 -App "$env:RUNNER_TEMP/app" -Version 0.0.0 -Arch ${{ matrix.arch }} -Out "$env:RUNNER_TEMP/zip"
+          $null = scripts/check-windows-zip.ps1 -Zip $zip -Version 0.0.0 -Arch ${{ matrix.arch }} -Out "$env:RUNNER_TEMP/unzipped"
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ferrolight-Windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/zip/
+          if-no-files-found: error
       - name: Prepare the desktop for the app
         run: scripts/prepare-windows-desktop.ps1 -Arch ${{ matrix.arch }}
       - name: Self-check
@@ -264,19 +278,6 @@ jobs:
           name: windows-screenshots-${{ matrix.arch }}
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: warn
-      # As the Release workflow zips and checks it, with the version local and CI builds have.
-      - name: Test the release's packaging and check
-        run: scripts/test-windows-release-scripts.ps1 -App "$env:RUNNER_TEMP/app" -Version 0.0.0 -Arch ${{ matrix.arch }}
-      - name: Zip the app
-        run: |
-          $zip = scripts/package-windows-app.ps1 -App "$env:RUNNER_TEMP/app" -Version 0.0.0 -Arch ${{ matrix.arch }} -Out "$env:RUNNER_TEMP/zip"
-          $null = scripts/check-windows-zip.ps1 -Zip $zip -Version 0.0.0 -Arch ${{ matrix.arch }} -Out "$env:RUNNER_TEMP/unzipped"
-      - name: Upload the app
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ferrolight-Windows-${{ matrix.arch }}
-          path: ${{ runner.temp }}/zip/
-          if-no-files-found: error
 
   macos-app:
     name: macOS app
