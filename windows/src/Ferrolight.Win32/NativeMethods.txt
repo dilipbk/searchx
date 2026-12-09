@@ -208,3 +208,36 @@ GUID_ContainerFormatPng
 CreateStreamOnHGlobal
 GetHGlobalFromStream
 GetClipboardSequenceNumber
+// Commands (#56): lock, sleep, restart and shut down, the Recycle Bin, dark mode.
+LockWorkStation
+SetSuspendState
+GetPwrCapabilities
+ExitWindowsEx
+OpenProcessToken
+GetCurrentProcess
+LookupPrivilegeValue
+AdjustTokenPrivileges
+SE_SHUTDOWN_NAME
+CloseHandle
+SHEmptyRecycleBin
+SHQueryRecycleBin
+SHERB_NOCONFIRMATION
+SHERB_NOPROGRESSUI
+SHERB_NOSOUND
+RegGetValue
+RegSetKeyValue
+HKEY_CURRENT_USER
+SendMessageTimeout
+WM_SETTINGCHANGE
+// Secondary actions (#56): reveal in File Explorer, open with, run as administrator.
+ILCreateFromPath
+ILFree
+SHOpenFolderAndSelectItems
+SHAssocEnumHandlers
+IEnumAssocHandlers
+IAssocHandler
+AssocQueryString
+BHID_DataObject
+IDataObject
+// The self-check sends a file of its own to the Recycle Bin, so emptying it has something to empty.
+SHFileOperation

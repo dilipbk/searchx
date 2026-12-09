@@ -170,8 +170,9 @@ public partial class App : Application
             PrepareCoreForSelfCheck(_core);
         }
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
+        _core.ReplaceItems(Kind.Command, SystemCommands.Items);
         GiveCoreTheRegion();
-        _model = new SearchModel(_core, Open, () => _panel?.HidePanel(), Copy, Paste);
+        _model = new SearchModel(_core, Open, () => _panel?.HidePanel(), Copy, Paste, MakeSystemActions());
         _model.NotSaved += () => Log.Error($"what was chosen could not be saved in {DataFolder}: what was learned from it, or a calculation copied, is kept only until Ferrolight quits.");
         _icons = new Icons();
         var core = _core;
@@ -548,8 +549,64 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// What the panel has Windows do besides opening a Result (#56): run a Command,
+    /// reveal in File Explorer, open with another app, run as administrator; and
+    /// what it knows of Windows to offer them: Start's entry for an app, and the
+    /// command Windows registers to run a PowerShell script, read once at start.
+    /// </summary>
+    private SystemActions MakeSystemActions() => new()
+    {
+        Run = CommandRunner.Run,
+        Reveal = path => LogUnless(Explorer.Reveal(path), path, "revealed in File Explorer"),
+        AppsToOpen = OpenWith.Apps,
+        OpenWith = (path, app) =>
+        {
+            if (!OpenWith.Open(path, app))
+            {
+                Log.Error($"{path} could not be opened with {app.Name}.");
+            }
+        },
+        RunAsAdministrator = launch =>
+        {
+            // ERROR_CANCELLED: the person said no when Windows asked; nothing to tell.
+            var error = Opener.RunAsAdministrator(launch);
+            if (error != 1223)
+            {
+                LogUnless(error, launch.File, "run as administrator");
+            }
+        },
+        AppFor = aumid => AppList.Entries.FirstOrDefault(entry => entry.Aumid == aumid),
+        PowerShellCommand = Opener.PowerShellCommand(),
+    };
+
+    /// <summary>Logs why <paramref name="path"/> could not be <paramref name="done"/>, unless <paramref name="error"/> is 0.</summary>
+    private static void LogUnless(int error, string path, string done)
+    {
+        if (error == Opener.Gone)
+        {
+            Log.Error($"{path} could not be {done}: it is no longer there.");
+        }
+        else if (error != 0)
+        {
+            Log.Error($"{path} could not be {done} (error {error}).");
+        }
+    }
+
+    /// <summary>
+    /// For the self-check: handed what would be opened in its place, so choosing a
+    /// row with Ctrl and a number, or the web search, is seen without starting a
+    /// browser or Settings on the runner. Null as the app runs.
+    /// </summary>
+    internal static Action<Result>? OpenInstead { get; set; }
+
     internal static void Open(Result result)
     {
+        if (OpenInstead is { } instead)
+        {
+            instead(result);
+            return;
+        }
         var error = result.Kind switch
         {
             Kind.App => Opener.OpenApp(result.Locator),

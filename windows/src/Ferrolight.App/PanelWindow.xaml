@@ -145,7 +145,7 @@
                      BorderThickness="0" Background="Transparent"
                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                      ContextFlyout="{x:Null}" SelectionFlyout="{x:Null}"
-                     TextChanged="OnTextChanged" PreviewKeyDown="OnPreviewKeyDown"
+                     TextChanged="OnTextChanged" PreviewKeyDown="OnPreviewKeyDown" PreviewKeyUp="OnPreviewKeyUp"
                      TextCompositionStarted="OnTextCompositionStarted" TextCompositionEnded="OnTextCompositionEnded">
                 <TextBox.Resources>
                     <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />

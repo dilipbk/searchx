@@ -22,11 +22,13 @@ namespace Ferrolight.App;
 /// no processor while hidden even as apps write in AppData, what is learned from
 /// what is chosen and forgetting it, in a data folder of its own, Instant
 /// Answers drawn in the field and copied with Enter, the Calculation History,
-/// Scopes, the clipboard history recorded and pasted from, and that no network connection was open whenever it looked, with the
+/// Scopes, the clipboard history recorded and pasted from, Commands, the actions
+/// Ctrl+K lists, Ctrl and a number, the web search row with the engine chosen
+/// in settings, and that no network connection was open whenever it looked, with the
 /// exchange-rate download turned off; then it turns the download on and sees
 /// the rates arrive — and exits 0 when all pass.
 /// </summary>
-internal static class SelfCheck
+internal static partial class SelfCheck
 {
     /// <summary>How long Windows is given to deliver keys and redraw the panel before it is looked at.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(500);
@@ -138,6 +140,12 @@ internal static class SelfCheck
             await CheckAnswersAsync(app, report);
             await CheckScopesAsync(app, report);
             await CheckClipboardAsync(app, report);
+            await CheckCommandsAsync(app, report);
+            LookAtNetwork("after the Commands");
+            await CheckActionsAsync(app, report);
+            LookAtNetwork("after Ctrl+K's actions");
+            await CheckRowShortcutsAsync(app, report);
+            await CheckWebSearchAsync(app, report, LookAtNetwork);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();

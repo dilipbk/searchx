@@ -72,6 +72,18 @@ public sealed partial class PanelWindow : Window
     private FrameworkElement? _clearButton;
     private int? _selectedRow;
     private Result? _announced;
+    /// <summary>The Command asking before it runs when the rows were made, whose row says so.</summary>
+    private Result? _listedConfirming;
+    /// <summary>What the list Ctrl+K opened that is drawn in place of the rows is about, and whether it lists Open with's apps; null while the Results are.</summary>
+    private (Result Result, bool IsOpenWith)? _listedActions;
+    /// <summary>The selected entry of the list Ctrl+K opened, as drawn.</summary>
+    private int? _selectedEntry;
+    /// <summary>What was last read out to Narrator for the list Ctrl+K opened.</summary>
+    private string? _announcedEntry;
+    /// <summary>The first nine rows' shortcuts, "Ctrl+1" to "Ctrl+9", shown while Ctrl alone is held.</summary>
+    private readonly List<TextBlock> _shortcutLabels = [];
+    /// <summary>Whether the rows' shortcuts are drawn.</summary>
+    private bool _shortcutsShown;
     private DateTimeOffset? _hiddenByClickingAwayAt;
     private bool _composing;
     private int _keysPressed;
@@ -200,6 +212,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>How the panel last read Delete: the modifiers held, whether it was a repeat, and whether an input method was composing; for the self-check to say why a forget did not happen.</summary>
     public string LastDeleteKey { get; private set; } = "never pressed";
 
+    /// <summary>The last action key read and the modifiers held with it, for the self-check's report.</summary>
+    public string LastActionKey { get; private set; } = "never pressed";
+
     /// <summary>The modifiers held at the last Enter, for the self-check's report.</summary>
     public string LastEnterKey { get; private set; } = "never pressed";
 
@@ -260,6 +275,8 @@ public sealed partial class PanelWindow : Window
     public void ShowPanel()
     {
         _model.PanelShowing(DateTimeOffset.Now);
+        // Ctrl may already be held, or let go while the panel was hidden.
+        _model.ShowsRowShortcuts = ActionKeys.ShowsRowShortcuts(HeldModifiers());
         var (workArea, scale) = Monitors.UnderPointer();
         ShowAt(workArea, scale);
     }
@@ -458,11 +475,24 @@ public sealed partial class PanelWindow : Window
         }
         DrawChip();
         var inField = DrawAnswerInField();
-        if (!ReferenceEquals(_listed, _model.Results) || inField != _answerInField)
+        if (_model.ActionList is { } list)
+        {
+            // What can be done with the selected Result, in place of the rows.
+            if (_listedActions != (list.Result, list.IsOpenWith))
+            {
+                ListActions(list);
+            }
+            DrawCompletion();
+            ShowEntrySelection(list);
+            return;
+        }
+        if (_listedActions is not null || !ReferenceEquals(_listed, _model.Results) || inField != _answerInField
+            || !ReferenceEquals(_listedConfirming, _model.Confirming))
         {
             ListResults(inField);
         }
         DrawCompletion();
+        ShowRowShortcuts();
         ShowSelection();
     }
 
@@ -770,13 +800,19 @@ public sealed partial class PanelWindow : Window
 
     private void ListResults(bool inField)
     {
+        if (!ReferenceEquals(_listedConfirming, _model.Confirming) || _listedActions is not null)
+        {
+            // The selected row says something new: asking, or no longer asking, or back from the list.
+            _announced = null;
+        }
         _listed = _model.Results;
         _answerInField = inField;
+        _listedConfirming = _model.Confirming;
+        _listedActions = null;
+        _selectedEntry = null;
         _selectedRow = null;
-        _rows.Clear();
-        _iconHosts.Clear();
-        _thumbnailHosts.Clear();
-        Rows.Children.Clear();
+        _shortcutsShown = _model.ShowsRowShortcuts;
+        ClearRows();
         // The answer drawn in the field has no row, and the rows are counted without it.
         var rows = InlineAnswer.Rows(_listed.Count, inField);
         for (var i = inField ? 1 : 0; i < _listed.Count; i++)
@@ -785,6 +821,22 @@ public sealed partial class PanelWindow : Window
             _rows.Add(row);
             Rows.Children.Add(row.Root);
         }
+        ShowListed();
+    }
+
+    /// <summary>Takes away the rows drawn, and what draws into them.</summary>
+    private void ClearRows()
+    {
+        _rows.Clear();
+        _iconHosts.Clear();
+        _thumbnailHosts.Clear();
+        _shortcutLabels.Clear();
+        Rows.Children.Clear();
+    }
+
+    /// <summary>Shows the rows made, scrolled to the top, and sizes the panel for them.</summary>
+    private void ShowListed()
+    {
         var listed = Rows.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Separator.Visibility = listed;
         Scroller.Visibility = listed;
@@ -797,6 +849,79 @@ public sealed partial class PanelWindow : Window
             SetClientSize(place.Width, place.Height);
         }
     }
+
+    /// <summary>
+    /// Draws the list Ctrl+K opened in place of the rows: what can be done with the
+    /// selected Result, each with its keys, or the apps Open with lists, the
+    /// default marked. Its entries are selected and chosen as rows are.
+    /// </summary>
+    private void ListActions(ActionList list)
+    {
+        _listed = null;
+        _listedActions = (list.Result, list.IsOpenWith);
+        _selectedEntry = null;
+        _selectedRow = null;
+        _announcedEntry = null;
+        ClearRows();
+        for (var i = 0; i < list.Count; i++)
+        {
+            var row = EntryRow(list, i);
+            _rows.Add(row);
+            Rows.Children.Add(row.Root);
+        }
+        ShowListed();
+    }
+
+    /// <summary>Marks the selected entry of the list Ctrl+K opened, keeps it in view and reads it out to Narrator.</summary>
+    private void ShowEntrySelection(ActionList list)
+    {
+        if (_selectedEntry == list.SelectedIndex)
+        {
+            return;
+        }
+        if (_selectedEntry is int previous && previous < _rows.Count)
+        {
+            _rows[previous].Select(false);
+        }
+        _selectedEntry = list.SelectedIndex;
+        if (_selectedEntry is int selected && selected < _rows.Count)
+        {
+            _rows[selected].Select(true);
+            Scroller.UpdateLayout();
+            _rows[selected].Root.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        }
+        var spoken = list.IsOpenWith
+            ? RowText.SpokenApp(list.Apps[list.SelectedIndex], list.SelectedIndex, list.Count)
+            : RowText.SpokenAction(list.Actions[list.SelectedIndex], list.Result, list.SelectedIndex, list.Count);
+        if (IsShown && spoken != _announcedEntry)
+        {
+            _announcedEntry = spoken;
+            Notify(spoken);
+        }
+    }
+
+    /// <summary>Shows the rows' shortcuts while Ctrl alone is held, and hides them when it is let go.</summary>
+    private void ShowRowShortcuts()
+    {
+        if (_shortcutsShown == _model.ShowsRowShortcuts)
+        {
+            return;
+        }
+        _shortcutsShown = _model.ShowsRowShortcuts;
+        foreach (var label in _shortcutLabels)
+        {
+            label.Visibility = _shortcutsShown ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>How many rows show their shortcut now; for the pictures' and the self-check's checks.</summary>
+    internal int RowShortcutsShown => _shortcutLabels.Count(label => label.Visibility == Visibility.Visible);
+
+    /// <summary>The shortcuts the rows show now, in order; for the self-check's report.</summary>
+    internal IReadOnlyList<string> RowShortcutLabels => _shortcutLabels.Where(label => label.Visibility == Visibility.Visible).Select(label => label.Text).ToArray();
+
+    /// <summary>How many entries the list Ctrl+K opened draws; 0 while the Results are drawn.</summary>
+    internal int EntriesShown => _listedActions is null ? 0 : _rows.Count;
 
     /// <summary>Marks the selected row, keeps it in view and tells Narrator about it; only the rows that change are touched.</summary>
     private void ShowSelection()
@@ -851,11 +976,19 @@ public sealed partial class PanelWindow : Window
             return;
         }
         _announced = _model.Results[index];
+        Notify(RowText.Asking(_announced, _model.Confirming) is { } asking
+            ? RowText.SpokenAsking(asking)
+            : RowText.Announcement(_announced, index, _model.Results.Count, _answerInField));
+    }
+
+    /// <summary>Reads <paramref name="text"/> out to Narrator, as the keyboard stays in the field.</summary>
+    private void Notify(string text)
+    {
         var peer = FrameworkElementAutomationPeer.FromElement(SearchBox) ?? FrameworkElementAutomationPeer.CreatePeerForElement(SearchBox);
         peer?.RaiseNotificationEvent(
             AutomationNotificationKind.Other,
             AutomationNotificationProcessing.ImportantMostRecent,
-            RowText.Announcement(_announced, index, _model.Results.Count, _answerInField),
+            text,
             "Ferrolight.Selection");
     }
 
@@ -889,8 +1022,18 @@ public sealed partial class PanelWindow : Window
             hosts.Add(icon);
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(RowTitle(result));
-        if (RowText.SubtitleParts(result) is var (head, tail))
+        // A Command asking before it runs says so in place of its name, and what Enter and Esc do under it.
+        var asking = RowText.Asking(result, _model.Confirming);
+        if (asking is not null)
+        {
+            text.Children.Add(new TextBlock { Style = _rowEmphasisNameStyle, Text = asking.Question });
+            text.Children.Add(new TextBlock { Style = _rowSubtitleStyle, Text = asking.Hint });
+        }
+        else
+        {
+            text.Children.Add(RowTitle(result));
+        }
+        if (asking is null && RowText.SubtitleParts(result) is var (head, tail))
         {
             // Cut in its middle when too long, so a file's last folder stays in sight; Narrator reads the row's name, which holds it whole.
             text.Children.Add(new HeadTailLine
@@ -910,27 +1053,93 @@ public sealed partial class PanelWindow : Window
             Style = _kindLabelStyle,
             Child = new TextBlock { Style = _kindLabelTextStyle, Text = KindLabel.For(result.Kind) },
         };
+        // Its shortcut, Ctrl+1 to Ctrl+9, shown while Ctrl alone is held, at the far right as a menu holds its keys:
+        // a column of its own, at least as wide as the widest, so the shortcuts line up and so do the Kind tags beside them.
+        var shortcut = new TextBlock
+        {
+            Style = _forgetHintStyle,
+            Text = RowShortcuts.Label(position) ?? "",
+            Margin = new Thickness(8, 0, 0, 0),
+            MinWidth = 44,
+            TextAlignment = TextAlignment.Right,
+            Visibility = _shortcutsShown && RowShortcuts.Label(position) is not null ? Visibility.Visible : Visibility.Collapsed,
+        };
+        AutomationProperties.SetAccessibilityView(shortcut, AccessibilityView.Raw);
+        if (RowShortcuts.Label(position) is not null)
+        {
+            _shortcutLabels.Add(shortcut);
+        }
         var content = new Grid { Style = _rowContentStyle };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(text, 1);
         Grid.SetColumn(hint, 2);
         Grid.SetColumn(label, 3);
+        Grid.SetColumn(shortcut, 4);
         content.Children.Add(icon);
         content.Children.Add(text);
         content.Children.Add(hint);
         content.Children.Add(label);
+        content.Children.Add(shortcut);
 
         var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
         root.Children.Add(fill);
         root.Children.Add(pill);
         root.Children.Add(content);
-        AutomationProperties.SetName(root, RowText.Spoken(result, position, count));
+        AutomationProperties.SetName(root, asking is not null ? RowText.SpokenAsking(asking) : RowText.Spoken(result, position, count));
         root.PointerEntered += (_, _) => _model.Select(index);
         root.Tapped += (_, _) => _model.Activate(index);
-        return new RowView(result, root, fill, pill, hint);
+        return new RowView(root, fill, pill, hint, selected => RowText.ShowsForgetHint(result, selected));
+    }
+
+    /// <summary>
+    /// One entry of the list Ctrl+K opened: an action, its glyph, its words and
+    /// its keys at the right; or an app Open with lists, "Default" at the right of
+    /// the one Windows opens the file with.
+    /// </summary>
+    private RowView EntryRow(ActionList list, int index)
+    {
+        var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
+        var pill = new Rectangle { Style = _selectionPillStyle, Visibility = Visibility.Collapsed };
+        string glyph, title, keys, spoken;
+        if (list.IsOpenWith)
+        {
+            var app = list.Apps[index];
+            (glyph, title, keys) = (Glyphs.OpenWithApp, app.Name, app.IsDefault ? "Default" : "");
+            spoken = RowText.SpokenApp(app, index, list.Count);
+        }
+        else
+        {
+            var action = list.Actions[index];
+            (glyph, title, keys) = (Glyphs.For(action, list.Result), action.Title(list.Result), action.Shortcut() ?? "");
+            spoken = RowText.SpokenAction(action, list.Result, index, list.Count);
+        }
+        var icon = new Border { Width = 28, Height = 28, Child = new FontIcon { Style = _rowIconStyle, Glyph = glyph } };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        var name = new TextBlock { Style = _rowNameStyle, Text = title, VerticalAlignment = VerticalAlignment.Center };
+        var hint = new TextBlock { Style = _forgetHintStyle, Text = keys, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Visible };
+        AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
+        var content = new Grid { Style = _rowContentStyle };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(name, 1);
+        Grid.SetColumn(hint, 2);
+        content.Children.Add(icon);
+        content.Children.Add(name);
+        content.Children.Add(hint);
+
+        var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
+        root.Children.Add(fill);
+        root.Children.Add(pill);
+        root.Children.Add(content);
+        AutomationProperties.SetName(root, spoken);
+        root.PointerEntered += (_, _) => _model.SelectEntry(index);
+        root.Tapped += (_, _) => _model.ChooseEntry(index);
+        return new RowView(root, fill, pill, null, _ => true);
     }
 
     /// <summary>
@@ -1141,6 +1350,35 @@ public sealed partial class PanelWindow : Window
         }
         switch (e.Key)
         {
+            case VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl
+                or VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift
+                or VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu
+                or VirtualKey.LeftWindows or VirtualKey.RightWindows:
+                // The rows show their shortcuts while Ctrl alone is held; the key itself goes on to the field.
+                _model.ShowsRowShortcuts = ActionKeys.ShowsRowShortcuts(HeldModifiers());
+                return;
+            case var digit when ActionKeys.RowNumber((int)digit, HeldModifiers()) is int number:
+                // Ctrl and a digit opens that row, once however long it is held; with no such row the key does nothing.
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    _model.ActivateRow(number, _answerInField);
+                }
+                break;
+            case VirtualKey.K when ActionKeys.OpensList((int)e.Key, HeldModifiers()):
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    _model.ToggleActions();
+                }
+                break;
+            case var key when ActionKeys.ActionFor((int)key, HeldModifiers()) is ResultAction action:
+                // Ctrl+Enter, Ctrl+Shift+C and Ctrl+Shift+Enter: once, and never passed on to the field,
+                // even on a Result without that action, where they do nothing.
+                LastActionKey = $"{action} with {HeldModifiers()} held";
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    _model.Perform(action);
+                }
+                break;
             case VirtualKey.Down:
                 _model.SelectNext();
                 break;
@@ -1193,6 +1431,18 @@ public sealed partial class PanelWindow : Window
                 return;
         }
         e.Handled = true;
+    }
+
+    /// <summary>Letting go of a modifier: the rows stop showing their shortcuts once Ctrl alone is no longer held.</summary>
+    private void OnPreviewKeyUp(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl
+            or VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift
+            or VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu
+            or VirtualKey.LeftWindows or VirtualKey.RightWindows)
+        {
+            _model.ShowsRowShortcuts = ActionKeys.ShowsRowShortcuts(HeldModifiers());
+        }
     }
 
     /// <summary>The modifier keys held as the key being handled was pressed.</summary>
@@ -1261,8 +1511,8 @@ public sealed partial class PanelWindow : Window
     private readonly record struct AnswerMeasures(
         global::Windows.Foundation.Rect Text, double QueryEnd, double Gap, double Width, double Height, double Right, double FieldWidth, double NoteWidth);
 
-    /// <summary>A row as drawn, with the two parts that show it is selected and the forget hint it shows then.</summary>
-    private sealed class RowView(Result result, Grid root, Border fill, Rectangle pill, TextBlock hint)
+    /// <summary>A row as drawn, with the two parts that show it is selected, and a hint shown when <paramref name="hintShown"/> says, given whether it is selected.</summary>
+    private sealed class RowView(Grid root, Border fill, Rectangle pill, TextBlock? hint, Func<bool, bool> hintShown)
     {
         public Grid Root { get; } = root;
 
@@ -1271,7 +1521,10 @@ public sealed partial class PanelWindow : Window
             var visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             fill.Visibility = visibility;
             pill.Visibility = visibility;
-            hint.Visibility = RowText.ShowsForgetHint(result, selected) ? Visibility.Visible : Visibility.Collapsed;
+            if (hint is not null)
+            {
+                hint.Visibility = hintShown(selected) ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
     }
 }

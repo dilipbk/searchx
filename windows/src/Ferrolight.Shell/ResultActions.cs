@@ -1,0 +1,252 @@
+using Ferrolight.Boundary;
+
+namespace Ferrolight.Shell;
+
+/// <summary>
+/// Something that can be done with a Result, as Ctrl+K lists it: what Enter
+/// does, and the secondary actions besides it, as the Mac's ResultAction. Which
+/// of them a Result has follows from its Kind, and for an app from what Start
+/// says it starts; the Results themselves, and their order, are the core's (ADR 0004).
+/// </summary>
+public enum ResultAction
+{
+    /// <summary>What Enter does: open, run, copy, paste or search.</summary>
+    Choose,
+    /// <summary>Shows a file, a folder or a desktop app's program selected in File Explorer.</summary>
+    RevealInExplorer,
+    /// <summary>Copies a file's or folder's full path, or a desktop app's program's.</summary>
+    CopyPath,
+    /// <summary>Copies the Result's name.</summary>
+    CopyName,
+    /// <summary>Lists the apps Windows offers to open a file with, to open it with one.</summary>
+    OpenWith,
+    /// <summary>Runs a program, script, console or Control Panel item, or a desktop app, as administrator.</summary>
+    RunAsAdministrator,
+    /// <summary>Pastes a clipboard entry of formatted text with its formatting.</summary>
+    PasteWithFormatting,
+    /// <summary>Pins a clipboard entry, or unpins it.</summary>
+    TogglePin,
+    /// <summary>Deletes a clipboard entry.</summary>
+    Delete,
+}
+
+/// <summary>Which actions a Result has, how each is worded and its keys.</summary>
+public static class ResultActions
+{
+    /// <summary>
+    /// What can be done with <paramref name="result"/>, what Enter does first.
+    /// An app also lists copying its name; a desktop app, whose Start entry
+    /// <paramref name="app"/> starts a program, also revealing it, copying its
+    /// path and running it as administrator. A file or folder lists revealing,
+    /// copying its path or name and opening it with another app, and a file that
+    /// can run as administrator (see <see cref="RunAsAdministrator"/>) that too;
+    /// <paramref name="powerShellCommand"/> is what Windows registers to run a
+    /// PowerShell script. A clipboard entry lists pasting formatted text with
+    /// its formatting, pinning and deleting. Every other Result lists only what
+    /// Enter does, and a notice that cannot be chosen lists nothing.
+    /// </summary>
+    public static IReadOnlyList<ResultAction> For(Result result, ShellApp? app, string? powerShellCommand)
+    {
+        if (!result.IsChoosable)
+        {
+            return [];
+        }
+        var actions = new List<ResultAction> { ResultAction.Choose };
+        switch (result.Kind)
+        {
+            case Kind.App:
+                if (RunAsAdministrator.ProgramOf(result, app) is not null)
+                {
+                    actions.AddRange([ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator]);
+                }
+                else
+                {
+                    actions.Add(ResultAction.CopyName);
+                }
+                break;
+            case Kind.File or Kind.Folder:
+                actions.AddRange([ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith]);
+                if (RunAsAdministrator.Launch(result, app, powerShellCommand) is not null)
+                {
+                    actions.Add(ResultAction.RunAsAdministrator);
+                }
+                break;
+            case Kind.Clipboard when result.Entry is { } entry:
+                if (entry.Content == ContentKind.RichText)
+                {
+                    actions.Add(ResultAction.PasteWithFormatting);
+                }
+                actions.AddRange([ResultAction.TogglePin, ResultAction.Delete]);
+                break;
+        }
+        return actions;
+    }
+
+    /// <summary>
+    /// The path revealing and copying the path use: a file's or folder's own,
+    /// or the program a desktop app's Start entry starts; null for anything else.
+    /// </summary>
+    public static string? PathOf(Result result, ShellApp? app) => result.Kind switch
+    {
+        Kind.File or Kind.Folder => result.Locator,
+        Kind.App => RunAsAdministrator.ProgramOf(result, app),
+        _ => null,
+    };
+
+    /// <summary>How <paramref name="action"/> is worded in the list for <paramref name="result"/>.</summary>
+    public static string Title(this ResultAction action, Result result) => action switch
+    {
+        ResultAction.Choose => ChooseTitle(result),
+        ResultAction.RevealInExplorer => "Reveal in File Explorer",
+        ResultAction.CopyPath => "Copy path",
+        ResultAction.CopyName => "Copy name",
+        ResultAction.OpenWith => "Open with…",
+        ResultAction.RunAsAdministrator => "Run as administrator",
+        ResultAction.PasteWithFormatting => "Paste with formatting",
+        ResultAction.TogglePin => result.Entry?.Pinned == true ? "Unpin" : "Pin",
+        ResultAction.Delete => "Delete",
+        _ => throw new ArgumentOutOfRangeException(nameof(action)),
+    };
+
+    private static string ChooseTitle(Result result) => result.Kind switch
+    {
+        Kind.Settings => "Open in Settings",
+        Kind.Command => "Run",
+        Kind.Answer => "Copy answer",
+        Kind.Clipboard => "Paste",
+        Kind.Suggestion => "Use suggestion",
+        Kind.WebSearch => "Search the web",
+        _ => "Open",
+    };
+
+    /// <summary>The keys that do it at once, shown beside it; null for those reached only from the list.</summary>
+    public static string? Shortcut(this ResultAction action) => action switch
+    {
+        ResultAction.Choose => "Enter",
+        ResultAction.RevealInExplorer => "Ctrl+Enter",
+        ResultAction.CopyPath => "Ctrl+Shift+C",
+        ResultAction.RunAsAdministrator => "Ctrl+Shift+Enter",
+        ResultAction.PasteWithFormatting => "Alt+Enter",
+        ResultAction.TogglePin => "Ctrl+P",
+        ResultAction.Delete => "Ctrl+Delete",
+        _ => null,
+    };
+}
+
+/// <summary>An app Windows offers to open a file with, as Open with lists them.</summary>
+/// <param name="Name">Its name, as Windows shows it.</param>
+/// <param name="Path">Its program's full path.</param>
+/// <param name="IsDefault">Whether Windows opens the file with it by default.</param>
+public sealed record OpenWithApp(string Name, string Path, bool IsDefault)
+{
+    /// <summary><paramref name="apps"/> as Open with lists them: the default first, then the others by name, each program once.</summary>
+    public static IReadOnlyList<OpenWithApp> Ordered(IEnumerable<OpenWithApp> apps)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return apps
+            .OrderByDescending(app => app.IsDefault)
+            .Where(app => seen.Add(app.Path))
+            .OrderByDescending(app => app.IsDefault)
+            .ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+    }
+}
+
+/// <summary>How a Result is run as administrator: the program, its arguments and the folder it runs in, with the "runas" verb.</summary>
+public sealed record ElevatedLaunch(string File, string Arguments, string? Folder);
+
+/// <summary>
+/// Which Results can run as administrator (Ctrl+Shift+Enter), and how: files
+/// that are programs, batch scripts, PowerShell scripts, consoles and Control
+/// Panel items (.exe, .bat, .cmd, .ps1, .msc, .cpl), and Start's desktop apps,
+/// whose entry starts a program. A Store app never does. Decided here, in the
+/// Windows app, as the owner chose: it only chooses which actions a Result
+/// offers, and never ranks, filters or remembers Results (ADR 0004).
+/// </summary>
+public static class RunAsAdministrator
+{
+    /// <summary>The file types Windows runs with the "runas" verb.</summary>
+    private static readonly string[] RunAsTypes = [".exe", ".bat", ".cmd", ".msc", ".cpl"];
+
+    /// <summary>A PowerShell script, run elevated through the command Windows registers to run it.</summary>
+    private const string PowerShellScript = ".ps1";
+
+    /// <summary>
+    /// How <paramref name="result"/> runs as administrator, or null when it does
+    /// not: a file of one of the types, in its own folder; a PowerShell script
+    /// through <paramref name="powerShellCommand"/>, with "%1" replaced by its
+    /// path, only when Windows registers one; a desktop app's program with its
+    /// shortcut's arguments, in the program's folder.
+    /// </summary>
+    public static ElevatedLaunch? Launch(Result result, ShellApp? app, string? powerShellCommand)
+    {
+        switch (result.Kind)
+        {
+            case Kind.File:
+                var path = result.Locator;
+                var type = Extension(path);
+                if (RunAsTypes.Contains(type, StringComparer.OrdinalIgnoreCase))
+                {
+                    return new ElevatedLaunch(path, "", FolderOf(path));
+                }
+                if (string.Equals(type, PowerShellScript, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(powerShellCommand))
+                {
+                    var (program, arguments) = Split(powerShellCommand.Replace("%1", path, StringComparison.Ordinal));
+                    return new ElevatedLaunch(program, arguments, FolderOf(path));
+                }
+                return null;
+            case Kind.App when ProgramOf(result, app) is { } programPath:
+                return new ElevatedLaunch(programPath, app!.Arguments ?? "", FolderOf(programPath));
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// The program a desktop app's Start entry <paramref name="app"/> starts, if
+    /// <paramref name="result"/> is that app and it is not a Store app; null otherwise.
+    /// </summary>
+    public static string? ProgramOf(Result result, ShellApp? app) =>
+        result.Kind == Kind.App && app is { Target: { } target } && app.Aumid == result.Locator
+        && !AppLocator.IsPackaged(app.Aumid) && LocalPath.DriveOf(target) is not null
+        && string.Equals(Extension(target), ".exe", StringComparison.OrdinalIgnoreCase)
+            ? target
+            : null;
+
+    /// <summary>The extension of a Windows path's last part, with its dot; empty when it has none.</summary>
+    private static string Extension(string path)
+    {
+        var name = path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
+        var dot = name.LastIndexOf('.');
+        return dot > 0 ? name[dot..] : "";
+    }
+
+    /// <summary>The folder a Windows path is in; null when it names none.</summary>
+    private static string? FolderOf(string path)
+    {
+        var last = path.LastIndexOfAny(['\\', '/']);
+        return last switch
+        {
+            < 0 => null,
+            2 when path[1] == ':' => path[..3],
+            _ => path[..last],
+        };
+    }
+
+    /// <summary>A command line split into its program, unquoted, and the rest, as Windows reads it.</summary>
+    private static (string Program, string Arguments) Split(string command)
+    {
+        command = command.Trim();
+        if (command.StartsWith('"'))
+        {
+            var close = command.IndexOf('"', 1);
+            if (close > 0)
+            {
+                return (command[1..close], command[(close + 1)..].Trim());
+            }
+        }
+        var space = command.IndexOf(' ');
+        return space < 0 ? (command, "") : (command[..space], command[(space + 1)..].Trim());
+    }
+}

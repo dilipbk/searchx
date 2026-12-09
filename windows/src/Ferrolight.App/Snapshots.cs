@@ -114,6 +114,45 @@ internal static class Snapshots
         ("scope-chip-with-completion", model => model.Edit("/app ter")),
         // The long-named app chosen for "player" would complete "windows", but its name does not fit after it.
         ("completion-does-not-fit", model => model.Edit("windows")),
+        // Commands (#56), each with its glyph: found by the start of its name and by a later word; Restart and
+        // Empty Recycle Bin after Enter, asking before they run.
+        ("commands-lock", model => model.Edit("lock")),
+        ("commands-dark-mode", model => model.Edit("dark")),
+        ("commands-restart-asking", model => { model.Edit("restart"); model.OpenSelection(); }),
+        ("commands-empty-recycle-bin-asking", model => { model.Edit("empty recycle"); model.OpenSelection(); }),
+        // Ctrl held: the first nine rows show Ctrl+1 to Ctrl+9, Commands among them; and the rows under an answer drawn in the field.
+        ("row-shortcuts", model => { model.Edit("s"); model.ShowsRowShortcuts = true; }),
+        ("row-shortcuts-second-selected", model => { model.Edit("s"); model.SelectNext(); model.ShowsRowShortcuts = true; }),
+        ("row-shortcuts-many", model => { model.Edit("e"); model.ShowsRowShortcuts = true; }),
+        ("row-shortcuts-under-answer", model => { model.Edit("120 + 15%"); model.ShowsRowShortcuts = true; }),
+        // Ctrl+K: what can be done with a desktop app, a Store app, a file, a program, a Command and the web search;
+        // then the apps Open with lists for the file.
+        ("actions-app-desktop", model => { model.Edit("visual studio code"); model.ToggleActions(); }),
+        ("actions-app-store", model => { model.Edit("calculator"); model.ToggleActions(); }),
+        ("actions-file", model => { model.Edit("sample notes"); model.ToggleActions(); }),
+        ("actions-file-reveal-selected", model => { model.Edit("sample notes"); model.ToggleActions(); model.SelectNext(); }),
+        ("actions-open-with", model => { model.Edit("sample notes"); model.ToggleActions(); model.Perform(ResultAction.OpenWith); }),
+        ("actions-program", model => { model.Edit("sample setup"); model.ToggleActions(); }),
+        ("actions-command", model => { model.Edit("restart"); model.ToggleActions(); }),
+        ("actions-web-search", model => { model.Edit("rust tauri"); model.ToggleActions(); }),
+        // A Query that finds nothing on this PC: the offer to search the web, with the engine chosen in settings.
+        ("web-search", model => model.Edit("rust tauri")),
+        ("web-search-long", model => model.Edit("how to undo a git rebase after pushing to a shared branch")),
+    ];
+
+    /// <summary>The apps the pictures' Open with lists for every file, the first the default.</summary>
+    private static readonly OpenWithApp[] SampleOpenWithApps =
+    [
+        new("Notepad", @"C:\Windows\System32\notepad.exe", true),
+        new("WordPad", @"C:\Program Files\Windows NT\Accessories\wordpad.exe", false),
+        new("Visual Studio Code", @"C:\Users\Sample\AppData\Local\Programs\Microsoft VS Code\Code.exe", false),
+    ];
+
+    /// <summary>Start's entries for two sample apps: Visual Studio Code, a desktop app, and Calculator, a Store app.</summary>
+    private static readonly ShellApp[] SampleEntries =
+    [
+        new("Visual Studio Code", "Microsoft.VisualStudioCode", @"C:\Users\Sample\AppData\Local\Programs\Microsoft VS Code\Code.exe", null),
+        new("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", null, null),
     ];
 
     /// <summary>
@@ -255,6 +294,47 @@ internal static class Snapshots
             "within the Apps chip, \"minal\" is drawn right after \"ter\""),
         ["completion-does-not-fit"] = ((panel, model) => model.Completion.Length > 0 && panel.CompletionShown.Length == 0,
             "a Completion too long for the field is not drawn"),
+        ["commands-lock"] = ((_, model) => model.Results.Count > 0 && model.Results[0] is { Name: "Lock", Kind: Kind.Command },
+            "the Command Lock is first for \"lock\""),
+        ["commands-dark-mode"] = ((_, model) => model.Results.Count > 0 && model.Results[0] is { Name: "Toggle dark mode", Kind: Kind.Command },
+            "\"dark\" finds Toggle dark mode by a later word"),
+        ["commands-restart-asking"] = ((_, model) => model.Confirming is { Name: "Restart" } && model.Selected is { Name: "Restart" },
+            "Enter on Restart asks first, in its row"),
+        ["commands-empty-recycle-bin-asking"] = ((_, model) => model.Confirming is { Name: "Empty Recycle Bin" },
+            "Enter on Empty Recycle Bin asks first, in its row"),
+        ["row-shortcuts"] = ((panel, model) => panel.RowShortcutsShown == Math.Min(RowShortcuts.Count, model.Results.Count)
+                && panel.RowShortcutLabels.FirstOrDefault() == "Ctrl+1" && model.Results.Any(r => r.Kind == Kind.Command),
+            "the first rows show Ctrl+1 onwards, with Commands among them"),
+        ["row-shortcuts-many"] = ((panel, model) => model.Results.Count > RowShortcuts.Count && panel.RowShortcutsShown == RowShortcuts.Count
+                && panel.RowShortcutLabels.LastOrDefault() == "Ctrl+9",
+            "only the first nine rows show a shortcut, the last Ctrl+9"),
+        ["row-shortcuts-under-answer"] = ((panel, model) => panel.ShowsAnswerInField
+                && panel.RowShortcutsShown == Math.Min(RowShortcuts.Count, model.Results.Count - 1),
+            "the rows under the answer drawn in the field are numbered from Ctrl+1"),
+        ["actions-app-desktop"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == list.Count
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator }),
+            "a desktop app lists Open, Reveal, Copy path, Copy name and Run as administrator"),
+        ["actions-app-store"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 2
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName }),
+            "a Store app lists Open and Copy name only"),
+        ["actions-file"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 5
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith }),
+            "a text file lists Open, Reveal, Copy path, Copy name and Open with, and not Run as administrator"),
+        ["actions-file-reveal-selected"] = ((_, model) => model.ActionList is { SelectedIndex: 1 },
+            "Down selects Reveal in File Explorer"),
+        ["actions-open-with"] = ((panel, model) => model.ActionList is { IsOpenWith: true } && panel.EntriesShown == SampleOpenWithApps.Length,
+            "Open with lists the apps, the default first"),
+        ["actions-program"] = ((_, model) => model.ActionList is { } list && list.Actions.Contains(ResultAction.RunAsAdministrator),
+            "a program lists Run as administrator"),
+        ["actions-command"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 1 && list.Actions.SequenceEqual(new[] { ResultAction.Choose }),
+            "a Command lists only Run"),
+        ["actions-web-search"] = ((panel, model) => model.ActionList is { Result.Kind: Kind.WebSearch } && panel.EntriesShown == 1,
+            "the web search lists only Search the web"),
+        ["web-search"] = ((_, model) => model.Results is [{ Kind: Kind.WebSearch, Name: "rust tauri", Note: "Google" }],
+            "\"rust tauri\" finds nothing here and offers to search Google for it"),
+        ["web-search-duckduckgo"] = ((_, model) => model.Results is [{ Kind: Kind.WebSearch, Note: "DuckDuckGo" } row]
+                && row.Locator.StartsWith("https://duckduckgo.com/?q=", StringComparison.Ordinal),
+            "with DuckDuckGo chosen in the settings, the web search row names it and searches there"),
     };
 
     /// <summary>
@@ -332,6 +412,7 @@ internal static class Snapshots
             report.Check(core.AcceptExchangeRates(SampleRates()), "the pictures' core took the sample exchange rates");
             core.ReplaceItems(Kind.App, SampleApps);
             core.ReplaceItems(Kind.Settings, SettingsPages.Items);
+            core.ReplaceItems(Kind.Command, SystemCommands.Items);
             // A few apps opened before, so the empty Query lists them as it would on a used PC.
             // Advanced network settings chosen for "network", so it comes first for it, above the better match
             // Network & internet, until forgotten; and the long-named app for "player", to show the hint beside a long name.
@@ -353,7 +434,13 @@ internal static class Snapshots
             core.IndexFolders(sample, "");
             report.Check(await IndexedAsync(core), $"the sample folder was indexed ({core.IndexStatus().Files} files)");
 
-            var model = new SearchModel(core, _ => { }, () => { }, _ => true);
+            // Nothing is run, revealed or opened: Open with lists the stand-in apps, and Start's entries are the samples'.
+            var actions = new SystemActions
+            {
+                AppsToOpen = _ => SampleOpenWithApps,
+                AppFor = aumid => SampleEntries.FirstOrDefault(entry => entry.Aumid == aumid),
+            };
+            var model = new SearchModel(core, _ => { }, () => { }, _ => true, actions: actions);
             var panel = new PanelWindow(model) { HidesWhenDeactivated = false };
             panel.UseSolidBackground();
             var (workArea, scale) = Monitors.UnderPointer();
@@ -364,6 +451,8 @@ internal static class Snapshots
             {
             foreach (var (name, apply) in states)
             {
+                // Ctrl is let go between pictures.
+                model.ShowsRowShortcuts = false;
                 apply(model);
                 await Task.Delay(settle);
                 var bitmap = new RenderTargetBitmap();
@@ -387,6 +476,11 @@ internal static class Snapshots
             }
             }
             await PictureStatesAsync(States, 400);
+
+            // The web search row with another engine chosen in the settings, as a person would in settings.toml; then Google again.
+            report.Check(core.SetSetting("web.search_engine", "duckduckgo") == SetSettingOutcome.Saved, "the pictures' core took DuckDuckGo as its search engine");
+            await PictureStatesAsync(new (string, Action<SearchModel>)[] { ("web-search-duckduckgo", model => model.Edit("rust tauri")) }, 400);
+            core.SetSetting("web.search_engine", "google");
 
             // The clipboard history, opened in the pictures' data folder with a key of zeros, and the sample copies in it.
             report.Check(core.OpenClipboard(data, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened,
