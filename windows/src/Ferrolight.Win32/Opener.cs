@@ -59,6 +59,25 @@ public static unsafe class Opener
     private static string? WorkingFolder(string path) =>
         Directory.Exists(path) ? null : Path.GetDirectoryName(path);
 
+    /// <summary>
+    /// Opens the text file at <paramref name="path"/>, such as settings.toml, in the
+    /// app Windows opens its type with, or in Notepad when Windows has none for it.
+    /// Returns 0 once Windows took it, or the Win32 error.
+    /// </summary>
+    public static int OpenTextFile(string path)
+    {
+        if (!Path.Exists(path))
+        {
+            return Gone;
+        }
+        PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
+        var opened = Open(path, verb: null, WorkingFolder(path));
+        // ERROR_NO_ASSOCIATION, or the shell's older SE_ERR_NOASSOC: no app for .toml.
+        return opened is 1155 or 31
+            ? Open(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "open", WorkingFolder(path), $"\"{path}\"")
+            : opened;
+    }
+
     /// <summary>Opens <paramref name="locator"/> with the "open" verb. Returns 0 once Windows took it, or the Win32 error.</summary>
     public static int Open(string locator) => Open(locator, "open", workingFolder: null);
 
