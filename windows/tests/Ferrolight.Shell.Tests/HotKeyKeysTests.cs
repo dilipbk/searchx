@@ -185,3 +185,16 @@ public class UpdateCheckTextTests
         Assert.Equal(("Try again", UpdateAction.TryAgain), (screen.Primary, screen.PrimaryAction));
     }
 }
+
+/// <summary>Keys compared by what they press, however they are written.</summary>
+public class SameKeysTests
+{
+    [Fact]
+    public void Keys_written_either_way_are_the_same()
+    {
+        Assert.True(HotKeyKeys.Same("Win+Alt+Space", "Alt+Super+Space"));
+        Assert.True(HotKeyKeys.Same("alt + space", "Alt+Space"));
+        Assert.False(HotKeyKeys.Same("Alt+Space", "Alt+Shift+Space"));
+        Assert.Equal("Alt+Shift+Space", HotKeyChoice.FirstFreeInstead("Alt+Super+Space", keys => keys != "Alt+Space"));
+    }
+}

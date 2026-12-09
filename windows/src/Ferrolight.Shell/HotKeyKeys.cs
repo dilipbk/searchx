@@ -101,6 +101,10 @@ public readonly record struct HotKeyKeys(uint Modifiers, uint VirtualKey)
         return string.Join("+", parts);
     }
 
+    /// <summary>Whether <paramref name="first"/> and <paramref name="second"/> press the same keys, however each is written ("Win+Alt+Space", "Alt+Super+Space").</summary>
+    public static bool Same(string first, string second) =>
+        Parse(first) is HotKeyKeys one && Parse(second) is HotKeyKeys other ? one == other : first == second;
+
     /// <summary>Whether the key stops recording a hotkey: Esc with no modifier, as on the Mac.</summary>
     public static bool Cancels(int virtualKey, Shell.Modifiers held) => virtualKey == Escape && held == Shell.Modifiers.None;
 }
@@ -118,11 +122,11 @@ public static class HotKeyChoice
 
     /// <summary>The first of <see cref="Offered"/>, other than the <paramref name="taken"/> keys, that <paramref name="isFree"/> says no other app holds; null when none is free.</summary>
     public static string? FirstFreeInstead(string taken, Func<string, bool> isFree) =>
-        Offered.Where(keys => keys != taken).FirstOrDefault(isFree);
+        Offered.Where(keys => !HotKeyKeys.Same(keys, taken)).FirstOrDefault(isFree);
 
     /// <summary>What setup says when another app holds <paramref name="keys"/>; for Alt+Space, the apps that usually do.</summary>
     public static string TakenMessage(string keys) =>
-        keys == HotKeyStatus.DefaultKeys
+        HotKeyKeys.Same(keys, HotKeyStatus.DefaultKeys)
             ? $"{keys} is used by another app, often Copilot or PowerToys Run."
             : $"{keys} is used by another app.";
 }
