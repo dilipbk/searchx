@@ -36,7 +36,7 @@ public sealed partial class SetupWindow : Window
         InitializeComponent();
         _model = model;
         _pickFolder = pickFolder;
-        Ui.Place(this, "Set Up Ferrolight", 560, 460);
+        Ui.Place(this, "Set Up Ferrolight", 560, 540);
         _back.Click += (_, _) => _model.GoBack();
         _next.Click += (_, _) => Next();
         var footer = new Grid { ColumnSpacing = 8 };
@@ -79,7 +79,8 @@ public sealed partial class SetupWindow : Window
         : "nothing";
 
     /// <summary>The words shown on the page, in order; for the checks.</summary>
-    internal IReadOnlyList<string> WordsShown => _page.Children.OfType<TextBlock>().Select(text => text.Text).ToArray();
+    internal IReadOnlyList<string> WordsShown =>
+        _page.Children.OfType<TextBlock>().Select(text => text.Text.Replace("\u2060", "", StringComparison.Ordinal)).ToArray();
 
     private void Next()
     {
@@ -163,6 +164,9 @@ public sealed partial class SetupWindow : Window
         }
     }
 
+    /// <summary>Keys such as Win+Alt+Space, never wrapped at their "+".</summary>
+    private static string Unbroken(string keys) => keys.Replace("+", "\u2060+\u2060", StringComparison.Ordinal);
+
     /// <summary>Whether <paramref name="element"/> is on the page drawn, not in the footer.</summary>
     private bool IsOnPage(DependencyObject? element)
     {
@@ -219,13 +223,7 @@ public sealed partial class SetupWindow : Window
             }
         };
         Add(choices);
-        _otherKeys = new Button { Content = _model.Settings.IsRecordingHotKey ? "Type the new hotkey…" : "Press other keys…" };
-        _otherKeys.Click += (_, _) => _model.StartRecordingHotKey();
-        Add(_otherKeys);
-        if (_model.Settings.IsRecordingHotKey)
-        {
-            Add(Ui.Words("Press the keys you want. Esc cancels.", secondary: true, size: 12));
-        }
+        // Why the keys cannot be used is said under the choices, before anything else, so it is seen.
         if (_model.Settings.Notice is { Key: SettingKeys.Hotkey } notice)
         {
             Add(Ui.Problem(SettingsModel.Sentence(notice.Text)));
@@ -233,6 +231,13 @@ public sealed partial class SetupWindow : Window
         else if (_model.HotKeyProblem is string problem)
         {
             Add(Ui.Problem(problem));
+        }
+        _otherKeys = new Button { Content = _model.Settings.IsRecordingHotKey ? "Type the new hotkey…" : "Press other keys…" };
+        _otherKeys.Click += (_, _) => _model.StartRecordingHotKey();
+        Add(_otherKeys);
+        if (_model.Settings.IsRecordingHotKey)
+        {
+            Add(Ui.Words("Press the keys you want. Esc cancels.", secondary: true, size: 12));
         }
     }
 
@@ -255,7 +260,7 @@ public sealed partial class SetupWindow : Window
     private void ClipboardPage()
     {
         Add(Ui.Title("Keep a history of what you copy?"),
-            Ui.Words("Text, images and files you copy are kept, encrypted, on this PC only, and Alt+Space then /clipboard finds them. Passwords that password managers mark are never kept.", secondary: true));
+            Ui.Words($"Text, images and files you copy are kept, encrypted, on this PC only, and {Unbroken(_model.HotKey)} then /clipboard finds them. Passwords that password managers mark are never kept.", secondary: true));
         var choices = new RadioButtons();
         choices.Items.Add("Keep clipboard history");
         choices.Items.Add("Don't keep a history");
@@ -313,7 +318,7 @@ public sealed partial class SetupWindow : Window
     private void DonePage()
     {
         Add(Ui.Title("Ferrolight is ready"),
-            Ui.Words(_model.TryItText, size: 16),
+            Ui.Words(_model.TryItText.Replace(_model.HotKey, Unbroken(_model.HotKey), StringComparison.Ordinal), size: 16),
             Ui.Words("Everything you chose here can be changed in Settings, from Ferrolight's icon in the notification area.", secondary: true));
     }
 
