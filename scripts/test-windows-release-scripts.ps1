@@ -68,12 +68,25 @@ try {
     $result = Invoke-Check $zip $Version $Arch
     if ($result.Passed) { Pass 'the check passes for the zip as it is made' } else { Fail "the check refused the zip as it is made: $($result.Reason)" }
 
-    $other = if ($Arch -eq 'x64') { 'arm64' } else { 'x64' }
-    $result = Invoke-Check $zip $Version $other
-    if (-not $result.Passed) { Pass "the check refuses it as a $other zip ($($result.Reason))" } else { Fail "the check passed the $Arch zip as a $other one" }
+    # Renamed, with a checksum file to match, so only what is inside it can give it away.
+    function Copy-As([string] $version, [string] $arch) {
+        $folder = Join-Path $work "as-$version-$arch"
+        New-Item -ItemType Directory $folder | Out-Null
+        $renamed = Join-Path $folder "Ferrolight-$version-Windows-$arch.zip"
+        Copy-Item $zip $renamed
+        [System.IO.File]::WriteAllText("$renamed.sha256", "$expected  $(Split-Path -Leaf $renamed)`n", [System.Text.Encoding]::ASCII)
+        $renamed
+    }
 
-    $result = Invoke-Check $zip '9.8.7' $Arch
-    if (-not $result.Passed) { Pass "the check refuses it as version 9.8.7 ($($result.Reason))" } else { Fail 'the check passed it as version 9.8.7' }
+    $other = if ($Arch -eq 'x64') { 'arm64' } else { 'x64' }
+    $result = Invoke-Check (Copy-As $Version $other) $Version $other
+    if (-not $result.Passed -and $result.Reason -match "built for $Arch, not $other") { Pass "the check refuses it, renamed, as a $other zip ($($result.Reason))" } else { Fail "the check did not refuse the $Arch app as a $other one by its build: $($result.Reason)" }
+
+    $result = Invoke-Check (Copy-As '9.8.7' $Arch) '9.8.7' $Arch
+    if (-not $result.Passed -and $result.Reason -match 'version') { Pass "the check refuses it, renamed, as version 9.8.7 ($($result.Reason))" } else { Fail "the check did not refuse it as version 9.8.7 by its version: $($result.Reason)" }
+
+    $result = Invoke-Check $zip $Version $other
+    if (-not $result.Passed) { Pass "the check refuses a zip whose name is for $Arch as a $other one ($($result.Reason))" } else { Fail "the check passed a zip named for $Arch as a $other one" }
 
     $tampered = Join-Path $work 'tampered'
     New-Item -ItemType Directory $tampered | Out-Null

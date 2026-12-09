@@ -234,7 +234,12 @@ jobs:
           $report = "$env:RUNNER_TEMP/self-check.txt"
           $process = Start-Process "$env:RUNNER_TEMP/check/Ferrolight/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
           $null = $process.Handle
-          if (-not $process.WaitForExit(240000)) { $process.Kill(); throw 'the self-check did not finish in four minutes' }
+          if (-not $process.WaitForExit(240000)) {
+            $process.Kill()
+            # The report is written as it goes: it says how far the self-check got.
+            if (Test-Path $report) { Get-Content $report }
+            throw 'the self-check did not finish in four minutes'
+          }
           if (Test-Path $report) { Get-Content $report } else { throw 'no report was written' }
           # The version "Check for updates" compares, as the app reads it.
           if (-not (Select-String -Path $report -Pattern "^note  version: $([regex]::Escape($env:VERSION))$" -Quiet)) {
