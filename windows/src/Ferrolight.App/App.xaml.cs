@@ -199,7 +199,7 @@ public partial class App : Application
         _messages = new MessageWindow(OnMessage);
         _tray = new TrayIcon(_messages.Handle);
         _tray.Add();
-        HotKeyStatus = HotKey.Register(_messages.Handle);
+        HotKeyStatus = HotKey.Register(_messages.Handle, _core.SettingText(SettingKeys.Hotkey) ?? HotKeyStatus.DefaultKeys);
         StartExchangeRates();
         FollowSettingsFile();
         ApplyClipboardSetting();

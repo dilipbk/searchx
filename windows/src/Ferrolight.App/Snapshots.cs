@@ -567,12 +567,12 @@ internal static class Snapshots
                 var clipboardOn = new ClipboardMenuState(On: true, Paused: false, KeepDays: 30, Problem: null);
                 foreach (var (name, status, indexLine, clipboard) in new[]
                 {
-                    ("hotkey-registered", HotKeyStatus.Registered, indexed, clipboardOn),
-                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered), indexed, clipboardOn),
-                    ("indexing", HotKeyStatus.Registered, reading, clipboardOn),
+                    ("hotkey-registered", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), indexed, clipboardOn),
+                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, HotKeyStatus.DefaultKeys), indexed, clipboardOn),
+                    ("indexing", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), reading, clipboardOn),
                     // Not turned on: "Pause clipboard history" and "Clear clipboard history" are greyed.
-                    ("clipboard-off", HotKeyStatus.Registered, indexed, new ClipboardMenuState(On: false, Paused: false, KeepDays: 30, Problem: null)),
-                    ("clipboard-paused", HotKeyStatus.Registered, indexed, clipboardOn with { Paused = true, KeepDays = 7 }),
+                    ("clipboard-off", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), indexed, new ClipboardMenuState(On: false, Paused: false, KeepDays: 30, Problem: null)),
+                    ("clipboard-paused", HotKeyStatus.RegisteredAs(HotKeyStatus.DefaultKeys), indexed, clipboardOn with { Paused = true, KeepDays = 7 }),
                 })
                 {
                     var file = $"tray-menu-{name}.png";

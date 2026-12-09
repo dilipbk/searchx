@@ -14,4 +14,22 @@ public static class SettingKeys
 
     /// <summary>How many days unpinned clipboard entries are kept, 1 to 365; the core applies it itself.</summary>
     public const string ClipboardKeepDays = "clipboard.keep_days";
+
+    /// <summary>The keys that show and hide the panel, such as "Win+Alt+Space"; the interface registers them (ADR 0008).</summary>
+    public const string Hotkey = "general.hotkey";
+
+    /// <summary>"system", "light" or "dark"; the interface applies it to its windows.</summary>
+    public const string Theme = "general.theme";
+
+    /// <summary>Whether Ferrolight starts at login; the interface applies it through the per-user Run key.</summary>
+    public const string StartAtLogin = "general.start_at_login";
+
+    /// <summary>The folders whose files and folders are found by name; the core indexes them itself.</summary>
+    public const string IndexedFolders = "files.indexed_folders";
+
+    /// <summary>Folders inside those to leave out; the core applies it itself.</summary>
+    public const string ExcludedFolders = "files.excluded_folders";
+
+    /// <summary>The web search row's engine; the core applies it itself.</summary>
+    public const string SearchEngine = "web.search_engine";
 }
