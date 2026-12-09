@@ -563,6 +563,37 @@ public sealed unsafe partial class Core : IDisposable
         (SetSettingOutcome)WithUtf8(key, (core, keyStart, keyLength) =>
             Native.ferrolight_core_set_setting_number(core, keyStart, keyLength, value));
 
+    /// <summary>
+    /// The text setting <paramref name="key"/>, such as "web.search_engine", as the
+    /// core holds it now, a choice as written in the file ("duckduckgo"); null
+    /// without a data folder, or if <paramref name="key"/> is no text setting.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public string? SettingText(string key) =>
+        WithUtf8<string?>(key, (core, keyStart, keyLength) =>
+        {
+            var settings = Native.ferrolight_core_settings(core);
+            if (settings == null)
+            {
+                return null;
+            }
+            try
+            {
+                nuint length;
+                var text = Native.ferrolight_settings_text(settings, keyStart, keyLength, &length);
+                return text == null ? null : Utf8.Read(text, length);
+            }
+            finally
+            {
+                Native.ferrolight_settings_free(settings);
+            }
+        });
+
+    /// <summary>Changes the text setting <paramref name="key"/> to <paramref name="value"/> and saves it. Writes a small file.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public SetSettingOutcome SetSetting(string key, string value) =>
+        (SetSettingOutcome)WithUtf8(key, value, Native.ferrolight_core_set_setting_text);
+
     /// <summary>Forgets everything learned from what was chosen. False if that could not be saved.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
     public bool ForgetLearned()
