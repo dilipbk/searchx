@@ -95,7 +95,12 @@ internal static partial class SelfCheck
                     $"\"{query}\" selects the Command {command.Name()} first ({model.Selected?.Name ?? "nothing"}, {model.Selected?.Kind.ToString() ?? "-"})");
                 Keyboard.Press(Key.Enter);
                 var done = await Until(() => ran.Contains(command) && !panel.IsShown, TimeSpan.FromSeconds(3));
-                report.Check(done, $"Enter on {command.Name()} hides the panel and runs it at once (recorded, not done: {string.Join(", ", ran)})");
+                if (!report.Check(done, $"Enter on {command.Name()} hides the panel and runs it at once (recorded, not done: {string.Join(", ", ran)})"))
+                {
+                    // Where Enter went, for the next change: the panel's last Enter, and what has the keyboard.
+                    report.Note($"the panel is {(panel.IsShown ? "shown" : "hidden")}, its last Enter: {panel.LastEnterKey}; selected: {model.Selected?.Name ?? "nothing"}");
+                    NoteKeyboard(report, panel, $"after Enter on {command.Name()}");
+                }
                 report.Check(app.Core.Search(query, 5) is [{ Forgettable: true } first, ..] && first.Name == command.Name(),
                     $"{command.Name()}, chosen, is first for \"{query}\" as a Pick");
             }

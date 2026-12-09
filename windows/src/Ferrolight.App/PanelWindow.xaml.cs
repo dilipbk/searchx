@@ -1053,12 +1053,15 @@ public sealed partial class PanelWindow : Window
             Style = _kindLabelStyle,
             Child = new TextBlock { Style = _kindLabelTextStyle, Text = KindLabel.For(result.Kind) },
         };
-        // Its shortcut, Ctrl+1 to Ctrl+9, shown while Ctrl alone is held, as a menu holds its keys.
+        // Its shortcut, Ctrl+1 to Ctrl+9, shown while Ctrl alone is held, at the far right as a menu holds its keys:
+        // a column of its own, at least as wide as the widest, so the shortcuts line up and so do the Kind tags beside them.
         var shortcut = new TextBlock
         {
             Style = _forgetHintStyle,
             Text = RowShortcuts.Label(position) ?? "",
             Margin = new Thickness(8, 0, 0, 0),
+            MinWidth = 44,
+            TextAlignment = TextAlignment.Right,
             Visibility = _shortcutsShown && RowShortcuts.Label(position) is not null ? Visibility.Visible : Visibility.Collapsed,
         };
         AutomationProperties.SetAccessibilityView(shortcut, AccessibilityView.Raw);
@@ -1074,13 +1077,13 @@ public sealed partial class PanelWindow : Window
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(text, 1);
         Grid.SetColumn(hint, 2);
-        Grid.SetColumn(shortcut, 3);
-        Grid.SetColumn(label, 4);
+        Grid.SetColumn(label, 3);
+        Grid.SetColumn(shortcut, 4);
         content.Children.Add(icon);
         content.Children.Add(text);
         content.Children.Add(hint);
-        content.Children.Add(shortcut);
         content.Children.Add(label);
+        content.Children.Add(shortcut);
 
         var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
         root.Children.Add(fill);
