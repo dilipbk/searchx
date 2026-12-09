@@ -296,8 +296,10 @@ public sealed partial class SettingsWindow : Window
         _banner.Message = message;
         if (!_banner.IsOpen)
         {
-            // Opened, it is scrolled into view, at the top, as it says why the settings below may not apply.
-            _scroll.ChangeView(null, 0, null, disableAnimation: true);
+            // Opened, it is scrolled into view, at the top, as it says why the settings below may not apply: once the
+            // window is laid out again, as the keyboard leaving a control turned off scrolls to where it goes.
+            _scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => _scroll.ChangeView(null, 0, null, disableAnimation: true));
         }
         _banner.IsOpen = true;
     }

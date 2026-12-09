@@ -146,14 +146,17 @@ public sealed partial class SetupWindow : Window
                 }
                 else if (_answer is Control answer)
                 {
-                    // Drawn just now, it can take the keyboard only once it is loaded.
+                    // Drawn just now, it can take the keyboard only once it is loaded; with nothing chosen
+                    // yet, RadioButtons gives it to no choice, so the first is given it, without choosing it.
+                    void FocusAnswer() =>
+                        ((answer as RadioButtons)?.ContainerFromIndex(0) as Control ?? answer).Focus(FocusState.Programmatic);
                     if (answer.IsLoaded)
                     {
-                        answer.Focus(FocusState.Programmatic);
+                        FocusAnswer();
                     }
                     else
                     {
-                        answer.Loaded += (_, _) => answer.Focus(FocusState.Programmatic);
+                        answer.Loaded += (_, _) => FocusAnswer();
                     }
                 }
             }
