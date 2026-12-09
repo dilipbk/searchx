@@ -280,10 +280,14 @@ jobs:
         run: |
           cd release
           ls -l
-          expected="Ferrolight-$VERSION-macOS.zip Ferrolight-$VERSION-Windows-arm64.zip Ferrolight-$VERSION-Windows-x64.zip"
-          zips="$(ls *.zip | sort | xargs)"
-          [[ "$zips" == "$expected" ]] || { echo "::error::The release holds $zips, not $expected"; exit 1; }
-          sha256sum -c ./*.sha256
+          # Exactly the three zips, each with its checksum file.
+          zips=(*.zip)
+          [[ ${#zips[@]} -eq 3 ]] || { echo "::error::The release holds ${#zips[@]} zips: ${zips[*]}"; exit 1; }
+          for name in macOS Windows-x64 Windows-arm64; do
+            zip="Ferrolight-$VERSION-$name.zip"
+            [[ -f "$zip" && -f "$zip.sha256" ]] || { echo "::error::$zip or its checksum file is missing"; exit 1; }
+            sha256sum -c "$zip.sha256"
+          done
       - name: Test the release notes
         run: scripts/test-render-release-notes.sh
       - name: Write the release notes
