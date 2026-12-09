@@ -26,6 +26,8 @@ public sealed partial class SetupWindow : Window
     /// <summary>The page's first choice, which has the keyboard while Continue waits for an answer.</summary>
     private Control? _answer;
     private bool _setting;
+    /// <summary>Whether Tab was pressed since the page was shown, so the keyboard is where a person put it.</summary>
+    private bool _tabbed;
     private SetupPage? _drawn;
 
     /// <summary>Setup over <paramref name="model"/>; <paramref name="pickFolder"/> shows Windows' folder picker over the window with the title given.</summary>
@@ -96,6 +98,10 @@ public sealed partial class SetupWindow : Window
         {
             Root.RequestedTheme = Ui.Theme(_model.Settings.Settings.Theme);
             var pageChanged = _drawn != _model.Page;
+            if (pageChanged)
+            {
+                _tabbed = false;
+            }
             _drawn = _model.Page;
             // The page is drawn anew, so a choice on it that had the keyboard is gone with it.
             // No XamlRoot yet as the window is first drawn, before it is shown.
@@ -323,11 +329,15 @@ public sealed partial class SetupWindow : Window
             _model.Settings.RecordHotKey((int)e.Key, Ui.Held());
             e.Handled = true;
         }
+        else if (e.Key == VirtualKey.Tab)
+        {
+            _tabbed = true;
+        }
         else if (e.Key == VirtualKey.Enter && Ui.Held() == Modifiers.None)
         {
-            // Another button a person moved the keyboard to with Tab, such as Back or Change…, takes Enter itself;
-            // not one the keyboard fell to when Continue waited for an answer and could not have it.
-            if (FocusManager.GetFocusedElement(Root.XamlRoot) is Button { FocusState: FocusState.Keyboard } other && !ReferenceEquals(other, _next))
+            // Another button a person moved the keyboard to with Tab on this page, such as Back or Change…, takes Enter
+            // itself; not one the keyboard fell to when Continue waited for an answer and could not have it.
+            if (_tabbed && FocusManager.GetFocusedElement(Root.XamlRoot) is Button other && !ReferenceEquals(other, _next))
             {
                 return;
             }
