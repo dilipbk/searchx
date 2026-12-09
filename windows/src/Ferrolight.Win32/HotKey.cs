@@ -20,7 +20,7 @@ public static class HotKey
     /// <summary>The id keys are tried on to see whether another app holds them, never kept.</summary>
     private const int TryId = 2;
 
-    /// <summary>Registers <paramref name="keys"/>, as settings.toml writes them, for the window <paramref name="hwnd"/>, created on this thread.</summary>
+    /// <summary>Registers <paramref name="keys"/>, as settings.toml writes them, for the window <paramref name="hwnd"/>, created on this thread, or for this thread itself when it is 0.</summary>
     public static HotKeyStatus Register(nint hwnd, string keys)
     {
         if (HotKeyKeys.Parse(keys) is not HotKeyKeys parsed)

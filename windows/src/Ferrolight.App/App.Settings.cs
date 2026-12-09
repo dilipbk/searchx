@@ -30,6 +30,9 @@ public partial class App
     internal SetupWindow? SetupWindowShown => _setupWindow;
     internal UpdateCheckWindow? UpdateWindowShown => _updateWindow;
 
+    /// <summary>The hidden window the hotkey is registered for; for the self-check, which holds keys from another.</summary>
+    internal nint MessageHandle => _messages!.Handle;
+
     /// <summary>What the last "Check for updates" came to; null until one has.</summary>
     internal ReleaseOutcome? LastUpdateOutcome { get; private set; }
 
@@ -45,7 +48,7 @@ public partial class App
         (typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
 
     /// <summary>The program's path, which start at login writes in the Run key.</summary>
-    private static string ExePath => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Ferrolight.exe");
+    internal static string ExePath => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Ferrolight.exe");
 
     /// <summary>The user folder, which settings.toml writes as ~.</summary>
     private string Home => IndexedFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -59,7 +62,7 @@ public partial class App
     {
         if (_options.SelfCheckReport is not null)
         {
-            RunKey = $@"Software\Ferrolight Self-Check\Run {Environment.ProcessId}";
+            RunKey = $@"{SelfCheck.SelfCheckRunKeys}\Run {Environment.ProcessId}";
         }
         _settingsModel = SettingsModel.Over(_core!, Home);
         if (_settingsModel is not null)

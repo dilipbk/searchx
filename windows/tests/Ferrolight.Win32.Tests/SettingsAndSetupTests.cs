@@ -48,13 +48,14 @@ public sealed class SettingsAndSetupTests : IDisposable
         OnWindows();
         Wait.OnSta(() =>
         {
-            using var holder = new MessageWindow((_, _, _) => false);
+            // Another holder, as another app would be: this thread itself, with no window, since a process makes one message window.
+            const nint holder = 0;
             using var asker = new MessageWindow((_, _, _) => false);
             // Keys no app on a runner or a person's PC is likely to hold.
             const string Keys = "Win+Ctrl+Alt+Shift+F19";
             Assert.True(HotKey.IsFree(asker.Handle, Keys));
 
-            var status = HotKey.Register(holder.Handle, Keys);
+            var status = HotKey.Register(holder, Keys);
             try
             {
                 Assert.Equal(HotKeyStatus.RegisteredAs(Keys), status);
@@ -64,7 +65,7 @@ public sealed class SettingsAndSetupTests : IDisposable
             }
             finally
             {
-                HotKey.Unregister(holder.Handle);
+                HotKey.Unregister(holder);
             }
             Assert.True(HotKey.IsFree(asker.Handle, Keys));
             Assert.Equal(HotKeyStatus.Unreadable("Alt+Enter"), HotKey.Register(asker.Handle, "Alt+Enter"));
