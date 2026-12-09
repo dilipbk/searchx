@@ -18,6 +18,7 @@ public sealed unsafe class MessageWindow : IDisposable
     /// <summary>The window's class, by which a second Ferrolight finds the first (see <see cref="SingleInstance"/>).</summary>
     internal const string ClassName = "FerrolightMessages";
     private static MessageWindow? s_instance;
+    private const int ErrorClassAlreadyExists = 1410;
 
     private readonly Func<uint, nuint, nint, bool> _handler;
     private HWND _hwnd;
@@ -44,8 +45,10 @@ public sealed unsafe class MessageWindow : IDisposable
                 hInstance = (HINSTANCE)instance.Value,
                 lpszClassName = className,
             };
-            if (PInvoke.RegisterClassEx(&windowClass) == 0)
+            // Registered already by an earlier window of this process, as the tests make one after another.
+            if (PInvoke.RegisterClassEx(&windowClass) == 0 && Marshal.GetLastPInvokeError() != ErrorClassAlreadyExists)
             {
+                s_instance = null;
                 throw new InvalidOperationException($"The message window's class could not be registered (error {Marshal.GetLastPInvokeError()}).");
             }
             _hwnd = PInvoke.CreateWindowEx(
@@ -54,6 +57,7 @@ public sealed unsafe class MessageWindow : IDisposable
         }
         if (_hwnd.IsNull)
         {
+            s_instance = null;
             throw new InvalidOperationException($"The message window could not be made (error {Marshal.GetLastPInvokeError()}).");
         }
     }

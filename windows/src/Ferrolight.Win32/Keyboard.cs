@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Ferrolight.Shell;
 using Windows.Win32;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 
@@ -19,6 +20,7 @@ public enum Key
     Tab,
     Backspace,
     Home,
+    P,
 }
 
 /// <summary>
@@ -51,6 +53,22 @@ public static unsafe class Keyboard
         Send(inputs);
     }
 
+    /// <summary>Presses and lets go of keys by their virtual-key codes, in order, as one sequence no other input comes between.</summary>
+    public static void Send(IReadOnlyList<KeyStroke> strokes)
+    {
+        var inputs = new INPUT[strokes.Count];
+        for (var i = 0; i < strokes.Count; i++)
+        {
+            inputs[i] = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+            inputs[i].Anonymous.ki = new KEYBDINPUT
+            {
+                wVk = (VIRTUAL_KEY)strokes[i].VirtualKey,
+                dwFlags = strokes[i].Up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0,
+            };
+        }
+        Send(inputs);
+    }
+
     private static INPUT Virtual(Key key, bool up)
     {
         var code = key switch
@@ -67,6 +85,7 @@ public static unsafe class Keyboard
             Key.Tab => VIRTUAL_KEY.VK_TAB,
             Key.Backspace => VIRTUAL_KEY.VK_BACK,
             Key.Home => VIRTUAL_KEY.VK_HOME,
+            Key.P => VIRTUAL_KEY.VK_P,
             _ => throw new ArgumentOutOfRangeException(nameof(key)),
         };
         // Delete and Home are on the keyboard's own block, not the number pad's, as a keyboard sends them.

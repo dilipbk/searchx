@@ -13,5 +13,9 @@ public class SettingKeysTests
         Assert.True(core.SetDataDirectory(data.Path));
 
         Assert.NotNull(core.SettingBool(SettingKeys.DownloadExchangeRates));
+        Assert.NotNull(core.SettingNumber(SettingKeys.ClipboardKeepDays));
+        // Not set until the person chooses, but a key the core takes.
+        Assert.Null(core.SettingBool(SettingKeys.KeepClipboardHistory));
+        Assert.Equal(Boundary.SetSettingOutcome.Saved, core.SetSetting(SettingKeys.KeepClipboardHistory, false));
     }
 }

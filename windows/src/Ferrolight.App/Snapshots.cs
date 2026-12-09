@@ -19,8 +19,9 @@ namespace Ferrolight.App;
 /// see the icons drawn; files and folders, from a sample folder the run writes
 /// and indexes, are pictured the same way, with placeholder icons and then with
 /// the icons Windows has for their types, and the user folder's own folders
-/// with theirs; three show the notification-area menu, with the hotkey working
-/// and taken and the file index being read, and one the question its "Forget
+/// with theirs; the clipboard history is pictured with sample copies in it;
+/// five show the notification-area menu, with the hotkey working and taken, the
+/// file index being read and the clipboard history off and paused, and one the question its "Forget
 /// what Ferrolight learned…" asks first. A picture that comes out blank or too
 /// small fails the run.
 /// </summary>
@@ -104,7 +105,7 @@ internal static class Snapshots
         }),
         // A path names no Scope, so it is searched as typed.
         ("path-no-chip", model => model.Edit("/usr/local")),
-        // No clipboard history on Windows yet: the Notice says where it will be turned on.
+        // Clipboard history not turned on yet: the Notice says where it is turned on.
         ("scope-clipboard", model => model.Edit("/clipboard ")),
         // Terminal was chosen for "term": "te" offers that past Query, and "ter" is completed in grey.
         ("suggestions-past-query", model => model.Edit("te")),
@@ -114,6 +115,75 @@ internal static class Snapshots
         // The long-named app chosen for "player" would complete "windows", but its name does not fit after it.
         ("completion-does-not-fit", model => model.Edit("windows")),
     ];
+
+    /// <summary>
+    /// The clipboard history's screen states (#55), pictured after the others,
+    /// with a history opened in the pictures' data folder and the sample entries
+    /// recorded: listed, an image selected, searched, emptied, then paused.
+    /// </summary>
+    private static readonly (string Name, Action<SearchModel> Apply)[] ClipboardStates =
+    [
+        ("clipboard", model => model.ShowClipboardHistory()),
+        // Pinned first, then the newest: the image is the fourth entry.
+        ("clipboard-image-selected", model => { model.ShowClipboardHistory(); for (var i = 0; i < 3; i++) { model.SelectNext(); } }),
+        ("clipboard-filtered", model => model.Edit("/clipboard quarterly")),
+        // Clearing keeps pinned entries: the pinned one, first, is unpinned with Ctrl+P first.
+        ("clipboard-empty", model => { model.ShowClipboardHistory(); model.TogglePinSelection(); model.ClearClipboardHistory(); }),
+        ("clipboard-paused", model => { model.SetClipboardPaused(true); model.ShowClipboardHistory(); }),
+    ];
+
+    /// <summary>The sample image copied, its size in pixels: a gradient drawn here, so it is the same on every machine.</summary>
+    private const int SampleImageWidth = 96, SampleImageHeight = 64;
+
+    private static byte[]? SampleImage()
+    {
+        var bgra = new byte[SampleImageWidth * SampleImageHeight * 4];
+        for (var y = 0; y < SampleImageHeight; y++)
+        {
+            for (var x = 0; x < SampleImageWidth; x++)
+            {
+                var at = (y * SampleImageWidth + x) * 4;
+                bgra[at] = (byte)(255 * y / SampleImageHeight);
+                bgra[at + 1] = (byte)(160 + 80 * x / SampleImageWidth);
+                bgra[at + 2] = (byte)(255 - 200 * x / SampleImageWidth);
+                bgra[at + 3] = 255;
+            }
+        }
+        return ImageCodec.EncodePng(new DecodedImage(SampleImageWidth, SampleImageHeight, bgra));
+    }
+
+    /// <summary>
+    /// Records the sample entries in <paramref name="core"/>'s open clipboard
+    /// history, each copied a while before <paramref name="now"/>, one of each
+    /// kind and one pinned; false if one was not recorded.
+    /// </summary>
+    private static bool RecordSampleCopies(CoreLibrary core, DateTimeOffset now)
+    {
+        var copies = new (Copied Copied, bool Pinned)[]
+        {
+            (new Copied(ContentKind.Text) { Text = "https://github.com/dilipbk/searchx", SourceAppName = "Microsoft Edge", CopiedAt = now.AddDays(-3) }, true),
+            (new Copied(ContentKind.Files) { Paths = new[] { @"C:\Users\Sample\Documents\Report.docx", @"C:\Users\Sample\Pictures\Holiday.jpg" }, SourceAppName = "File Explorer", CopiedAt = now.AddDays(-1) }, false),
+            (new Copied(ContentKind.Image) { Image = SampleImage(), ImageFormat = ImageFormat.Png, ImageWidth = SampleImageWidth, ImageHeight = SampleImageHeight, SourceAppName = "Snipping Tool", CopiedAt = now.AddHours(-2) }, false),
+            (new Copied(ContentKind.RichText)
+            {
+                Text = "Quarterly figures, second draft",
+                Html = System.Text.Encoding.UTF8.GetBytes("<b>Quarterly figures</b>, second draft"),
+                SourceAppName = "Microsoft Word",
+                CopiedAt = now.AddHours(-1),
+            }, false),
+            (new Copied(ContentKind.Text) { Text = "Meeting moved to 3 pm, room 4B", SourceAppName = "Notepad", CopiedAt = now.AddMinutes(-5) }, false),
+        };
+        foreach (var (copied, pinned) in copies)
+        {
+            if (copied.Content == ContentKind.Image && copied.Image is null
+                || core.RecordClipboard(copied, out var id) != RecordClipboardOutcome.Added
+                || pinned && !core.PinClipboardEntry(id, true))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /// <summary>
     /// Whether the first two <paramref name="results"/> offer the Scopes "/f"
@@ -159,6 +229,22 @@ internal static class Snapshots
         ["scope-clipboard"] = ((panel, model) => panel.ChipText == "Clipboard history"
                 && model.Results is [{ Name: "Clipboard history is off", Note: var note }] && note.Contains("notification area", StringComparison.Ordinal),
             "the Clipboard history chip lists the Notice, which names the notification area"),
+        ["clipboard"] = ((panel, model) => panel.ChipText == "Clipboard history"
+                && model.Results.Select(r => (r.Entry?.Content, r.Entry?.Pinned)).SequenceEqual(new (ContentKind?, bool?)[]
+                {
+                    (ContentKind.Text, true), (ContentKind.Text, false), (ContentKind.RichText, false), (ContentKind.Image, false), (ContentKind.Files, false),
+                })
+                && RowText.Subtitle(model.Results[0]) is string subtitle && subtitle.StartsWith("Pinned · Microsoft Edge · ", StringComparison.Ordinal),
+            "the five copies are listed, the pinned one first and said to be pinned, then the newest first"),
+        ["clipboard-image-selected"] = ((panel, model) => model.Selected is { Name: "Image 96 × 64", Entry.Content: ContentKind.Image } && panel.ThumbnailsShown == 1,
+            "the image copied is selected, named by its size, and drawn as a thumbnail"),
+        ["clipboard-filtered"] = ((_, model) => model.Results is [{ Name: "Quarterly figures, second draft", Entry.Content: ContentKind.RichText }],
+            "\"quarterly\" lists only the rich text copied"),
+        ["clipboard-empty"] = ((_, model) => model.Results is [{ Name: "Nothing copied yet", Entry: null }],
+            "unpinned and cleared, the history says nothing is copied yet"),
+        ["clipboard-paused"] = ((_, model) => model.ClipboardPaused
+                && model.Results is [{ Name: "Nothing copied yet", Note: var note }] && note.Contains("paused", StringComparison.Ordinal),
+            "paused and empty, the history says how to resume it"),
         ["suggestions-past-query"] = ((_, model) => model.Results.Any(r => r is { Kind: Kind.Suggestion, Name: "term" }),
             "the past Query \"term\" is offered as a Suggestion"),
         ["completion"] = ((panel, _) => panel.FieldShows == "ter" && panel.CompletionShown == "minal" && panel.CompletionPlacedAfterText,
@@ -274,10 +360,12 @@ internal static class Snapshots
             panel.ShowAt(workArea, scale);
             var panelSize = (Width: (int)(PanelLayout.Width * scale * 0.9), Height: (int)(PanelLayout.FieldHeight * scale * 0.9));
 
-            foreach (var (name, apply) in States)
+            async Task PictureStatesAsync((string Name, Action<SearchModel> Apply)[] states, int settle)
+            {
+            foreach (var (name, apply) in states)
             {
                 apply(model);
-                await Task.Delay(400);
+                await Task.Delay(settle);
                 var bitmap = new RenderTargetBitmap();
                 await bitmap.RenderAsync(panel.Contents);
                 var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
@@ -297,6 +385,18 @@ internal static class Snapshots
                     report.Note($"search-{name}: the field draws \"{panel.FieldShows}\" then \"{panel.CompletionShown}\" in grey; {panel.CompletionPlacement}");
                 }
             }
+            }
+            await PictureStatesAsync(States, 400);
+
+            // The clipboard history, opened in the pictures' data folder with a key of zeros, and the sample copies in it.
+            report.Check(core.OpenClipboard(data, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened,
+                "the pictures' core opened a clipboard history");
+            report.Check(RecordSampleCopies(core, DateTimeOffset.Now), "the sample copies were recorded");
+            panel.ClipboardImage = id => core.ClipboardEntry(id) is { ImageFormat: ImageFormat.Png, Image: byte[] png } ? png : null;
+            // Longer, for the image's thumbnail, which is made off the interface's thread.
+            await PictureStatesAsync(ClipboardStates, 1000);
+            model.SetClipboardPaused(false);
+            core.CloseClipboard();
 
             // The real window, acrylic and corners, as Windows drew it on screen.
             model.Edit("cal");
@@ -370,16 +470,20 @@ internal static class Snapshots
                 var culture = System.Globalization.CultureInfo.CurrentCulture;
                 var indexed = IndexStatusText.MenuText(IndexFolderOutcome.Started, new IndexStatus(48_210, 5_312, 0, 0, IndexState.Watching, true), culture);
                 var reading = IndexStatusText.MenuText(IndexFolderOutcome.Started, new IndexStatus(12_345, 1_024, 0, 0, IndexState.Scanning, false), culture);
-                foreach (var (name, status, indexLine) in new[]
+                var clipboardOn = new ClipboardMenuState(On: true, Paused: false, KeepDays: 30, Problem: null);
+                foreach (var (name, status, indexLine, clipboard) in new[]
                 {
-                    ("hotkey-registered", HotKeyStatus.Registered, indexed),
-                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered), indexed),
-                    ("indexing", HotKeyStatus.Registered, reading),
+                    ("hotkey-registered", HotKeyStatus.Registered, indexed, clipboardOn),
+                    ("hotkey-taken", HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered), indexed, clipboardOn),
+                    ("indexing", HotKeyStatus.Registered, reading, clipboardOn),
+                    // Not turned on: "Pause clipboard history" and "Clear clipboard history" are greyed.
+                    ("clipboard-off", HotKeyStatus.Registered, indexed, new ClipboardMenuState(On: false, Paused: false, KeepDays: 30, Problem: null)),
+                    ("clipboard-paused", HotKeyStatus.Registered, indexed, clipboardOn with { Paused = true, KeepDays = 7 }),
                 })
                 {
                     var file = $"tray-menu-{name}.png";
                     // In the middle of the screen, not by the notification area: Windows' notifications appear over that corner.
-                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText, indexLine);
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText, indexLine, clipboard);
                     if (menu is { } picture)
                     {
                         await CheckAndSaveAsync(folder, file, picture.Image, scale, menuSize, report,
@@ -447,7 +551,7 @@ internal static class Snapshots
     /// another thread waits for it to show, copies it and closes it; null when
     /// it never showed.
     /// </summary>
-    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine, string indexLine)
+    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine, string indexLine, ClipboardMenuState clipboard)
     {
         var picture = Task.Run(async () =>
         {
@@ -470,7 +574,7 @@ internal static class Snapshots
                 OpenMenus.Close(owner);
             }
         });
-        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true, QueryHistoryPaused: false));
+        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true, QueryHistoryPaused: false, clipboard));
         return await picture;
     }
 

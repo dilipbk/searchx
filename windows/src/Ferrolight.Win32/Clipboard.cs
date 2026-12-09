@@ -118,7 +118,7 @@ public static unsafe class Clipboard
     }
 
     /// <summary>Opens the clipboard, asking up to 10 times 10 ms apart while another app holds it.</summary>
-    private static bool Open(nint owner)
+    internal static bool Open(nint owner)
     {
         for (var tries = 0; tries < 10; tries++)
         {

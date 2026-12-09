@@ -57,14 +57,28 @@ public readonly record struct Item(string Name, string Locator);
 /// there, instead of as a row: not a recalled calculation, a notice, or an answer
 /// converting money at an exchange rate a week older than the others, whose note
 /// is read in full in its row.
+/// A clipboard entry's <see cref="Name"/> is its preview and its <see cref="Entry"/>
+/// says which entry it is; <see cref="Entry"/> is null for every other Result and
+/// for a clipboard notice, such as "Clipboard history is off".
 /// </summary>
 public sealed record Result(
     string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "",
-    bool IsChoosable = true, bool MayShowInField = false)
+    bool IsChoosable = true, bool MayShowInField = false, ClipboardEntry? Entry = null)
 {
-    /// <summary>Whether this is the same Result as <paramref name="other"/>, wherever either is listed: the same Kind at the same locator.</summary>
-    public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator;
+    /// <summary>
+    /// Whether this is the same Result as <paramref name="other"/>, wherever either
+    /// is listed: the same Kind at the same locator, and the same clipboard entry.
+    /// </summary>
+    public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator && Entry?.Id == other.Entry?.Id;
 }
+
+/// <summary>
+/// Which clipboard entry a Result is, as the clipboard Scope lists it: its
+/// <see cref="Id"/>, which the clipboard calls take, when it was last copied,
+/// the name of the app it was copied from (empty when not known), what it
+/// holds, and whether it is pinned.
+/// </summary>
+public sealed record ClipboardEntry(long Id, DateTimeOffset CopiedAt, string SourceApp, ContentKind Content, bool Pinned);
 
 /// <summary>
 /// The Scope a Query is narrowed to, for the panel to show as a chip:
@@ -136,7 +150,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 /// calls running on it have returned, and calls made after that throw
 /// <see cref="ObjectDisposedException"/>.
 /// </summary>
-public sealed unsafe class Core : IDisposable
+public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
     public const uint ExpectedAbiVersion = 17;
@@ -273,7 +287,15 @@ public sealed unsafe class Core : IDisposable
                     result.forgettable,
                     Utf8.Read(result.copied, result.copied_len),
                     result.choosable,
-                    result.may_show_in_field));
+                    result.may_show_in_field,
+                    result.entry_id == 0
+                        ? null
+                        : new ClipboardEntry(
+                            result.entry_id,
+                            DateTimeOffset.FromUnixTimeMilliseconds(result.copied_at_ms),
+                            Utf8.Read(result.source_app, result.source_app_len),
+                            (ContentKind)result.content_kind,
+                            result.pinned)));
             }
             nuint completionLength;
             var completion = Native.ferrolight_results_completion(results, &completionLength);
@@ -509,6 +531,37 @@ public sealed unsafe class Core : IDisposable
     public SetSettingOutcome SetSetting(string key, bool value) =>
         (SetSettingOutcome)WithUtf8(key, (core, keyStart, keyLength) =>
             Native.ferrolight_core_set_setting_bool(core, keyStart, keyLength, value));
+
+    /// <summary>
+    /// The number setting <paramref name="key"/>, such as "clipboard.keep_days",
+    /// as the core holds it now; null without a data folder, or if
+    /// <paramref name="key"/> is no such setting.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public uint? SettingNumber(string key) =>
+        WithUtf8<uint?>(key, (core, keyStart, keyLength) =>
+        {
+            var settings = Native.ferrolight_core_settings(core);
+            if (settings == null)
+            {
+                return null;
+            }
+            try
+            {
+                uint value;
+                return Native.ferrolight_settings_number(settings, keyStart, keyLength, &value) ? value : null;
+            }
+            finally
+            {
+                Native.ferrolight_settings_free(settings);
+            }
+        });
+
+    /// <summary>Changes the number setting <paramref name="key"/> to <paramref name="value"/> and saves it. Writes a small file.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public SetSettingOutcome SetSetting(string key, uint value) =>
+        (SetSettingOutcome)WithUtf8(key, (core, keyStart, keyLength) =>
+            Native.ferrolight_core_set_setting_number(core, keyStart, keyLength, value));
 
     /// <summary>Forgets everything learned from what was chosen. False if that could not be saved.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>

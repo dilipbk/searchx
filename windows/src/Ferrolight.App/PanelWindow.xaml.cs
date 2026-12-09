@@ -86,6 +86,25 @@ public sealed partial class PanelWindow : Window
     /// <summary>Where the rows listed now draw each icon, so an icon that arrives later fills just the rows that show it.</summary>
     private readonly Dictionary<IconKey, List<Border>> _iconHosts = [];
 
+    /// <summary>Clipboard images' thumbnails, by entry and pixel size; null inside for one that could not be made.</summary>
+    private readonly LruCache<(long Entry, int Size), IconImage?> _thumbnails = new(Icons.Capacity);
+
+    /// <summary>Where the rows listed now draw each clipboard image's thumbnail, as <see cref="_iconHosts"/> for icons.</summary>
+    private readonly Dictionary<long, List<Border>> _thumbnailHosts = [];
+
+    /// <summary>
+    /// A clipboard image's PNG bytes by its entry's id, read from the core, for
+    /// its row's thumbnail; null when it cannot be read. Called off the
+    /// interface's thread. Without it, image entries show their glyph.
+    /// </summary>
+    public Func<long, byte[]?>? ClipboardImage { get; set; }
+
+    /// <summary>
+    /// The window that was in front when the panel was last shown, which a
+    /// clipboard entry chosen is pasted into; 0 before the panel is first shown.
+    /// </summary>
+    public nint ShownOver { get; private set; }
+
     /// <summary>The person's folders that Windows draws with icons of their own, such as Downloads; see <see cref="IconKey.For"/>.</summary>
     public IReadOnlySet<string> FoldersWithOwnIcons { get; set; } = new HashSet<string>();
 
@@ -181,6 +200,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>How the panel last read Delete: the modifiers held, whether it was a repeat, and whether an input method was composing; for the self-check to say why a forget did not happen.</summary>
     public string LastDeleteKey { get; private set; } = "never pressed";
 
+    /// <summary>The modifiers held at the last Enter, for the self-check's report.</summary>
+    public string LastEnterKey { get; private set; } = "never pressed";
+
     /// <summary>How many times the panel has read Delete as a repeat, the key held down; for the self-check to know a held key reached it.</summary>
     public int DeleteRepeatsSeen { get; private set; }
 
@@ -255,6 +277,11 @@ public sealed partial class PanelWindow : Window
         AppWindow.Move(new PointInt32(place.X, place.Y));
         SetClientSize(place.Width, place.Height);
         MoveClientTo(place.X, place.Y);
+        // Shown again while in front, it is still over the window it was shown over first.
+        if (ForegroundApp.Window is var front && front != Handle)
+        {
+            ShownOver = front;
+        }
         AppWindow.Show(true);
         Activate();
         WindowStyle.BringToFront(Handle);
@@ -748,6 +775,7 @@ public sealed partial class PanelWindow : Window
         _selectedRow = null;
         _rows.Clear();
         _iconHosts.Clear();
+        _thumbnailHosts.Clear();
         Rows.Children.Clear();
         // The answer drawn in the field has no row, and the rows are counted without it.
         var rows = InlineAnswer.Rows(_listed.Count, inField);
@@ -852,6 +880,14 @@ public sealed partial class PanelWindow : Window
             }
             hosts.Add(icon);
         }
+        else if (result.Entry is { Content: ContentKind.Image } entry)
+        {
+            if (!_thumbnailHosts.TryGetValue(entry.Id, out var hosts))
+            {
+                _thumbnailHosts[entry.Id] = hosts = [];
+            }
+            hosts.Add(icon);
+        }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(RowTitle(result));
         if (RowText.SubtitleParts(result) is var (head, tail))
@@ -918,7 +954,74 @@ public sealed partial class PanelWindow : Window
                 _icons.Request(key, size);
             }
         }
-        return new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result.Kind) };
+        else if (result.Entry is { Content: ContentKind.Image } entry && ClipboardImage is not null)
+        {
+            var size = IconSize.For(_scale);
+            if (_thumbnails.TryGet((entry.Id, size), out var thumbnail))
+            {
+                if (thumbnail is not null)
+                {
+                    return Thumbnail(thumbnail);
+                }
+            }
+            else
+            {
+                LoadThumbnail(entry.Id, size);
+            }
+        }
+        return new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result) };
+    }
+
+    /// <summary>
+    /// Makes a clipboard image's thumbnail on a thread of its own, as icons are
+    /// fetched, and draws it in the rows that show it once made, if they are
+    /// still listed. One that cannot be made keeps the glyph.
+    /// </summary>
+    private void LoadThumbnail(long entryId, int size)
+    {
+        // Asked once: until it is made, it is kept as not made.
+        _thumbnails.Set((entryId, size), null);
+        var read = ClipboardImage!;
+        _ = Task.Run(() =>
+        {
+            IconImage? made = null;
+            try
+            {
+                if (read(entryId) is byte[] png && ImageCodec.Decode(png) is { } image)
+                {
+                    var (width, height, bgra) = ClipboardImages.Thumbnail(image.Width, image.Height, image.Bgra, size);
+                    made = new IconImage(bgra, width, height);
+                }
+            }
+            catch (Exception exception)
+            {
+                Log.Error($"a clipboard image's thumbnail could not be made: {exception.Message}");
+            }
+            if (made is null)
+            {
+                return;
+            }
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _thumbnails.Set((entryId, size), made);
+                if (size == IconSize.For(_scale) && _thumbnailHosts.TryGetValue(entryId, out var hosts))
+                {
+                    foreach (var host in hosts)
+                    {
+                        host.Child = Thumbnail(made);
+                    }
+                }
+            });
+        });
+    }
+
+    /// <summary>A clipboard image's thumbnail, drawn as an icon is.</summary>
+    private Image Thumbnail(IconImage thumbnail)
+    {
+        var bitmap = SoftwareBitmap.CreateCopyFromBuffer(thumbnail.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, thumbnail.Width, thumbnail.Height, BitmapAlphaMode.Premultiplied);
+        var picture = new SoftwareBitmapSource();
+        _ = picture.SetBitmapAsync(bitmap);
+        return new Image { Source = picture, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
     }
 
     private Image Picture(IconKey key, int size, IconImage icon)
@@ -998,6 +1101,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>The name the last answer row laid out shows, cut or whole; for the screenshots' checks.</summary>
     internal string LastAnswerRowName { get; private set; } = "";
 
+    /// <summary>How many listed rows draw a clipboard image's thumbnail rather than its glyph; for the pictures' checks.</summary>
+    internal int ThumbnailsShown => _thumbnailHosts.Values.Sum(hosts => hosts.Count(host => host.Child is Image));
+
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
         // Raised after the text changed, also when Render set it; only a change the model has not seen is passed on.
@@ -1042,7 +1148,23 @@ public sealed partial class PanelWindow : Window
                 _model.SelectPrevious();
                 break;
             case VirtualKey.Enter:
-                _model.OpenSelection();
+                // Alt+Enter pastes a clipboard entry keeping its formatting; for anything else it is Enter.
+                LastEnterKey = $"{HeldModifiers()} held";
+                _model.OpenSelection(keepFormatting: HeldModifiers() == Modifiers.Alt);
+                break;
+            case VirtualKey.P when HeldModifiers() == Modifiers.Control:
+                // Pins or unpins the selected clipboard entry, once however long it is held; Ctrl+P does nothing in the field.
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    _model.TogglePinSelection();
+                }
+                break;
+            case VirtualKey.Delete when HeldModifiers() == Modifiers.Control && _model.Selected?.Entry is not null:
+                // Deletes the selected clipboard entry, once however long it is held; on anything else, the field deletes a word.
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    _model.DeleteSelection();
+                }
                 break;
             case VirtualKey.Escape:
                 _model.Cancel();
