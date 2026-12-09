@@ -419,7 +419,7 @@ internal static class SelfCheck
                     (ClipboardFormatNames.Rtf, Encoding.ASCII.GetBytes($@"{{\rtf1\ansi\b {Bold}\b0}}" + "\0")),
                 ], RecordClipboardOutcome.Added),
                 ("a bitmap", [(ClipboardFormatNames.Dib, ClipboardImages.DibFromBgra(4, 3, Enumerable.Repeat((byte)0x80, 4 * 3 * 4).ToArray()))], RecordClipboardOutcome.Added),
-                ("a file", [(ClipboardFormatNames.Hdrop, ClipboardWriting.DropFiles([file]))], RecordClipboardOutcome.Added),
+                ("a file", [(ClipboardFormatNames.Hdrop, ClipboardWriting.DropFiles(new[] { file }))], RecordClipboardOutcome.Added),
                 ("a password, as a password manager marks it", [
                     (ClipboardFormatNames.UnicodeText, Text("hunter2")),
                     (ClipboardFormatNames.ExcludeFromMonitoring, [0]),
@@ -510,7 +510,7 @@ internal static class SelfCheck
             // Paused, as the menu pauses it: a copy is not recorded, and it stays paused when opened again.
             app.SetClipboardPaused(true);
             report.Check(model.ClipboardPaused && app.ClipboardMenu.Paused, "\"Pause clipboard history\" pauses it");
-            var paused = await CopyAsync("text copied while paused", [(ClipboardFormatNames.UnicodeText, Text("Ferrolight paused copy"))]);
+            var paused = await CopyAsync("text copied while paused", new[] { (ClipboardFormatNames.UnicodeText, Text("Ferrolight paused copy")) });
             report.Check(paused == RecordClipboardOutcome.Paused, $"and a copy is then not recorded ({paused?.ToString() ?? "never handed to the core"})");
 
             app.SetKeepClipboardHistory(false);

@@ -162,7 +162,7 @@ internal static class Snapshots
         var copies = new (Copied Copied, bool Pinned)[]
         {
             (new Copied(ContentKind.Text) { Text = "https://github.com/dilipbk/searchx", SourceAppName = "Microsoft Edge", CopiedAt = now.AddDays(-3) }, true),
-            (new Copied(ContentKind.Files) { Paths = [@"C:\Users\Sample\Documents\Report.docx", @"C:\Users\Sample\Pictures\Holiday.jpg"], SourceAppName = "File Explorer", CopiedAt = now.AddDays(-1) }, false),
+            (new Copied(ContentKind.Files) { Paths = new[] { @"C:\Users\Sample\Documents\Report.docx", @"C:\Users\Sample\Pictures\Holiday.jpg" }, SourceAppName = "File Explorer", CopiedAt = now.AddDays(-1) }, false),
             (new Copied(ContentKind.Image) { Image = SampleImage(), ImageFormat = ImageFormat.Png, ImageWidth = SampleImageWidth, ImageHeight = SampleImageHeight, SourceAppName = "Snipping Tool", CopiedAt = now.AddHours(-2) }, false),
             (new Copied(ContentKind.RichText)
             {
