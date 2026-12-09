@@ -7,3 +7,5 @@ CfCreatePlaceholders
 CF_CALLBACK_INFO
 CF_CALLBACK_PARAMETERS
 FILE_FLAGS_AND_ATTRIBUTES
+// Sending a file of the tests' own to the Recycle Bin, as Explorer's Delete does, to see it emptied.
+SHFileOperation

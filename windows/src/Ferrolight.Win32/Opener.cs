@@ -63,20 +63,83 @@ public static unsafe class Opener
     public static int Open(string locator) => Open(locator, "open", workingFolder: null);
 
     /// <summary>
-    /// Opens <paramref name="locator"/> with <paramref name="verb"/>, or its default
-    /// action when null, in <paramref name="workingFolder"/>, or Ferrolight's own when null.
+    /// Runs <paramref name="launch"/>'s program as administrator, with the "runas"
+    /// verb, as Explorer's "Run as administrator" does: Windows asks the person to
+    /// allow it (User Account Control) and starts it. A program that is no longer
+    /// there is not handed to Windows: it returns <see cref="Gone"/>. Returns 0 once
+    /// Windows took it, or the Win32 error, ERROR_CANCELLED when the person said no.
     /// </summary>
-    private static int Open(string locator, string? verb, string? workingFolder)
+    public static int RunAsAdministrator(ElevatedLaunch launch)
+    {
+        if (!Path.Exists(launch.File))
+        {
+            return Gone;
+        }
+        PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
+        return Open(launch.File, "runas", launch.Folder, launch.Arguments.Length > 0 ? launch.Arguments : null);
+    }
+
+    /// <summary>
+    /// The command Windows registers to run a PowerShell script, its "Run with
+    /// PowerShell" (the .ps1 type's verb "0"), with "%1" for the script; null when
+    /// there is none. Read from Windows each time, so Ferrolight runs scripts the way
+    /// Windows itself does, execution policy and all.
+    /// </summary>
+    public static string? PowerShellCommand() => Associated(".ps1", ASSOCSTR.ASSOCSTR_COMMAND, "0");
+
+    /// <summary>
+    /// The command Windows runs for <paramref name="extension"/>'s "runas" verb,
+    /// Explorer's "Run as administrator"; null when the type has none. For CI, to
+    /// show each type Ferrolight runs as administrator is one Windows can elevate.
+    /// </summary>
+    public static string? RunAsCommand(string extension) => Associated(extension, ASSOCSTR.ASSOCSTR_COMMAND, "runas");
+
+    /// <summary>The program Windows opens files of type <paramref name="extension"/> with by default; null when none.</summary>
+    public static string? DefaultProgram(string extension) => Associated(extension, ASSOCSTR.ASSOCSTR_EXECUTABLE, "open");
+
+    /// <summary>What Windows associates with <paramref name="extension"/> and <paramref name="verb"/> (a command, or a program); null when nothing is.</summary>
+    internal static string? Associated(string extension, ASSOCSTR what, string verb)
+    {
+        uint length = 0;
+        fixed (char* type = extension)
+        fixed (char* verbText = verb)
+        {
+            // S_FALSE, with the length needed, when no buffer is given.
+            if (PInvoke.AssocQueryString(ASSOCF.ASSOCF_INIT_IGNOREUNKNOWN, what, type, verbText, default, &length).Failed || length == 0)
+            {
+                return null;
+            }
+            var buffer = new char[length];
+            fixed (char* text = buffer)
+            {
+                if (PInvoke.AssocQueryString(ASSOCF.ASSOCF_INIT_IGNOREUNKNOWN, what, type, verbText, text, &length).Failed)
+                {
+                    return null;
+                }
+            }
+            var read = new string(buffer, 0, (int)Math.Max(0, length - 1));
+            return read.Length > 0 ? read : null;
+        }
+    }
+
+    /// <summary>
+    /// Opens <paramref name="locator"/> with <paramref name="verb"/>, or its default
+    /// action when null, in <paramref name="workingFolder"/>, or Ferrolight's own when null,
+    /// with <paramref name="arguments"/> when given.
+    /// </summary>
+    private static int Open(string locator, string? verb, string? workingFolder, string? arguments = null)
     {
         fixed (char* verbText = verb)
         fixed (char* file = locator)
         fixed (char* folder = workingFolder)
+        fixed (char* parameters = arguments)
         {
             var info = new SHELLEXECUTEINFOW
             {
                 cbSize = (uint)sizeof(SHELLEXECUTEINFOW),
                 lpVerb = verbText,
                 lpFile = file,
+                lpParameters = parameters,
                 lpDirectory = folder,
                 nShow = 1, // SW_SHOWNORMAL
             };
