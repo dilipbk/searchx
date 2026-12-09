@@ -1,3 +1,4 @@
+using Ferrolight.Shell;
 using Ferrolight.Boundary;
 
 namespace Ferrolight.App;
@@ -31,6 +32,36 @@ internal static class Glyphs
         ContentKind.RichText => "\uE8D2",
         ContentKind.Image => "\uEB9F",
         ContentKind.Files => "\uE8A5",
+        _ when SystemCommands.From(result) is SystemCommand command => For(command),
         _ => For(result.Kind),
     };
+
+    /// <summary>Each Command's own glyph: a lock, a moon, a circling arrow, power, a bin, and brightness for dark mode.</summary>
+    public static string For(SystemCommand command) => command switch
+    {
+        SystemCommand.Lock => "\uE72E",
+        SystemCommand.Sleep => "\uE708",
+        SystemCommand.Restart => "\uE72C",
+        SystemCommand.ShutDown => "\uE7E8",
+        SystemCommand.EmptyRecycleBin => "\uE74D",
+        SystemCommand.ToggleDarkMode => "\uE706",
+        _ => For(Kind.Command),
+    };
+
+    /// <summary>The glyph beside an action in the list Ctrl+K opens: what Enter does takes the Result's own.</summary>
+    public static string For(ResultAction action, Result result) => action switch
+    {
+        ResultAction.RevealInExplorer => "\uE838",
+        ResultAction.CopyPath => "\uE8C8",
+        ResultAction.CopyName => "\uE8AC",
+        ResultAction.OpenWith => "\uE7AC",
+        ResultAction.RunAsAdministrator => "\uEA18",
+        ResultAction.PasteWithFormatting => "\uE8D2",
+        ResultAction.TogglePin => result.Entry?.Pinned == true ? "\uE77A" : "\uE718",
+        ResultAction.Delete => "\uE74D",
+        _ => For(result),
+    };
+
+    /// <summary>The glyph beside an app Open with lists.</summary>
+    public const string OpenWithApp = "\uE71D";
 }
