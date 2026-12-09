@@ -93,7 +93,8 @@ public sealed partial class SetupWindow : Window
             var pageChanged = _drawn != _model.Page;
             _drawn = _model.Page;
             // The page is drawn anew, so a choice on it that had the keyboard is gone with it.
-            var focusWasOnPage = IsOnPage(FocusManager.GetFocusedElement(Root.XamlRoot) as DependencyObject);
+            // No XamlRoot yet as the window is first drawn, before it is shown.
+            var focusWasOnPage = Root.XamlRoot is XamlRoot root && IsOnPage(FocusManager.GetFocusedElement(root) as DependencyObject);
             _page.Children.Clear();
             _otherKeys = null;
             _answer = null;
