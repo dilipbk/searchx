@@ -16,6 +16,8 @@
     <None Include="$(FerrolightNativeDir)*ferrolight_ffi.*" Exclude="$(FerrolightNativeDir)*.pdb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="../../../crates/ferrolight-ffi/include/ferrolight.h" Link="ferrolight.h" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../src/Ferrolight.Boundary/Generated/Ferrolight.g.cs" Link="Ferrolight.g.cs.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- GitHub's answers the core's own update tests read, so the wrapper is tested on the same ones. -->
+    <None Include="../../../crates/ferrolight-updates/tests/fixtures/*.json" LinkBase="releases" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- Helpers every test project shares. -->
