@@ -304,7 +304,9 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * Searching the web. When a Query with something typed and no Scope finds no
  * app, file, folder, settings page or Command and has no answer, the last
  * Result, after any Suggestions, is one of Kind FERROLIGHT_KIND_WEB_SEARCH
- * that offers to search the web for it with Google. It counts toward `limit`.
+ * that offers to search the web for it with the search engine chosen in the
+ * settings (web.search_engine, Google until another is chosen). It counts
+ * toward `limit`.
  * A Scope asks only for what is on this device, so it never offers one.
  *
  * Completion. ferrolight_results_completion gives the text that would finish

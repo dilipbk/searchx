@@ -246,3 +246,61 @@ fn a_command_no_longer_handed_over_is_no_longer_listed_for_what_was_learned() {
 
     assert!(found(&core, "", None).is_empty());
 }
+
+/// The Commands as the Windows app names them, in Windows' sentence case.
+const WINDOWS_COMMANDS: &[(&str, &str)] = &[
+    ("Lock", "lock"),
+    ("Sleep", "sleep"),
+    ("Restart", "restart"),
+    ("Shut down", "shut-down"),
+    ("Empty Recycle Bin", "empty-recycle-bin"),
+    ("Toggle dark mode", "toggle-dark-mode"),
+];
+
+/// A core with the Windows app's Commands, and the Settings page Windows
+/// names "Lock screen", as the Windows app hands them over.
+fn windows_core() -> Core {
+    let core = Core::new();
+    core.replace(
+        Kind::SettingsPage,
+        [("Lock screen", "ms-settings:lockscreen")].map(|(name, locator)| Item {
+            kind: Kind::SettingsPage,
+            name: name.to_string(),
+            locator: locator.to_string(),
+        }),
+    );
+    core.replace(
+        Kind::Command,
+        WINDOWS_COMMANDS
+            .iter()
+            .map(|(name, locator)| command(name, locator)),
+    );
+    core
+}
+
+#[test]
+fn the_windows_commands_are_found_by_their_words_and_initials() {
+    let core = windows_core();
+
+    // "Lock" is the whole name of the Command, and only begins the Settings page's.
+    assert_eq!(
+        found(&core, "lock", None),
+        kinds_and_names(&[(Kind::Command, "Lock"), (Kind::SettingsPage, "Lock screen"),])
+    );
+    assert_eq!(
+        found(&core, "recycle", None),
+        kinds_and_names(&[(Kind::Command, "Empty Recycle Bin")])
+    );
+    assert_eq!(
+        found(&core, "dark", None),
+        kinds_and_names(&[(Kind::Command, "Toggle dark mode")])
+    );
+    assert_eq!(
+        found(&core, "sd", None),
+        kinds_and_names(&[(Kind::Command, "Shut down")])
+    );
+    assert_eq!(
+        found(&core, "shut down", None),
+        kinds_and_names(&[(Kind::Command, "Shut down")])
+    );
+}
