@@ -687,6 +687,7 @@ internal static class Snapshots
             await PictureAsync("settings-hotkey-refused", window.Contents,
                 () => window.NoticesShown.Any(notice => notice.Contains("modifier", StringComparison.Ordinal)), "keys without a modifier are refused with the core's reason");
             settings.CancelRecordingHotKey();
+            settings.SetHotKey("Alt+Space");
             settings.HotKeyApplied(HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Alt+Space"));
             await PictureAsync("settings-hotkey-taken", window.Contents,
                 () => window.NoticesShown.Any(notice => notice.Contains("Copilot or PowerToys Run", StringComparison.Ordinal)), "Alt+Space held by another app is said under the hotkey");

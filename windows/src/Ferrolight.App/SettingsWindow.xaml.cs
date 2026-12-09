@@ -33,6 +33,7 @@ public sealed partial class SettingsWindow : Window
     private bool _setting;
 
     private readonly InfoBar _banner = new() { IsClosable = false, Margin = new Thickness(0, 0, 0, 12) };
+    private readonly ScrollViewer _scroll = new() { Padding = new Thickness(24, 20, 24, 20) };
     private readonly Button _hotkey = new() { MinWidth = 180 };
     private readonly TextBlock _hotkeyHint = Ui.Words("Press the new keys. Esc cancels.", secondary: true, size: 12);
     private readonly StackPanel _hotkeyNotes = new() { Spacing = 2 };
@@ -60,7 +61,8 @@ public sealed partial class SettingsWindow : Window
         _pickFolder = pickFolder;
         _openFile = openFile;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
-        Root.Children.Add(new ScrollViewer { Content = Build(), Padding = new Thickness(24, 20, 24, 20) });
+        _scroll.Content = Build();
+        Root.Children.Add(_scroll);
         Root.PreviewKeyDown += OnPreviewKeyDown;
         _model.Changed += Render;
         Closed += (_, _) =>
@@ -292,6 +294,11 @@ public sealed partial class SettingsWindow : Window
         _banner.Severity = severity;
         _banner.Title = title;
         _banner.Message = message;
+        if (!_banner.IsOpen)
+        {
+            // Opened, it is scrolled into view, at the top, as it says why the settings below may not apply.
+            _scroll.ChangeView(null, 0, null, disableAnimation: true);
+        }
         _banner.IsOpen = true;
     }
 
@@ -307,12 +314,12 @@ public sealed partial class SettingsWindow : Window
         {
             var at = i;
             var remove = new Button { Content = "Remove", IsEnabled = !_model.Settings.Damaged };
-            AutomationProperties.SetName(remove, $"Remove {folders[i]}");
+            AutomationProperties.SetName(remove, $"Remove {_model.FolderShown(folders[i])}");
             remove.Click += (_, _) => _model.RemoveFolder(at, key);
             var row = new Grid { ColumnSpacing = 8 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var name = Ui.Words(folders[i]);
+            var name = Ui.Words(_model.FolderShown(folders[i]));
             name.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(remove, 1);
             row.Children.Add(name);

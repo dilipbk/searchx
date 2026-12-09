@@ -214,12 +214,16 @@ public sealed class SettingsModel
         Changed?.Invoke();
     }
 
-    /// <summary>Stops recording, keeping the hotkey as it is.</summary>
+    /// <summary>Stops recording, keeping the hotkey as it is; why keys pressed were refused goes with it.</summary>
     public void CancelRecordingHotKey()
     {
         if (!IsRecordingHotKey)
         {
             return;
+        }
+        if (Notice?.Key == SettingKeys.Hotkey)
+        {
+            Notice = null;
         }
         IsRecordingHotKey = false;
         OnRecordingHotKey(false);
@@ -295,6 +299,9 @@ public sealed class SettingsModel
         }
         return path.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase) ? "~\\" + path[(home.Length + 1)..] : path;
     }
+
+    /// <summary>A folder as settings.toml writes it, as the settings window shows it: a path on this PC, since <c>~</c> means little on Windows.</summary>
+    public string FolderShown(string folder) => FolderPath(folder, _home);
 
     /// <summary>A folder as settings.toml writes it, as a path on this PC: <c>~</c> is the user folder.</summary>
     public static string FolderPath(string folder, string home) =>

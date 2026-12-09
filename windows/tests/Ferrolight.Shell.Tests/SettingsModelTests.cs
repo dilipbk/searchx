@@ -37,6 +37,36 @@ public sealed class SettingsModelTests : IDisposable
     }
 
     [Fact]
+    public void Cancelling_recording_takes_away_why_keys_pressed_were_refused()
+    {
+        _model.StartRecordingHotKey();
+        Assert.True(_model.RecordHotKey(0x4B, Modifiers.None));
+        Assert.Equal(SettingKeys.Hotkey, _model.Notice?.Key);
+
+        _model.CancelRecordingHotKey();
+
+        Assert.Null(_model.Notice);
+        Assert.False(_model.IsRecordingHotKey);
+    }
+
+    [Fact]
+    public void Cancelling_recording_keeps_a_notice_about_another_setting()
+    {
+        _model.SetSearchEngine("altavista");
+        Assert.Equal(SettingKeys.SearchEngine, _model.Notice?.Key);
+        _model.CancelRecordingHotKey();
+        Assert.Equal(SettingKeys.SearchEngine, _model.Notice?.Key);
+    }
+
+    [Fact]
+    public void Folders_are_shown_as_paths_on_this_PC()
+    {
+        Assert.Equal(Home, _model.FolderShown("~"));
+        Assert.Equal(@"C:\Users\me\Documents\Work", _model.FolderShown(@"~\Documents\Work"));
+        Assert.Equal(@"D:\Projects", _model.FolderShown(@"D:\Projects"));
+    }
+
+    [Fact]
     public void It_shows_what_the_core_read()
     {
         var settings = _model.Settings;
