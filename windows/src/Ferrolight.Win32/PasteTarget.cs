@@ -63,12 +63,21 @@ public sealed unsafe class PasteTarget : IDisposable
         }
     }
 
-    /// <summary>Whether all the text the window holds is bold.</summary>
+    /// <summary>
+    /// Whether all the text the window holds is bold. Only its characters are
+    /// looked at, not the paragraph mark after them, which keeps the format the
+    /// pasted text ended with ("\b0" in RTF) and would make it all read as mixed.
+    /// </summary>
     public bool AllBold
     {
         get
         {
-            PInvoke.SendMessage(_hwnd, EM_SETSEL, (WPARAM)0, (LPARAM)(-1));
+            var length = Text.TrimEnd().Length;
+            if (length == 0)
+            {
+                return false;
+            }
+            PInvoke.SendMessage(_hwnd, EM_SETSEL, (WPARAM)0, (LPARAM)length);
             var format = new CharFormat { Size = (uint)sizeof(CharFormat) };
             PInvoke.SendMessage(_hwnd, EM_GETCHARFORMAT, (WPARAM)SCF_SELECTION, (LPARAM)(nint)(&format));
             PInvoke.SendMessage(_hwnd, EM_SETSEL, (WPARAM)0, (LPARAM)0);
