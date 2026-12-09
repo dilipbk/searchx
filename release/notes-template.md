@@ -84,7 +84,7 @@ Get-FileHash .\{{WINDOWS_X64_ZIP}} -Algorithm SHA256
 Get-FileHash .\{{WINDOWS_ARM64_ZIP}} -Algorithm SHA256
 ```
 
-The hash shown should equal the one in the zip's `.sha256` file, given here too:
+The hash shown, in capital letters, should equal the one in the zip's `.sha256` file, given here too:
 
 ```
 {{WINDOWS_X64_SHA256}}  {{WINDOWS_X64_ZIP}}

@@ -274,16 +274,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Outside the checkout, whose release/ folder holds the notes' template.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           merge-multiple: true
-          path: release
+          path: ${{ runner.temp }}/release
       - name: Check the three zips' checksums
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          cd release
+          cd "$RUNNER_TEMP/release"
           ls -l
           # Exactly the three zips, each with its checksum file.
           zips=(*.zip)
@@ -300,14 +301,17 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           MIN_MACOS: ${{ needs.macos.outputs.min-macos }}
         run: |
-          scripts/render-release-notes.sh "$VERSION" release "$MIN_MACOS" > "$RUNNER_TEMP/notes.md"
-          mv "$RUNNER_TEMP/notes.md" release/notes.md
-          cat release/notes.md >> "$GITHUB_STEP_SUMMARY"
+          scripts/render-release-notes.sh "$VERSION" "$RUNNER_TEMP/release" "$MIN_MACOS" > "$RUNNER_TEMP/notes.md"
+          mv "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/release/notes.md"
+          cat "$RUNNER_TEMP/release/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          # Exactly what is published: the three zips, their checksum files and the notes.
+          ls -l "$RUNNER_TEMP/release"
+          [[ $(find "$RUNNER_TEMP/release" -type f | wc -l) -eq 7 ]] || { echo "::error::The release folder holds more than the zips, their checksum files and the notes"; exit 1; }
       - name: Upload the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ needs.version.outputs.publish == 'true' && 'release' || 'release-dry-run' }}
-          path: release
+          path: ${{ runner.temp }}/release
           if-no-files-found: error
 
   publish:
