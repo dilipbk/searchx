@@ -416,14 +416,10 @@ fn own_attributes(path: &Path) -> Option<u32> {
         FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, WIN32_FIND_DATAW,
     };
     expose_placeholders();
-    let mut wide: Vec<u16> = Vec::new();
-    // A long path needs the prefix that lifts the 260-character limit.
-    let text = path.as_os_str();
-    if text.len() >= 248 && !text.to_string_lossy().starts_with(r"\\") {
-        wide.extend(r"\\?\".encode_utf16());
-    }
-    wide.extend(text.encode_wide());
-    wide.push(0);
+    let wide: Vec<u16> = match path.to_str() {
+        Some(text) => extended_length(text).encode_utf16().chain([0]).collect(),
+        None => path.as_os_str().encode_wide().chain([0]).collect(),
+    };
     let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     // SAFETY: `wide` is NUL-terminated and `data` is a WIN32_FIND_DATAW, as the
     // basic information level asks; the handle is closed before returning.
@@ -442,6 +438,23 @@ fn own_attributes(path: &Path) -> Option<u32> {
         FindClose(handle);
     }
     Some(data.dwFileAttributes)
+}
+
+/// `path` as Windows reads it past 260 characters: a long path gets the
+/// prefix that lifts the limit (`\\?\`, or `\\?\UNC\` for one on another
+/// computer), with every `/` made `\`, as the prefix turns off that
+/// conversion. A short path, or one already prefixed, is kept as it is.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn extended_length(path: &str) -> String {
+    // 248, not 260: a folder's path must leave room for an 8.3 name in it.
+    if path.len() < 248 || path.starts_with(r"\\?\") || path.starts_with(r"\\.\") {
+        return path.to_string();
+    }
+    let path = path.replace('/', r"\");
+    match path.strip_prefix(r"\\") {
+        Some(share) => format!(r"\\?\UNC\{share}"),
+        None => format!(r"\\?\{path}"),
+    }
 }
 
 #[cfg(not(windows))]
@@ -507,6 +520,27 @@ mod tests {
             Rules::Read
         };
         assert_eq!(folder_rules("AppData", Some("dilip")), expected);
+    }
+
+    #[test]
+    fn a_long_path_is_written_as_windows_reads_one_past_260_characters() {
+        let long = "x".repeat(250);
+        assert_eq!(
+            extended_length(r"C:\Users\someone\a.txt"),
+            r"C:\Users\someone\a.txt"
+        );
+        assert_eq!(
+            extended_length(&format!(r"C:\Users/{long}")),
+            format!(r"\\?\C:\Users\{long}")
+        );
+        assert_eq!(
+            extended_length(&format!(r"\\server\share\{long}")),
+            format!(r"\\?\UNC\server\share\{long}")
+        );
+        assert_eq!(
+            extended_length(&format!(r"\\?\C:\{long}")),
+            format!(r"\\?\C:\{long}")
+        );
     }
 
     #[test]
