@@ -221,6 +221,12 @@ public sealed partial class PanelWindow : Window
     /// <summary>The modifiers held at the last Enter, for the self-check's report.</summary>
     public string LastEnterKey { get; private set; } = "never pressed";
 
+    /// <summary>
+    /// Raised for each key the panel reads, down or up, with the modifiers held as
+    /// WinUI, this thread and Windows each have them, for the self-check's key trail (#121).
+    /// </summary>
+    public event Action<string>? KeyRead;
+
     /// <summary>How many times the panel has read Delete as a repeat, the key held down; for the self-check to know a held key reached it.</summary>
     public int DeleteRepeatsSeen { get; private set; }
 
@@ -1344,6 +1350,7 @@ public sealed partial class PanelWindow : Window
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         _keysPressed++;
+        TellKeyRead(e, "down");
         if (e.Key == VirtualKey.Delete)
         {
             LastDeleteKey = $"{HeldModifiers()} held, {(e.KeyStatus.WasKeyDown ? "a repeat" : "a first press")}{(_composing ? ", while composing" : "")}";
@@ -1445,12 +1452,22 @@ public sealed partial class PanelWindow : Window
     /// <summary>Letting go of a modifier: the rows stop showing their shortcuts once Ctrl alone is no longer held.</summary>
     private void OnPreviewKeyUp(object sender, KeyRoutedEventArgs e)
     {
+        TellKeyRead(e, "up");
         if (e.Key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl
             or VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift
             or VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu
             or VirtualKey.LeftWindows or VirtualKey.RightWindows)
         {
             _model.ShowsRowShortcuts = ActionKeys.ShowsRowShortcuts(HeldModifiers());
+        }
+    }
+
+    private void TellKeyRead(KeyRoutedEventArgs e, string how)
+    {
+        if (KeyRead is { } read)
+        {
+            read($"read {Keyboard.KeyName((int)e.Key)} {how}{(e.KeyStatus.WasKeyDown && how == "down" ? " (a repeat)" : "")}; held: {HeldModifiers()} to WinUI, "
+                + $"{Keyboard.HeldForThisThread()} to this thread, {Keyboard.HeldNow()} to Windows{(_composing ? "; composing" : "")}");
         }
     }
 

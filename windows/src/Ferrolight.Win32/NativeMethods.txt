@@ -112,6 +112,8 @@ VIRTUAL_KEY
 GetGUIThreadInfo
 GUITHREADINFO
 GetClassName
+// The self-check's key trail (#121): the modifiers held as this thread has read them.
+GetKeyState
 // The person's folders: where to index and keep the index, and which folders have icons of their own.
 SHGetKnownFolderPath
 FOLDERID_Profile

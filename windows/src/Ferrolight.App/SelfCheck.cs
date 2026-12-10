@@ -55,6 +55,7 @@ internal static partial class SelfCheck
             // Each time the panel's window is activated or deactivated, for the report.
             var activations = new List<string>();
             panel.Activated += (_, args) => activations.Add(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated");
+            FollowKeys(report, panel);
 
             // As "Check for updates" compares it; the Release workflow checks this line names the release's version.
             report.Note($"version: {App.AppVersion}");
@@ -598,6 +599,31 @@ internal static partial class SelfCheck
         {
             report.Fail($"the exchange rates neither arrived nor failed within {clock.Elapsed.TotalSeconds:0} s");
         }
+    }
+
+    /// <summary>
+    /// Keeps a trail of the keys sent and the keys the panel read, with where the
+    /// keys went and the modifiers held, and the panel's window activated and
+    /// deactivated; under each failed check, notes what was added to it since the
+    /// last (#121).
+    /// </summary>
+    private static void FollowKeys(CheckReport report, PanelWindow panel)
+    {
+        var trail = new KeyTrail(capacity: 40);
+        var clock = Stopwatch.StartNew();
+        Keyboard.Sent += sent => trail.Add(clock.Elapsed,
+            $"sent {sent}; {KeyboardFocus.Describe(panel.Handle)}; held: {Keyboard.HeldNow()} to Windows");
+        panel.KeyRead += read => trail.Add(clock.Elapsed, read);
+        panel.Activated += (_, args) => trail.Add(clock.Elapsed, $"the panel's window was {(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated")}");
+        report.Failed += () =>
+        {
+            var lines = trail.TakeNew();
+            report.Note(lines.Count == 0 ? "keys since the last failure: none sent or read" : "keys since the last failure, the newest 40 at most:");
+            foreach (var line in lines)
+            {
+                report.Note("  " + line);
+            }
+        };
     }
 
     /// <summary>Notes, <paramref name="when"/>, whether the search field is loaded and has the keyboard.</summary>
