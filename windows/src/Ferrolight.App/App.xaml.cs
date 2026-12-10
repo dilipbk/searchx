@@ -48,9 +48,10 @@ public partial class App : Application
 
     public App()
     {
-        // The self-check learns and forgets as a person would, so it never uses the folder a person's Ferrolight keeps that in.
-        DataFolder = _options.SelfCheckReport is null
-            ? KnownFolders.DataFolder
+        // The self-check learns and forgets as a person would, so it never uses the folder a person's Ferrolight keeps that in;
+        // nor does --measure, which keeps everything in its workspace.
+        DataFolder = _options.Measure is { } measure ? measure.Data
+            : _options.SelfCheckReport is null ? KnownFolders.DataFolder
             : Path.Combine(Path.GetTempPath(), $"ferrolight-self-check-{Guid.NewGuid():N}");
         // Set before the first window, which is the only time it can be.
         if (_options.Theme is PanelTheme theme)
@@ -108,6 +109,23 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // scripts/measure-windows.ps1: the speed, memory and idle numbers of docs/PERFORMANCE.md, over a
+        // folder tree in a workspace of its own, with a core and window of its own, beside any Ferrolight
+        // already running: no tray icon, hotkey, Run key, settings file of the person's, or network request.
+        if (_options.MeasureProblem is string problem)
+        {
+            Measurement.Print($"measure failed: {problem}");
+            Environment.Exit(2);
+        }
+        if (_options.Measure is { } options)
+        {
+            if (options.WritesTreeOnly)
+            {
+                Environment.Exit(Measurement.WriteTree(options));
+            }
+            _ = Measurement.RunAsync(options);
+            return;
+        }
         if (_options.SnapshotsFolder is string folder)
         {
             // Its own core and window, beside any Ferrolight already running.

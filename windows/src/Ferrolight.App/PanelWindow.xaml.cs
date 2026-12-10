@@ -200,6 +200,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>Whether clicking away hides the panel: off while it is being checked or rendered to pictures.</summary>
     public bool HidesWhenDeactivated { get; set; } = true;
 
+    /// <summary>Runs each resize of the panel to fit its rows; --measure times it there, as the Mac's panel.resizing.</summary>
+    internal Action<Action> Resizing { get; set; } = resize => resize();
+
     /// <summary>Set when the app quits, so closing the window is not turned into hiding it.</summary>
     public bool AllowsClosing { get; set; }
 
@@ -852,7 +855,7 @@ public sealed partial class PanelWindow : Window
         {
             // Grows or shrinks downwards: the top stays where it is.
             var place = Place();
-            SetClientSize(place.Width, place.Height);
+            Resizing(() => SetClientSize(place.Width, place.Height));
         }
     }
 

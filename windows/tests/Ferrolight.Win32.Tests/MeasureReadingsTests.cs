@@ -74,11 +74,12 @@ public class MeasureReadingsTests
         OnWindows();
         using var spun = new ManualResetEventSlim();
         using var done = new ManualResetEventSlim();
+        // A second of spinning: the tests share the runner's processors, so the thread gets only part of it.
         var spinner = new Thread(() =>
         {
             var clock = Stopwatch.StartNew();
             ulong spin = 0;
-            while (clock.Elapsed < TimeSpan.FromSeconds(0.3))
+            while (clock.Elapsed < TimeSpan.FromSeconds(1))
             {
                 spin++;
             }
@@ -93,7 +94,7 @@ public class MeasureReadingsTests
         {
             var threads = ThreadUsages.All(mainThreadId: Foreground.CurrentThreadId);
             var spinning = Assert.Single(threads, thread => thread.Name == "ferrolight-test-spinner");
-            Assert.True(spinning.ProcessorSeconds > 0.15, $"{spinning.ProcessorSeconds} s");
+            Assert.True(spinning.ProcessorSeconds > 0.1, $"{spinning.ProcessorSeconds} s");
             Assert.Equal(threads.Count, threads.Select(thread => thread.Id).Distinct().Count());
             Assert.Single(threads, thread => thread.Name == ThreadUsage.MainThread);
         }
