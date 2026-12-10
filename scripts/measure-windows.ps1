@@ -95,11 +95,15 @@ function Get-MachineLines {
     $unnamed = '^(|System manufacturer|System Product Name|To be filled by O\.E\.M\.|Default string|O\.E\.M\.|None)$'
     $maker = "$($system.Manufacturer)".Trim()
     $model = "$($system.Model)".Trim()
-    $processor = "$((Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').ProcessorNameString)".Trim() -replace '\s+', ' '
+    # Each value read by its name: reading the whole key fails where it holds a value PowerShell cannot convert.
+    $processor = "$([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'ProcessorNameString', ''))".Trim() -replace '\s+', ' '
     $memory = '{0} GB' -f [math]::Round($system.TotalPhysicalMemory / 1GB)
-    $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $version = @{}
+    foreach ($name in 'CurrentBuild', 'UBR', 'DisplayVersion', 'InstallationType', 'EditionID', 'ProductName') {
+        $version[$name] = "$([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion', $name, ''))"
+    }
     $build = "$($version.CurrentBuild).$($version.UBR)"
-    $release = if ($version.PSObject.Properties['DisplayVersion']) { " $($version.DisplayVersion)" } else { '' }
+    $release = if ($version.DisplayVersion) { " $($version.DisplayVersion)" } else { '' }
     $windows = if ($version.InstallationType -eq 'Client') {
         # ProductName still says Windows 10 on Windows 11; the build tells them apart.
         $name = if ([int]$version.CurrentBuild -ge 22000) { 'Windows 11' } else { 'Windows 10' }

@@ -237,6 +237,29 @@ internal sealed class Measurement
         return done == refresh ? refresh.Result : null;
     }
 
+    /// <summary>The program whose window is in front, by its name, for saying what took the keyboard.</summary>
+    private static string InFront()
+    {
+        var id = Foreground.ProcessId;
+        if (id == 0)
+        {
+            return "no window";
+        }
+        if (id == Environment.ProcessId)
+        {
+            return "another of Ferrolight's windows";
+        }
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return process.ProcessName;
+        }
+        catch (ArgumentException)
+        {
+            return "a program that has ended";
+        }
+    }
+
     /// <summary>The panel is in front, so a key pressed now goes to it and to no other app.</summary>
     private bool PanelHasTheKeyboard => _panel.IsShown && WindowStyle.IsInFront(_panel.Handle);
 
@@ -317,7 +340,8 @@ internal sealed class Measurement
                 {
                     if (!PanelHasTheKeyboard)
                     {
-                        throw new Failure("the panel was hidden or lost the keyboard while typing: something else took it. Leave the PC alone while it measures.");
+                        throw new Failure($"the panel was hidden or lost the keyboard while typing (run {run + 1}, before \"{character}\" of \"{query}\"; "
+                            + $"the panel {(_panel.IsShown ? "was shown" : "was hidden")}, and {InFront()} was in front): something else took it. Leave the PC alone while it measures.");
                     }
                     typed += character;
                     resizeMilliseconds = 0;
