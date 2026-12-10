@@ -876,7 +876,7 @@ mod tests {
     use std::sync::mpsc::{self, Receiver};
     use std::time::{Duration, Instant};
 
-    use notify::event::Flag;
+    use notify::event::{Flag, ModifyKind};
     use notify::{Event, EventKind, Watcher};
 
     use super::{top_folders, watch, Followed, Message, Watch};
@@ -1183,6 +1183,65 @@ mod tests {
         eventually("not watching", || {
             core.index_status().state == IndexState::NotWatching
         });
+    }
+
+    /// What `notify` reports when the file at `path` was written to.
+    fn written(path: PathBuf) -> notify::Result<Event> {
+        Ok(Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path))
+    }
+
+    #[test]
+    fn a_file_written_at_the_top_does_not_work_out_the_top_folders_again() {
+        let tree = TempFolder::new("written-at-top");
+        tree.file("Documents/receipt.txt");
+        tree.file("notes.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        // Never reported: what the watcher reports is acted on by nothing here.
+        std::fs::create_dir(tree.at("Projects")).unwrap();
+
+        let followed = core
+            .shared
+            .follow(vec![written(tree.at("notes.txt"))], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert!(
+            !is_watched(&watch, &tree.at("Projects")),
+            "writing a file at the top listed the indexed folder again to watch its top folders"
+        );
+    }
+
+    /// Like `ntuser.dat.LOG1` in the user folder, which Windows writes whenever
+    /// it saves the person's part of the registry: a file it marks Hidden and
+    /// System, which the index leaves out, so a change to it lists nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_change_to_a_file_windows_hides_at_the_top_lists_nothing() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::SetFileAttributesW;
+
+        use crate::disk::attributes::{HIDDEN, SYSTEM};
+
+        let tree = TempFolder::new("hidden-at-top");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        tree.file("ntuser.dat.LOG1");
+        let log = tree.at("ntuser.dat.LOG1");
+        let wide: Vec<u16> = log.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: `wide` is a NUL-terminated path.
+        assert_ne!(
+            unsafe { SetFileAttributesW(wide.as_ptr(), HIDDEN | SYSTEM) },
+            0
+        );
+        // Never reported: found only if the indexed folder is listed again.
+        tree.file("sneaky.txt");
+
+        let followed = core.shared.follow(vec![written(log)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert!(
+            found(&core, "sneaky").is_empty(),
+            "a change to a Hidden and System file at the top listed the indexed folder again"
+        );
     }
 
     #[test]
