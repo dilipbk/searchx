@@ -250,3 +250,10 @@ CoCreateInstance
 CLSCTX
 FILEOPENDIALOGOPTIONS
 SIGDN
+// --measure: memory, the next refresh, the display's refresh rate, and keeping the PC awake while it runs.
+K32GetProcessMemoryInfo
+PROCESS_MEMORY_COUNTERS_EX2
+DwmFlush
+EnumDisplaySettings
+ENUM_DISPLAY_SETTINGS_MODE
+SetThreadExecutionState
