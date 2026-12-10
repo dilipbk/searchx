@@ -444,6 +444,7 @@ public partial class App : Application
         var thread = new Thread(() =>
         {
             IndexFolderOutcome outcome;
+            Exception? failure = null;
             try
             {
                 if (IndexedFolder is null || DataFolder is null)
@@ -455,12 +456,17 @@ public partial class App : Application
             }
             catch (Exception exception)
             {
-                Log.Error($"the user folder could not be indexed: {exception.Message}");
+                failure = exception;
                 outcome = IndexFolderOutcome.CouldNotStart;
             }
-            if (outcome != IndexFolderOutcome.Started)
+            if (IndexStartLog.Line(IndexedFolder, outcome, failure) is string line)
             {
-                Log.Error($"indexing {IndexedFolder} did not start ({outcome}).");
+                Log.Error(line);
+            }
+            if (failure is ObjectDisposedException)
+            {
+                // Ferrolight is quitting: nothing went wrong, and nothing is left to show it.
+                return;
             }
             _dispatcher!.TryEnqueue(() =>
             {
