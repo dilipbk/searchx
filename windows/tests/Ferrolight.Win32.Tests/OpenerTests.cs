@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Xunit;
 
 namespace Ferrolight.Win32.Tests;
@@ -32,6 +33,46 @@ public class OpenerTests
         finally
         {
             File.Delete(stray);
+        }
+    }
+
+    /// <summary>A folder in <paramref name="folder"/> whose path is over 260 characters long, made.</summary>
+    internal static string LongFolder(TempFolder folder)
+    {
+        var path = Path.Combine(folder.Path, new string('a', 100), new string('b', 100), new string('c', 100));
+        Directory.CreateDirectory(path);
+        Assert.True(path.Length > 300);
+        return path;
+    }
+
+    [Fact]
+    public void A_file_at_a_path_over_260_characters_is_opened_in_its_app()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Opening a file needs Windows.");
+        using var folder = new TempFolder("open-long");
+        var file = Path.Combine(LongFolder(folder), "deep note.txt");
+        File.WriteAllText(file, "opened from deep down");
+        string[] apps = ["notepad", "OpenWith"];
+        var running = apps.SelectMany(Process.GetProcessesByName).Select(p => p.Id).ToHashSet();
+        Process? started = null;
+        try
+        {
+            Assert.Equal(0, Opener.OpenPath(file));
+
+            Wait.Until(() => (started = apps.SelectMany(Process.GetProcessesByName).FirstOrDefault(p => !running.Contains(p.Id))) is not null, TimeSpan.FromSeconds(30));
+            Assert.True(started is not null, "No new notepad or OpenWith process within 30 s.");
+        }
+        finally
+        {
+            try
+            {
+                started?.Kill(entireProcessTree: true);
+                started?.WaitForExit(TimeSpan.FromSeconds(5));
+            }
+            catch (Exception)
+            {
+                // Already gone.
+            }
         }
     }
 
