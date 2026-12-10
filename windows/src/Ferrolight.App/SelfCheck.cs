@@ -1030,6 +1030,8 @@ internal static partial class SelfCheck
             // Enter on the folder opens it in Explorer.
             await CheckOpensAsync(app, report, $"Ferrolight check {tag}", folder, Kind.Folder);
 
+            await CheckLongPathAsync(app, report, folder, tag);
+
             var gone = Opener.OpenPath(Path.Combine(folder, "never there.txt"));
             report.Check(gone == Opener.Gone, $"a path that is no longer there is not handed to Windows, so no error box opens (returned {gone})");
         }
@@ -1073,6 +1075,45 @@ internal static partial class SelfCheck
     {
         var status = core.IndexStatus();
         report.Note($"indexed at the end: {status.Files:N0} files, {status.Folders:N0} folders, state {status.State}");
+    }
+
+    /// <summary>
+    /// A file and a program over 260 characters deep in <paramref name="folder"/>,
+    /// which the core indexes: the file is found and Enter opens it in its app,
+    /// and the program is drawn with its own icon, not its type's (#90). Both work
+    /// by path, as the shell takes one this long.
+    /// </summary>
+    private static async Task CheckLongPathAsync(App app, CheckReport report, string folder, string tag)
+    {
+        // Windows lifts the 260-character limit for an app only if it says so in its manifest, which
+        // Ferrolight does not, and this is set; noted, as a person's PC may differ from CI's.
+        var longPaths = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", null);
+        report.Note($"LongPathsEnabled on this machine: {longPaths ?? "not set"}");
+        var deep = Path.Combine(folder, new string('d', 100), new string('e', 100), new string('f', 60));
+        Directory.CreateDirectory(deep);
+        var note = Path.Combine(deep, $"ferrolight deep note {tag}.txt");
+        File.WriteAllText(note, "Ferrolight's self-check, far down");
+        var program = Path.Combine(deep, $"ferrolight deep program {tag}.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), program, overwrite: true);
+        var clock = Stopwatch.StartNew();
+        var found = await Until(() => app.Core.Search($"ferrolight deep note {tag}", 20).Any(r => r.Kind == Kind.File && r.Locator == note), TimeSpan.FromSeconds(5));
+        report.Check(found, $"a file at a {note.Length}-character path is found ({(found ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+        if (found)
+        {
+            await CheckOpensAsync(app, report, $"ferrolight deep note {tag}", note, Kind.File);
+        }
+
+        var (_, scale) = Monitors.UnderPointer();
+        var size = IconSize.For(scale);
+        IconImage? own = null, ofType = null;
+        app.Icons.Request(IconKey.OwnIcon(program), size);
+        app.Icons.Request(IconKey.FileType(".exe"), size);
+        await Until(() => app.Icons.TryGet(IconKey.OwnIcon(program), size, out own) && app.Icons.TryGet(IconKey.FileType(".exe"), size, out ofType), TimeSpan.FromSeconds(10));
+        report.Check(own is not null && ofType is not null && !own.Bgra.AsSpan().SequenceEqual(ofType.Bgra),
+            $"a program at a {program.Length}-character path is drawn with its own icon, not its type's ({(own is null ? "none" : ofType is not null && own.Bgra.AsSpan().SequenceEqual(ofType.Bgra) ? "its type's" : "its own")})");
+
+        // An app that opened the file can hold it a moment after it ends.
+        await Until(() => TryDelete(note), TimeSpan.FromSeconds(10));
     }
 
     /// <summary>
@@ -1129,7 +1170,10 @@ internal static partial class SelfCheck
     /// <summary>
     /// Hidden, with nothing changing for it: the app uses no processor, even as
     /// another program writes in the temporary folder inside AppData every half
-    /// second, as apps write there all day. The first windows wait for the app
+    /// second, as apps write there all day, and in the person's part of the
+    /// registry, under the self-check's own key, which Windows saves in
+    /// ntuser.dat.LOG1 and LOG2 in the user folder, files the index leaves out
+    /// (#85); whether those files were written meanwhile is noted. The first windows wait for the app
     /// list's follow-up reading to pass. Something else on the machine can
     /// change the Start menu meanwhile, and reading the list again then is the
     /// app working, not idling, so a window in which the list was read is tried
@@ -1147,6 +1191,11 @@ internal static partial class SelfCheck
         // Another program, so its work is not counted as the app's, writes in AppData all along.
         using var writer = WriteInAppData(TimeSpan.FromSeconds(attempts * 31 + 10));
         report.Note($"while idle, another program writes {Path.Combine(Path.GetTempPath(), "ferrolight-idle-noise.txt")} every half second ({(writer is null ? "it could not be started" : "started")})");
+        var registryKey = $@"{SelfCheckRunKeys}\Idle {Environment.ProcessId}";
+        using var registryWriter = WriteInRegistry(registryKey, TimeSpan.FromSeconds(attempts * 31 + 10));
+        report.Note($@"and another writes HKEY_CURRENT_USER\{registryKey} every half second ({(registryWriter is null ? "it could not be started" : "started")})");
+        var logs = new[] { "ntuser.dat.LOG1", "ntuser.dat.LOG2" }.Select(name => Path.Combine(app.IndexedFolder ?? "", name)).ToArray();
+        var logsBefore = logs.Select(File.GetLastWriteTimeUtc).ToArray();
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             var me = Process.GetCurrentProcess();
@@ -1181,6 +1230,36 @@ internal static partial class SelfCheck
             {
                 report.Note($"idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, so the list was read again; on a real PC Task Manager shows it");
             }
+        }
+        var written = logs.Where((_, at) => File.GetLastWriteTimeUtc(logs[at]) != logsBefore[at]).Select(Path.GetFileName).ToList();
+        report.Note($"the registry's logs in the user folder written while idle: {(written.Count == 0 ? "none, so Windows had not saved the registry yet" : string.Join(", ", written))}");
+    }
+
+    /// <summary>
+    /// Starts another program that sets a value under <paramref name="key"/>, in
+    /// the person's part of the registry, every half second for
+    /// <paramref name="length"/>, as Settings and other apps do; it is ended when
+    /// disposed, and the key is deleted with the self-check's own at the end. Null
+    /// if it could not be started.
+    /// </summary>
+    private static IDisposable? WriteInRegistry(string key, TimeSpan length)
+    {
+        var times = (int)(length.TotalSeconds * 2);
+        var path = $@"HKCU:\{key}";
+        try
+        {
+            var writer = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", $"New-Item -Path '{path}' -Force | Out-Null; 1..{times} | ForEach-Object {{ Set-ItemProperty -LiteralPath '{path}' -Name 'Written' -Value $_; Start-Sleep -Milliseconds 500 }}" },
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+            return writer is null ? null : new Ended(writer);
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
