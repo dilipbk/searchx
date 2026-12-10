@@ -183,7 +183,7 @@ The core learns from what is chosen and decides everything about it (ADR 0004); 
 
 ## Check on a real PC
 
-GitHub Actions builds, tests, self-checks and screenshots the app, and its self-check presses Alt+Space, types, and presses the arrows, Esc and Ctrl+Shift+Delete as a person would, and answers the question "Forget what Ferrolight learned…" asks. It cannot see acrylic, watch a window come and go, listen to Narrator, or use a pointer, an input method, a second monitor or a person's own display settings. A person checks those, on Windows 11 with the app from a CI run (`Ferrolight-Windows-x64`, unzipped):
+GitHub Actions builds, tests, self-checks and screenshots the app, and its self-check presses Alt+Space, types, and presses the arrows, Esc and Ctrl+Shift+Delete as a person would, and answers the question "Forget what Ferrolight learned…" asks. It cannot see acrylic, watch a window come and go, listen to Narrator, or use a pointer, an input method, a second monitor or a person's own display settings. A person checks those, on Windows 11 with the app from a CI run (the `Ferrolight-Windows-x64` artifact, whose zip holds a `Ferrolight` folder, as a release's does), or from a release once one is published:
 
 - Ferrolight.exe starts with no window, and its icon appears in the notification area (perhaps under the arrow).
 - Alt+Space shows the panel centred near the top of the monitor the pointer is on, with the search field ready to type in; pressing Alt+Space again hides it.

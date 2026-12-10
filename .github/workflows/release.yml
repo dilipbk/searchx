@@ -1,8 +1,10 @@
 name: Release
 
 # Publishes a Ferrolight preview on GitHub Releases when a tag such as v0.1.0 is pushed:
-# builds the universal app, signs it ad hoc, checks it, zips it, writes its SHA-256
-# checksum and creates the release with the notes from macos/release/notes-template.md.
+# builds the universal macOS app and signs it ad hoc, and the Windows app for x64 and
+# ARM64 (ADR 0007); checks each as people get it, unzipped from its zip; writes each
+# zip's SHA-256 checksum file; and creates one release with all three and the notes
+# from release/notes-template.md.
 #
 # Everything else is a dry run, which builds and checks the same files and uploads them
 # as the "release-dry-run" artifact, publishing nothing:
@@ -16,7 +18,7 @@ on:
       - "**"
     paths:
       - ".github/workflows/release.yml"
-      - "macos/release/**"
+      - "release/**"
       - "scripts/**"
   workflow_dispatch:
     inputs:
@@ -32,10 +34,10 @@ concurrency:
 permissions: {}
 
 jobs:
-  build:
-    name: Build and check
-    runs-on: macos-latest
-    timeout-minutes: 60
+  version:
+    name: Choose the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -74,6 +76,20 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "Version $version; publish: $publish"
+
+  macos:
+    name: Build and check (macOS)
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      min-macos: ${{ steps.package.outputs.min-macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Show versions
         run: |
           sw_vers
@@ -84,12 +100,12 @@ jobs:
         run: scripts/build-core-xcframework.sh
       - name: Bundle the app, signed ad hoc
         env:
-          FERROLIGHT_VERSION: ${{ steps.version.outputs.version }}
+          FERROLIGHT_VERSION: ${{ needs.version.outputs.version }}
         run: scripts/bundle-macos-app.sh
       - name: Zip the app and write its checksum
         id: package
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           out="$RUNNER_TEMP/release"
           mkdir -p "$out"
@@ -99,10 +115,11 @@ jobs:
           cat "$out/$zip.sha256"
           echo "dir=$out" >> "$GITHUB_OUTPUT"
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "min-macos=$(plutil -extract LSMinimumSystemVersion raw macos/build/Ferrolight.app/Contents/Info.plist)" >> "$GITHUB_OUTPUT"
       # Checks the app as people get it: unzipped from the zip that is published.
       - name: Check the zipped app
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
           OUT: ${{ steps.package.outputs.dir }}
           ZIP: ${{ steps.package.outputs.zip }}
         run: |
@@ -143,27 +160,164 @@ jobs:
           else
             echo "::notice::Rosetta is not installed; the x86_64 slice was not run"
           fi
+      - name: Upload the macOS zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: ${{ steps.package.outputs.dir }}
+          if-no-files-found: error
+
+  windows:
+    name: Build and check (Windows ${{ matrix.arch }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: windows/global.json
+      - name: Show versions
+        run: |
+          [System.Environment]::OSVersion.VersionString
+          [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          dotnet --version
+          rustc --version
+      # No build cache: a release is built from scratch.
+      - name: Build the core as a DLL
+        run: scripts/build-core-windows.ps1 -Arch $env:ARCH
+      - name: Check the DLL's exports and imports
+        run: scripts/check-core-dll.ps1 -Arch $env:ARCH
+      - name: Publish the app, with the release's version
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish src/Ferrolight.App -c Release -r "win-$env:ARCH" "-p:Version=$env:VERSION" -o "$env:RUNNER_TEMP/app"
+      - name: Zip the app and write its checksum
+        run: |
+          $zip = scripts/package-windows-app.ps1 -App "$env:RUNNER_TEMP/app" -Version $env:VERSION -Arch $env:ARCH -Out "$env:RUNNER_TEMP/release"
+          Get-Content "$zip.sha256"
+      # Checks the app as people get it: unzipped from the zip that is published.
+      - name: Check the zipped app
+        run: |
+          $app = scripts/check-windows-zip.ps1 -Zip "$env:RUNNER_TEMP/release/Ferrolight-$env:VERSION-Windows-$env:ARCH.zip" -Version $env:VERSION -Arch $env:ARCH -Out "$env:RUNNER_TEMP/check"
+          Write-Host "Unzipped to $app"
+      - name: Prepare the desktop for the app
+        run: scripts/prepare-windows-desktop.ps1 -Arch $env:ARCH
+      # The unzipped app's self-check, with its one request for exchange rates and one for
+      # the newest release. On ARM64 it runs but does not stop the release: that runner's
+      # typed keys are unreliable (#121), and the zip's own checks above still hold there.
+      - name: Self-check the unzipped app
+        id: selfcheck
+        continue-on-error: ${{ matrix.arch == 'arm64' }}
+        run: |
+          $report = "$env:RUNNER_TEMP/self-check.txt"
+          $process = Start-Process "$env:RUNNER_TEMP/check/Ferrolight/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
+          $null = $process.Handle
+          if (-not $process.WaitForExit(240000)) {
+            $process.Kill()
+            # The report is written as it goes: it says how far the self-check got.
+            if (Test-Path $report) { Get-Content $report }
+            throw 'the self-check did not finish in four minutes'
+          }
+          if (Test-Path $report) { Get-Content $report } else { throw 'no report was written' }
+          # The version "Check for updates" compares, as the app reads it.
+          if (-not (Select-String -Path $report -Pattern "^note  version: $([regex]::Escape($env:VERSION))$" -Quiet)) {
+            throw "the app does not say it is version $env:VERSION"
+          }
+          if ($process.ExitCode -ne 0) { throw "the self-check failed (exit code $($process.ExitCode))" }
+      - name: Say the ARM64 self-check failed
+        if: steps.selfcheck.outcome == 'failure' && matrix.arch == 'arm64'
+        run: Write-Host "::warning::The ARM64 self-check failed; the release goes on (#121). Its report is the self-check-release-arm64 artifact."
+      - name: Upload the self-check report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: self-check-release-${{ matrix.arch }}
+          path: ${{ runner.temp }}/self-check.txt
+          if-no-files-found: warn
+      - name: Upload the Windows zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+
+  notes:
+    name: Write the release notes
+    needs: [version, macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Outside the checkout, whose release/ folder holds the notes' template.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Check the three zips' checksums
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          ls -l
+          # Exactly the three zips, each with its checksum file.
+          zips=(*.zip)
+          [[ ${#zips[@]} -eq 3 ]] || { echo "::error::The release holds ${#zips[@]} zips: ${zips[*]}"; exit 1; }
+          for name in macOS Windows-x64 Windows-arm64; do
+            zip="Ferrolight-$VERSION-$name.zip"
+            [[ -f "$zip" && -f "$zip.sha256" ]] || { echo "::error::$zip or its checksum file is missing"; exit 1; }
+            sha256sum -c "$zip.sha256"
+          done
+      - name: Test the release notes
+        run: scripts/test-render-release-notes.sh
       - name: Write the release notes
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          OUT: ${{ steps.package.outputs.dir }}
-          ZIP: ${{ steps.package.outputs.zip }}
+          VERSION: ${{ needs.version.outputs.version }}
+          MIN_MACOS: ${{ needs.macos.outputs.min-macos }}
         run: |
-          min_macos="$(plutil -extract LSMinimumSystemVersion raw macos/build/Ferrolight.app/Contents/Info.plist)"
-          sha256="$(cut -d ' ' -f 1 "$OUT/$ZIP.sha256")"
-          scripts/render-release-notes.sh "$VERSION" "$ZIP" "$sha256" "$min_macos" > "$OUT/notes.md"
-          cat "$OUT/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          scripts/render-release-notes.sh "$VERSION" "$RUNNER_TEMP/release" "$MIN_MACOS" > "$RUNNER_TEMP/notes.md"
+          mv "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/release/notes.md"
+          cat "$RUNNER_TEMP/release/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          # Exactly what is published: the three zips, their checksum files and the notes.
+          ls -l "$RUNNER_TEMP/release"
+          [[ $(find "$RUNNER_TEMP/release" -type f | wc -l) -eq 7 ]] || { echo "::error::The release folder holds more than the zips, their checksum files and the notes"; exit 1; }
       - name: Upload the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.version.outputs.publish == 'true' && 'release' || 'release-dry-run' }}
-          path: ${{ steps.package.outputs.dir }}
+          name: ${{ needs.version.outputs.publish == 'true' && 'release' || 'release-dry-run' }}
+          path: ${{ runner.temp }}/release
           if-no-files-found: error
 
   publish:
     name: Publish the release
-    needs: build
-    if: needs.build.outputs.publish == 'true'
+    needs: [version, notes]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -180,12 +334,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           cd release
-          zip="Ferrolight-$VERSION-macOS.zip"
-          shasum -a 256 -c "$zip.sha256"
-          gh release create "$TAG" "$zip" "$zip.sha256" \
+          files=()
+          for name in macOS Windows-x64 Windows-arm64; do
+            zip="Ferrolight-$VERSION-$name.zip"
+            sha256sum -c "$zip.sha256"
+            files+=("$zip" "$zip.sha256")
+          done
+          gh release create "$TAG" "${files[@]}" \
             --verify-tag \
             --latest \
             --title "Ferrolight $VERSION (preview)" \
