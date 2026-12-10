@@ -154,7 +154,7 @@ internal sealed class Measurement
         foreach (var (key, outcome) in new[]
         {
             (SettingKeys.DownloadExchangeRates, _core.SetSetting(SettingKeys.DownloadExchangeRates, false)),
-            (SettingKeys.IndexedFolders, _core.SetSetting(SettingKeys.IndexedFolders, [_options.Tree])),
+            (SettingKeys.IndexedFolders, _core.SetSetting(SettingKeys.IndexedFolders, new[] { _options.Tree })),
         })
         {
             if (outcome != SetSettingOutcome.Saved)
