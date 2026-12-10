@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use ferrolight_core::{Core, FileType, Item, Kind, Scope};
+use ferrolight_core::{Core, FileType, Item, Kind, KindOrder, Scope};
 
 fn home() -> PathBuf {
     if cfg!(windows) {
@@ -316,6 +316,110 @@ fn settings_pages_rank_like_apps_above_files_that_match_as_well_or_better() {
             (Kind::SettingsPage, "Displays"),
             (Kind::File, "display settings.png"),
         ])
+    );
+}
+
+/// A core with the apps and settings pages named, and nothing else.
+fn apps_and_settings_pages(apps: &[&str], pages: &[&str]) -> Core {
+    let core = Core::new();
+    core.replace(Kind::App, apps.iter().map(|name| app(name)));
+    core.replace(
+        Kind::SettingsPage,
+        pages.iter().map(|name| settings_page(name)),
+    );
+    core
+}
+
+#[test]
+fn an_app_ranks_above_a_settings_page_whose_whole_name_is_the_query() {
+    // #125: "vpn" is the settings page's whole name, and only the start of a
+    // word in the app's; the app still comes first.
+    let core = apps_and_settings_pages(&["NordVPN"], &["VPN"]);
+
+    for query in ["vpn", "vp", "v"] {
+        assert_eq!(
+            found(&core, query, None),
+            kinds_and_names(&[(Kind::App, "NordVPN"), (Kind::SettingsPage, "VPN")]),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn an_app_lifted_above_a_settings_page_that_matches_better_says_apps_come_first() {
+    let core = apps_and_settings_pages(&["NordVPN", "Safari"], &["VPN", "Sound"]);
+
+    let results = core.search("vpn", 50);
+    assert_eq!(results[0].name, "NordVPN");
+    assert_eq!(results[0].why.order, KindOrder::AppsFirst);
+    assert_eq!(results[1].why.order, KindOrder::Usual);
+    // An app with no better match below it was lifted above nothing.
+    assert_eq!(core.search("saf", 50)[0].why.order, KindOrder::Usual);
+}
+
+#[test]
+fn an_app_is_found_first_even_when_settings_pages_matching_better_would_fill_the_limit() {
+    let core = apps_and_settings_pages(&["NordVPN"], &["VPN", "VPN 2", "VPN 3"]);
+
+    let first = core.search("vpn", 1);
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        (first[0].kind, first[0].name.as_str()),
+        (Kind::App, "NordVPN")
+    );
+}
+
+#[test]
+fn within_a_tier_apps_come_before_settings_pages_even_with_longer_names() {
+    // Both begin with "displ"; the settings page's name is shorter.
+    let core = apps_and_settings_pages(&["DisplayBuddy"], &["Displays"]);
+
+    assert_eq!(
+        found(&core, "displ", None),
+        kinds_and_names(&[
+            (Kind::App, "DisplayBuddy"),
+            (Kind::SettingsPage, "Displays"),
+        ])
+    );
+}
+
+#[test]
+fn an_app_matching_only_inside_a_word_stays_below_a_settings_page_that_matches_by_name() {
+    // "vpn" is inside "Privpn", not at the start of a word: the app ranks by
+    // Tier, below the settings page.
+    let core = apps_and_settings_pages(&["Privpn"], &["VPN"]);
+
+    assert_eq!(
+        found(&core, "vpn", None),
+        kinds_and_names(&[(Kind::SettingsPage, "VPN"), (Kind::App, "Privpn")])
+    );
+}
+
+#[test]
+fn a_settings_page_picked_for_the_query_comes_first_above_the_app() {
+    let core = apps_and_settings_pages(&["NordVPN"], &["VPN"]);
+    let vpn = locator(&core, Kind::SettingsPage, "VPN");
+
+    core.record_pick("vpn", Kind::SettingsPage, &vpn, SystemTime::now())
+        .unwrap();
+
+    assert_eq!(
+        found(&core, "vpn", None),
+        kinds_and_names(&[(Kind::SettingsPage, "VPN"), (Kind::App, "NordVPN")])
+    );
+}
+
+#[test]
+fn the_settings_scope_still_finds_a_settings_page_an_app_would_rank_above() {
+    let core = apps_and_settings_pages(&["NordVPN"], &["VPN"]);
+
+    assert_eq!(
+        found(&core, "vpn", Some(Scope::SettingsPages)),
+        kinds_and_names(&[(Kind::SettingsPage, "VPN")])
+    );
+    assert_eq!(
+        found(&core, "vpn", Some(Scope::Apps)),
+        kinds_and_names(&[(Kind::App, "NordVPN")])
     );
 }
 

@@ -7,24 +7,27 @@
 //!
 //! 1. Items picked for this very Query, the one chosen last first;
 //! 2. then by band (apps that match by name, a prefix, the start of a word or
-//!    their initials before everything else), unless Affinity puts files and
-//!    folders first, which lifts the band;
+//!    their initials before everything else, then settings pages and Commands
+//!    that match so), unless Affinity puts files and folders first, which
+//!    lifts the bands;
 //! 3. then by Tier;
 //! 4. within a Tier: a Pick inherited from a shorter Query (the longest
 //!    first), then Frecency (Items opened before first, the higher first),
-//!    then apps before files and folders or, with Affinity for files and
-//!    folders, the other way round, then the usual order (files and folders
-//!    most recently changed first, shorter names, alphabetical).
+//!    then apps, settings pages and Commands before files and folders or, with
+//!    Affinity for files and folders, the other way round, then the usual
+//!    order (apps before settings pages and Commands, files and folders most
+//!    recently changed first, shorter names, alphabetical).
 //!
 //! # Why every Item that belongs is found
 //!
-//! The scan of each store keeps only the best `limit` candidates in the usual
-//! order. Learning moves remembered Items ahead within their Tier, or to the
+//! Each scan keeps only the best `limit` candidates in the usual order: one of
+//! the apps, one of the settings pages and Commands, and one of the files and
+//! folders. Learning moves remembered Items ahead within their Tier, or to the
 //! top, and never behind an Item that is not remembered; the band, the Kind
-//! order and Affinity only ever compare across the two stores. So among Items
-//! not remembered, each store keeps its usual order, and any of them in the
-//! best `limit` overall is in its store's best `limit`. Every remembered Item
-//! that matches is offered besides, whatever its place in its store.
+//! order and Affinity only ever compare across these three. So among Items
+//! not remembered, each keeps its usual order, and any of them in the best
+//! `limit` overall is in its own scan's best `limit`. Every remembered Item
+//! that matches is offered besides, whatever its place in its scan.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -32,7 +35,7 @@ use std::collections::HashMap;
 use crate::files::FILE_KEY;
 use crate::learned::Learning;
 use crate::top::{Candidate, Top};
-use crate::{Index, KindOrder, Picked, Tier, Why};
+use crate::{Index, KindOrder, Picked, Tier, Why, APP_KEY};
 
 /// A candidate, and what is learned about it if anything is.
 struct Ranked {
@@ -131,6 +134,7 @@ fn order(index: &Index, files_first: bool, a: &Ranked, b: &Ranked) -> Ordering {
         }
     };
     // Apps first, or with Affinity for files, files and folders first.
+    // (Apps before settings pages and Commands is the usual order's.)
     let later_kind = |ranked: &Ranked| ranked.is_file() != files_first;
     band(a)
         .cmp(&band(b))
@@ -151,7 +155,8 @@ fn bit(tier: Tier) -> u8 {
     1 << tier as u8
 }
 
-/// The Tiers an app can match with and be lifted above every file and folder.
+/// The Tiers an app, settings page or Command can match with and be lifted
+/// above every file and folder.
 const LIFTED_TIERS: u8 = 0b1111;
 
 /// Why each of the `ranked` candidates is where it is.
@@ -168,17 +173,24 @@ fn explain(ranked: Vec<Ranked>, files_first: bool) -> Vec<(Candidate, Why)> {
             seen |= bit(ranked.candidate.tier);
         }
     }
+    // The Tiers below each place: of apps, settings pages and Commands
+    // together; of settings pages and Commands alone; and of files and folders.
     let mut app_tiers_below = vec![0u8; ranked.len()];
+    let mut after_app_tiers_below = vec![0u8; ranked.len()];
     let mut file_tiers_below = vec![0u8; ranked.len()];
-    let (mut apps, mut files) = (0, 0);
+    let (mut apps, mut after_apps, mut files) = (0, 0, 0);
     for (at, ranked) in ranked.iter().enumerate().rev() {
         app_tiers_below[at] = apps;
+        after_app_tiers_below[at] = after_apps;
         file_tiers_below[at] = files;
         if counts(ranked) {
             if ranked.is_file() {
                 files |= bit(ranked.candidate.tier);
             } else {
                 apps |= bit(ranked.candidate.tier);
+                if ranked.candidate.key != APP_KEY {
+                    after_apps |= bit(ranked.candidate.tier);
+                }
             }
         }
     }
@@ -191,11 +203,15 @@ fn explain(ranked: Vec<Ranked>, files_first: bool) -> Vec<(Candidate, Why)> {
             let order = if ranked.exact().is_some() {
                 KindOrder::Usual
             } else if !files_first {
-                // An app lifted above files and folders that match better.
-                if !ranked.is_file()
-                    && ranked.candidate.band() == 0
-                    && file_tiers_below[at] & better != 0
-                {
+                // An app lifted above settings pages, Commands, files and
+                // folders that match better, or a settings page or Command
+                // lifted above files and folders that do.
+                let lifted_above = match ranked.candidate.band() {
+                    0 => after_app_tiers_below[at] | file_tiers_below[at],
+                    1 => file_tiers_below[at],
+                    _ => 0,
+                };
+                if lifted_above & better != 0 {
                     KindOrder::AppsFirst
                 } else {
                     KindOrder::Usual

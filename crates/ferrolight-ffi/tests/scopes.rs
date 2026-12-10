@@ -267,11 +267,21 @@ fn a_command_chosen_for_a_query_is_first_for_it_next_time_and_forgettable() {
     assert_eq!((first.kind, first.name.as_str()), (KIND_COMMAND, "Sleep"));
     assert!(first.forgettable);
     assert!(forget(core, "s", KIND_COMMAND, &sleep));
-    // The Frecency the Pick added stays, so it still leads the Results that
-    // match as well, but nothing is left to forget.
-    let first = &search(core, "s")[0];
-    assert_eq!((first.kind, first.name.as_str()), (KIND_COMMAND, "Sleep"));
-    assert!(!first.forgettable);
+    // The Frecency the Pick added stays, so it still leads the settings page
+    // that matches as well, but nothing is left to forget. Apps that match as
+    // well come first, as they would for any Command.
+    let shown = search(core, "s");
+    let at = shown
+        .iter()
+        .position(|shown| shown.kind == KIND_COMMAND)
+        .unwrap();
+    assert!(shown[..at].iter().all(|shown| shown.kind == KIND_APP));
+    assert_eq!(shown[at].name, "Sleep");
+    assert!(!shown[at].forgettable);
+    assert_eq!(
+        (shown[at + 1].kind, shown[at + 1].name.as_str()),
+        (KIND_SETTINGS, "Sound")
+    );
     free(core);
 }
 

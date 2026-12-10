@@ -143,18 +143,31 @@ fn commands_rank_like_apps_above_files_and_folders_that_match_as_well_or_better(
 }
 
 #[test]
-fn a_command_ranks_among_apps_and_settings_pages_by_tier() {
+fn a_command_ranks_below_apps_and_among_settings_pages_by_tier() {
     let core = sample_core();
 
     assert_eq!(
         found(&core, "lock", None),
         kinds_and_names(&[
-            // Apps, settings pages and Commands that begin with "lock", shorter
-            // names first.
+            // All three begin with "lock": the app first, though its name is
+            // longer, then the settings page and the Command, shorter names
+            // first.
+            (Kind::App, "Lockdown Browser"),
             (Kind::SettingsPage, "Lock Screen"),
             (Kind::Command, "Lock Screen"),
-            (Kind::App, "Lockdown Browser"),
         ])
+    );
+}
+
+#[test]
+fn an_app_ranks_above_a_command_whose_whole_name_is_the_query() {
+    let core = Core::new();
+    core.replace(Kind::App, ["Sleep Timer"].map(app));
+    core.replace(Kind::Command, commands());
+
+    assert_eq!(
+        found(&core, "sleep", None),
+        kinds_and_names(&[(Kind::App, "Sleep Timer"), (Kind::Command, "Sleep")])
     );
 }
 
@@ -213,8 +226,8 @@ fn a_command_chosen_before_is_remembered_like_an_app_and_after_a_restart() {
         .unwrap();
     let expected = kinds_and_names(&[
         (Kind::Command, "Lock Screen"),
-        (Kind::SettingsPage, "Lock Screen"),
         (Kind::App, "Lockdown Browser"),
+        (Kind::SettingsPage, "Lock Screen"),
     ]);
     assert_eq!(found(&before, "lock", None), expected);
     assert_eq!(
