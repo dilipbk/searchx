@@ -47,10 +47,11 @@ pub enum Kind {
     File,
     Folder,
     /// A page of the operating system's settings, such as Displays or Wi-Fi.
-    /// Ranked, and learned about, like an app.
+    /// Ranked like an app, but after apps; learned about like an app.
     SettingsPage,
     /// An action the interface performs when it is chosen, such as locking the
-    /// screen. Ranked, and learned about, like an app; no Scope lists it.
+    /// screen. Ranked like a settings page, and learned about like an app; no
+    /// Scope lists it.
     Command,
 }
 
@@ -95,8 +96,36 @@ impl Filter {
     const ALL: Filter = Filter { mask: 0, value: 0 };
     const NONE: Filter = Filter { mask: 0, value: 1 };
 
+    /// Apps, and nothing else.
+    const APPS: Filter = Filter {
+        mask: CLASS,
+        value: APP,
+    };
+    /// Settings pages and Commands, and nothing else: the two classes whose
+    /// first and last bits are set.
+    const AFTER_APPS: Filter = Filter {
+        mask: SETTINGS_PAGE & COMMAND,
+        value: SETTINGS_PAGE & COMMAND,
+    };
+
     fn admits(self, flags: u8) -> bool {
         flags & self.mask == self.value
+    }
+
+    /// What both `self` and `other` let through.
+    fn and(self, other: Filter) -> Filter {
+        let overlap = self.mask & other.mask;
+        if self == Filter::NONE
+            || other == Filter::NONE
+            || (self.value ^ other.value) & overlap != 0
+        {
+            Filter::NONE
+        } else {
+            Filter {
+                mask: self.mask | other.mask,
+                value: self.value | other.value,
+            }
+        }
     }
 }
 
@@ -226,9 +255,11 @@ pub enum KindOrder {
     /// Its Kind did not move it past a Result that matches better or as well.
     #[default]
     Usual,
-    /// An app above files and folders that match better, because apps that
-    /// match by their name, a prefix, the start of a word or their initials
-    /// come first.
+    /// An app above settings pages, Commands, files or folders that match
+    /// better, or a settings page or Command above files or folders that match
+    /// better, because apps that match by their name, a prefix, the start of a
+    /// word or their initials come first, then settings pages and Commands
+    /// that match so.
     AppsFirst,
     /// Most Picks are of files and folders, so they come before apps that
     /// match as well and apps are not lifted above them: this is a file or
@@ -324,9 +355,14 @@ const ITEMS_PER_CHUNK: usize = 16 * 1024;
 const MIN_CHUNKS_PER_TASK: usize = 4;
 
 /// The order key of every app: apps come first within a Tier. (Apps that match
-/// with Initials or better also rank above every file and folder; see
-/// [`Core::search`].)
-const APP_KEY: u64 = 0;
+/// with Initials or better also rank above every settings page, Command, file
+/// and folder; see [`Core::search`].)
+pub(crate) const APP_KEY: u64 = 0;
+
+/// The order key of every settings page and Command: after apps within a Tier,
+/// before files and folders. (Those that match with Initials or better also
+/// rank above every file and folder; see [`Core::search`].)
+pub(crate) const AFTER_APPS_KEY: u64 = 1;
 
 impl Core {
     /// A Core holding no Items.
@@ -540,21 +576,25 @@ impl Core {
     /// they match and by what was learned from what was chosen (see
     /// [`Core::record_pick`]).
     ///
-    /// Apps come before files and folders: an app that matches with Initials or
-    /// a better Tier ranks above every file and folder, whatever Tier they match
-    /// with, and these apps are ranked by Tier among themselves. Everything else
-    /// follows, a better Tier first, so an app that matches only by Substring or
+    /// Apps come first, then settings pages and Commands, then files and
+    /// folders: an app that matches with Initials or a better Tier ranks above
+    /// every settings page, Command, file and folder, whatever Tier they match
+    /// with, and these apps are ranked by Tier among themselves. Next come the
+    /// settings pages and Commands that match with Initials or better, ranked
+    /// by Tier among themselves. Everything else follows, a better Tier first,
+    /// so an app, settings page or Command that matches only by Substring or
     /// Loose ranks with the files and folders by Tier. Within a Tier, apps come
-    /// first; then files and folders, the most recently modified first; then
-    /// shorter names, then names in alphabetical order, then Items in the order
-    /// they were added.
+    /// first, then settings pages and Commands; then files and folders, the
+    /// most recently modified first; then shorter names, then names in
+    /// alphabetical order, then Items in the order they were added.
     ///
     /// What is learned reorders this only within a Tier, except a Pick for
     /// this very Query: Items picked for it come first, the one chosen last
     /// first. Within a Tier, an Item picked for a shorter Query this one starts
     /// with comes first (the longest such Query first), then Items opened
     /// before, by Frecency. When Affinity puts files and folders first, they
-    /// come before apps within each Tier and apps are not lifted above them.
+    /// come before apps, settings pages and Commands within each Tier, and
+    /// none of these are lifted above them or above one another.
     ///
     /// Loose Results are returned only when no Item matches in a better Tier,
     /// so a limit is never filled up with them, unless picked for this very
@@ -601,11 +641,21 @@ impl Core {
             )
         };
         learned.retain(|(candidate, _)| index.admits(candidate, apps_filter, files_filter));
-        // Apps and files are selected apart, then ranked together. Within
-        // either a better Tier always ranks first, which lets a scan skip work,
-        // and an app that ranks above every file is kept however many files match
-        // better than it.
-        let apps = index.scan(&index.apps, &query, limit, apps_filter);
+        // Apps, settings pages and Commands, and files are selected apart, then
+        // ranked together. Within each a better Tier always ranks first, which
+        // lets a scan skip work, and an app that ranks above every settings page
+        // and file is kept however many of them match better than it.
+        let apps = index
+            .scan(&index.apps, &query, limit, apps_filter.and(Filter::APPS))
+            .merge(
+                index.scan(
+                    &index.apps,
+                    &query,
+                    limit,
+                    apps_filter.and(Filter::AFTER_APPS),
+                ),
+                &index,
+            );
         let files = index.scan(&index.files.names, &query, limit, files_filter);
         rank::rank(&index, apps, files, learned, files_first, limit)
             .into_iter()
@@ -826,12 +876,12 @@ impl Core {
 
 impl Index {
     fn add_app(&mut self, item: Item) {
-        let class = match item.kind {
-            Kind::SettingsPage => SETTINGS_PAGE,
-            Kind::Command => COMMAND,
-            _ => APP,
+        let (key, class) = match item.kind {
+            Kind::SettingsPage => (AFTER_APPS_KEY, SETTINGS_PAGE),
+            Kind::Command => (AFTER_APPS_KEY, COMMAND),
+            _ => (APP_KEY, APP),
         };
-        self.apps.push(&item.name, APP_KEY, class);
+        self.apps.push(&item.name, key, class);
         self.app_locators.push(item.locator);
         self.apps_changes += 1;
     }
@@ -999,8 +1049,9 @@ impl Index {
     }
 
     /// Ranked order before anything is learned: band (apps matching at
-    /// Initials or better before everything else; see [`Candidate::band`]),
-    /// then Tier, then [`Index::usual_order`].
+    /// Initials or better, then settings pages and Commands matching so, then
+    /// everything else; see [`Candidate::band`]), then Tier, then
+    /// [`Index::usual_order`].
     pub(crate) fn order(&self, a: &Candidate, b: &Candidate) -> Ordering {
         (a.band(), a.tier)
             .cmp(&(b.band(), b.tier))
@@ -1008,7 +1059,8 @@ impl Index {
     }
 
     /// The order within a band and Tier before anything is learned: key (apps
-    /// first, then files and folders, the most recently modified first), then
+    /// first, then settings pages and Commands, then files and folders, the
+    /// most recently modified first), then
     /// length, then alphabetical, then the order Items were added.
     pub(crate) fn usual_order(&self, a: &Candidate, b: &Candidate) -> Ordering {
         let (names_a, names_b) = (self.names_of(a), self.names_of(b));
