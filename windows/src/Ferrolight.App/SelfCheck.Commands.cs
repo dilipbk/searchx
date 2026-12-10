@@ -30,8 +30,7 @@ internal static partial class SelfCheck
             }
         }
         app.Model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
-        app.Panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
     }
 
     /// <summary>Shows the panel empty and types <paramref name="query"/>, waiting for the model to have it.</summary>

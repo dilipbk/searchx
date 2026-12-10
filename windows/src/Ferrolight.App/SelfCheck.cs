@@ -38,8 +38,12 @@ internal static partial class SelfCheck
     /// <summary>Where each self-check writes start at login, under a key named for its process, never the per-user Run key.</summary>
     internal const string SelfCheckRunKeys = @"Software\Ferrolight Self-Check";
 
+    /// <summary>The report of the self-check running, for notes from helpers that are not handed it.</summary>
+    private static CheckReport? s_report;
+
     public static async Task RunAsync(App app, CheckReport report)
     {
+        s_report = report;
         // Each time it looks, the network connections the app holds; none are allowed (ADR 0006).
         var looks = new List<(string When, int Connections)>();
         void LookAtNetwork(string when) => looks.Add((when, NetworkConnections.CountFor(Environment.ProcessId)));
@@ -218,8 +222,7 @@ internal static partial class SelfCheck
             var found = await Until(() => app.Core.Search(Query, 10).Any(r => r.Kind == Kind.File && r.Locator == receipt), TimeSpan.FromSeconds(5));
             report.Check(found, $"a file named after the Query is found by it, so the answer has a row under it ({receipt})");
 
-            panel.ShowPanel();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app);
             Keyboard.Type(Query);
             await Until(() => model.Query == Query, TimeSpan.FromSeconds(3));
             await Task.Delay(Settle);
@@ -253,8 +256,7 @@ internal static partial class SelfCheck
             }
         }
 
-        app.ShowCalculationHistory();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app, app.ShowCalculationHistory);
         report.Check(panel.IsShown && model.Query == SearchModel.CalculationHistoryQuery,
             $"\"Show calculation history\" shows the panel with = typed (\"{model.Query}\")");
         report.Check(model.Selected is { Kind: Kind.Answer, Name: "138", Lead: "120 + 15% =" },
@@ -289,8 +291,7 @@ internal static partial class SelfCheck
                 await Task.Delay(Settle);
             }
             model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
-            panel.ShowPanel();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app);
         }
 
         async Task TypeAsync(string text, string query)
@@ -374,8 +375,7 @@ internal static partial class SelfCheck
         await TypeAsync("/settings blue", "/settings blue");
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         report.Check(panel.ChipText.Length == 0 && panel.FieldShows == "/settings blue",
             $"shown again within a minute, the whole Query is written out with no chip (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\")");
         await TypeAsync("calc", "calc");
@@ -467,8 +467,7 @@ internal static partial class SelfCheck
 
             // Pasted into a rich edit window, which is in front when the panel is shown. Made while the
             // panel is in front, so Windows lets it come in front of it, and Ferrolight bring it back later.
-            app.ShowClipboardHistory();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app, app.ShowClipboardHistory);
             using var target = new PasteTarget("Ferrolight self-check paste target");
             if (report.Check(target.Handle != 0, "a rich edit window is made to paste into"))
             {
@@ -481,8 +480,7 @@ internal static partial class SelfCheck
                     {
                         report.Note($"the rich edit window did not come in front before pasting ({TopWindows.Title(ForegroundApp.Window)} was)");
                     }
-                    app.ShowClipboardHistory();
-                    await Task.Delay(Settle);
+                    await ShowInFrontAsync(app, app.ShowClipboardHistory);
                     // The rich text, third.
                     Keyboard.Press(Key.DownArrow);
                     Keyboard.Press(Key.DownArrow);
@@ -510,8 +508,7 @@ internal static partial class SelfCheck
             }
 
             // The oldest, the plain text, pinned with Ctrl+P: listed first.
-            app.ShowClipboardHistory();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app, app.ShowClipboardHistory);
             for (var i = 0; i < 3; i++)
             {
                 Keyboard.Press(Key.DownArrow);
@@ -626,6 +623,30 @@ internal static partial class SelfCheck
         };
     }
 
+    /// <summary>
+    /// Shows the panel with <paramref name="show"/> (as the hotkey does, when not
+    /// given) and makes sure it is in front, so what is typed next goes to it.
+    /// Another window can come in front meanwhile: on the ARM64 runner, Windows
+    /// Terminal did, a second after dark mode was turned off, and the name typed
+    /// next went to it (#121). Then it is noted, and the panel shown again, after
+    /// input of the self-check's own, which lets Windows bring it in front; up to
+    /// three times.
+    /// </summary>
+    private static async Task ShowInFrontAsync(App app, Action? show = null)
+    {
+        var panel = app.Panel;
+        show ??= panel.ShowPanel;
+        show();
+        await Task.Delay(Settle);
+        for (var tries = 1; tries <= 3 && !(panel.IsShown && WindowStyle.IsInFront(panel.Handle)); tries++)
+        {
+            s_report?.Note($"the panel, shown, was not in front ({KeyboardFocus.Describe(panel.Handle)}), so it is shown again ({tries} of 3)");
+            Keyboard.NudgePointer();
+            show();
+            await Task.Delay(Settle);
+        }
+    }
+
     /// <summary>Notes, <paramref name="when"/>, whether the search field is loaded and has the keyboard.</summary>
     private static void NoteField(CheckReport report, PanelWindow panel, string when) =>
         report.Note($"search field {when}: loaded: {(panel.SearchFieldIsLoaded ? "yes" : "no")}; has the keyboard: {(panel.SearchFieldHasKeyboard ? "yes" : "no")}");
@@ -719,8 +740,7 @@ internal static partial class SelfCheck
                 $"a core started again over the data folder puts it first, so it survives a restart ({firstThen?.Name ?? "nothing"} first)");
         }
 
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         Keyboard.Type("network");
         await Task.Delay(Settle);
         report.Check(model.Selected is { Forgettable: true } first && first.IsSame(picked),
@@ -741,8 +761,7 @@ internal static partial class SelfCheck
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
         report.Check(core.RecordPick("network", picked), $"choosing {picked.Name} for \"network\" again is recorded");
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         report.Check(model.Query == "network", $"reopened within a minute, the Query is still there (\"{model.Query}\")");
         report.Check(model.Results.Count > 0 && model.Results[0].IsSame(picked) && model.Results[0].Forgettable,
             $"and asked for again, so {picked.Name}, chosen while hidden, is first and can be forgotten ({(model.Results.Count > 0 ? model.Results[0].Name : "nothing")} first)");
@@ -751,8 +770,7 @@ internal static partial class SelfCheck
 
         // As if a minute had passed since the panel was hidden.
         model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         report.Check(model.Query.Length == 0, $"reopened after a minute, nothing is typed (\"{model.Query}\")");
         var shown = string.Join(", ", model.Results.Take(5).Select(r => r.Name));
         var at = model.Results.ToList().FindIndex(r => r.IsSame(picked));
@@ -903,8 +921,7 @@ internal static partial class SelfCheck
         await CheckIconAsync(app, report, IconKey.App(found.Locator), "its icon");
 
         var running = Process.GetProcessesByName(process).Select(p => p.Id).ToHashSet();
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         Keyboard.Type(found.Name);
         await Task.Delay(Settle);
         report.Check(app.Model.Selected?.IsSame(found) == true,
@@ -1158,8 +1175,7 @@ internal static partial class SelfCheck
         var panel = app.Panel;
         string[] apps = ["notepad", "OpenWith"];
         var running = apps.SelectMany(Process.GetProcessesByName).Select(p => p.Id).ToHashSet();
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         Keyboard.Type(query);
         await Task.Delay(Settle);
         var selected = app.Model.Selected;
