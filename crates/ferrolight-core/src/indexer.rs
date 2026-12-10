@@ -149,12 +149,15 @@ impl Shared {
         cfg!(windows)
     }
 
-    /// Brings the folders watched whole in line with the top folders of the
-    /// indexed folders on disk; false if one could not be watched, so some
-    /// changes will go unreported. Does nothing when folders are watched whole.
+    /// Watches again each indexed folder whose watch ended, then brings the
+    /// folders watched whole in line with the top folders of the indexed
+    /// folders on disk; false if one could not be watched, so some changes
+    /// will go unreported. An indexed folder that is gone is not watched until
+    /// it is back. When folders are watched whole there are no top folders.
     fn rewatch(&self, watch: &mut Watch, folders: &Folders) -> bool {
+        let mut everything = self.watch_roots_again(watch);
         let Some(watched) = watch.top.as_mut() else {
-            return true;
+            return everything;
         };
         let wanted: HashSet<PathBuf> = folders
             .roots
@@ -171,7 +174,6 @@ impl Shared {
             let _ = watch.watcher.unwatch(&path);
             watched.remove(&path);
         }
-        let mut everything = true;
         let new: Vec<PathBuf> = wanted.difference(watched).cloned().collect();
         for path in new {
             match watch.watcher.watch(&path, RecursiveMode::Recursive) {
@@ -180,6 +182,32 @@ impl Shared {
                 }
                 // Gone again, or unreadable and so not indexed inside either.
                 Err(error) if is_gone_or_refused(&error) => {}
+                Err(_) => everything = false,
+            }
+        }
+        everything
+    }
+
+    /// Watches again each indexed folder whose watch ended; false if one that
+    /// is there could not be watched, so changes at its top go unreported.
+    fn watch_roots_again(&self, watch: &mut Watch) -> bool {
+        let mode = if watch.top.is_some() {
+            RecursiveMode::NonRecursive
+        } else {
+            RecursiveMode::Recursive
+        };
+        let mut everything = true;
+        for (root, watched) in watch.roots.iter_mut().filter(|(_, watched)| !*watched) {
+            #[cfg(test)]
+            if self.refuse_root_watch.load(Ordering::Relaxed) {
+                everything = false;
+                continue;
+            }
+            match watch.watcher.watch(root, mode) {
+                Ok(()) => *watched = true,
+                // Gone: watched again once it is back and reported at its parent.
+                Err(error) if is_gone(&error) => {}
+                // Unreadable, or anything else: its changes go unreported.
                 Err(_) => everything = false,
             }
         }
@@ -578,18 +606,20 @@ fn collect_batch(
 /// What is watched.
 struct Watch {
     watcher: RecommendedWatcher,
+    /// Each indexed folder, and whether it is watched now: a watch the watcher
+    /// ended, as Windows does when it cannot watch a folder again after a
+    /// change, is made again by [`Shared::rewatch`].
+    roots: Vec<(PathBuf, bool)>,
     /// When each indexed folder is watched by itself and its top folders: the
     /// top folders watched whole now.
     top: Option<HashSet<PathBuf>>,
 }
 
 impl Watch {
-    /// Forgets the top folders the watcher stopped watching in `batch`, as they
-    /// were removed, renamed or failed, so they are watched again if wanted.
+    /// Forgets the indexed folders and top folders the watcher stopped
+    /// watching in `batch`, as they were removed, renamed or failed, so they
+    /// are watched again if wanted.
     fn forget_ended(&mut self, batch: &[notify::Result<notify::Event>]) {
-        let Some(watched) = self.top.as_mut() else {
-            return;
-        };
         for change in batch {
             let ended: &[PathBuf] = match change {
                 Ok(event)
@@ -604,7 +634,13 @@ impl Watch {
                 Ok(_) => &[],
             };
             for path in ended {
-                if watched.remove(path) {
+                let root = self.roots.iter_mut().find(|(root, _)| root == path);
+                let was_watched = match root {
+                    Some((_, watched)) => std::mem::replace(watched, false),
+                    None => self.top.as_mut().is_some_and(|top| top.remove(path)),
+                };
+                if was_watched {
+                    // Already unwatched if the watcher ended it; else let go of it.
                     let _ = self.watcher.unwatch(path);
                 }
             }
@@ -614,12 +650,15 @@ impl Watch {
 
 /// Whether watching failed because the folder is gone or cannot be read.
 fn is_gone_or_refused(error: &notify::Error) -> bool {
+    is_gone(error)
+        || matches!(&error.kind, notify::ErrorKind::Io(io) if io.kind() == io::ErrorKind::PermissionDenied)
+}
+
+/// Whether watching failed because the folder is gone.
+fn is_gone(error: &notify::Error) -> bool {
     match &error.kind {
         notify::ErrorKind::PathNotFound => true,
-        notify::ErrorKind::Io(io) => matches!(
-            io.kind(),
-            io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-        ),
+        notify::ErrorKind::Io(io) => io.kind() == io::ErrorKind::NotFound,
         _ => false,
     }
 }
@@ -665,6 +704,7 @@ fn watch(roots: &[PathBuf], sender: Sender<Message>, top_folders: bool) -> Optio
     }
     Some(Watch {
         watcher,
+        roots: roots.iter().map(|root| (root.clone(), true)).collect(),
         top: top_folders.then(HashSet::new),
     })
 }
