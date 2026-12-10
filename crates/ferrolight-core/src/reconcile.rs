@@ -100,7 +100,10 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
                 let rules = if files.is_root(target.entry) {
                     Rules::Root
                 } else {
-                    rules_at(&path)
+                    let in_root = files
+                        .parent(target.entry)
+                        .is_some_and(|parent| files.is_root(parent));
+                    rules_at(&path, in_root)
                 };
                 (target, path, rules)
             })
@@ -125,13 +128,18 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
         }
     }
     // Folders found by a shallow listing are listed whole before they are added.
-    let paths: Vec<Option<PathBuf>> = {
+    // Each with whether it is directly inside the indexed folder.
+    let paths: Vec<Option<(PathBuf, bool)>> = {
         let index = read_index(index);
         plan.added_folders
             .iter()
             .map(|(parent, scanned)| {
-                matches!(scanned.contents, Contents::NotListed)
-                    .then(|| index.files.path(*parent).join(&scanned.name))
+                matches!(scanned.contents, Contents::NotListed).then(|| {
+                    (
+                        index.files.path(*parent).join(&scanned.name),
+                        index.files.is_root(*parent),
+                    )
+                })
             })
             .collect()
     };
@@ -139,8 +147,8 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
         .par_iter_mut()
         .zip(paths)
         .for_each(|((_, scanned), path)| {
-            if let Some(path) = path {
-                scanned.contents = reader.contents(&path, rules_at(&path), true);
+            if let Some((path, in_root)) = path {
+                scanned.contents = reader.contents(&path, rules_at(&path, in_root), true);
             }
         });
     if reader.cancelled() {

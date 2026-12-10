@@ -716,7 +716,7 @@ pub(crate) fn top_folders(root: &Path, listing: &Contents) -> Vec<PathBuf> {
     listed
         .iter()
         .filter(|scanned| matches!(scanned.contents, Contents::NotListed))
-        .filter(|scanned| folder_rules(&scanned.name, root_name) == Rules::Read)
+        .filter(|scanned| folder_rules(&scanned.name, root_name, true) == Rules::Read)
         .map(|scanned| root.join(&scanned.name))
         .collect()
 }

@@ -81,8 +81,8 @@ Apps are what Start shows: the entries of Start's app list, `shell:AppsFolder`, 
 The core indexes the user folder (`C:\Users\<name>`, from `FOLDERID_Profile`) and keeps it current; the app only starts it, on a thread of its own, and asks how far it has got (ADR 0001, ADR 0004).
 
 - **What is left out:** the core decides, from what each folder listing says, and opens nothing to learn it:
-  - files Windows marks Hidden or System are left out (`NTUSER.DAT`, `desktop.ini`, `thumbs.db`, and the old junctions such as `My Documents` and `Application Data`);
-  - folders marked so are found, but their contents are skipped, and so are `AppData`'s, marked or not;
+  - files Windows marks Hidden or System are left out (`NTUSER.DAT`, `desktop.ini`, `thumbs.db`, and the old junctions such as `My Documents` and `Application Data`), except a dotfile marked Hidden alone, as Git for Windows can mark `.gitignore`, which is found like any dotfile;
+  - folders marked so are found, but their contents are skipped, and so are the user folder's `AppData`'s, marked or not; a folder named `AppData` deeper in, such as a project's, is read;
   - dotfiles are found only by a Query that starts with a dot, as on the Mac;
   - the same rules for dependency, build and cache folders as everywhere.
 - **Cloud files:** OneDrive's and other sync apps' files are found by name; nothing opens them, so none is downloaded. A cloud folder whose listing is not on the computer yet is found but not listed, so its sync app is never asked to fetch it; once it is opened in Explorer, it is listed.
@@ -233,7 +233,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - A file several folders deep, such as `Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Signed\acme contract.pdf`, shows its folder line cut in the middle with its last folder (`\Signed`) whole; a second file of the same name in `…\Drafts` is told apart by it. Short folder lines read as one piece, with no gap.
 - "AppData" lists the AppData folder, but nothing inside it is found ("Roaming", "Local", a browser's profile folder).
 - `NTUSER.DAT`, `desktop.ini`, `My Documents`, `Application Data` and `Local Settings` are not found, and "Documents" lists Documents once.
-- `.gitconfig` (or another dotfile) is found when typing ".git", and not when typing "gitconfig".
+- `.gitconfig` (or another dotfile) is found when typing ".git", and not when typing "gitconfig". It still is after `attrib +h %USERPROFILE%\.gitconfig` marks it Hidden (`attrib -h` takes the mark off again).
 - With OneDrive signed in and Files On-Demand on: files that are online-only (a cloud in the Status column) are found by name, and after indexing and after showing them in the panel they are still online-only; OneDrive's own window shows nothing downloading.
 - A file saved in Documents is found within a second or two; renamed, it is found by its new name; deleted, it is gone. A folder made in the user folder, and a file made in it, are found too.
 - Icons: a PDF, a Word document, a picture, a zip, a program (`.exe`) and a shortcut (`.lnk`) to a program each show their own icon, as in Explorer; folders show the folder icon; Documents, Downloads, Pictures and OneDrive show theirs. Sharp at 100% and at 150% scale, in light and dark mode.

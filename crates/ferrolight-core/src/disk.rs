@@ -25,10 +25,13 @@
 //! is opened to learn it:
 //!
 //! - a file or link Windows marks Hidden or System (`NTUSER.DAT`, `desktop.ini`,
-//!   and the old junctions such as `My Documents`) is left out altogether;
+//!   and the old junctions such as `My Documents`) is left out altogether,
+//!   except a dotfile marked Hidden alone, as Git for Windows can mark
+//!   `.gitignore`: it is kept, and found like any dotfile;
 //! - a folder Windows marks Hidden or System, such as `AppData`, is an Item whose
-//!   contents are skipped, as a dot-folder's are; so is any folder named in
-//!   [`WINDOWS_FOLDERS`], even without that mark;
+//!   contents are skipped, as a dot-folder's are; so is a folder named in
+//!   [`WINDOWS_FOLDERS`] directly inside the indexed folder, even without that
+//!   mark;
 //! - a cloud folder whose contents are not all on the computer yet (marked to be
 //!   fetched when it is listed or opened) is an Item whose contents are skipped,
 //!   so indexing never makes a sync app such as OneDrive fetch anything. Cloud
@@ -70,10 +73,11 @@ pub(crate) const LIBRARY_FOLDERS: &[&str] = &[
     "Daemon Containers",
 ];
 
-/// Folders whose contents are skipped on Windows wherever they are, compared
-/// without regard to ASCII case: the folder in the user folder where apps keep
-/// their data, which Windows marks Hidden. Named here too so that it stays
-/// skipped if someone removes the mark.
+/// Folders whose contents are skipped on Windows when they are directly inside
+/// the indexed folder, compared without regard to ASCII case: the folder in the
+/// user folder where apps keep their data, which Windows marks Hidden. Named
+/// here too so that it stays skipped if someone removes the mark. A folder of
+/// the same name deeper in, such as a project's own `appdata`, is read.
 pub(crate) const WINDOWS_FOLDERS: &[&str] = &["AppData"];
 
 /// Windows' file attributes that the rules read, as Windows defines them.
@@ -99,13 +103,16 @@ pub(crate) enum ByAttributes {
     SkipContents,
 }
 
-/// What the Windows file `attributes` of an entry make of it: a file (or link,
-/// or package) when `is_folder` is false. Hidden or System files are left out;
-/// Hidden or System folders, and cloud folders whose listing would be fetched,
-/// keep their Item but not their contents. Elsewhere the attributes are 0.
-pub(crate) fn attribute_rule(attributes: u32, is_folder: bool) -> ByAttributes {
+/// What the Windows file `attributes` of an entry named `name` make of it: a
+/// file (or link, or package) when `is_folder` is false. Hidden or System files
+/// are left out, except a dotfile marked Hidden but not System, which is kept
+/// and found as dotfiles are; Hidden or System folders, and cloud folders whose
+/// listing would be fetched, keep their Item but not their contents. Elsewhere
+/// the attributes are 0.
+pub(crate) fn attribute_rule(attributes: u32, is_folder: bool, name: &str) -> ByAttributes {
     use attributes::*;
-    let hidden = attributes & (HIDDEN | SYSTEM) != 0;
+    let hidden_dotfile = !is_folder && name.starts_with('.') && attributes & SYSTEM == 0;
+    let hidden = attributes & (HIDDEN | SYSTEM) != 0 && !hidden_dotfile;
     let fetched = attributes & (RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0;
     match (is_folder, hidden, fetched) {
         (false, true, _) => ByAttributes::LeaveOut,
@@ -264,7 +271,7 @@ impl<'a> Reader<'a> {
             };
             let modified = metadata.modified().map_or(0, seconds);
             let is_folder = file_type.is_dir() && !is_package(&name);
-            let by_attributes = attribute_rule(file_attributes(&metadata), is_folder);
+            let by_attributes = attribute_rule(file_attributes(&metadata), is_folder, &name);
             if by_attributes == ByAttributes::LeaveOut {
                 continue;
             }
@@ -287,9 +294,10 @@ impl<'a> Reader<'a> {
             });
         }
         if deep {
+            let in_root = rules == Rules::Root;
             listed.par_iter_mut().for_each(|scanned| {
                 if matches!(scanned.contents, Contents::NotListed) {
-                    let rules = folder_rules(&scanned.name, folder_name);
+                    let rules = folder_rules(&scanned.name, folder_name, in_root);
                     scanned.contents = self.contents(&path.join(&scanned.name), rules, true);
                 }
             });
@@ -308,12 +316,13 @@ pub(crate) enum Rules {
 }
 
 /// Whether the contents of a folder named `name`, inside one named `parent`, are
-/// read. A package never gets here: it is a file Item.
-pub(crate) fn folder_rules(name: &str, parent: Option<&str>) -> Rules {
+/// read; `in_root` when it is directly inside the indexed folder. A package
+/// never gets here: it is a file Item.
+pub(crate) fn folder_rules(name: &str, parent: Option<&str>, in_root: bool) -> Rules {
     let skipped = name.starts_with('.')
         || DEPENDENCY_AND_BUILD_FOLDERS.contains(&name)
         || (parent == Some("Library") && LIBRARY_FOLDERS.contains(&name))
-        || (cfg!(windows) && is_windows_folder(name));
+        || (cfg!(windows) && in_root && is_windows_folder(name));
     if skipped {
         Rules::SkipContents
     } else {
@@ -329,19 +338,20 @@ pub(crate) fn is_windows_folder(name: &str) -> bool {
 }
 
 /// Whether the contents of the folder at `path`, not an indexed folder itself,
-/// are read: by its name and its parent's (see [`folder_rules`]) and, on
-/// Windows, by its own attributes (see [`attribute_rule`]), which are read from
-/// its parent's listing without opening it. For a folder the watcher reports.
-pub(crate) fn rules_at(path: &Path) -> Rules {
+/// are read: by its name and its parent's (see [`folder_rules`]; `in_root` when
+/// it is directly inside the indexed folder) and, on Windows, by its own
+/// attributes (see [`attribute_rule`]), which are read from its parent's
+/// listing without opening it. For a folder the watcher reports.
+pub(crate) fn rules_at(path: &Path, in_root: bool) -> Rules {
     let Some(folder) = path.file_name().and_then(|name| name.to_str()) else {
         return Rules::Read;
     };
     let parent = path
         .parent()
         .and_then(|parent| parent.file_name()?.to_str());
-    match folder_rules(folder, parent) {
+    match folder_rules(folder, parent, in_root) {
         Rules::Read => match own_attributes(path) {
-            Some(attributes) if attribute_rule(attributes, true) != ByAttributes::Keep => {
+            Some(attributes) if attribute_rule(attributes, true, folder) != ByAttributes::Keep => {
                 Rules::SkipContents
             }
             _ => Rules::Read,
@@ -358,12 +368,12 @@ pub(crate) fn left_out_by_attributes(path: &Path) -> bool {
     let Some(attributes) = own_attributes(path) else {
         return false;
     };
-    let is_package = path
+    let name = path
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(is_package);
-    let is_folder = attributes & attributes::DIRECTORY != 0 && !is_package;
-    attribute_rule(attributes, is_folder) == ByAttributes::LeaveOut
+        .unwrap_or_default();
+    let is_folder = attributes & attributes::DIRECTORY != 0 && !is_package(name);
+    attribute_rule(attributes, is_folder, name) == ByAttributes::LeaveOut
 }
 
 /// Whether a folder named `name` is a package, shown by macOS as a single file.
@@ -480,11 +490,17 @@ mod tests {
 
     #[test]
     fn hidden_or_system_files_are_left_out_and_others_kept() {
-        assert_eq!(attribute_rule(0, false), ByAttributes::Keep);
-        assert_eq!(attribute_rule(HIDDEN, false), ByAttributes::LeaveOut);
-        assert_eq!(attribute_rule(SYSTEM, false), ByAttributes::LeaveOut);
+        assert_eq!(attribute_rule(0, false, "notes.txt"), ByAttributes::Keep);
         assert_eq!(
-            attribute_rule(HIDDEN | SYSTEM, false),
+            attribute_rule(HIDDEN, false, "NTUSER.DAT"),
+            ByAttributes::LeaveOut
+        );
+        assert_eq!(
+            attribute_rule(SYSTEM, false, "thumbs.db"),
+            ByAttributes::LeaveOut
+        );
+        assert_eq!(
+            attribute_rule(HIDDEN | SYSTEM, false, "desktop.ini"),
             ByAttributes::LeaveOut
         );
     }
@@ -497,16 +513,43 @@ mod tests {
             RECALL_ON_DATA_ACCESS,
             offline | RECALL_ON_DATA_ACCESS,
         ] {
-            assert_eq!(attribute_rule(attributes, false), ByAttributes::Keep);
+            assert_eq!(
+                attribute_rule(attributes, false, "report.docx"),
+                ByAttributes::Keep
+            );
         }
     }
 
     #[test]
     fn hidden_system_and_unfetched_cloud_folders_keep_their_item_but_not_their_contents() {
-        assert_eq!(attribute_rule(0, true), ByAttributes::Keep);
+        assert_eq!(attribute_rule(0, true, "Documents"), ByAttributes::Keep);
         for attributes in [HIDDEN, SYSTEM, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS] {
-            assert_eq!(attribute_rule(attributes, true), ByAttributes::SkipContents);
+            assert_eq!(
+                attribute_rule(attributes, true, "Documents"),
+                ByAttributes::SkipContents
+            );
         }
+    }
+
+    #[test]
+    fn a_dotfile_marked_hidden_but_not_system_is_kept_as_a_dotfile() {
+        assert_eq!(
+            attribute_rule(HIDDEN, false, ".gitignore"),
+            ByAttributes::Keep
+        );
+        assert_eq!(attribute_rule(HIDDEN, false, ".npmrc"), ByAttributes::Keep);
+        for marks in [SYSTEM, HIDDEN | SYSTEM] {
+            assert_eq!(
+                attribute_rule(marks, false, ".gitignore"),
+                ByAttributes::LeaveOut
+            );
+        }
+        // A dot-folder marked Hidden keeps its Item but not its contents, as
+        // before; its contents are skipped by its name anyway.
+        assert_eq!(
+            attribute_rule(HIDDEN, true, ".git"),
+            ByAttributes::SkipContents
+        );
     }
 
     #[test]
@@ -514,12 +557,23 @@ mod tests {
         assert!(is_windows_folder("AppData"));
         assert!(is_windows_folder("appdata"));
         assert!(!is_windows_folder("AppData2"));
-        let expected = if cfg!(windows) {
+    }
+
+    #[test]
+    fn appdata_is_skipped_by_its_name_only_directly_inside_the_indexed_folder() {
+        let at_top = if cfg!(windows) {
             Rules::SkipContents
         } else {
             Rules::Read
         };
-        assert_eq!(folder_rules("AppData", Some("dilip")), expected);
+        assert_eq!(folder_rules("AppData", Some("dilip"), true), at_top);
+        assert_eq!(folder_rules("appdata", Some("mobile"), false), Rules::Read);
+        assert_eq!(folder_rules("AppData", Some("dilip"), false), Rules::Read);
+        assert_eq!(rules_at(Path::new("/home/someone/AppData"), true), at_top);
+        assert_eq!(
+            rules_at(Path::new("/home/someone/Documents/app/AppData"), false),
+            Rules::Read
+        );
     }
 
     #[test]
@@ -545,13 +599,16 @@ mod tests {
 
     #[test]
     fn a_folder_is_read_by_its_name_unless_a_rule_skips_it() {
-        assert_eq!(rules_at(Path::new("/home/someone/Documents")), Rules::Read);
         assert_eq!(
-            rules_at(Path::new("/home/someone/.git")),
+            rules_at(Path::new("/home/someone/Documents"), true),
+            Rules::Read
+        );
+        assert_eq!(
+            rules_at(Path::new("/home/someone/.git"), true),
             Rules::SkipContents
         );
         assert_eq!(
-            rules_at(Path::new("/home/someone/Library/Caches")),
+            rules_at(Path::new("/home/someone/Library/Caches"), false),
             Rules::SkipContents
         );
     }

@@ -84,7 +84,9 @@ fn list<'scope>(
         .into_iter()
         .map(|scanned| {
             let rules = match scanned.contents {
-                Contents::NotListed => folder_rules(&scanned.name, folder_name),
+                Contents::NotListed => {
+                    folder_rules(&scanned.name, folder_name, rules == Rules::Root)
+                }
                 _ => Rules::SkipContents,
             };
             let number = (rules != Rules::SkipContents).then(|| {
