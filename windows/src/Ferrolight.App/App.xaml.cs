@@ -591,13 +591,9 @@ public partial class App : Application
     /// <summary>Logs why <paramref name="path"/> could not be <paramref name="done"/>, unless <paramref name="error"/> is 0.</summary>
     private static void LogUnless(int error, string path, string done)
     {
-        if (error == Opener.Gone)
+        if (OpenFailure.Line(path, done, error) is string line)
         {
-            Log.Error($"{path} could not be {done}: it is no longer there.");
-        }
-        else if (error != 0)
-        {
-            Log.Error($"{path} could not be {done} (error {error}).");
+            Log.Error(line);
         }
     }
 
@@ -621,15 +617,8 @@ public partial class App : Application
             Kind.File or Kind.Folder => Opener.OpenPath(result.Locator),
             _ => Opener.Open(result.Locator),
         };
-        if (error == Opener.Gone && result.Kind is Kind.File or Kind.Folder)
-        {
-            // As on the Mac: only logged; the index drops it as the change is reported.
-            Log.Error($"{result.Locator} could not be opened: it is no longer there.");
-        }
-        else if (error != 0)
-        {
-            Log.Error($"{result.Locator} could not be opened (error {error}).");
-        }
+        // A file or folder that is gone is only logged, as on the Mac; the index drops it as the change is reported.
+        LogUnless(error, result.Locator, "opened");
     }
 
     private bool OnMessage(uint message, nuint wParam, nint lParam)

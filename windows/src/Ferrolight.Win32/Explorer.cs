@@ -22,7 +22,8 @@ public static unsafe class Explorer
         var item = PInvoke.ILCreateFromPath(path);
         if (item == null)
         {
-            return Opener.Gone;
+            // The path is there, so this is the shell's failure, not the path gone: E_FAIL.
+            return unchecked((int)0x80004005);
         }
         try
         {

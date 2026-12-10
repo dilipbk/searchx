@@ -189,9 +189,9 @@ public partial class App
     /// <summary>"Open settings.toml": in the app Windows opens it with, or Notepad.</summary>
     private void OpenSettingsFile()
     {
-        if (_core!.SettingsPath is string path && Opener.OpenTextFile(path) is var error and not 0)
+        if (_core!.SettingsPath is string path && OpenFailure.Line(path, "opened", Opener.OpenTextFile(path)) is string line)
         {
-            Log.Error($"{path} could not be opened (error {error}).");
+            Log.Error(line);
         }
     }
 
