@@ -480,7 +480,8 @@ internal static partial class SelfCheck
                     {
                         report.Note($"the rich edit window did not come in front before pasting ({TopWindows.Title(ForegroundApp.Window)} was)");
                     }
-                    await ShowInFrontAsync(app, app.ShowClipboardHistory);
+                    await ShowInFrontAsync(app, app.ShowClipboardHistory, over: target.Handle);
+                    var shownOver = panel.ShownOver == target.Handle ? "the rich edit window" : TopWindows.Title(panel.ShownOver);
                     // The rich text, third.
                     Keyboard.Press(Key.DownArrow);
                     Keyboard.Press(Key.DownArrow);
@@ -496,7 +497,7 @@ internal static partial class SelfCheck
                         Keyboard.Press(Key.Enter);
                     }
                     var pasted = await Until(() => target.Text.Trim() == Bold, TimeSpan.FromSeconds(3));
-                    report.Note($"{(keepFormatting ? "Alt+Enter" : "Enter")}: the window held \"{cleared}\" once emptied; the panel read Enter as {panel.LastEnterKey} and is {(panel.IsShown ? "shown" : "hidden")}; "
+                    report.Note($"{(keepFormatting ? "Alt+Enter" : "Enter")}: the window held \"{cleared}\" once emptied; the panel, shown over {shownOver}, read Enter as {panel.LastEnterKey} and is {(panel.IsShown ? "shown" : "hidden")}; "
                         + $"the clipboard then held {string.Join(", ", ClipboardContent.FormatNames(panel.Handle))}");
                     return pasted;
                 }
@@ -647,14 +648,16 @@ internal static partial class SelfCheck
     /// Terminal did, a second after dark mode was turned off, and the name typed
     /// next went to it (#121). Then it is noted, and the panel shown again, after
     /// input of the self-check's own, which lets Windows bring it in front; up to
-    /// three times.
+    /// three times. The panel, shown again, takes the window then in front as the
+    /// one it is shown over, which Enter pastes into; so when it is to be shown
+    /// over <paramref name="over"/>, that window is brought back in front first.
     /// </summary>
-    private static async Task ShowInFrontAsync(App app, Action? show = null)
+    private static async Task ShowInFrontAsync(App app, Action? show = null, nint over = 0)
     {
         show ??= app.Panel.ShowPanel;
         show();
         await Task.Delay(Settle);
-        await KeepInFrontAsync(app, show);
+        await KeepInFrontAsync(app, show, over);
     }
 
     /// <summary>
@@ -662,7 +665,7 @@ internal static partial class SelfCheck
     /// which, and shows the panel again with <paramref name="show"/> (as the hotkey
     /// does, when not given), which keeps what was typed; up to three times.
     /// </summary>
-    private static async Task KeepInFrontAsync(App app, Action? show = null)
+    private static async Task KeepInFrontAsync(App app, Action? show = null, nint over = 0)
     {
         var panel = app.Panel;
         show ??= panel.ShowPanel;
@@ -670,6 +673,12 @@ internal static partial class SelfCheck
         {
             s_report?.Note($"the panel, shown, was not in front ({KeyboardFocus.Describe(panel.Handle)}), so it is shown again ({tries} of 3)");
             Keyboard.NudgePointer();
+            if (over != 0)
+            {
+                ForegroundApp.BringToFront(over);
+                var back = await Until(() => ForegroundApp.Window == over, TimeSpan.FromSeconds(2));
+                s_report?.Note($"the window it is shown over was brought back in front first: {(back ? "yes" : $"no, {TopWindows.Title(ForegroundApp.Window)} was")}");
+            }
             show();
             await Task.Delay(Settle);
         }
