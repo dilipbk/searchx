@@ -63,6 +63,10 @@ try {
         Check ($named -match "measure: machine\.$key=\S") "the PC's $key is given"
     }
     Check ($named -match 'measure: run\.commit=[0-9a-f]{12}') 'the commit measured is given'
+    if ($named -notmatch 'measure: machine\.processor=\S' -or $named -notmatch 'measure: run\.commit=') {
+        Write-Host "What -DryRun printed (exit code $($full.Status)):"
+        Write-Host $named
+    }
     $machineLines = @($named -split "`r?`n" | Where-Object { $_ -match '^measure: ' })
     foreach ($personal in @($env:COMPUTERNAME, $env:USERNAME, $env:USERDOMAIN) | Where-Object { $_ -and $_.Length -ge 3 }) {
         $naming = @($machineLines | Where-Object { $_ -match "(?i)\b$([regex]::Escape($personal))\b" })

@@ -262,6 +262,8 @@ jobs:
         run: scripts/test-measure-windows.ps1
       - name: Measure speed, memory and idle (quick)
         id: measure
+        # Run even when the scripts' tests failed, so one run shows both.
+        if: ${{ !cancelled() }}
         continue-on-error: ${{ matrix.arch == 'arm64' }}
         run: |
           scripts/measure-windows.ps1 -Quick -NoCore -AppPath "$env:RUNNER_TEMP/app" -Output "$env:RUNNER_TEMP/performance"
