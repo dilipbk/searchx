@@ -840,3 +840,27 @@ fn the_files_in_a_cloud_folder_are_indexed_when_the_sync_app_keeps_every_name() 
         "indexing fetched something"
     );
 }
+
+// TEMPORARY stress run, removed before review.
+#[test]
+fn zz_stress_listing_arrives() {
+    for round in 0..10 {
+        let started = std::time::Instant::now();
+        let tree = TempFolder::new(&format!("cloudstress{round}"));
+        let Some(sync_app) = SyncApp::start(&tree, Cloud::ListingsFetched) else {
+            return;
+        };
+        let core = watching(&tree);
+        assert_eq!(found(&core, "beach"), []);
+        list_as_another_program(&tree.at("Cloud Photos"));
+        eventually_found(
+            &core,
+            "beach",
+            &[file(
+                tree.at(&format!("Cloud Photos/{}", cloud::LISTED_FILE)),
+            )],
+        );
+        assert_eq!(sync_app.fetches().len(), 1, "{:?}", sync_app.fetches());
+        eprintln!("round {round}: {:?}", started.elapsed());
+    }
+}
