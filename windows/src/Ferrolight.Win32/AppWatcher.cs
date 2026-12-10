@@ -11,21 +11,21 @@ namespace Ferrolight.Win32;
 /// apps are installed or removed, handing each reading to a callback on that
 /// thread. It watches the per-user and all-users Start menu folders, where
 /// desktop apps put their shortcuts, and is told by <see cref="Signal"/> when a
-/// Store app was installed or removed. A burst of changes is read once,
-/// a second after the last, and once more a few seconds later. Between changes the thread is blocked in a wait,
-/// so it uses no processor.
+/// Store app was installed or removed. A burst of changes is read a second
+/// after the last, then again 5, 15 and 45 seconds after it, as Windows lists a
+/// shortcut added or removed on its own schedule (#121). Between readings the
+/// thread is blocked in a wait, so it uses no processor.
 /// </summary>
 public sealed unsafe class AppWatcher : IDisposable
 {
-    /// <summary>How long after the last change the list is read again, in milliseconds.</summary>
-    public const int SettleDelay = 1000;
-
     /// <summary>
-    /// How long after that reading it is read once more, in milliseconds: the shell
-    /// catalogues a new shortcut on its own schedule, so the first reading after a
-    /// change can come before Start's list has it.
+    /// After a change, how long until each reading of the list, in milliseconds:
+    /// the first after the last change of a burst, each other after the reading
+    /// before. The shell catalogues a new shortcut on its own schedule, which on
+    /// the ARM64 runner took longer than the 5 s this once waited (#121), so the
+    /// first readings after a change can come before Start's list has it.
     /// </summary>
-    public const int ConfirmDelay = 4000;
+    public static readonly long[] RereadDelays = [1000, 4000, 10_000, 30_000];
 
     private readonly Action<List<ShellApp>> _listed;
     private readonly Action<Exception> _failed;
@@ -34,6 +34,7 @@ public sealed unsafe class AppWatcher : IDisposable
     private readonly ManualResetEvent _stop = new(false);
     private readonly Thread _thread;
     private int _readings;
+    private long _quietAt;
 
     /// <summary>
     /// Watches <paramref name="folders"/> (subfolders too) and calls
@@ -72,6 +73,9 @@ public sealed unsafe class AppWatcher : IDisposable
 
     /// <summary>How many times the list has been read.</summary>
     public int Readings => Volatile.Read(ref _readings);
+
+    /// <summary>How long until the last reading due after a change, if nothing else changes; zero when none is pending.</summary>
+    public TimeSpan QuietIn => TimeSpan.FromMilliseconds(Math.Max(0, Volatile.Read(ref _quietAt) - Environment.TickCount64));
 
     public void Start() => _thread.Start();
 
@@ -114,13 +118,12 @@ public sealed unsafe class AppWatcher : IDisposable
             }
 
             ReadList();
-            var debounce = new Debounce(SettleDelay);
-            var confirm = new Debounce(ConfirmDelay);
+            var schedule = new RereadSchedule(RereadDelays);
             while (true)
             {
-                var now = Environment.TickCount64;
-                var due = Math.Min(debounce.WaitFor(now) ?? long.MaxValue, confirm.WaitFor(now) ?? long.MaxValue);
-                var wait = due == long.MaxValue ? PInvoke.INFINITE : (uint)due;
+                Volatile.Write(ref _quietAt, schedule.QuietAt ?? 0);
+                var due = schedule.WaitFor(Environment.TickCount64);
+                var wait = due is long ms ? (uint)ms : PInvoke.INFINITE;
                 var woken = (uint)PInvoke.MsgWaitForMultipleObjectsEx(handles, wait,
                     QUEUE_STATUS_FLAGS.QS_ALLINPUT, MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS.MWMO_INPUTAVAILABLE);
                 if (woken == (uint)WAIT_EVENT.WAIT_OBJECT_0)
@@ -130,13 +133,13 @@ public sealed unsafe class AppWatcher : IDisposable
                 if (woken == (uint)WAIT_EVENT.WAIT_OBJECT_0 + 1)
                 {
                     LastChange = "a Store app";
-                    debounce.Signal(Environment.TickCount64);
+                    schedule.Changed(Environment.TickCount64);
                 }
                 else if (woken >= (uint)WAIT_EVENT.WAIT_OBJECT_0 + 2 && woken < (uint)WAIT_EVENT.WAIT_OBJECT_0 + handles.Length)
                 {
                     PInvoke.FindNextChangeNotification(changes[(int)woken - 2]);
                     LastChange = watched[(int)woken - 2];
-                    debounce.Signal(Environment.TickCount64);
+                    schedule.Changed(Environment.TickCount64);
                 }
                 else if (woken == (uint)WAIT_EVENT.WAIT_OBJECT_0 + handles.Length)
                 {
@@ -151,12 +154,7 @@ public sealed unsafe class AppWatcher : IDisposable
                 {
                     throw new InvalidOperationException($"Waiting for app changes failed (error {System.Runtime.InteropServices.Marshal.GetLastPInvokeError()}).");
                 }
-                if (debounce.TakeDue(Environment.TickCount64))
-                {
-                    ReadList();
-                    confirm.Signal(Environment.TickCount64);
-                }
-                else if (confirm.TakeDue(Environment.TickCount64))
+                if (schedule.TakeDue(Environment.TickCount64))
                 {
                     ReadList();
                 }

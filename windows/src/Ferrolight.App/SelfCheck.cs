@@ -663,6 +663,9 @@ internal static partial class SelfCheck
         panel.HidePanel();
     }
 
+    /// <summary>How long a shortcut added to or removed from the Start menu is given to be listed, or no longer: past the app list's readings after a change.</summary>
+    private static readonly TimeSpan ListingLimit = TimeSpan.FromMilliseconds(AppWatcher.RereadDelays.Sum() + 5000);
+
     /// <summary>Apps Ferrolight tries to open, with the process each one starts: one of them is in Start on every Windows.</summary>
     private static readonly (string Name, string Process)[] AppsToOpen =
     [
@@ -940,12 +943,13 @@ internal static partial class SelfCheck
         {
             var clock = Stopwatch.StartNew();
             Shortcuts.Create(shortcut, program);
-            var appeared = await Until(Listed, TimeSpan.FromSeconds(15));
-            report.Check(appeared, $"a shortcut added to the Start menu is found as an app ({(appeared ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 15 s")})");
+            // Windows lists a new shortcut on its own schedule: on the ARM64 runner, at times after more than 5 s (#121).
+            var appeared = await Until(Listed, ListingLimit);
+            report.Check(appeared, $"a shortcut added to the Start menu is found as an app ({(appeared ? $"after {clock.Elapsed.TotalSeconds:0.0} s, {app.Apps.Readings} readings in all" : $"not within {ListingLimit.TotalSeconds:0} s")})");
             clock.Restart();
             File.Delete(shortcut);
-            var gone = await Until(() => !Listed(), TimeSpan.FromSeconds(15));
-            report.Check(gone, $"the shortcut removed is no longer found ({(gone ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 15 s")})");
+            var gone = await Until(() => !Listed(), ListingLimit);
+            report.Check(appeared && gone, $"the shortcut removed is no longer found ({(!appeared ? "it was never found" : gone ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : $"still there after {ListingLimit.TotalSeconds:0} s")})");
         }
         finally
         {
@@ -1213,7 +1217,9 @@ internal static partial class SelfCheck
     /// </summary>
     private static async Task CheckIdleAsync(App app, CheckReport report)
     {
-        await Task.Delay(AppWatcher.SettleDelay + AppWatcher.ConfirmDelay + 1000);
+        // Start menu shortcuts added and removed above are still being read again for a while (#121).
+        report.Note($"waiting {app.Apps.QuietIn.TotalSeconds:0} s for the app list's last reading after the shortcut removed");
+        await Task.Delay(app.Apps.QuietIn + TimeSpan.FromSeconds(1));
         var idleFor = TimeSpan.FromSeconds(30);
         const int attempts = 4;
         // Another program, so its work is not counted as the app's, writes in AppData all along.
