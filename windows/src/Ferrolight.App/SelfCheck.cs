@@ -602,7 +602,8 @@ internal static partial class SelfCheck
     /// Keeps a trail of the keys sent and the keys the panel read, with where the
     /// keys went and the modifiers held, and the panel's window activated and
     /// deactivated; under each failed check, notes what was added to it since the
-    /// last (#121).
+    /// last (#121). Before each key is sent, brings the panel back in front if it is
+    /// shown and another app's window has come in front of it, noting which.
     /// </summary>
     private static void FollowKeys(CheckReport report, PanelWindow panel)
     {
@@ -612,6 +613,20 @@ internal static partial class SelfCheck
             $"sent {sent}; {KeyboardFocus.Describe(panel.Handle)}; held: {Keyboard.HeldNow()} to Windows");
         panel.KeyRead += read => trail.Add(clock.Elapsed, read);
         panel.Activated += (_, args) => trail.Add(clock.Elapsed, $"the panel's window was {(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated")}");
+        // Before each key: another app's window may have come in front of the panel shown since
+        // the last one, as the runner's console does after a window closes or the theme changes.
+        Keyboard.BeforeSending = () =>
+        {
+            if (!panel.IsShown || WindowStyle.IsInFront(panel.Handle) || Foreground.ProcessId == Environment.ProcessId)
+            {
+                return;
+            }
+            var front = KeyboardFocus.Describe(panel.Handle);
+            Keyboard.NudgePointer();
+            var back = WindowStyle.BringToFront(panel.Handle);
+            trail.Add(clock.Elapsed, $"before sending keys, another app was in front of the panel ({front}); brought back: {(back ? "yes" : "no")}");
+            report.Note($"before sending keys, another app was in front of the panel ({front}); brought back: {(back ? "yes" : "no")}");
+        };
         report.Failed += () =>
         {
             var lines = trail.TakeNew();

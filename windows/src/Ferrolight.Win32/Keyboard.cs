@@ -42,6 +42,12 @@ public static unsafe class Keyboard
     /// </summary>
     public static event Action<string>? Sent;
 
+    /// <summary>
+    /// Called before keys are sent (not before the pointer is nudged), so the
+    /// self-check can make sure they go where it means them to (#121).
+    /// </summary>
+    public static Action? BeforeSending { get; set; }
+
     /// <summary>The modifiers held now, as Windows has them, whichever window the keys went to.</summary>
     public static Modifiers HeldNow() => Held(key => PInvoke.GetAsyncKeyState((int)key) < 0);
 
@@ -151,6 +157,10 @@ public static unsafe class Keyboard
 
     private static void Send(ReadOnlySpan<INPUT> inputs)
     {
+        if (inputs.Length > 0 && inputs[0].type == INPUT_TYPE.INPUT_KEYBOARD)
+        {
+            BeforeSending?.Invoke();
+        }
         var sent = PInvoke.SendInput(inputs, sizeof(INPUT));
         if (sent != inputs.Length)
         {
