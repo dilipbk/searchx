@@ -380,13 +380,54 @@ mod cloud {
         // Left unanswered: whoever asked fails after Windows' timeout.
     }
 
+    /// The file a cloud folder's listing brings, when its listing is fetched.
+    pub const LISTED_FILE: &str = "beach.jpg";
+
+    /// What makes a placeholder named `name` (NUL-terminated, and outliving
+    /// the result): a file of `size` bytes, none of them on the computer, or
+    /// a folder; with more `flags` (`CF_PLACEHOLDER_CREATE_FLAG_*`).
+    fn create_info(
+        name: &[u16],
+        is_folder: bool,
+        size: i64,
+        flags: CF_PLACEHOLDER_CREATE_FLAGS,
+    ) -> CF_PLACEHOLDER_CREATE_INFO {
+        const IDENTITY: &[u8] = b"id";
+        CF_PLACEHOLDER_CREATE_INFO {
+            RelativeFileName: name.as_ptr(),
+            FsMetadata: CF_FS_METADATA {
+                BasicInfo: FILE_BASIC_INFO {
+                    CreationTime: 133_000_000_000_000_000,
+                    LastAccessTime: 133_000_000_000_000_000,
+                    LastWriteTime: 133_000_000_000_000_000,
+                    ChangeTime: 133_000_000_000_000_000,
+                    FileAttributes: if is_folder {
+                        FILE_ATTRIBUTE_DIRECTORY
+                    } else {
+                        FILE_ATTRIBUTE_NORMAL
+                    },
+                },
+                FileSize: if is_folder { 0 } else { size },
+            },
+            FileIdentity: IDENTITY.as_ptr().cast(),
+            FileIdentityLength: IDENTITY.len() as u32,
+            Flags: CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC | flags,
+            Result: 0,
+            CreateUsn: 0,
+        }
+    }
+
     unsafe extern "system" fn fetch_placeholders(
         info: *const CF_CALLBACK_INFO,
         _parameters: *const CF_CALLBACK_PARAMETERS,
     ) {
         note("listing", info);
-        // Answered with nothing more to list, so a listing that asked goes on.
-        // SAFETY: the operation is built from the callback's own keys.
+        // Answered with the one file the folder holds in the cloud, and
+        // nothing more to list, so a listing that asked goes on.
+        let name = wide(Path::new(LISTED_FILE));
+        let mut placeholder = create_info(&name, false, 1_000, 0);
+        // SAFETY: the operation is built from the callback's own keys, and
+        // `placeholder` and the name it points to outlive the call.
         unsafe {
             let info = &*info;
             let operation = CF_OPERATION_INFO {
@@ -405,9 +446,9 @@ mod cloud {
                     TransferPlaceholders: CF_OPERATION_PARAMETERS_0_4 {
                         Flags: CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_DISABLE_ON_DEMAND_POPULATION,
                         CompletionStatus: 0,
-                        PlaceholderTotalCount: 0,
-                        PlaceholderArray: std::ptr::null_mut(),
-                        PlaceholderCount: 0,
+                        PlaceholderTotalCount: 1,
+                        PlaceholderArray: &mut placeholder,
+                        PlaceholderCount: 1,
                         EntriesProcessed: 0,
                     },
                 },
@@ -425,7 +466,7 @@ mod cloud {
     impl SyncRoot {
         /// Registers and connects a sync root at the folder at `path`, which is
         /// itself all on the computer; `Err` with Windows' answer if refused.
-        pub fn new(path: &Path) -> Result<Self, String> {
+        pub fn new(path: &Path, population: CF_POPULATION_POLICY_PRIMARY) -> Result<Self, String> {
             let name = wide(Path::new("Ferrolight test"));
             let version = wide(Path::new("1"));
             let identity = b"ferrolight-test";
@@ -450,7 +491,7 @@ mod cloud {
                 // A folder's listing is fetched when it is first listed, unless
                 // it was made with everything in it.
                 Population: CF_POPULATION_POLICY {
-                    Primary: CF_POPULATION_POLICY_FULL,
+                    Primary: population,
                     Modifier: CF_POPULATION_POLICY_MODIFIER_NONE,
                 },
                 InSync: CF_INSYNC_POLICY_NONE,
@@ -505,32 +546,25 @@ mod cloud {
         /// Makes a placeholder of a file of `size` bytes (none of them on the
         /// computer), or of a folder whose listing is fetched when it is
         /// listed, named `name` in the folder at `relative`.
+        /// [`LISTED_FILE`] is what that listing brings.
         pub fn placeholder(&self, relative: &str, name: &str, is_folder: bool, size: i64) {
+            self.placeholder_with(relative, name, is_folder, size, 0);
+        }
+
+        /// As [`Self::placeholder`], with more `flags` (`CF_PLACEHOLDER_CREATE_FLAG_*`):
+        /// a folder made with `CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION`
+        /// has its whole listing on the computer, and is never fetched.
+        pub fn placeholder_with(
+            &self,
+            relative: &str,
+            name: &str,
+            is_folder: bool,
+            size: i64,
+            flags: CF_PLACEHOLDER_CREATE_FLAGS,
+        ) {
             let base = wide(&self.path.join(relative));
             let name = wide(Path::new(name));
-            let identity = b"id";
-            let mut info = CF_PLACEHOLDER_CREATE_INFO {
-                RelativeFileName: name.as_ptr(),
-                FsMetadata: CF_FS_METADATA {
-                    BasicInfo: FILE_BASIC_INFO {
-                        CreationTime: 133_000_000_000_000_000,
-                        LastAccessTime: 133_000_000_000_000_000,
-                        LastWriteTime: 133_000_000_000_000_000,
-                        ChangeTime: 133_000_000_000_000_000,
-                        FileAttributes: if is_folder {
-                            FILE_ATTRIBUTE_DIRECTORY
-                        } else {
-                            FILE_ATTRIBUTE_NORMAL
-                        },
-                    },
-                    FileSize: if is_folder { 0 } else { size },
-                },
-                FileIdentity: identity.as_ptr().cast(),
-                FileIdentityLength: identity.len() as u32,
-                Flags: CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC,
-                Result: 0,
-                CreateUsn: 0,
-            };
+            let mut info = create_info(&name, is_folder, size, flags);
             let mut processed = 0;
             // SAFETY: `info` and the strings it points to outlive the call.
             let made = unsafe {
@@ -562,15 +596,31 @@ mod cloud {
     }
 }
 
-/// Run by [`cloud_files_are_indexed_by_name_and_nothing_is_fetched`] as a
-/// process of its own, as the sync app: makes a sync root at the folder
-/// `FERROLIGHT_CLOUD_ROOT` names, with a file and a folder whose contents are
-/// not on the computer, writes "ready" (or why it could not) to the log
-/// `FERROLIGHT_CLOUD_LOG` names with ".ready" added, writes each fetch to the
-/// log, and ends once a file of that name with ".done" added appears.
+/// How the sync app run by [`cloud_sync_app`] sets up its sync root.
+#[derive(Clone, Copy)]
+enum Cloud {
+    /// As a sync app that fetches a folder's listing when it is first listed:
+    /// `cloud report.pdf`, and `Cloud Photos`, whose listing is not on the
+    /// computer yet and brings [`cloud::LISTED_FILE`] when fetched.
+    ListingsFetched,
+    /// As OneDrive and Microsoft's sample sync app keep every name on the
+    /// computer, so that no listing is ever fetched: `cloud report.pdf`, and
+    /// `Cloud Photos` holding [`cloud::LISTED_FILE`], whose data is not on
+    /// the computer.
+    EveryNameKept,
+}
+
+/// Run by [`SyncApp::start`] as a process of its own, as the sync app: makes
+/// a sync root at the folder `FERROLIGHT_CLOUD_ROOT` names, set up as
+/// `FERROLIGHT_CLOUD_KEEPS` says (`every-name` for [`Cloud::EveryNameKept`],
+/// else [`Cloud::ListingsFetched`]), writes "ready" (or why it could not) to
+/// the log `FERROLIGHT_CLOUD_LOG` names with ".ready" added, writes each
+/// fetch to the log, and ends once a file of that name with ".done" added
+/// appears.
 #[test]
-#[ignore = "run by cloud_files_are_indexed_by_name_and_nothing_is_fetched"]
+#[ignore = "run by the cloud tests"]
 fn cloud_sync_app() {
+    use windows_sys::Win32::Storage::CloudFilters::*;
     let (Some(root), Some(log)) = (
         std::env::var_os("FERROLIGHT_CLOUD_ROOT"),
         std::env::var_os("FERROLIGHT_CLOUD_LOG"),
@@ -582,8 +632,14 @@ fn cloud_sync_app() {
         std::path::PathBuf::from(log),
     );
     let ready = log.with_extension("ready");
+    let every_name = std::env::var("FERROLIGHT_CLOUD_KEEPS").as_deref() == Ok("every-name");
     cloud::log_to(&log);
-    let sync_root = match cloud::SyncRoot::new(&root) {
+    let population = if every_name {
+        CF_POPULATION_POLICY_ALWAYS_FULL
+    } else {
+        CF_POPULATION_POLICY_FULL
+    };
+    let sync_root = match cloud::SyncRoot::new(&root, population) {
         Ok(sync_root) => sync_root,
         Err(why) => {
             fs::write(&ready, format!("refused: {why}")).unwrap();
@@ -591,7 +647,18 @@ fn cloud_sync_app() {
         }
     };
     sync_root.placeholder("", "cloud report.pdf", false, 4_000_000);
-    sync_root.placeholder("", "Cloud Photos", true, 0);
+    if every_name {
+        sync_root.placeholder_with(
+            "",
+            "Cloud Photos",
+            true,
+            0,
+            CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION,
+        );
+        sync_root.placeholder("Cloud Photos", cloud::LISTED_FILE, false, 1_000);
+    } else {
+        sync_root.placeholder("", "Cloud Photos", true, 0);
+    }
     fs::write(&ready, "ready").unwrap();
     let done = log.with_extension("done");
     let started = std::time::Instant::now();
@@ -601,13 +668,66 @@ fn cloud_sync_app() {
     drop(sync_root);
 }
 
-/// What the sync app wrote down: one line per fetch Windows asked it for.
-fn fetches(log: &Path) -> Vec<String> {
-    fs::read_to_string(log)
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_string)
-        .collect()
+/// The sync app, run by [`cloud_sync_app`] as a process of its own over a
+/// tree, as OneDrive runs apart from the apps that read its files: Windows
+/// does not ask a sync app to fetch for what it does itself. Ended when dropped.
+struct SyncApp {
+    log: std::path::PathBuf,
+    done: std::path::PathBuf,
+    process: std::process::Child,
+}
+
+impl SyncApp {
+    /// Starts the sync app over `tree`, set up as `cloud` says. `None` if this
+    /// computer refuses a sync root, which CI does not allow.
+    fn start(tree: &TempFolder, cloud: Cloud) -> Option<Self> {
+        let log = tree.path().with_extension("cloud.log");
+        let ready = log.with_extension("ready");
+        let done = log.with_extension("done");
+        for file in [&log, &ready, &done] {
+            let _ = fs::remove_file(file);
+        }
+        let keeps = match cloud {
+            Cloud::ListingsFetched => "listings-fetched",
+            Cloud::EveryNameKept => "every-name",
+        };
+        let process = Command::new(std::env::current_exe().unwrap())
+            .args(["cloud_sync_app", "--exact", "--ignored", "--nocapture"])
+            .env("FERROLIGHT_CLOUD_ROOT", tree.path())
+            .env("FERROLIGHT_CLOUD_LOG", &log)
+            .env("FERROLIGHT_CLOUD_KEEPS", keeps)
+            .spawn()
+            .unwrap();
+        let sync_app = Self { log, done, process };
+        eventually("the sync app is ready", || ready.exists());
+        let answer = fs::read_to_string(&ready).unwrap_or_default();
+        if answer != "ready" {
+            // CI sets this, so the cloud tests cannot pass there without running.
+            assert!(
+                std::env::var_os("FERROLIGHT_REQUIRE_CLOUD_FILES").is_none(),
+                "a cloud sync root could not be made: {answer}"
+            );
+            eprintln!("skipped: this computer refused a cloud sync root ({answer})");
+            return None;
+        }
+        Some(sync_app)
+    }
+
+    /// What the sync app wrote down: one line per fetch Windows asked it for.
+    fn fetches(&self) -> Vec<String> {
+        fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+impl Drop for SyncApp {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.done, "done");
+        let _ = self.process.wait();
+    }
 }
 
 /// The Windows attributes of each entry in the folder at `path`, as its listing gives them, for the report.
@@ -625,41 +745,25 @@ fn listed_attributes(path: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Lists the folder at `path` as another program would, such as Explorer
+/// when the person opens it.
+fn list_as_another_program(path: &Path) {
+    let listed = Command::new("cmd")
+        .arg("/C")
+        .arg("dir")
+        .arg("/B")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "dir failed: {listed:?}");
+}
+
 #[test]
 fn cloud_files_are_indexed_by_name_and_nothing_is_fetched() {
     let tree = TempFolder::new("cloud");
-    let log = std::env::temp_dir().join(format!("ferrolight-cloud-{}.log", std::process::id()));
-    let ready = log.with_extension("ready");
-    let done = log.with_extension("done");
-    for file in [&log, &ready, &done] {
-        let _ = fs::remove_file(file);
-    }
-    let mut sync_app = Command::new(std::env::current_exe().unwrap())
-        .args(["cloud_sync_app", "--exact", "--ignored", "--nocapture"])
-        .env("FERROLIGHT_CLOUD_ROOT", tree.path())
-        .env("FERROLIGHT_CLOUD_LOG", &log)
-        .spawn()
-        .unwrap();
-    /// Ends the sync app however the test ends.
-    struct Done<'a>(&'a Path, &'a mut std::process::Child);
-    impl Drop for Done<'_> {
-        fn drop(&mut self) {
-            let _ = fs::write(self.0, "done");
-            let _ = self.1.wait();
-        }
-    }
-    let _done = Done(&done, &mut sync_app);
-    eventually("the sync app is ready", || ready.exists());
-    let answer = fs::read_to_string(&ready).unwrap_or_default();
-    if answer != "ready" {
-        // CI sets this, so the test cannot pass there without running.
-        assert!(
-            std::env::var_os("FERROLIGHT_REQUIRE_CLOUD_FILES").is_none(),
-            "a cloud sync root could not be made: {answer}"
-        );
-        eprintln!("skipped: this computer refused a cloud sync root ({answer})");
+    let Some(sync_app) = SyncApp::start(&tree, Cloud::ListingsFetched) else {
         return;
-    }
+    };
     tree.file("local notes.txt");
     eprintln!("as listed: {:?}", listed_attributes(tree.path()));
 
@@ -674,22 +778,65 @@ fn cloud_files_are_indexed_by_name_and_nothing_is_fetched() {
     );
     assert_eq!(found(&core, "notes"), [file(tree.at("local notes.txt"))]);
     assert_eq!(
-        fetches(&log),
+        sync_app.fetches(),
         Vec::<String>::new(),
         "indexing fetched something"
     );
+}
 
-    // The log is real: another program listing the cloud folder makes Windows ask for its listing.
-    let listed = Command::new("cmd")
-        .arg("/C")
-        .arg("dir")
-        .arg("/B")
-        .arg(tree.at("Cloud Photos"))
-        .output()
-        .unwrap();
-    eventually("listing the cloud folder fetches its listing", || {
-        fetches(&log).iter().any(|line| line.starts_with("listing"))
+#[test]
+fn the_files_in_a_cloud_folder_are_found_once_another_program_has_its_listing_fetched() {
+    let tree = TempFolder::new("cloudlisted");
+    let Some(sync_app) = SyncApp::start(&tree, Cloud::ListingsFetched) else {
+        return;
+    };
+    let core = watching(&tree);
+    assert_eq!(found(&core, "beach"), []);
+
+    list_as_another_program(&tree.at("Cloud Photos"));
+    // The log is real: listing the cloud folder made Windows ask for its listing.
+    eventually("the cloud folder's listing is fetched", || {
+        sync_app
+            .fetches()
+            .iter()
+            .any(|line| line.starts_with("listing"))
     });
-    drop(core);
-    let _ = listed;
+
+    eventually_found(
+        &core,
+        "beach",
+        &[file(
+            tree.at(&format!("Cloud Photos/{}", cloud::LISTED_FILE)),
+        )],
+    );
+    assert_eq!(
+        sync_app.fetches().len(),
+        1,
+        "indexing fetched something: {:?}",
+        sync_app.fetches()
+    );
+}
+
+#[test]
+fn the_files_in_a_cloud_folder_are_indexed_when_the_sync_app_keeps_every_name() {
+    let tree = TempFolder::new("cloudeverything");
+    let Some(sync_app) = SyncApp::start(&tree, Cloud::EveryNameKept) else {
+        return;
+    };
+    eprintln!("as listed: {:?}", listed_attributes(tree.path()));
+
+    let core = watching(&tree);
+
+    assert_eq!(
+        found(&core, "beach"),
+        [file(
+            tree.at(&format!("Cloud Photos/{}", cloud::LISTED_FILE))
+        )]
+    );
+    assert_eq!(found(&core, "report"), [file(tree.at("cloud report.pdf"))]);
+    assert_eq!(
+        sync_app.fetches(),
+        Vec::<String>::new(),
+        "indexing fetched something"
+    );
 }
