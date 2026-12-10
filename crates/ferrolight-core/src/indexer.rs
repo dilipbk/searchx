@@ -15,8 +15,11 @@
 //! read is watched whole (see [`top_folders`]). So what happens in a folder whose
 //! contents are skipped, such as `AppData`, where apps write all day, is never
 //! reported, wakes nothing and cannot overflow the watcher. The folders watched
-//! are worked out again whenever something in the indexed folder itself changes,
-//! before anything is listed, so a folder made there is watched before it is read.
+//! are worked out again whenever something is made, removed or renamed in the
+//! indexed folder itself, or a watch ends, before anything is listed, so a
+//! folder made there is watched before it is read; an indexed folder whose own
+//! watch ended is watched again then too. What Windows marks to be left out,
+//! written there, such as the registry's logs in the user folder, lists nothing.
 //! The thread saves the
 //! index once it has caught up, now and then after that when it changed, and
 //! once more when it stops.
@@ -33,7 +36,7 @@ use std::time::{Duration, Instant};
 use notify::event::ModifyKind;
 use notify::{Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
-use crate::disk::{folder_rules, Contents, Reader, Rules};
+use crate::disk::{folder_rules, left_out_by_attributes, Contents, Reader, Rules};
 use crate::files::{EntryKind, Files};
 use crate::first_read;
 use crate::reconcile::{update, Outcome, Target};
@@ -384,20 +387,35 @@ impl Shared {
         let mut paths = Vec::new();
         // Folders whose changes the watcher lost track of: each is read whole.
         let mut lost = Vec::new();
+        // Where something was made, removed or renamed, or a watch ended: at
+        // the top of an indexed folder, its top folders are worked out again.
+        let mut reshaped = Vec::new();
         let mut read_all = false;
         let mut followed = Followed::Everything;
         for change in batch {
             match change {
                 Ok(event) if event.need_rescan() && event.paths.is_empty() => read_all = true,
-                Ok(event) if event.need_rescan() => lost.extend(event.paths),
-                Ok(event) => paths.extend(event.paths),
+                Ok(event) if event.need_rescan() => {
+                    reshaped.extend(event.paths.iter().cloned());
+                    lost.extend(event.paths);
+                }
+                Ok(event) => {
+                    if reshapes(&event.kind) {
+                        reshaped.extend(event.paths.iter().cloned());
+                    }
+                    paths.extend(event.paths);
+                }
                 Err(error) => match error.kind {
                     // A folder that vanished, or that cannot be read and so cannot
                     // be watched either: its own listing says as much.
-                    notify::ErrorKind::PathNotFound => paths.extend(error.paths),
+                    notify::ErrorKind::PathNotFound => {
+                        reshaped.extend(error.paths.iter().cloned());
+                        paths.extend(error.paths);
+                    }
                     notify::ErrorKind::Io(ref io)
                         if io.kind() == io::ErrorKind::PermissionDenied =>
                     {
+                        reshaped.extend(error.paths.iter().cloned());
                         paths.extend(error.paths);
                     }
                     // Out of watches: from now on some changes go unreported.
@@ -414,12 +432,23 @@ impl Shared {
         let Some(folders) = folders_guard.as_mut() else {
             return followed;
         };
+        // What Windows marks to be left out, written directly in an indexed
+        // folder, as the registry's logs in the user folder are, is never an
+        // Item: nothing needs listing for it.
+        let at_top = |path: &PathBuf| {
+            let parent = path.parent();
+            folders
+                .roots
+                .iter()
+                .any(|folder| parent == Some(folder.root.as_path()))
+        };
+        let left_out = |path: &PathBuf| at_top(path) && left_out_by_attributes(path);
+        paths.retain(|path| !left_out(path));
+        reshaped.retain(|path| !left_out(path));
         // Watched before anything is listed, so nothing made meanwhile is missed.
         if let Some(watch) = watch {
-            let at_the_top = paths.iter().chain(&lost).any(|path| {
-                folders.roots.iter().any(|folder| {
-                    path.as_path() == folder.root || path.parent() == Some(folder.root.as_path())
-                })
+            let at_the_top = reshaped.iter().any(|path| {
+                at_top(path) || folders.roots.iter().any(|folder| *path == folder.root)
             });
             if (read_all || at_the_top) && !self.rewatch(watch, folders) {
                 followed = Followed::NotEverything;
@@ -646,6 +675,19 @@ impl Watch {
             }
         }
     }
+}
+
+/// Whether a change of `kind` can make, remove or rename a folder; a write, or
+/// a change to metadata, cannot. A kind the watcher could not tell might.
+fn reshapes(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(ModifyKind::Name(_))
+            | EventKind::Any
+            | EventKind::Other
+    )
 }
 
 /// Whether watching failed because the folder is gone or cannot be read.

@@ -80,6 +80,7 @@ pub(crate) const WINDOWS_FOLDERS: &[&str] = &["AppData"];
 pub(crate) mod attributes {
     pub const HIDDEN: u32 = 0x2;
     pub const SYSTEM: u32 = 0x4;
+    pub const DIRECTORY: u32 = 0x10;
     /// A cloud item with no copy on the computer: opening it fetches it.
     pub const RECALL_ON_OPEN: u32 = 0x4_0000;
     /// A cloud item not all on the computer: reading a file, or listing a
@@ -347,6 +348,22 @@ pub(crate) fn rules_at(path: &Path) -> Rules {
         },
         rules => rules,
     }
+}
+
+/// Whether the entry at `path` is one Windows marks so that the index leaves it
+/// out altogether (see [`attribute_rule`]), as `ntuser.dat.LOG1` in the user
+/// folder: its attributes are read from its parent's listing, without opening
+/// it. False elsewhere, and for an entry that is no longer there.
+pub(crate) fn left_out_by_attributes(path: &Path) -> bool {
+    let Some(attributes) = own_attributes(path) else {
+        return false;
+    };
+    let is_package = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(is_package);
+    let is_folder = attributes & attributes::DIRECTORY != 0 && !is_package;
+    attribute_rule(attributes, is_folder) == ByAttributes::LeaveOut
 }
 
 /// Whether a folder named `name` is a package, shown by macOS as a single file.
