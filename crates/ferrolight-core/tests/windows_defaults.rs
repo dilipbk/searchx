@@ -141,6 +141,87 @@ fn the_contents_of_appdata_are_skipped_even_when_it_is_not_marked_hidden() {
     assert_eq!(found(&core, "appdata"), [folder(tree.at("AppData"))]);
 }
 
+#[test]
+fn a_folder_named_appdata_deeper_in_is_read_like_any_other() {
+    // #89: only the AppData directly inside the indexed folder is the one
+    // Windows keeps apps' data in.
+    let tree = TempFolder::new("appdatadeeper");
+    tree.file("Documents/Projects/mobile/appdata/schema.json");
+    tree.file("Documents/Projects/web/AppData/needle.txt");
+    let core = indexing(&tree);
+
+    assert_eq!(
+        found(&core, "schema"),
+        [file(
+            tree.at("Documents/Projects/mobile/appdata/schema.json")
+        )]
+    );
+    assert_eq!(
+        found(&core, "needle"),
+        [file(tree.at("Documents/Projects/web/AppData/needle.txt"))]
+    );
+}
+
+#[test]
+fn a_folder_named_appdata_made_deeper_in_while_watching_is_followed_inside() {
+    let tree = TempFolder::new("appdatadeeperwatch");
+    tree.file("Documents/old.txt");
+    let core = watching(&tree);
+
+    tree.file("Documents/app/AppData/fresh one.json");
+
+    eventually_found(
+        &core,
+        "fresh",
+        &[file(tree.at("Documents/app/AppData/fresh one.json"))],
+    );
+}
+
+#[test]
+fn a_dotfile_windows_marks_hidden_is_found_by_a_query_starting_with_a_dot() {
+    // #100: Git for Windows, with core.hideDotFiles, marks its dotfiles Hidden.
+    let tree = TempFolder::new("hiddendotfiles");
+    marked_file(&tree, ".gitconfig", FILE_ATTRIBUTE_HIDDEN);
+    marked_file(&tree, "Projects/app/.gitignore", FILE_ATTRIBUTE_HIDDEN);
+    // Hidden and System together still leave a file out, whatever its name.
+    marked_file(
+        &tree,
+        ".system note",
+        FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM,
+    );
+    let core = indexing(&tree);
+
+    assert_eq!(
+        found(&core, ".git"),
+        [
+            file(tree.at(".gitconfig")),
+            file(tree.at("Projects/app/.gitignore")),
+        ]
+    );
+    // Shown only when the Query starts with a dot, like any other dotfile.
+    assert_eq!(found(&core, "gitconfig"), []);
+    assert_eq!(found(&core, ".system"), []);
+}
+
+#[test]
+fn a_dotfile_marked_hidden_while_watching_is_still_found_by_a_dot_query() {
+    let tree = TempFolder::new("hiddendotfilelater");
+    tree.file(".npmrc");
+    tree.file("Projects/.editorconfig");
+    let core = watching(&tree);
+
+    mark(&tree.at(".npmrc"), FILE_ATTRIBUTE_HIDDEN);
+    mark(&tree.at("Projects/.editorconfig"), FILE_ATTRIBUTE_HIDDEN);
+    marked_file(&tree, ".fresh rc", FILE_ATTRIBUTE_HIDDEN);
+
+    eventually_found(&core, ".fresh", &[file(tree.at(".fresh rc"))]);
+    assert_eq!(found(&core, ".npmrc"), [file(tree.at(".npmrc"))]);
+    assert_eq!(
+        found(&core, ".editorconfig"),
+        [file(tree.at("Projects/.editorconfig"))]
+    );
+}
+
 /// Makes a junction at `link` to the folder at `target`, as Windows makes
 /// `My Documents`; junctions need no special right, unlike symbolic links.
 fn junction(link: &Path, target: &Path) {
