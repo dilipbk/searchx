@@ -609,8 +609,14 @@ fn cloud_sync_app() {
         }
     };
     if std::env::var("FERROLIGHT_CLOUD_LAYOUT").as_deref() == Ok("probe") {
+        // Under "always full" every folder must be made with its contents.
+        let unfilled = if population == CF_POPULATION_POLICY_ALWAYS_FULL {
+            CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION
+        } else {
+            0
+        };
         sync_root.placeholder("", "report.pdf", false, 4_000_000);
-        sync_root.placeholder("", "Unfilled", true, 0);
+        sync_root.placeholder_with("", "Unfilled", true, 0, unfilled);
         sync_root.placeholder_with(
             "",
             "Filled",
@@ -619,7 +625,7 @@ fn cloud_sync_app() {
             CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION,
         );
         sync_root.placeholder("Filled", "inside.jpg", false, 1000);
-        sync_root.placeholder("", "Partly", true, 0);
+        sync_root.placeholder_with("", "Partly", true, 0, unfilled);
         sync_root.placeholder("Partly", "beach.jpg", false, 1000);
     } else {
         sync_root.placeholder("", "cloud report.pdf", false, 4_000_000);
@@ -764,8 +770,17 @@ fn start_sync_app(
         .env("FERROLIGHT_CLOUD_LAYOUT", layout)
         .spawn()
         .unwrap();
-    let app = SyncApp { log, done, child };
-    eventually("the sync app is ready", || ready.exists());
+    let mut app = SyncApp { log, done, child };
+    let started = std::time::Instant::now();
+    while !ready.exists() {
+        if started.elapsed() > std::time::Duration::from_secs(15) {
+            return Err("never ready".into());
+        }
+        if let Ok(Some(status)) = app.child.try_wait() {
+            return Err(format!("the sync app ended: {status}"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     let answer = fs::read_to_string(&ready).unwrap_or_default();
     if answer != "ready" {
         return Err(answer);
@@ -898,7 +913,9 @@ fn zz_probe_cloud_listing() {
             let lines = fetches(&app.log);
             let new: Vec<String> = lines[seen.min(lines.len())..].to_vec();
             seen = lines.len();
-            *report += &format!("  {label}: {result:?}\n      fetches: {new:?}\n");
+            let line = format!("  {label}: {result:?}\n      fetches: {new:?}\n");
+            eprint!("{line}");
+            *report += &line;
         };
         step("root find", list_find(tree.path()), &mut report);
         step("Filled find", list_find(&tree.at("Filled")), &mut report);
@@ -923,12 +940,16 @@ fn zz_probe_cloud_listing() {
 
         // Run B: what the core indexes, and what that fetches.
         let tree = TempFolder::new(&format!("probe-b-{population}"));
-        let Ok(app) = start_sync_app(&tree, &format!("b-{population}"), population, "probe") else {
-            continue;
+        let app = match start_sync_app(&tree, &format!("b-{population}"), population, "probe") {
+            Ok(app) => app,
+            Err(why) => {
+                report += &format!("  core [{population}]: refused: {why}\n");
+                continue;
+            }
         };
         let core = watching(&tree);
         report += &format!(
-            "  core: beach={:?} inside={:?} Unfilled={:?}\n      fetches: {:?}\n",
+            "  core [{population}]: beach={:?} inside={:?} Unfilled={:?}\n      fetches: {:?}\n",
             found(&core, "beach").len(),
             found(&core, "inside").len(),
             found(&core, "Unfilled").len(),
