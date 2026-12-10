@@ -425,7 +425,7 @@ mod cloud {
     impl SyncRoot {
         /// Registers and connects a sync root at the folder at `path`, which is
         /// itself all on the computer; `Err` with Windows' answer if refused.
-        pub fn new(path: &Path) -> Result<Self, String> {
+        pub fn new(path: &Path, population: CF_POPULATION_POLICY_PRIMARY) -> Result<Self, String> {
             let name = wide(Path::new("Ferrolight test"));
             let version = wide(Path::new("1"));
             let identity = b"ferrolight-test";
@@ -450,7 +450,7 @@ mod cloud {
                 // A folder's listing is fetched when it is first listed, unless
                 // it was made with everything in it.
                 Population: CF_POPULATION_POLICY {
-                    Primary: CF_POPULATION_POLICY_FULL,
+                    Primary: population,
                     Modifier: CF_POPULATION_POLICY_MODIFIER_NONE,
                 },
                 InSync: CF_INSYNC_POLICY_NONE,
@@ -506,6 +506,18 @@ mod cloud {
         /// computer), or of a folder whose listing is fetched when it is
         /// listed, named `name` in the folder at `relative`.
         pub fn placeholder(&self, relative: &str, name: &str, is_folder: bool, size: i64) {
+            self.placeholder_with(relative, name, is_folder, size, 0);
+        }
+
+        /// As [`Self::placeholder`], with more `flags` (`CF_PLACEHOLDER_CREATE_FLAG_*`).
+        pub fn placeholder_with(
+            &self,
+            relative: &str,
+            name: &str,
+            is_folder: bool,
+            size: i64,
+            flags: CF_PLACEHOLDER_CREATE_FLAGS,
+        ) {
             let base = wide(&self.path.join(relative));
             let name = wide(Path::new(name));
             let identity = b"id";
@@ -527,7 +539,7 @@ mod cloud {
                 },
                 FileIdentity: identity.as_ptr().cast(),
                 FileIdentityLength: identity.len() as u32,
-                Flags: CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC,
+                Flags: CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC | flags,
                 Result: 0,
                 CreateUsn: 0,
             };
@@ -583,15 +595,36 @@ fn cloud_sync_app() {
     );
     let ready = log.with_extension("ready");
     cloud::log_to(&log);
-    let sync_root = match cloud::SyncRoot::new(&root) {
+    use windows_sys::Win32::Storage::CloudFilters::*;
+    let population = match std::env::var("FERROLIGHT_CLOUD_POPULATION").as_deref() {
+        Ok("always") => CF_POPULATION_POLICY_ALWAYS_FULL,
+        Ok("partial") => CF_POPULATION_POLICY_PARTIAL,
+        _ => CF_POPULATION_POLICY_FULL,
+    };
+    let sync_root = match cloud::SyncRoot::new(&root, population) {
         Ok(sync_root) => sync_root,
         Err(why) => {
             fs::write(&ready, format!("refused: {why}")).unwrap();
             return;
         }
     };
-    sync_root.placeholder("", "cloud report.pdf", false, 4_000_000);
-    sync_root.placeholder("", "Cloud Photos", true, 0);
+    if std::env::var("FERROLIGHT_CLOUD_LAYOUT").as_deref() == Ok("probe") {
+        sync_root.placeholder("", "report.pdf", false, 4_000_000);
+        sync_root.placeholder("", "Unfilled", true, 0);
+        sync_root.placeholder_with(
+            "",
+            "Filled",
+            true,
+            0,
+            CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION,
+        );
+        sync_root.placeholder("Filled", "inside.jpg", false, 1000);
+        sync_root.placeholder("", "Partly", true, 0);
+        sync_root.placeholder("Partly", "beach.jpg", false, 1000);
+    } else {
+        sync_root.placeholder("", "cloud report.pdf", false, 4_000_000);
+        sync_root.placeholder("", "Cloud Photos", true, 0);
+    }
     fs::write(&ready, "ready").unwrap();
     let done = log.with_extension("done");
     let started = std::time::Instant::now();
@@ -692,4 +725,217 @@ fn cloud_files_are_indexed_by_name_and_nothing_is_fetched() {
     });
     drop(core);
     let _ = listed;
+}
+
+// ---- PROBE (temporary, removed before review): what listing a cloud folder fetches ----
+
+/// A sync app run as its own process over `tree`, ended when dropped.
+struct SyncApp {
+    log: std::path::PathBuf,
+    done: std::path::PathBuf,
+    child: std::process::Child,
+}
+
+impl Drop for SyncApp {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.done, "done");
+        let _ = self.child.wait();
+    }
+}
+
+fn start_sync_app(
+    tree: &TempFolder,
+    tag: &str,
+    population: &str,
+    layout: &str,
+) -> Result<SyncApp, String> {
+    let log =
+        std::env::temp_dir().join(format!("ferrolight-probe-{}-{tag}.log", std::process::id()));
+    let ready = log.with_extension("ready");
+    let done = log.with_extension("done");
+    for file in [&log, &ready, &done] {
+        let _ = fs::remove_file(file);
+    }
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["cloud_sync_app", "--exact", "--ignored", "--nocapture"])
+        .env("FERROLIGHT_CLOUD_ROOT", tree.path())
+        .env("FERROLIGHT_CLOUD_LOG", &log)
+        .env("FERROLIGHT_CLOUD_POPULATION", population)
+        .env("FERROLIGHT_CLOUD_LAYOUT", layout)
+        .spawn()
+        .unwrap();
+    let app = SyncApp { log, done, child };
+    eventually("the sync app is ready", || ready.exists());
+    let answer = fs::read_to_string(&ready).unwrap_or_default();
+    if answer != "ready" {
+        return Err(answer);
+    }
+    Ok(app)
+}
+
+fn expose() {
+    use windows_sys::Wdk::Storage::FileSystem::RtlSetThreadPlaceholderCompatibilityMode;
+    unsafe {
+        RtlSetThreadPlaceholderCompatibilityMode(2);
+    }
+}
+
+/// Names and attributes as FindFirstFileExW lists the folder at `path`.
+fn list_find(path: &Path) -> Result<Vec<String>, String> {
+    use windows_sys::Win32::Foundation::{GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::*;
+    expose();
+    let pattern = wide(&path.join("*"));
+    let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    let mut out = Vec::new();
+    unsafe {
+        let handle = FindFirstFileExW(
+            pattern.as_ptr(),
+            FindExInfoBasic,
+            (&mut data as *mut WIN32_FIND_DATAW).cast(),
+            FindExSearchNameMatch,
+            std::ptr::null(),
+            0,
+        );
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(format!("FindFirstFileExW error {}", GetLastError()));
+        }
+        loop {
+            let len = data.cFileName.iter().position(|&c| c == 0).unwrap_or(260);
+            let name = String::from_utf16_lossy(&data.cFileName[..len]);
+            if name != "." && name != ".." {
+                out.push(format!("{name}={:#x}", data.dwFileAttributes));
+            }
+            if FindNextFileW(handle, &mut data) == 0 {
+                break;
+            }
+        }
+        FindClose(handle);
+    }
+    Ok(out)
+}
+
+/// Names and attributes listed from a handle to the folder at `path` opened
+/// with FILE_FLAG_OPEN_NO_RECALL.
+fn list_no_recall(path: &Path) -> Result<Vec<String>, String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::*;
+    expose();
+    let wide_path = wide(path);
+    let mut out = Vec::new();
+    unsafe {
+        let handle = CreateFileW(
+            wide_path.as_ptr(),
+            FILE_LIST_DIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_NO_RECALL,
+            std::ptr::null_mut(),
+        );
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(format!("CreateFileW error {}", GetLastError()));
+        }
+        let mut buffer = vec![0u64; 8192];
+        let mut class = FileFullDirectoryRestartInfo;
+        loop {
+            let ok = GetFileInformationByHandleEx(
+                handle,
+                class,
+                buffer.as_mut_ptr().cast(),
+                (buffer.len() * 8) as u32,
+            );
+            class = FileFullDirectoryInfo;
+            if ok == 0 {
+                let error = GetLastError();
+                if error != 18 {
+                    out.push(format!("(GetFileInformationByHandleEx error {error})"));
+                }
+                break;
+            }
+            let base = buffer.as_ptr().cast::<u8>();
+            let mut offset = 0usize;
+            loop {
+                let entry = base.add(offset).cast::<FILE_FULL_DIR_INFO>();
+                let info = std::ptr::read_unaligned(entry);
+                let name_ptr = base
+                    .add(offset + std::mem::offset_of!(FILE_FULL_DIR_INFO, FileName))
+                    .cast::<u16>();
+                let name = String::from_utf16_lossy(std::slice::from_raw_parts(
+                    name_ptr,
+                    info.FileNameLength as usize / 2,
+                ));
+                if name != "." && name != ".." {
+                    out.push(format!("{name}={:#x}", info.FileAttributes));
+                }
+                if info.NextEntryOffset == 0 {
+                    break;
+                }
+                offset += info.NextEntryOffset as usize;
+            }
+        }
+        CloseHandle(handle);
+    }
+    Ok(out)
+}
+
+#[test]
+fn zz_probe_cloud_listing() {
+    let mut report = String::new();
+    for population in ["full", "partial", "always"] {
+        // Run A: what each way of listing shows and fetches.
+        let tree = TempFolder::new(&format!("probe-a-{population}"));
+        let app = match start_sync_app(&tree, &format!("a-{population}"), population, "probe") {
+            Ok(app) => app,
+            Err(why) => {
+                report += &format!("\n[{population}] refused: {why}\n");
+                continue;
+            }
+        };
+        report += &format!("\n[{population}]\n");
+        let mut seen = 0usize;
+        let mut step = |label: &str, result: Result<Vec<String>, String>, report: &mut String| {
+            let lines = fetches(&app.log);
+            let new: Vec<String> = lines[seen.min(lines.len())..].to_vec();
+            seen = lines.len();
+            *report += &format!("  {label}: {result:?}\n      fetches: {new:?}\n");
+        };
+        step("root find", list_find(tree.path()), &mut report);
+        step("Filled find", list_find(&tree.at("Filled")), &mut report);
+        step(
+            "Unfilled no-recall",
+            list_no_recall(&tree.at("Unfilled")),
+            &mut report,
+        );
+        step(
+            "Partly no-recall",
+            list_no_recall(&tree.at("Partly")),
+            &mut report,
+        );
+        step("Partly find", list_find(&tree.at("Partly")), &mut report);
+        step(
+            "Unfilled find",
+            list_find(&tree.at("Unfilled")),
+            &mut report,
+        );
+        step("root find again", list_find(tree.path()), &mut report);
+        drop(app);
+
+        // Run B: what the core indexes, and what that fetches.
+        let tree = TempFolder::new(&format!("probe-b-{population}"));
+        let Ok(app) = start_sync_app(&tree, &format!("b-{population}"), population, "probe") else {
+            continue;
+        };
+        let core = watching(&tree);
+        report += &format!(
+            "  core: beach={:?} inside={:?} Unfilled={:?}\n      fetches: {:?}\n",
+            found(&core, "beach").len(),
+            found(&core, "inside").len(),
+            found(&core, "Unfilled").len(),
+            fetches(&app.log)
+        );
+        drop(core);
+        drop(app);
+    }
+    panic!("PROBE REPORT (expected failure){report}");
 }
