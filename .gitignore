@@ -11,3 +11,5 @@
 /windows/native/
 /windows/**/bin/
 /windows/**/obj/
+# Built and written by scripts/measure-windows.ps1: the app it measures and its reports.
+/windows/build/
