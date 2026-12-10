@@ -21,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 
 $measure = Join-Path $PSScriptRoot 'measure-windows.ps1'
 $watchdog = Join-Path $PSScriptRoot 'run-with-watchdog.ps1'
-$work = Join-Path ([System.IO.Path]::GetTempPath()) "ferrolight-measure-tests-$([guid]::NewGuid().ToString('N'))"
+$work = Join-Path ([System.IO.Path]::GetTempPath()) "ferrolight-test-measure-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory $work | Out-Null
 $failures = 0
 
@@ -65,19 +65,19 @@ try {
     Check ($named -match 'measure: run\.commit=[0-9a-f]{12}') 'the commit measured is given'
     $machineLines = @($named -split "`r?`n" | Where-Object { $_ -match '^measure: ' })
     foreach ($personal in @($env:COMPUTERNAME, $env:USERNAME, $env:USERDOMAIN) | Where-Object { $_ -and $_.Length -ge 3 }) {
-        $named = @($machineLines | Where-Object { $_ -match "(?i)\b$([regex]::Escape($personal))\b" })
-        Check ($named.Count -eq 0) "no line names this PC's or this person's names ($($named -join '; '))"
+        $naming = @($machineLines | Where-Object { $_ -match "(?i)\b$([regex]::Escape($personal))\b" })
+        Check ($naming.Count -eq 0) "no line names this PC's or this person's names ($($naming -join '; '))"
     }
 
     # A run that fails takes its workspace with it, and a tree an earlier run left.
     $left = Join-Path ([System.IO.Path]::GetTempPath()) "ferrolight-measure-left$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory (Join-Path $left 'measure/home/work 1') -Force | Out-Null
     Set-Content (Join-Path $left 'measure/home/work 1/report 1.pdf') ''
-    $before = @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'ferrolight-measure-*' | Where-Object FullName -ne $left).FullName
+    $before = @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'ferrolight-measure-*' | ForEach-Object FullName | Where-Object { $_ -ne $left })
     $failed = Invoke-Script $measure @('-NoCore', '-AppPath', (Join-Path $work 'no app here'), '-Output', (Join-Path $work 'out'))
     Check ($failed.Status -ne 0 -and $failed.Output -match 'is missing') 'a run with no app to measure fails, saying so'
     Check (-not (Test-Path $left)) 'a tree an earlier run left is removed'
-    $after = @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'ferrolight-measure-*').FullName | Where-Object { $_ -notin $before -and $_ -notlike "*ferrolight-measure-tests-*" }
+    $after = @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'ferrolight-measure-*' | ForEach-Object FullName | Where-Object { $_ -notin $before })
     Check (@($after).Count -eq 0) "the failed run removed its workspace ($(@($after) -join ', '))"
     Check (-not (Test-Path (Join-Path $work 'out/ferrolight-performance-*.md'))) 'a failed run writes no report'
 
