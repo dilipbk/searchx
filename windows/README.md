@@ -73,7 +73,7 @@ Apps are what Start shows: the entries of Start's app list, `shell:AppsFolder`, 
   Links that open another app, such as Steam's `steam://` games, stay.
 - **Duplicates:** two entries that start the same program without arguments are one app.
 - **Threads:** the list is read on a thread of its own, in a single-threaded apartment as the shell needs.
-- **Staying current:** the list is read again a second after the per-user or all-users Start menu folder changes, or after Windows reports a Store app installed, updated or removed (`PackageCatalog`). It is read once more four seconds later, as the shell catalogues a new shortcut on its own schedule. Between changes the thread waits, using no processor.
+- **Staying current:** the list is read again a second after the per-user or all-users Start menu folder changes, or after Windows reports a Store app installed, updated or removed (`PackageCatalog`). It is read again 5, 15 and 45 seconds after the change, as the shell catalogues a new shortcut on its own schedule, which on a slow PC can take longer than 5 seconds (#121). A further change starts the readings over. Between changes the thread waits, using no processor.
 - **Icons:** they are fetched with `IShellItemImageFactory` on another such thread, at 24 points for the monitor's scale, and kept, 256 at most.
 
 ## How files are found

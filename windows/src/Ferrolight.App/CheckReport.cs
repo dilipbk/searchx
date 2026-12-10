@@ -28,8 +28,15 @@ internal sealed class CheckReport
     {
         Write((condition ? "ok    " : "FAIL  ") + what);
         Passed &= condition;
+        if (!condition)
+        {
+            Failed?.Invoke();
+        }
         return condition;
     }
+
+    /// <summary>Raised after a failed check is written, so what led to it can be noted under it.</summary>
+    public event Action? Failed;
 
     /// <summary>Records <paramref name="what"/> as failed.</summary>
     public void Fail(string what) => Check(false, what);

@@ -36,6 +36,34 @@ public enum Key
 /// </summary>
 public static unsafe class Keyboard
 {
+    /// <summary>
+    /// Raised after keys are sent, with what was sent ("Ctrl down, Enter down,
+    /// Enter up", "typed \"abc\""), for the self-check's key trail (#121).
+    /// </summary>
+    public static event Action<string>? Sent;
+
+    /// <summary>
+    /// Called before keys are sent (not before the pointer is nudged), so the
+    /// self-check can make sure they go where it means them to (#121).
+    /// </summary>
+    public static Action? BeforeSending { get; set; }
+
+    /// <summary>The modifiers held now, as Windows has them, whichever window the keys went to.</summary>
+    public static Modifiers HeldNow() => Held(key => PInvoke.GetAsyncKeyState((int)key) < 0);
+
+    /// <summary>
+    /// The modifiers held as this thread has read them, which Windows brings up to
+    /// date only as this thread handles its keys: a key let go while another window
+    /// had the keyboard is still down here.
+    /// </summary>
+    public static Modifiers HeldForThisThread() => Held(key => PInvoke.GetKeyState((int)key) < 0);
+
+    private static Modifiers Held(Func<VIRTUAL_KEY, bool> isDown) =>
+        (isDown(VIRTUAL_KEY.VK_CONTROL) ? Modifiers.Control : Modifiers.None)
+        | (isDown(VIRTUAL_KEY.VK_SHIFT) ? Modifiers.Shift : Modifiers.None)
+        | (isDown(VIRTUAL_KEY.VK_MENU) ? Modifiers.Alt : Modifiers.None)
+        | (isDown(VIRTUAL_KEY.VK_LWIN) || isDown(VIRTUAL_KEY.VK_RWIN) ? Modifiers.Windows : Modifiers.None);
+
     /// <summary>Presses and releases <paramref name="key"/>.</summary>
     public static void Press(Key key) => Send([Virtual(key, up: false), Virtual(key, up: true)]);
 
@@ -129,10 +157,59 @@ public static unsafe class Keyboard
 
     private static void Send(ReadOnlySpan<INPUT> inputs)
     {
+        if (inputs.Length > 0 && inputs[0].type == INPUT_TYPE.INPUT_KEYBOARD)
+        {
+            BeforeSending?.Invoke();
+        }
         var sent = PInvoke.SendInput(inputs, sizeof(INPUT));
         if (sent != inputs.Length)
         {
             throw new InvalidOperationException($"Windows took {sent} of {inputs.Length} key events (error {Marshal.GetLastPInvokeError()}).");
         }
+        if (Sent is { } sentTo)
+        {
+            sentTo(Describe(inputs));
+        }
     }
+
+    /// <summary>What <paramref name="inputs"/> are, in words: characters typed, or each key down or up.</summary>
+    private static string Describe(ReadOnlySpan<INPUT> inputs)
+    {
+        var typed = new System.Text.StringBuilder();
+        var keys = new List<string>();
+        foreach (var input in inputs)
+        {
+            if (input.type != INPUT_TYPE.INPUT_KEYBOARD)
+            {
+                keys.Add("the pointer moved by nothing");
+                continue;
+            }
+            var ki = input.Anonymous.ki;
+            var up = (ki.dwFlags & KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP) != 0;
+            if ((ki.dwFlags & KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE) != 0)
+            {
+                if (!up)
+                {
+                    typed.Append((char)ki.wScan);
+                }
+                continue;
+            }
+            keys.Add($"{KeyName((int)ki.wVk)} {(up ? "up" : "down")}");
+        }
+        return typed.Length > 0 && keys.Count == 0 ? $"typed \"{typed}\"" : string.Join(", ", keys);
+    }
+
+    /// <summary>A key's name, from its virtual-key code, as the self-check's key trail writes it: VK_CONTROL is "Control".</summary>
+    public static string KeyName(int virtualKey) => (VIRTUAL_KEY)virtualKey switch
+    {
+        VIRTUAL_KEY.VK_MENU => "Alt",
+        VIRTUAL_KEY.VK_CONTROL => "Control",
+        VIRTUAL_KEY.VK_SHIFT => "Shift",
+        VIRTUAL_KEY.VK_RETURN => "Enter",
+        VIRTUAL_KEY.VK_BACK => "Backspace",
+        >= VIRTUAL_KEY.VK_0 and <= VIRTUAL_KEY.VK_9 or >= VIRTUAL_KEY.VK_A and <= VIRTUAL_KEY.VK_Z => ((char)virtualKey).ToString(),
+        var key => key.ToString() is ['V', 'K', '_', var first, .. var rest] && char.IsLetter(first)
+            ? first + rest.ToLowerInvariant()
+            : $"key 0x{virtualKey:X2}",
+    };
 }

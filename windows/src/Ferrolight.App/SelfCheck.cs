@@ -38,8 +38,12 @@ internal static partial class SelfCheck
     /// <summary>Where each self-check writes start at login, under a key named for its process, never the per-user Run key.</summary>
     internal const string SelfCheckRunKeys = @"Software\Ferrolight Self-Check";
 
+    /// <summary>The report of the self-check running, for notes from helpers that are not handed it.</summary>
+    private static CheckReport? s_report;
+
     public static async Task RunAsync(App app, CheckReport report)
     {
+        s_report = report;
         // Each time it looks, the network connections the app holds; none are allowed (ADR 0006).
         var looks = new List<(string When, int Connections)>();
         void LookAtNetwork(string when) => looks.Add((when, NetworkConnections.CountFor(Environment.ProcessId)));
@@ -55,6 +59,7 @@ internal static partial class SelfCheck
             // Each time the panel's window is activated or deactivated, for the report.
             var activations = new List<string>();
             panel.Activated += (_, args) => activations.Add(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated");
+            FollowKeys(report, panel);
 
             // As "Check for updates" compares it; the Release workflow checks this line names the release's version.
             report.Note($"version: {App.AppVersion}");
@@ -217,8 +222,7 @@ internal static partial class SelfCheck
             var found = await Until(() => app.Core.Search(Query, 10).Any(r => r.Kind == Kind.File && r.Locator == receipt), TimeSpan.FromSeconds(5));
             report.Check(found, $"a file named after the Query is found by it, so the answer has a row under it ({receipt})");
 
-            panel.ShowPanel();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app);
             Keyboard.Type(Query);
             await Until(() => model.Query == Query, TimeSpan.FromSeconds(3));
             await Task.Delay(Settle);
@@ -252,8 +256,7 @@ internal static partial class SelfCheck
             }
         }
 
-        app.ShowCalculationHistory();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app, app.ShowCalculationHistory);
         report.Check(panel.IsShown && model.Query == SearchModel.CalculationHistoryQuery,
             $"\"Show calculation history\" shows the panel with = typed (\"{model.Query}\")");
         report.Check(model.Selected is { Kind: Kind.Answer, Name: "138", Lead: "120 + 15% =" },
@@ -288,8 +291,7 @@ internal static partial class SelfCheck
                 await Task.Delay(Settle);
             }
             model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
-            panel.ShowPanel();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app);
         }
 
         async Task TypeAsync(string text, string query)
@@ -373,8 +375,7 @@ internal static partial class SelfCheck
         await TypeAsync("/settings blue", "/settings blue");
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         report.Check(panel.ChipText.Length == 0 && panel.FieldShows == "/settings blue",
             $"shown again within a minute, the whole Query is written out with no chip (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\")");
         await TypeAsync("calc", "calc");
@@ -466,8 +467,7 @@ internal static partial class SelfCheck
 
             // Pasted into a rich edit window, which is in front when the panel is shown. Made while the
             // panel is in front, so Windows lets it come in front of it, and Ferrolight bring it back later.
-            app.ShowClipboardHistory();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app, app.ShowClipboardHistory);
             using var target = new PasteTarget("Ferrolight self-check paste target");
             if (report.Check(target.Handle != 0, "a rich edit window is made to paste into"))
             {
@@ -480,8 +480,8 @@ internal static partial class SelfCheck
                     {
                         report.Note($"the rich edit window did not come in front before pasting ({TopWindows.Title(ForegroundApp.Window)} was)");
                     }
-                    app.ShowClipboardHistory();
-                    await Task.Delay(Settle);
+                    await ShowInFrontAsync(app, app.ShowClipboardHistory, over: target.Handle);
+                    var shownOver = panel.ShownOver == target.Handle ? "the rich edit window" : TopWindows.Title(panel.ShownOver);
                     // The rich text, third.
                     Keyboard.Press(Key.DownArrow);
                     Keyboard.Press(Key.DownArrow);
@@ -497,7 +497,7 @@ internal static partial class SelfCheck
                         Keyboard.Press(Key.Enter);
                     }
                     var pasted = await Until(() => target.Text.Trim() == Bold, TimeSpan.FromSeconds(3));
-                    report.Note($"{(keepFormatting ? "Alt+Enter" : "Enter")}: the window held \"{cleared}\" once emptied; the panel read Enter as {panel.LastEnterKey} and is {(panel.IsShown ? "shown" : "hidden")}; "
+                    report.Note($"{(keepFormatting ? "Alt+Enter" : "Enter")}: the window held \"{cleared}\" once emptied; the panel, shown over {shownOver}, read Enter as {panel.LastEnterKey} and is {(panel.IsShown ? "shown" : "hidden")}; "
                         + $"the clipboard then held {string.Join(", ", ClipboardContent.FormatNames(panel.Handle))}");
                     return pasted;
                 }
@@ -509,8 +509,7 @@ internal static partial class SelfCheck
             }
 
             // The oldest, the plain text, pinned with Ctrl+P: listed first.
-            app.ShowClipboardHistory();
-            await Task.Delay(Settle);
+            await ShowInFrontAsync(app, app.ShowClipboardHistory);
             for (var i = 0; i < 3; i++)
             {
                 Keyboard.Press(Key.DownArrow);
@@ -600,6 +599,91 @@ internal static partial class SelfCheck
         }
     }
 
+    /// <summary>
+    /// Keeps a trail of the keys sent and the keys the panel read, with where the
+    /// keys went and the modifiers held, and the panel's window activated and
+    /// deactivated; under each failed check, notes what was added to it since the
+    /// last (#121). Before each key is sent, brings the panel back in front if it is
+    /// shown and another app's window has come in front of it, noting which.
+    /// </summary>
+    private static void FollowKeys(CheckReport report, PanelWindow panel)
+    {
+        var trail = new KeyTrail(capacity: 40);
+        var clock = Stopwatch.StartNew();
+        Keyboard.Sent += sent => trail.Add(clock.Elapsed,
+            $"sent {sent}; {KeyboardFocus.Describe(panel.Handle)}; held: {Keyboard.HeldNow()} to Windows");
+        panel.KeyRead += read => trail.Add(clock.Elapsed, read);
+        panel.Activated += (_, args) => trail.Add(clock.Elapsed, $"the panel's window was {(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated")}");
+        // Before each key: another app's window may have come in front of the panel shown since
+        // the last one, as the runner's console does after a window closes or the theme changes.
+        // Keys are also sent from other threads, such as the one answering a question while the
+        // panel's thread waits on it, so this asks Windows only, never WinUI.
+        Keyboard.BeforeSending = () =>
+        {
+            if (!WindowStyle.IsVisible(panel.Handle) || WindowStyle.IsInFront(panel.Handle) || Foreground.ProcessId == Environment.ProcessId)
+            {
+                return;
+            }
+            var front = KeyboardFocus.Describe(panel.Handle);
+            Keyboard.NudgePointer();
+            var back = WindowStyle.BringToFront(panel.Handle);
+            trail.Add(clock.Elapsed, $"before sending keys, another app was in front of the panel ({front}); brought back: {(back ? "yes" : "no")}");
+            report.Note($"before sending keys, another app was in front of the panel ({front}); brought back: {(back ? "yes" : "no")}");
+        };
+        report.Failed += () =>
+        {
+            var lines = trail.TakeNew();
+            report.Note(lines.Count == 0 ? "keys since the last failure: none sent or read" : "keys since the last failure, the newest 40 at most:");
+            foreach (var line in lines)
+            {
+                report.Note("  " + line);
+            }
+        };
+    }
+
+    /// <summary>
+    /// Shows the panel with <paramref name="show"/> (as the hotkey does, when not
+    /// given) and makes sure it is in front, so what is typed next goes to it.
+    /// Another window can come in front meanwhile: on the ARM64 runner, Windows
+    /// Terminal did, a second after dark mode was turned off, and the name typed
+    /// next went to it (#121). Then it is noted, and the panel shown again, after
+    /// input of the self-check's own, which lets Windows bring it in front; up to
+    /// three times. The panel, shown again, takes the window then in front as the
+    /// one it is shown over, which Enter pastes into; so when it is to be shown
+    /// over <paramref name="over"/>, that window is brought back in front first.
+    /// </summary>
+    private static async Task ShowInFrontAsync(App app, Action? show = null, nint over = 0)
+    {
+        show ??= app.Panel.ShowPanel;
+        show();
+        await Task.Delay(Settle);
+        await KeepInFrontAsync(app, show, over);
+    }
+
+    /// <summary>
+    /// If another window has come in front of the panel since it was shown, notes
+    /// which, and shows the panel again with <paramref name="show"/> (as the hotkey
+    /// does, when not given), which keeps what was typed; up to three times.
+    /// </summary>
+    private static async Task KeepInFrontAsync(App app, Action? show = null, nint over = 0)
+    {
+        var panel = app.Panel;
+        show ??= panel.ShowPanel;
+        for (var tries = 1; tries <= 3 && !(panel.IsShown && WindowStyle.IsInFront(panel.Handle)); tries++)
+        {
+            s_report?.Note($"the panel, shown, was not in front ({KeyboardFocus.Describe(panel.Handle)}), so it is shown again ({tries} of 3)");
+            Keyboard.NudgePointer();
+            if (over != 0)
+            {
+                ForegroundApp.BringToFront(over);
+                var back = await Until(() => ForegroundApp.Window == over, TimeSpan.FromSeconds(2));
+                s_report?.Note($"the window it is shown over was brought back in front first: {(back ? "yes" : $"no, {TopWindows.Title(ForegroundApp.Window)} was")}");
+            }
+            show();
+            await Task.Delay(Settle);
+        }
+    }
+
     /// <summary>Notes, <paramref name="when"/>, whether the search field is loaded and has the keyboard.</summary>
     private static void NoteField(CheckReport report, PanelWindow panel, string when) =>
         report.Note($"search field {when}: loaded: {(panel.SearchFieldIsLoaded ? "yes" : "no")}; has the keyboard: {(panel.SearchFieldHasKeyboard ? "yes" : "no")}");
@@ -636,6 +720,9 @@ internal static partial class SelfCheck
         report.Check(panel.IsShown, "and this one shows its panel instead");
         panel.HidePanel();
     }
+
+    /// <summary>How long a shortcut added to or removed from the Start menu is given to be listed, or no longer: past the app list's readings after a change.</summary>
+    private static readonly TimeSpan ListingLimit = TimeSpan.FromMilliseconds(AppWatcher.RereadDelays.Sum() + 5000);
 
     /// <summary>Apps Ferrolight tries to open, with the process each one starts: one of them is in Start on every Windows.</summary>
     private static readonly (string Name, string Process)[] AppsToOpen =
@@ -690,8 +777,7 @@ internal static partial class SelfCheck
                 $"a core started again over the data folder puts it first, so it survives a restart ({firstThen?.Name ?? "nothing"} first)");
         }
 
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         Keyboard.Type("network");
         await Task.Delay(Settle);
         report.Check(model.Selected is { Forgettable: true } first && first.IsSame(picked),
@@ -712,8 +798,7 @@ internal static partial class SelfCheck
         Keyboard.Press(Key.Escape);
         await Task.Delay(Settle);
         report.Check(core.RecordPick("network", picked), $"choosing {picked.Name} for \"network\" again is recorded");
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         report.Check(model.Query == "network", $"reopened within a minute, the Query is still there (\"{model.Query}\")");
         report.Check(model.Results.Count > 0 && model.Results[0].IsSame(picked) && model.Results[0].Forgettable,
             $"and asked for again, so {picked.Name}, chosen while hidden, is first and can be forgotten ({(model.Results.Count > 0 ? model.Results[0].Name : "nothing")} first)");
@@ -722,8 +807,7 @@ internal static partial class SelfCheck
 
         // As if a minute had passed since the panel was hidden.
         model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         report.Check(model.Query.Length == 0, $"reopened after a minute, nothing is typed (\"{model.Query}\")");
         var shown = string.Join(", ", model.Results.Take(5).Select(r => r.Name));
         var at = model.Results.ToList().FindIndex(r => r.IsSame(picked));
@@ -874,8 +958,7 @@ internal static partial class SelfCheck
         await CheckIconAsync(app, report, IconKey.App(found.Locator), "its icon");
 
         var running = Process.GetProcessesByName(process).Select(p => p.Id).ToHashSet();
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         Keyboard.Type(found.Name);
         await Task.Delay(Settle);
         report.Check(app.Model.Selected?.IsSame(found) == true,
@@ -914,12 +997,13 @@ internal static partial class SelfCheck
         {
             var clock = Stopwatch.StartNew();
             Shortcuts.Create(shortcut, program);
-            var appeared = await Until(Listed, TimeSpan.FromSeconds(15));
-            report.Check(appeared, $"a shortcut added to the Start menu is found as an app ({(appeared ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 15 s")})");
+            // Windows lists a new shortcut on its own schedule: on the ARM64 runner, at times after more than 5 s (#121).
+            var appeared = await Until(Listed, ListingLimit);
+            report.Check(appeared, $"a shortcut added to the Start menu is found as an app ({(appeared ? $"after {clock.Elapsed.TotalSeconds:0.0} s, {app.Apps.Readings} readings in all" : $"not within {ListingLimit.TotalSeconds:0} s")})");
             clock.Restart();
             File.Delete(shortcut);
-            var gone = await Until(() => !Listed(), TimeSpan.FromSeconds(15));
-            report.Check(gone, $"the shortcut removed is no longer found ({(gone ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 15 s")})");
+            var gone = await Until(() => !Listed(), ListingLimit);
+            report.Check(appeared && gone, $"the shortcut removed is no longer found ({(!appeared ? "it was never found" : gone ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : $"still there after {ListingLimit.TotalSeconds:0} s")})");
         }
         finally
         {
@@ -1128,8 +1212,7 @@ internal static partial class SelfCheck
         var panel = app.Panel;
         string[] apps = ["notepad", "OpenWith"];
         var running = apps.SelectMany(Process.GetProcessesByName).Select(p => p.Id).ToHashSet();
-        panel.ShowPanel();
-        await Task.Delay(Settle);
+        await ShowInFrontAsync(app);
         Keyboard.Type(query);
         await Task.Delay(Settle);
         var selected = app.Model.Selected;
@@ -1187,7 +1270,9 @@ internal static partial class SelfCheck
     /// </summary>
     private static async Task CheckIdleAsync(App app, CheckReport report)
     {
-        await Task.Delay(AppWatcher.SettleDelay + AppWatcher.ConfirmDelay + 1000);
+        // Start menu shortcuts added and removed above are still being read again for a while (#121).
+        report.Note($"waiting {app.Apps.QuietIn.TotalSeconds:0} s for the app list's last reading after the shortcut removed");
+        await Task.Delay(app.Apps.QuietIn + TimeSpan.FromSeconds(1));
         var idleFor = TimeSpan.FromSeconds(30);
         const int attempts = 4;
         // Another program, so its work is not counted as the app's, writes in AppData all along.
