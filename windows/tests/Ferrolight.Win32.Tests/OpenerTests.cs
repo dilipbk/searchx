@@ -61,6 +61,9 @@ public class OpenerTests
 
             Wait.Until(() => (started = apps.SelectMany(Process.GetProcessesByName).FirstOrDefault(p => !running.Contains(p.Id))) is not null, TimeSpan.FromSeconds(30));
             Assert.True(started is not null, "No new notepad or OpenWith process within 30 s.");
+            // Started is not opened: Notepad names the file it opened in its title.
+            var opened = Wait.Until(() => TopWindows.Titles("Notepad").Any(title => title.Contains("deep note", StringComparison.OrdinalIgnoreCase)), TimeSpan.FromSeconds(30));
+            Assert.True(opened, $"No Notepad window named the file within 30 s: {string.Join(", ", TopWindows.Titles("Notepad").Select(t => $"\"{t}\"").DefaultIfEmpty("none"))}.");
         }
         finally
         {
