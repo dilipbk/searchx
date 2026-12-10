@@ -12,8 +12,11 @@ namespace Ferrolight.Win32;
 /// </summary>
 public static unsafe class Opener
 {
-    /// <summary>What <see cref="OpenPath"/> returns, without asking Windows, for a path that is no longer there: ERROR_FILE_NOT_FOUND.</summary>
-    public const int Gone = 2;
+    /// <summary>
+    /// What <see cref="OpenPath"/> returns, without asking Windows, for a path that
+    /// is no longer there; never an error Windows itself returns (#90).
+    /// </summary>
+    public const int Gone = OpenFailure.Gone;
 
     /// <summary>
     /// Opens the app whose AppUserModelID is <paramref name="aumid"/>, as Start does:

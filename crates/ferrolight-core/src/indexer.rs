@@ -15,8 +15,11 @@
 //! read is watched whole (see [`top_folders`]). So what happens in a folder whose
 //! contents are skipped, such as `AppData`, where apps write all day, is never
 //! reported, wakes nothing and cannot overflow the watcher. The folders watched
-//! are worked out again whenever something in the indexed folder itself changes,
-//! before anything is listed, so a folder made there is watched before it is read.
+//! are worked out again whenever something is made, removed or renamed in the
+//! indexed folder itself, or a watch ends, before anything is listed, so a
+//! folder made there is watched before it is read; an indexed folder whose own
+//! watch ended is watched again then too. What Windows marks to be left out,
+//! written there, such as the registry's logs in the user folder, lists nothing.
 //! The thread saves the
 //! index once it has caught up, now and then after that when it changed, and
 //! once more when it stops.
@@ -33,7 +36,7 @@ use std::time::{Duration, Instant};
 use notify::event::ModifyKind;
 use notify::{Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
-use crate::disk::{folder_rules, Contents, Reader, Rules};
+use crate::disk::{folder_rules, left_out_by_attributes, Contents, Reader, Rules};
 use crate::files::{EntryKind, Files};
 use crate::first_read;
 use crate::reconcile::{update, Outcome, Target};
@@ -78,6 +81,9 @@ pub(crate) struct Shared {
     /// Lets this crate's tests watch as on Windows anywhere.
     #[cfg(test)]
     pub watch_top_folders: AtomicBool,
+    /// Lets this crate's tests make watching an indexed folder again fail.
+    #[cfg(test)]
+    pub refuse_root_watch: AtomicBool,
 }
 
 /// The folders being indexed, and what is left out of them.
@@ -146,12 +152,15 @@ impl Shared {
         cfg!(windows)
     }
 
-    /// Brings the folders watched whole in line with the top folders of the
-    /// indexed folders on disk; false if one could not be watched, so some
-    /// changes will go unreported. Does nothing when folders are watched whole.
+    /// Watches again each indexed folder whose watch ended, then brings the
+    /// folders watched whole in line with the top folders of the indexed
+    /// folders on disk; false if one could not be watched, so some changes
+    /// will go unreported. An indexed folder that is gone is not watched until
+    /// it is back. When folders are watched whole there are no top folders.
     fn rewatch(&self, watch: &mut Watch, folders: &Folders) -> bool {
+        let mut everything = self.watch_roots_again(watch);
         let Some(watched) = watch.top.as_mut() else {
-            return true;
+            return everything;
         };
         let wanted: HashSet<PathBuf> = folders
             .roots
@@ -168,7 +177,6 @@ impl Shared {
             let _ = watch.watcher.unwatch(&path);
             watched.remove(&path);
         }
-        let mut everything = true;
         let new: Vec<PathBuf> = wanted.difference(watched).cloned().collect();
         for path in new {
             match watch.watcher.watch(&path, RecursiveMode::Recursive) {
@@ -177,6 +185,32 @@ impl Shared {
                 }
                 // Gone again, or unreadable and so not indexed inside either.
                 Err(error) if is_gone_or_refused(&error) => {}
+                Err(_) => everything = false,
+            }
+        }
+        everything
+    }
+
+    /// Watches again each indexed folder whose watch ended; false if one that
+    /// is there could not be watched, so changes at its top go unreported.
+    fn watch_roots_again(&self, watch: &mut Watch) -> bool {
+        let mode = if watch.top.is_some() {
+            RecursiveMode::NonRecursive
+        } else {
+            RecursiveMode::Recursive
+        };
+        let mut everything = true;
+        for (root, watched) in watch.roots.iter_mut().filter(|(_, watched)| !*watched) {
+            #[cfg(test)]
+            if self.refuse_root_watch.load(Ordering::Relaxed) {
+                everything = false;
+                continue;
+            }
+            match watch.watcher.watch(root, mode) {
+                Ok(()) => *watched = true,
+                // Gone: watched again once it is back and reported at its parent.
+                Err(error) if is_gone(&error) => {}
+                // Unreadable, or anything else: its changes go unreported.
                 Err(_) => everything = false,
             }
         }
@@ -353,20 +387,35 @@ impl Shared {
         let mut paths = Vec::new();
         // Folders whose changes the watcher lost track of: each is read whole.
         let mut lost = Vec::new();
+        // Where something was made, removed or renamed, or a watch ended: at
+        // the top of an indexed folder, its top folders are worked out again.
+        let mut reshaped = Vec::new();
         let mut read_all = false;
         let mut followed = Followed::Everything;
         for change in batch {
             match change {
                 Ok(event) if event.need_rescan() && event.paths.is_empty() => read_all = true,
-                Ok(event) if event.need_rescan() => lost.extend(event.paths),
-                Ok(event) => paths.extend(event.paths),
+                Ok(event) if event.need_rescan() => {
+                    reshaped.extend(event.paths.iter().cloned());
+                    lost.extend(event.paths);
+                }
+                Ok(event) => {
+                    if reshapes(&event.kind) {
+                        reshaped.extend(event.paths.iter().cloned());
+                    }
+                    paths.extend(event.paths);
+                }
                 Err(error) => match error.kind {
                     // A folder that vanished, or that cannot be read and so cannot
                     // be watched either: its own listing says as much.
-                    notify::ErrorKind::PathNotFound => paths.extend(error.paths),
+                    notify::ErrorKind::PathNotFound => {
+                        reshaped.extend(error.paths.iter().cloned());
+                        paths.extend(error.paths);
+                    }
                     notify::ErrorKind::Io(ref io)
                         if io.kind() == io::ErrorKind::PermissionDenied =>
                     {
+                        reshaped.extend(error.paths.iter().cloned());
                         paths.extend(error.paths);
                     }
                     // Out of watches: from now on some changes go unreported.
@@ -383,12 +432,23 @@ impl Shared {
         let Some(folders) = folders_guard.as_mut() else {
             return followed;
         };
+        // What Windows marks to be left out, written directly in an indexed
+        // folder, as the registry's logs in the user folder are, is never an
+        // Item: nothing needs listing for it.
+        let at_top = |path: &PathBuf| {
+            let parent = path.parent();
+            folders
+                .roots
+                .iter()
+                .any(|folder| parent == Some(folder.root.as_path()))
+        };
+        let left_out = |path: &PathBuf| at_top(path) && left_out_by_attributes(path);
+        paths.retain(|path| !left_out(path));
+        reshaped.retain(|path| !left_out(path));
         // Watched before anything is listed, so nothing made meanwhile is missed.
         if let Some(watch) = watch {
-            let at_the_top = paths.iter().chain(&lost).any(|path| {
-                folders.roots.iter().any(|folder| {
-                    path.as_path() == folder.root || path.parent() == Some(folder.root.as_path())
-                })
+            let at_the_top = reshaped.iter().any(|path| {
+                at_top(path) || folders.roots.iter().any(|folder| *path == folder.root)
             });
             if (read_all || at_the_top) && !self.rewatch(watch, folders) {
                 followed = Followed::NotEverything;
@@ -575,18 +635,20 @@ fn collect_batch(
 /// What is watched.
 struct Watch {
     watcher: RecommendedWatcher,
+    /// Each indexed folder, and whether it is watched now: a watch the watcher
+    /// ended, as Windows does when it cannot watch a folder again after a
+    /// change, is made again by [`Shared::rewatch`].
+    roots: Vec<(PathBuf, bool)>,
     /// When each indexed folder is watched by itself and its top folders: the
     /// top folders watched whole now.
     top: Option<HashSet<PathBuf>>,
 }
 
 impl Watch {
-    /// Forgets the top folders the watcher stopped watching in `batch`, as they
-    /// were removed, renamed or failed, so they are watched again if wanted.
+    /// Forgets the indexed folders and top folders the watcher stopped
+    /// watching in `batch`, as they were removed, renamed or failed, so they
+    /// are watched again if wanted.
     fn forget_ended(&mut self, batch: &[notify::Result<notify::Event>]) {
-        let Some(watched) = self.top.as_mut() else {
-            return;
-        };
         for change in batch {
             let ended: &[PathBuf] = match change {
                 Ok(event)
@@ -601,7 +663,13 @@ impl Watch {
                 Ok(_) => &[],
             };
             for path in ended {
-                if watched.remove(path) {
+                let root = self.roots.iter_mut().find(|(root, _)| root == path);
+                let was_watched = match root {
+                    Some((_, watched)) => std::mem::replace(watched, false),
+                    None => self.top.as_mut().is_some_and(|top| top.remove(path)),
+                };
+                if was_watched {
+                    // Already unwatched if the watcher ended it; else let go of it.
                     let _ = self.watcher.unwatch(path);
                 }
             }
@@ -609,14 +677,30 @@ impl Watch {
     }
 }
 
+/// Whether a change of `kind` can make, remove or rename a folder; a write, or
+/// a change to metadata, cannot. A kind the watcher could not tell might.
+fn reshapes(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(ModifyKind::Name(_))
+            | EventKind::Any
+            | EventKind::Other
+    )
+}
+
 /// Whether watching failed because the folder is gone or cannot be read.
 fn is_gone_or_refused(error: &notify::Error) -> bool {
+    is_gone(error)
+        || matches!(&error.kind, notify::ErrorKind::Io(io) if io.kind() == io::ErrorKind::PermissionDenied)
+}
+
+/// Whether watching failed because the folder is gone.
+fn is_gone(error: &notify::Error) -> bool {
     match &error.kind {
         notify::ErrorKind::PathNotFound => true,
-        notify::ErrorKind::Io(io) => matches!(
-            io.kind(),
-            io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-        ),
+        notify::ErrorKind::Io(io) => io.kind() == io::ErrorKind::NotFound,
         _ => false,
     }
 }
@@ -662,6 +746,7 @@ fn watch(roots: &[PathBuf], sender: Sender<Message>, top_folders: bool) -> Optio
     }
     Some(Watch {
         watcher,
+        roots: roots.iter().map(|root| (root.clone(), true)).collect(),
         top: top_folders.then(HashSet::new),
     })
 }
@@ -833,7 +918,7 @@ mod tests {
     use std::sync::mpsc::{self, Receiver};
     use std::time::{Duration, Instant};
 
-    use notify::event::Flag;
+    use notify::event::{Flag, ModifyKind};
     use notify::{Event, EventKind, Watcher};
 
     use super::{top_folders, watch, Followed, Message, Watch};
@@ -1046,25 +1131,158 @@ mod tests {
         );
         assert!(is_watched(&watch, &documents));
         // And the new watch works: a file made in it later is reported.
+        assert!(
+            is_reported(&reports, &tree, "Documents/Deep/fresh idea.txt"),
+            "a file made in the folder watched again was not reported within 15 s"
+        );
+    }
+
+    /// Whether a file made at `relative` in `tree` now is reported within 15 s,
+    /// once what was reported before is set aside.
+    fn is_reported(reports: &Receiver<Message>, tree: &TempFolder, relative: &str) -> bool {
         while reports.try_recv().is_ok() {}
-        tree.file("Documents/Deep/fresh idea.txt");
-        let made = Path::new("Documents").join("Deep").join("fresh idea.txt");
+        tree.file(relative);
+        let made: PathBuf = relative.split('/').collect();
         let started = Instant::now();
-        let reported = loop {
+        loop {
             match reports.recv_timeout(Duration::from_millis(100)) {
                 // Ends with it: some watchers report the path with links resolved.
                 Ok(Message::Change(Ok(event)))
                     if event.paths.iter().any(|path| path.ends_with(&made)) =>
                 {
-                    break true;
+                    return true;
                 }
-                _ if started.elapsed() > Duration::from_secs(15) => break false,
+                _ if started.elapsed() > Duration::from_secs(15) => return false,
                 _ => {}
             }
-        };
+        }
+    }
+
+    /// What `notify` reports on Windows when it cannot watch `folder` again
+    /// after a change, as when its permissions changed: it has stopped watching it.
+    fn watch_refused(folder: &Path) -> notify::Result<Event> {
+        let refused = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        Err(notify::Error::io(refused).add_path(folder.to_path_buf()))
+    }
+
+    #[test]
+    fn an_indexed_folder_whose_watch_failed_is_watched_again_and_what_changed_at_its_top_read() {
+        let tree = TempFolder::new("root-watch-failed");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, reports) = followed_by_hand(&tree);
+        let root = tree.path().to_path_buf();
+        // As Windows ends the watch: the folder is no longer watched, and an error names it.
+        watch.watcher.unwatch(&root).unwrap();
+        tree.file("lost note.txt");
+
+        let followed = core
+            .shared
+            .follow(vec![watch_refused(&root)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert_eq!(
+            found(&core, "lost"),
+            [(Kind::File, tree.at("lost note.txt"))]
+        );
         assert!(
-            reported,
-            "a file made in the folder watched again was not reported within 15 s"
+            is_reported(&reports, &tree, "fresh idea.txt"),
+            "a file made in the indexed folder watched again was not reported within 15 s"
+        );
+    }
+
+    #[test]
+    fn an_indexed_folder_that_cannot_be_watched_again_is_not_every_change_followed() {
+        let tree = TempFolder::new("root-watch-refused");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        let root = tree.path().to_path_buf();
+        watch.watcher.unwatch(&root).unwrap();
+        core.shared.refuse_root_watch.store(true, Ordering::Relaxed);
+
+        let followed = core
+            .shared
+            .follow(vec![watch_refused(&root)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::NotEverything);
+    }
+
+    #[test]
+    fn an_indexed_folder_that_cannot_be_watched_again_the_index_says_it_is_not_watching() {
+        let tree = TempFolder::new("root-watch-refused-state");
+        tree.file("Documents/receipt.txt");
+        let core = watching_by_top_folders(&tree);
+        core.shared.refuse_root_watch.store(true, Ordering::Relaxed);
+
+        let indexer = core.indexer.lock().unwrap();
+        indexer
+            .as_ref()
+            .unwrap()
+            .sender
+            .send(Message::Change(watch_refused(tree.path())))
+            .unwrap();
+        drop(indexer);
+
+        eventually("not watching", || {
+            core.index_status().state == IndexState::NotWatching
+        });
+    }
+
+    /// What `notify` reports when the file at `path` was written to.
+    fn written(path: PathBuf) -> notify::Result<Event> {
+        Ok(Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path))
+    }
+
+    #[test]
+    fn a_file_written_at_the_top_does_not_work_out_the_top_folders_again() {
+        let tree = TempFolder::new("written-at-top");
+        tree.file("Documents/receipt.txt");
+        tree.file("notes.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        // Never reported: what the watcher reports is acted on by nothing here.
+        std::fs::create_dir(tree.at("Projects")).unwrap();
+
+        let followed = core
+            .shared
+            .follow(vec![written(tree.at("notes.txt"))], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert!(
+            !is_watched(&watch, &tree.at("Projects")),
+            "writing a file at the top listed the indexed folder again to watch its top folders"
+        );
+    }
+
+    /// Like `ntuser.dat.LOG1` in the user folder, which Windows writes whenever
+    /// it saves the person's part of the registry: a file it marks Hidden and
+    /// System, which the index leaves out, so a change to it lists nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_change_to_a_file_windows_hides_at_the_top_lists_nothing() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::SetFileAttributesW;
+
+        use crate::disk::attributes::{HIDDEN, SYSTEM};
+
+        let tree = TempFolder::new("hidden-at-top");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        tree.file("ntuser.dat.LOG1");
+        let log = tree.at("ntuser.dat.LOG1");
+        let wide: Vec<u16> = log.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: `wide` is a NUL-terminated path.
+        assert_ne!(
+            unsafe { SetFileAttributesW(wide.as_ptr(), HIDDEN | SYSTEM) },
+            0
+        );
+        // Never reported: found only if the indexed folder is listed again.
+        tree.file("sneaky.txt");
+
+        let followed = core.shared.follow(vec![written(log)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert!(
+            found(&core, "sneaky").is_empty(),
+            "a change to a Hidden and System file at the top listed the indexed folder again"
         );
     }
 

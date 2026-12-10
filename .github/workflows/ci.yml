@@ -168,6 +168,23 @@ jobs:
           foreach ($tests in 'Ferrolight.Boundary.Tests', 'Ferrolight.Shell.Tests', 'Ferrolight.Win32.Tests') {
             dotnet run --project "tests/$tests" -c Release
           }
+      # CI's runners turn LongPathsEnabled on; Windows ships with it off. Ferrolight
+      # does not declare longPathAware, so a path over 260 characters must open and
+      # show its own icon either way (#90). The setting is read once per process, so
+      # the tests run again in new processes with it off, then it is put back.
+      - name: Long paths with Windows' long-path setting off, as on a new PC
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          $was = (Get-ItemProperty $key).LongPathsEnabled
+          Write-Host "LongPathsEnabled was $was; set to 0 for these tests"
+          Set-ItemProperty $key LongPathsEnabled 0
+          try {
+            dotnet run --project tests/Ferrolight.Win32.Tests -c Release --no-build -- -method "*over_260_characters*"
+          } finally {
+            Set-ItemProperty $key LongPathsEnabled $was
+          }
       - name: Test (compiled ahead of time)
         working-directory: windows
         env:

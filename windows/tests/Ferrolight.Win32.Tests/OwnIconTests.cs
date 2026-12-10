@@ -124,4 +124,20 @@ public class OwnIconTests
         Assert.NotEqual(programType.Bgra, ofIconFile.Bgra);
         Assert.NotEqual(ofProgram.Bgra, ofIconFile.Bgra);
     }
+
+    [Fact]
+    public void A_program_at_a_path_over_260_characters_is_drawn_with_its_own_icon()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Real icons need Windows.");
+        using var folder = new TempFolder("icons-long");
+        var program = Path.Combine(OpenerTests.LongFolder(folder), "deep program.exe");
+        File.Copy(Program, program);
+        var programType = Load(IconKey.FileType(".exe"));
+        Assert.NotNull(programType);
+
+        var own = Load(IconKey.OwnIcon(program));
+
+        Assert.NotNull(own);
+        Assert.NotEqual(programType.Bgra, own.Bgra);
+    }
 }
