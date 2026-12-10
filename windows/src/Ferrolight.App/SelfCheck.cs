@@ -615,9 +615,11 @@ internal static partial class SelfCheck
         panel.Activated += (_, args) => trail.Add(clock.Elapsed, $"the panel's window was {(args.WindowActivationState == WindowActivationState.Deactivated ? "deactivated" : "activated")}");
         // Before each key: another app's window may have come in front of the panel shown since
         // the last one, as the runner's console does after a window closes or the theme changes.
+        // Keys are also sent from other threads, such as the one answering a question while the
+        // panel's thread waits on it, so this asks Windows only, never WinUI.
         Keyboard.BeforeSending = () =>
         {
-            if (!panel.IsShown || WindowStyle.IsInFront(panel.Handle) || Foreground.ProcessId == Environment.ProcessId)
+            if (!WindowStyle.IsVisible(panel.Handle) || WindowStyle.IsInFront(panel.Handle) || Foreground.ProcessId == Environment.ProcessId)
             {
                 return;
             }

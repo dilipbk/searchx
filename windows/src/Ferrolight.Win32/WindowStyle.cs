@@ -47,4 +47,7 @@ public static class WindowStyle
 
     /// <summary>Whether the window is the one in front, the one the keyboard types into.</summary>
     public static bool IsInFront(nint hwnd) => PInvoke.GetForegroundWindow() == (HWND)hwnd;
+
+    /// <summary>Whether the window is shown; unlike WinUI's own, it can be asked from any thread.</summary>
+    public static bool IsVisible(nint hwnd) => PInvoke.IsWindowVisible((HWND)hwnd);
 }
