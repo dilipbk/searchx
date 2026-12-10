@@ -393,9 +393,9 @@ internal sealed class Measurement
         }
         // With no desktop composed (a locked screen, a session with no display), these are left out
         // and the report says they were not measured.
-        if (LatencySummary.Of(hotkeyScreen) is { } screen)
+        if (LatencySummary.Of(hotkeyScreen) is { } toScreen)
         {
-            Merge(screen.Values("app.hotkey_screen_ms"));
+            Merge(toScreen.Values("app.hotkey_screen_ms"));
         }
         else
         {
