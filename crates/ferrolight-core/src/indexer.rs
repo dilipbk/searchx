@@ -78,6 +78,9 @@ pub(crate) struct Shared {
     /// Lets this crate's tests watch as on Windows anywhere.
     #[cfg(test)]
     pub watch_top_folders: AtomicBool,
+    /// Lets this crate's tests make watching an indexed folder again fail.
+    #[cfg(test)]
+    pub refuse_root_watch: AtomicBool,
 }
 
 /// The folders being indexed, and what is left out of them.
@@ -1046,26 +1049,100 @@ mod tests {
         );
         assert!(is_watched(&watch, &documents));
         // And the new watch works: a file made in it later is reported.
+        assert!(
+            is_reported(&reports, &tree, "Documents/Deep/fresh idea.txt"),
+            "a file made in the folder watched again was not reported within 15 s"
+        );
+    }
+
+    /// Whether a file made at `relative` in `tree` now is reported within 15 s,
+    /// once what was reported before is set aside.
+    fn is_reported(reports: &Receiver<Message>, tree: &TempFolder, relative: &str) -> bool {
         while reports.try_recv().is_ok() {}
-        tree.file("Documents/Deep/fresh idea.txt");
-        let made = Path::new("Documents").join("Deep").join("fresh idea.txt");
+        tree.file(relative);
+        let made: PathBuf = relative.split('/').collect();
         let started = Instant::now();
-        let reported = loop {
+        loop {
             match reports.recv_timeout(Duration::from_millis(100)) {
                 // Ends with it: some watchers report the path with links resolved.
                 Ok(Message::Change(Ok(event)))
                     if event.paths.iter().any(|path| path.ends_with(&made)) =>
                 {
-                    break true;
+                    return true;
                 }
-                _ if started.elapsed() > Duration::from_secs(15) => break false,
+                _ if started.elapsed() > Duration::from_secs(15) => return false,
                 _ => {}
             }
-        };
-        assert!(
-            reported,
-            "a file made in the folder watched again was not reported within 15 s"
+        }
+    }
+
+    /// What `notify` reports on Windows when it cannot watch `folder` again
+    /// after a change, as when its permissions changed: it has stopped watching it.
+    fn watch_refused(folder: &Path) -> notify::Result<Event> {
+        let refused = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        Err(notify::Error::io(refused).add_path(folder.to_path_buf()))
+    }
+
+    #[test]
+    fn an_indexed_folder_whose_watch_failed_is_watched_again_and_what_changed_at_its_top_read() {
+        let tree = TempFolder::new("root-watch-failed");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, reports) = followed_by_hand(&tree);
+        let root = tree.path().to_path_buf();
+        // As Windows ends the watch: the folder is no longer watched, and an error names it.
+        watch.watcher.unwatch(&root).unwrap();
+        tree.file("lost note.txt");
+
+        let followed = core
+            .shared
+            .follow(vec![watch_refused(&root)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert_eq!(
+            found(&core, "lost"),
+            [(Kind::File, tree.at("lost note.txt"))]
         );
+        assert!(
+            is_reported(&reports, &tree, "fresh idea.txt"),
+            "a file made in the indexed folder watched again was not reported within 15 s"
+        );
+    }
+
+    #[test]
+    fn an_indexed_folder_that_cannot_be_watched_again_is_not_every_change_followed() {
+        let tree = TempFolder::new("root-watch-refused");
+        tree.file("Documents/receipt.txt");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        let root = tree.path().to_path_buf();
+        watch.watcher.unwatch(&root).unwrap();
+        core.shared.refuse_root_watch.store(true, Ordering::Relaxed);
+
+        let followed = core
+            .shared
+            .follow(vec![watch_refused(&root)], Some(&mut watch));
+
+        assert_eq!(followed, Followed::NotEverything);
+    }
+
+    #[test]
+    fn an_indexed_folder_that_cannot_be_watched_again_the_index_says_it_is_not_watching() {
+        let tree = TempFolder::new("root-watch-refused-state");
+        tree.file("Documents/receipt.txt");
+        let core = watching_by_top_folders(&tree);
+        core.shared.refuse_root_watch.store(true, Ordering::Relaxed);
+
+        let indexer = core.indexer.lock().unwrap();
+        indexer
+            .as_ref()
+            .unwrap()
+            .sender
+            .send(Message::Change(watch_refused(tree.path())))
+            .unwrap();
+        drop(indexer);
+
+        eventually("not watching", || {
+            core.index_status().state == IndexState::NotWatching
+        });
     }
 
     #[test]
