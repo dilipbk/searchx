@@ -1,16 +1,16 @@
 # Ferrolight performance
 
-Ferrolight publishes its speed, memory and idle targets, and the numbers it gets on real Macs, with a way to get the same numbers yourself. The targets come from [FEATURES.md](FEATURES.md#trust-and-performance). Terms in **bold** are defined in [`CONTEXT.md`](../CONTEXT.md).
+Ferrolight publishes its speed, memory and idle targets, and the numbers it gets on real Macs and Windows PCs, with a way to get the same numbers yourself. The targets come from [FEATURES.md](FEATURES.md#trust-and-performance). Terms in **bold** are defined in [`CONTEXT.md`](../CONTEXT.md).
 
 ## Targets
 
 | What | Target | Checked |
 | --- | --- | --- |
 | Search core: a **Query** over one million file names | under 10 ms | on every change, by CI; a change that breaks it cannot be merged |
-| Hotkey to window visible | within 50 ms | on real Macs, published below; a merge gate once it can be automated reliably |
-| Keystroke to **Results** updated | within one screen frame (16 ms) | on real Macs, published below; a merge gate once it can be automated reliably |
-| Memory with a 500,000-file index | under 150 MB | on real Macs, published below; not blocking |
-| Processor use while hidden | none | on real Macs, published below; not blocking |
+| Hotkey to window visible | within 50 ms | on real Macs and PCs, published below; a merge gate once it can be automated reliably |
+| Keystroke to **Results** updated | within one screen frame (16 ms) | on real Macs and PCs, published below; a merge gate once it can be automated reliably |
+| Memory with a 500,000-file index | under 150 MB | on real Macs and PCs, published below; not blocking |
+| Processor use while hidden | none | on real Macs and PCs, published below; not blocking |
 
 ## Measuring on your Mac
 
@@ -26,7 +26,7 @@ While the app is measured it prints each step as it starts: every fifth time the
 
 If the app is still running well past that (`scripts/run-with-watchdog.sh` allows twice the idle readings, 15 seconds for each time the panel is shown, and 5 minutes more: about 19 minutes on a full run), the script takes it to be stuck. It records where the app was stuck with macOS's `sample` tool into `macos/build/performance/ferrolight-hang-<date>.txt`, stops the app and exits. The file holds the app's call stacks and the libraries it loaded, with the home folder's path replaced by `~`; send it in an issue.
 
-When it ends it prints the path of its report, `macos/build/performance/ferrolight-performance-<date>.md`: a Markdown table of each number beside its target, headed with the Mac's model, chip, memory and macOS version, and the Ferrolight commit measured. Paste it under [Published results](#published-results). It names nothing personal: no serial number, Mac name or user name.
+When it ends it prints the path of its report, `macos/build/performance/ferrolight-performance-<date>.md`: a Markdown table of each number beside its target, headed with the Mac's model, chip, memory and macOS version, and the Ferrolight commit measured. Paste it under [Published results on macOS](#published-results-on-macos). It names nothing personal: no serial number, Mac name or user name.
 
 What the script does, in order:
 
@@ -50,9 +50,50 @@ Options:
 | `--idle S` | Seconds of each idle reading (default 180). |
 | `--output DIR` | Where the report goes (default `macos/build/performance`). |
 
+## Measuring on your PC
+
+You need Windows 11 (x64 or ARM64) and, as [`windows/README.md`](../windows/README.md#build-and-test-on-a-windows-pc) lists: rustup, Visual Studio 2022 or later (or its Build Tools) with "Desktop development with C++", the .NET 11 SDK, PowerShell 7.4 or later (`pwsh`), Git, and a clone of this repository. From the repository root, in `pwsh`:
+
+```powershell
+scripts/measure-windows.ps1
+```
+
+It takes about 30 to 45 minutes, longer the first time, while it builds. Leave the PC alone while it runs, unlocked and plugged in: a click elsewhere hides Ferrolight's panel, and the run stops and says so. While the app measures, it keeps the display and the PC awake, for itself only; no power setting is changed. Quit any other copy of Ferrolight first (right-click its icon in the notification area, then "Quit Ferrolight"), so that it does not use the processor during the idle readings. Close other busy apps too.
+
+It prints each step as it starts, in the Mac's words: every fifth time the panel is shown, then each of the two idle readings with the time it ends. During an idle reading nothing else is printed for three minutes; that is expected.
+
+If the app is still running well past that (`scripts/run-with-watchdog.ps1` allows twice the idle readings, 15 seconds for each time the panel is shown, and 7 minutes more: about 21 minutes on a full run), the script takes it to be stuck. It writes what the app's threads were doing into `windows/build/performance/ferrolight-hang-<date>.txt`, stops the app and exits. Windows has no tool like the Mac's `sample` that records call stacks without an administrator, and a memory dump would hold what the app had in memory, so the file holds none: the last line the app printed, each thread's name, state, what it was waiting for and its processor time, and the libraries it loaded, with the user folder's path written as `~`. Send it in an issue.
+
+When it ends it prints the path of its report, `windows/build/performance/ferrolight-performance-<date>.md`: a Markdown table of each number beside its target, headed with the PC's maker and model, processor, memory, Windows version and architecture, and the Ferrolight commit measured. Paste it under [Published results on Windows](#published-results-on-windows). It names nothing personal: no PC name, user name, domain or serial number.
+
+What the script does, in order:
+
+1. Removes any tree an earlier run left behind because it could not clean up (the window was closed, or the PC lost power).
+2. Builds the core and the app in release mode (`scripts/build-core-windows.ps1`, then `dotnet publish`), compiled ahead of time as they ship, into `windows/build/measure-app`.
+3. Runs the search core's speed gate (`crates/ferrolight-core/tests/speed_gate.rs`) and crawl measurement (`crates/ferrolight-core/tests/crawl.rs`) on this PC.
+4. Writes the Mac's tree, name for name, of 500,000 empty files in 50,000 folders, in a new folder under the temporary folder, marked for Windows Search to leave alone. Microsoft Defender looks at each file as it is made, which can slow this step, but not what is measured after it; nothing about Defender is changed.
+5. Runs the app with `--measure` over that tree, which indexes it from scratch, shows the panel and types into it, and reads its memory and its processor use while hidden (below).
+6. Removes the tree and everything else it wrote, however it ends, except the report.
+
+It needs no administrator and asks for nothing. Apart from what building downloads (Rust crates, the toolchain, NuGet packages), it makes no network request, and the report says how many network connections the app had open at the end: none. It never reads or writes your Ferrolight's index, settings or clipboard history, what is on the clipboard, the per-user `Run` key or your hotkey: the app is given a data folder of its own inside the temporary folder, and its settings there name the tree as the only folder to index (`files.indexed_folders`) and turn the exchange-rate download off. It adds no icon to the notification area and registers no hotkey, so a Ferrolight already running keeps its own.
+
+Options:
+
+| Option | What it does |
+| --- | --- |
+| `-Quick` | A check that the measurement works: 20,000 files, 10 runs, 20-second idle readings, no crawl measurement. Not for publishing. |
+| `-NoBuild` | Uses the app already built in `windows/build/measure-app`. |
+| `-NoCore` | Skips the search core's speed gate and crawl measurement. |
+| `-Files N` | Files in the tree (default 500,000). The memory target is judged only with 500,000 or more. |
+| `-Runs N` | Times the panel is shown, each time with a **Query** typed into it (default 30). |
+| `-Idle S` | Seconds of each idle reading (default 180). |
+| `-Output DIR` | Where the report goes (default `windows/build/performance`). |
+
+There is no profile of the typing on Windows: the Mac's comes from `sample`, and Windows' own profiler needs an administrator.
+
 ## What each number means
 
-`Ferrolight --measure` runs inside the real app: the same panel, search model, core and icons a person uses, built in release mode. It is entered only with that argument; a normal launch never measures anything. It leaves out what a normal launch starts that does not bear on these numbers: the menu-bar item, the hotkey's registration, the watchers of the app folders and the settings file (which wait on the file system and use nothing until something changes), the clipboard history (except as described under idle) and the hourly exchange-rate check.
+`Ferrolight --measure` (on Windows, `Ferrolight.exe --measure`) runs inside the real app: the same panel, search model, core and icons a person uses, built in release mode. It is entered only with that argument; a normal launch never measures anything. It leaves out what a normal launch starts that does not bear on these numbers: the menu-bar item, the hotkey's registration, the watchers of the app folders and the settings file (which wait on the file system and use nothing until something changes), the clipboard history (except as described under idle) and the hourly exchange-rate check.
 
 A person's key presses arrive through the window server, and posting key presses from a script would need the Accessibility permission. So `--measure` does what the hotkey's handler does, and hands key presses to the panel as the window server would. Each time therefore starts in the app, after the window server has delivered the hotkey or the key, which is typically well under a millisecond.
 
@@ -66,11 +107,26 @@ A person's key presses arrive through the window server, and posting key presses
 - **Processor use while hidden.** The processor time the whole app used, every thread, while it sat hidden for three minutes after the panel was last used, and the times it woke a processor. "None" is taken as under 0.1% of one core, which leaves room for the measurement's own timer and for the kernel's accounting. It is read twice: as the app is by default, and while watching the pasteboard as it does when a clipboard history is kept. macOS sends no notice when something is copied, so the clipboard history looks at the pasteboard's change count twice a second; the second reading shows what that costs. The measurement reads only the change count, never what is on the clipboard.
 - **Processor time while hidden, by thread**, two lines under the table, one for each idle reading. Each of the app's threads is read when the reading starts and when it ends, and the line gives what each used in between, most first, to a tenth of a millisecond: by the name the thread gave itself (the core's indexer is `ferrolight-index`, the file watcher it starts is `notify-rs fsevents loop`), the main thread, unnamed threads together, and what threads that ended during the reading used. It says whose time a missed target was.
 
+On Windows, `Ferrolight.exe --measure` takes the same numbers the same way where Windows allows, so the two platforms' results compare; where they differ is said here.
+
+- **What runs.** The same panel, search model, core and icons a person uses, published as it ships. It leaves out the notification-area icon, the hotkey's registration, watching Start's app list (it is read once) and the settings file, the clipboard history (except as described under idle), first-run setup, start at login and the exchange-rate download. It runs beside a Ferrolight already running, with its own core and data folder.
+- **Hotkey to window visible.** From the moment the hotkey's handler would run (the panel's toggle, as the hotkey's message calls it) until the desktop is next composed after the panel's first frame: the panel is shown, WinUI renders the frame with it and hands it to Windows, and the time is taken when the Desktop Window Manager next composes the screen (`DwmFlush`). As on the Mac, the time Windows takes to deliver the hotkey is not in it. The report also gives the time to the first frame ready, and to Windows reporting the window visible, as cross-checks. Before each time, outside it, the measurement moves the pointer by nothing: input from Ferrolight that no app acts on, after which Windows lets it bring its panel to the front, as it lets the app that received the hotkey.
+- **Keystroke to Results updated.** From pressing the key until the frame with the new **Results** is ready, WinUI having rendered it. Unlike the Mac, the key goes through Windows' own input queue (`SendInput`), as a person's does, needing no permission, so the time includes Windows handing it to the panel; that is well under a millisecond, so Windows' times are if anything slightly stricter. Keys are sent only while the panel is in front, so none can reach another app. The time until the desktop is next composed is shown in its own row for context. The same eight **Queries** are typed, over the same tree; "saf", which finds Safari on a Mac, finds whatever the PC has.
+- **Where a keystroke's time went.** As on the Mac, except there is no icons part: on Windows the icons are fetched on a thread of their own, so no key waits for one.
+- **Memory.** What Task Manager's Details tab shows as "Commit size": the private memory the app has committed, whether in RAM or paged out, as the Mac's footprint counts memory wherever it is (`GetProcessMemoryInfo`). It can also count memory committed but never touched, so it reads a little higher. The private working set (Task Manager's Memory column) and the working set (shared pages included, the counterpart of the Mac's resident memory) are given under the table. GPU memory for drawing the panel is in neither platform's number.
+- **Processor use while hidden.** The processor time the whole app used, every thread, over each three-minute reading, as on the Mac. Windows counts processor time in ticks of about 15.6 ms, which is fine-grained enough: 0.1% of 180 s is 180 ms, more than eleven ticks. Windows keeps no count of wakeups that can be read without an administrator, so they are not given. The second reading listens to the clipboard as the clipboard history does on Windows (`AddClipboardFormatListener`): Windows tells a listening window of each copy, so nothing looks at the clipboard meanwhile, and nothing on it is read. Each thread's share is given as on the Mac; the core's threads carry the names they were given.
+
 ## In CI
 
-GitHub Actions runs `scripts/measure-macos.sh --quick --no-build` on its macOS runner on every change, so that the measurement cannot stop working unnoticed, and keeps the report as the `macos-performance` artifact of each run. The runner is a shared virtual machine, so its numbers are not published, and a missed target there fails nothing. Only the search core's speed gate is a merge gate.
+GitHub Actions runs `scripts/measure-macos.sh --quick --no-build` on its macOS runner on every change, so that the measurement cannot stop working unnoticed, and keeps the report as the `macos-performance` artifact of each run. On its Windows runners it runs `scripts/test-measure-windows.ps1`, then `scripts/measure-windows.ps1 -Quick -NoCore` on the app it published, and keeps the report as `windows-performance-x64` and `windows-performance-arm64`; on ARM64 the quick run is tried but does not fail the job, as key presses there are unreliable ([#121](https://github.com/dilipbk/searchx/issues/121)). The runners are shared virtual machines, so their numbers are not published, and a missed target there fails nothing; only a measurement that stops working does. Only the search core's speed gate is a merge gate.
 
-## Published results
+## Published results on Windows
+
+Each run on a real PC, newest first. To add one, run `scripts/measure-windows.ps1` on a clean checkout of `main` and paste the report here.
+
+No run on a real PC yet. The first will be the project owner's x64 Windows 11 PC ([#57](https://github.com/dilipbk/searchx/issues/57)).
+
+## Published results on macOS
 
 Each run on a real Mac, newest first. To add one, run `scripts/measure-macos.sh` on a clean checkout of `main` and paste the report here.
 

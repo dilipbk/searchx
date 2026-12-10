@@ -73,6 +73,19 @@ public static unsafe class Keyboard
         Send(inputs);
     }
 
+    /// <summary>
+    /// Moves the pointer by nothing: input from this process that no app acts on,
+    /// after which Windows lets this process bring its own window to the front,
+    /// as it lets the app that received the hotkey (--measure, before each time
+    /// it shows the panel as the hotkey would).
+    /// </summary>
+    public static void NudgePointer()
+    {
+        var input = new INPUT { type = INPUT_TYPE.INPUT_MOUSE };
+        input.Anonymous.mi = new MOUSEINPUT { dwFlags = MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE };
+        Send([input]);
+    }
+
     private static INPUT Virtual(Key key, bool up)
     {
         var code = key switch

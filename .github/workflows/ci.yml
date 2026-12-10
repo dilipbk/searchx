@@ -251,6 +251,44 @@ jobs:
           if-no-files-found: error
       - name: Prepare the desktop for the app
         run: scripts/prepare-windows-desktop.ps1 -Arch ${{ matrix.arch }}
+      # docs/PERFORMANCE.md's measurement on Windows: first its scripts' own tests (options, the
+      # lines naming the PC, cleaning up, and the watchdog stopping a program that never ends);
+      # then a quick run over a small tree, so that it cannot stop working unnoticed. The runner
+      # is a shared virtual machine: its numbers are not published, and a missed target fails
+      # nothing. Before the self-check, so its flaky keys on ARM64 cannot skip them (#121); the
+      # quick run types through Windows' input queue too, so on ARM64 it is tried but does not
+      # fail the job.
+      - name: Test the measurement's scripts
+        run: scripts/test-measure-windows.ps1
+      - name: Measure speed, memory and idle (quick)
+        id: measure
+        # Run even when the scripts' tests failed, so one run shows both.
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ matrix.arch == 'arm64' }}
+        run: |
+          scripts/measure-windows.ps1 -Quick -NoCore -AppPath "$env:RUNNER_TEMP/app" -Output "$env:RUNNER_TEMP/performance"
+          $reports = @(Get-ChildItem "$env:RUNNER_TEMP/performance" -Filter 'ferrolight-performance-*.md')
+          if ($reports.Count -ne 1) { throw "expected one report, found $($reports.Count)" }
+          $text = Get-Content -Raw $reports[0].FullName
+          # The core's speed gate runs in the Core jobs, so it alone is not measured here.
+          foreach ($row in 'Hotkey to window visible', 'Keystroke to Results updated (frame ready)', 'Keystroke to Results on screen (at the next refresh)',
+                           'Memory with a 500,000-file index', 'Processor use while hidden', 'Processor use while hidden, clipboard history on') {
+            $line = ($text -split "`n") | Where-Object { $_.StartsWith("| $row |") }
+            if (-not $line) { throw "the report has no row for $row" }
+            if ($line -match '\| not measured \|$') { throw "$row was not measured: $line" }
+          }
+          foreach ($expected in '- Quick run', '- Processor time while hidden, by thread: ', '- Processor time while hidden with clipboard history on, by thread: ',
+                                '- Network connections open at the end: none.', '- PC: ') {
+            if (-not $text.Contains($expected)) { throw "the report does not say '$expected'" }
+          }
+          if ($text.Contains([Environment]::GetFolderPath('UserProfile')) -or $text.Contains($env:COMPUTERNAME)) { throw 'the report names this PC or its user folder' }
+      - name: Upload the measurement
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-performance-${{ matrix.arch }}
+          path: ${{ runner.temp }}/performance/
+          if-no-files-found: warn
       - name: Self-check
         id: selfcheck
         run: |
