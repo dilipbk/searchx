@@ -34,8 +34,11 @@
 //!   mark;
 //! - a cloud folder whose contents are not all on the computer yet (marked to be
 //!   fetched when it is listed or opened) is an Item whose contents are skipped,
-//!   so indexing never makes a sync app such as OneDrive fetch anything. Cloud
-//!   files are indexed by name like any other: nothing here opens a file.
+//!   so indexing never makes a sync app such as OneDrive fetch anything. Once
+//!   something else lists it, Windows takes the mark off, the watcher reports
+//!   that, and its contents are read. A sync app that keeps every name on the
+//!   computer never marks a folder so. Cloud files are indexed by name like
+//!   any other: nothing here opens a file.
 //!
 //! A folder or file the settings exclude is left out altogether: it is not an
 //! Item, and nothing inside it is read.
