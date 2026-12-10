@@ -124,3 +124,4 @@ if ($failures -gt 0) {
     exit 1
 }
 Write-Host 'all passed'
+exit 0
