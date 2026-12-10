@@ -40,6 +40,8 @@ internal static partial class SelfCheck
         Keyboard.Type(query);
         var typed = await Until(() => app.Model.Query == query, TimeSpan.FromSeconds(3));
         await Task.Delay(Settle);
+        // The key pressed next acts on what was typed: another window may have come in front meanwhile (#121).
+        await KeepInFrontAsync(app);
         return typed;
     }
 
@@ -151,7 +153,10 @@ internal static partial class SelfCheck
                 var toggled = await Until(() => CommandRunner.AppsUseLightTheme() == expected && CommandRunner.SystemUsesLightTheme() == expected, TimeSpan.FromSeconds(5));
                 report.Check(toggled, $"Toggle dark mode has apps and Windows use the {(expected ? "light" : "dark")} theme"
                     + $" (apps: {CommandRunner.AppsUseLightTheme()?.ToString() ?? "unset"}, Windows: {CommandRunner.SystemUsesLightTheme()?.ToString() ?? "unset"})");
-                await Task.Delay(Settle);
+                // Other apps redraw in the new theme meanwhile: on the ARM64 runner, Windows Terminal
+                // came in front within two seconds of each change (#121). Given time, so it does so now.
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                report.Note($"three seconds after the change: {KeyboardFocus.Describe(panel.Handle)}");
                 report.Note($"the panel's theme is now {panel.Contents.ActualTheme}");
             }
         }

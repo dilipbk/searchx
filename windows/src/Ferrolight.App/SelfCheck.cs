@@ -634,10 +634,21 @@ internal static partial class SelfCheck
     /// </summary>
     private static async Task ShowInFrontAsync(App app, Action? show = null)
     {
-        var panel = app.Panel;
-        show ??= panel.ShowPanel;
+        show ??= app.Panel.ShowPanel;
         show();
         await Task.Delay(Settle);
+        await KeepInFrontAsync(app, show);
+    }
+
+    /// <summary>
+    /// If another window has come in front of the panel since it was shown, notes
+    /// which, and shows the panel again with <paramref name="show"/> (as the hotkey
+    /// does, when not given), which keeps what was typed; up to three times.
+    /// </summary>
+    private static async Task KeepInFrontAsync(App app, Action? show = null)
+    {
+        var panel = app.Panel;
+        show ??= panel.ShowPanel;
         for (var tries = 1; tries <= 3 && !(panel.IsShown && WindowStyle.IsInFront(panel.Handle)); tries++)
         {
             s_report?.Note($"the panel, shown, was not in front ({KeyboardFocus.Describe(panel.Handle)}), so it is shown again ({tries} of 3)");
