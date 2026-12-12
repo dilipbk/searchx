@@ -2,19 +2,6 @@ using Ferrolight.Boundary;
 
 namespace Ferrolight.Shell;
 
-/// <summary>Where a Result's icon comes from.</summary>
-public enum IconSource
-{
-    /// <summary>An app in Start's list, by its AppUserModelID.</summary>
-    App,
-    /// <summary>The icon Windows shows for every file of a type, by extension ("" for none); no file is touched.</summary>
-    FileType,
-    /// <summary>The icon Windows shows for a folder.</summary>
-    Folder,
-    /// <summary>A file or folder that carries an icon of its own, by its path.</summary>
-    OwnIcon,
-}
-
 /// <summary>
 /// Which icon a Result shows, so Results that show the same icon share one fetch and
 /// one cached picture. As on the Mac, a file shows its type's icon, fetched once
@@ -25,21 +12,43 @@ public enum IconSource
 /// can be on another computer, and reading it there would be a network request
 /// that sends the person's credentials (ADR 0006).
 /// </summary>
-public readonly record struct IconKey(IconSource Source, string Value)
+public abstract record IconKey
 {
+    private IconKey()
+    {
+    }
+
+    /// <summary>An app in Start's list, by its AppUserModelID.</summary>
+    public sealed record AppKey(string AppUserModelId) : IconKey;
+
+    /// <summary>
+    /// The icon Windows shows for every file of a type, by its extension as
+    /// <see cref="Extension"/> gives it: in lower case with its dot, or "" for none.
+    /// No file is touched.
+    /// </summary>
+    public sealed record FileTypeKey(string TypeExtension) : IconKey;
+
+    /// <summary>The icon Windows shows for a folder.</summary>
+    public sealed record FolderKey : IconKey
+    {
+    }
+
+    /// <summary>A file or folder that carries an icon of its own, by its path.</summary>
+    public sealed record OwnIconKey(string Path) : IconKey;
+
     /// <summary>
     /// File types whose every file has an icon of its own, compared without regard to case.
     /// A shortcut's own icon is fetched only from a file on this computer; see <c>Icons</c>.
     /// </summary>
     public static readonly IReadOnlyList<string> OwnIconTypes = [".exe", ".lnk", ".ico", ".cur", ".ani"];
 
-    public static IconKey App(string appUserModelId) => new(IconSource.App, appUserModelId);
+    public static IconKey App(string appUserModelId) => new AppKey(appUserModelId);
 
-    public static IconKey FileType(string extension) => new(IconSource.FileType, extension);
+    public static IconKey FileType(string extension) => new FileTypeKey(extension);
 
-    public static IconKey Folder => new(IconSource.Folder, "");
+    public static IconKey Folder { get; } = new FolderKey();
 
-    public static IconKey OwnIcon(string path) => new(IconSource.OwnIcon, path);
+    public static IconKey OwnIcon(string path) => new OwnIconKey(path);
 
     /// <summary>
     /// The icon for <paramref name="result"/>, or null for a Result with no icon to

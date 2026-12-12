@@ -93,7 +93,7 @@ public sealed partial class PanelWindow : Window
     private Icons? _icons;
 
     /// <summary>The pictures made from icons, ready to draw, by icon and pixel size.</summary>
-    private readonly LruCache<(IconKey Key, int Size), ImageSource> _images = new(Icons.Capacity);
+    private readonly LruCache<IconRequest, ImageSource> _images = new(Icons.Capacity);
 
     /// <summary>Where the rows listed now draw each icon, so an icon that arrives later fills just the rows that show it.</summary>
     private readonly Dictionary<IconKey, List<Border>> _iconHosts = [];
@@ -1173,7 +1173,7 @@ public sealed partial class PanelWindow : Window
             {
                 if (fetched is not null)
                 {
-                    return Picture(key, size, fetched);
+                    return Picture(new IconRequest(key, size), fetched);
                 }
             }
             else
@@ -1251,21 +1251,21 @@ public sealed partial class PanelWindow : Window
         return new Image { Source = picture, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
     }
 
-    private Image Picture(IconKey key, int size, IconImage icon)
+    private Image Picture(IconRequest request, IconImage icon)
     {
-        if (!_images.TryGet((key, size), out var source))
+        if (!_images.TryGet(request, out var source))
         {
             var bitmap = SoftwareBitmap.CreateCopyFromBuffer(icon.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, icon.Width, icon.Height, BitmapAlphaMode.Premultiplied);
             var picture = new SoftwareBitmapSource();
             _ = picture.SetBitmapAsync(bitmap);
             source = picture;
-            _images.Set((key, size), source);
+            _images.Set(request, source);
         }
         return new Image { Source = source, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
     }
 
     /// <summary>An icon arrived, on the icon thread: draws it in the rows that show it, if they are still listed.</summary>
-    private void OnIconLoaded(IconKey key, int size, IconImage? icon)
+    private void OnIconLoaded(IconRequest request, IconImage? icon)
     {
         if (icon is null)
         {
@@ -1273,11 +1273,11 @@ public sealed partial class PanelWindow : Window
         }
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (size == IconSize.For(_scale) && _iconHosts.TryGetValue(key, out var hosts))
+            if (request.Size == IconSize.For(_scale) && _iconHosts.TryGetValue(request.Key, out var hosts))
             {
                 foreach (var host in hosts)
                 {
-                    host.Child = Picture(key, size, icon);
+                    host.Child = Picture(request, icon);
                 }
             }
         });
