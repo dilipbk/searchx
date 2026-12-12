@@ -14,7 +14,8 @@
 //! without what is inside its folders, and each folder in it whose contents are
 //! read is watched whole (see [`top_folders`]). So what happens in a folder whose
 //! contents are skipped, such as `AppData`, where apps write all day, is never
-//! reported, wakes nothing and cannot overflow the watcher. The folders watched
+//! reported, wakes nothing and cannot overflow the watcher. When the watch on one
+//! top folder loses track, only that top folder is read again. The folders watched
 //! are worked out again whenever something is made, removed or renamed in the
 //! indexed folder itself, or a watch ends, before anything is listed, so a
 //! folder made there is watched before it is read; an indexed folder whose own
@@ -25,6 +26,7 @@
 //! once more when it stops.
 
 use std::collections::HashSet;
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
@@ -34,7 +36,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use notify::event::ModifyKind;
-use notify::{Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{
+    Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, WatchPathConfig, Watcher,
+};
 
 use crate::disk::{folder_rules, left_out_by_attributes, Contents, Reader, Rules};
 use crate::files::{EntryKind, Files};
@@ -179,7 +183,9 @@ impl Shared {
         }
         let new: Vec<PathBuf> = wanted.difference(watched).cloned().collect();
         for path in new {
-            match watch.watcher.watch(&path, RecursiveMode::Recursive) {
+            let config =
+                WatchPathConfig::new(RecursiveMode::Recursive).with_user_data(tag_of(&path));
+            match watch.watcher.watch_with(&path, config) {
                 Ok(()) => {
                     watched.insert(path);
                 }
@@ -394,7 +400,20 @@ impl Shared {
         let mut followed = Followed::Everything;
         for change in batch {
             match change {
-                Ok(event) if event.need_rescan() && event.paths.is_empty() => read_all = true,
+                // On Windows a top folder's own watch says when it lost track: only
+                // that top folder is read whole. Any other watch could be anywhere.
+                Ok(event) if event.need_rescan() && event.paths.is_empty() => {
+                    match event
+                        .user_data()
+                        .and_then(|tag| watch.as_deref()?.top_folder(tag))
+                    {
+                        Some(top) => {
+                            reshaped.push(top.clone());
+                            lost.push(top);
+                        }
+                        None => read_all = true,
+                    }
+                }
                 Ok(event) if event.need_rescan() => {
                     reshaped.extend(event.paths.iter().cloned());
                     lost.extend(event.paths);
@@ -645,6 +664,15 @@ struct Watch {
 }
 
 impl Watch {
+    /// The top folder watched now whose watch carries `tag`.
+    fn top_folder(&self, tag: u64) -> Option<PathBuf> {
+        self.top
+            .as_ref()?
+            .iter()
+            .find(|top| tag_of(top) == tag)
+            .cloned()
+    }
+
     /// Forgets the indexed folders and top folders the watcher stopped
     /// watching in `batch`, as they were removed, renamed or failed, so they
     /// are watched again if wanted.
@@ -675,6 +703,13 @@ impl Watch {
             }
         }
     }
+}
+
+/// The tag the watch on the top folder at `path` carries, so a report that it
+/// lost track of changes says which top folder to read again.
+// shortcut: two top folders whose paths hash alike would be mistaken for each other, 1 in 2^64.
+fn tag_of(path: &Path) -> u64 {
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(path)
 }
 
 /// Whether a change of `kind` can make, remove or rename a folder; a write, or
@@ -921,7 +956,7 @@ mod tests {
     use notify::event::{Flag, ModifyKind};
     use notify::{Event, EventKind, Watcher};
 
-    use super::{top_folders, watch, Followed, Message, Watch};
+    use super::{tag_of, top_folders, watch, Followed, Message, Watch};
     use crate::disk::{Contents, Scanned};
     use crate::files::EntryKind;
     use crate::test_support::{eventually, found, TempFolder};
@@ -1074,6 +1109,36 @@ mod tests {
     /// it lost track of changes, and cannot say where.
     fn lost_track_of_everything() -> notify::Result<Event> {
         Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan))
+    }
+
+    /// What `notify` reports on Windows when the buffer of the watch on the top
+    /// folder at `folder` overflowed: that watch lost track of changes.
+    fn lost_track_in(folder: &Path) -> notify::Result<Event> {
+        Ok(Event::new(EventKind::Other)
+            .set_flag(Flag::Rescan)
+            .set_user_data(tag_of(folder)))
+    }
+
+    #[test]
+    fn when_a_top_folders_watch_lost_track_only_that_top_folder_is_read_again() {
+        let tree = TempFolder::new("lost-one");
+        tree.file("Documents/receipt.txt");
+        tree.file("Downloads/setup.exe");
+        let (core, mut watch, _unread) = followed_by_hand(&tree);
+        // Never reported: what the watcher reports is acted on by nothing here.
+        tree.file("Downloads/Unzipped/lost note.txt");
+        tree.file("Documents/lost plan.txt");
+
+        let followed = core
+            .shared
+            .follow(vec![lost_track_in(&tree.at("Downloads"))], Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert_eq!(
+            found(&core, "lost"),
+            [(Kind::File, tree.at("Downloads/Unzipped/lost note.txt"))],
+            "Documents, whose watch lost nothing, is not read again"
+        );
     }
 
     fn is_watched(watch: &Watch, folder: &Path) -> bool {
