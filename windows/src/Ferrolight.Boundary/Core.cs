@@ -44,7 +44,7 @@ public readonly record struct Item(string Name, string Locator);
 /// shown before the name in a quieter style, as "Search the web for" before the
 /// Query; <see cref="Note"/> is shown with it, as the web search's search engine.
 /// Both are empty for an Item. <see cref="Forgettable"/> is set where what was
-/// learned put it, so the selected row can offer to forget that: first for a
+/// learned put it, so the selected Result can offer to forget that: first for a
 /// Query because of a Pick, listed with nothing typed because it was opened
 /// before, or a past Query from the Query History offered as a Suggestion.
 /// An answer's <see cref="Name"/> is the text it shows, its <see cref="Copied"/>

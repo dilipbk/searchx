@@ -3,14 +3,14 @@ using Ferrolight.Boundary;
 namespace Ferrolight.Shell;
 
 /// <summary>
-/// What a row says beyond its name, and what Narrator reads out for it. As on
+/// What a Result says beyond its name, and what Narrator reads out for it. As on
 /// the Mac, the line under the name is the note of an answer, a Suggestion or
 /// the web search (its search engine), and the folder a file or folder is in,
 /// as its full path (Windows people do not read the Mac's `~`); for a
 /// clipboard entry, the app it was copied from and how long ago ("Notepad · 5
 /// min ago"), after "Pinned" if it is; apps and settings pages have none.
 /// </summary>
-public static class RowText
+public static class ResultText
 {
     /// <summary>
     /// The line under <paramref name="result"/>'s name, or null when it has none;
@@ -154,7 +154,7 @@ public static class RowText
     /// <summary>The folders of <paramref name="relative"/>, a path inside another, joined by ", ".</summary>
     private static string Folders(string relative) => string.Join(", ", relative.Split('\\', StringSplitOptions.RemoveEmptyEntries));
 
-    /// <summary>The key that forgets what learning did for a row, as the Mac's "⇧⌘⌫ Forget".</summary>
+    /// <summary>The key that forgets what learning did for a Result, as the Mac's "⇧⌘⌫ Forget".</summary>
     public const string ForgetHint = "Ctrl+Shift+Delete Forget";
 
     /// <summary>

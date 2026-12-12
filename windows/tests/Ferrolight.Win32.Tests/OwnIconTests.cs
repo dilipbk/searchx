@@ -59,7 +59,7 @@ public class OwnIconTests
         Assert.NotNull(programType);
 
         var (ofShortcut, shortcutConnections) = Watching(() => Load(IconKey.OwnIcon(shortcut)));
-        // Asked for its own icon, though no row asks so: what draws a .url is never given the chance.
+        // Asked for its own icon, though no Result asks so: what draws a .url is never given the chance.
         var (ofInternetShortcut, internetConnections) = Watching(() => Load(IconKey.OwnIcon(internetShortcut)));
         var (ofProgram, programConnections) = Watching(() => Load(IconKey.OwnIcon($@"\\{Elsewhere}\share\setup.exe")));
         // The look is real: asking Windows about a file on such a computer makes it try to connect there.

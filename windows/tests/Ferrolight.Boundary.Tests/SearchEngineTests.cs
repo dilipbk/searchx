@@ -5,7 +5,7 @@ namespace Ferrolight.Boundary.Tests;
 /// <summary>
 /// The text settings through the wrapper, and the search engine the web search
 /// row uses: chosen in settings.toml, which the core reads on every search, so
-/// nothing is sent until the row is chosen and the app only opens its address.
+/// nothing is sent until that Result is chosen and the app only opens its address.
 /// </summary>
 public sealed class SearchEngineTests : IDisposable
 {
@@ -15,7 +15,7 @@ public sealed class SearchEngineTests : IDisposable
 
     public void Dispose() => _data.Dispose();
 
-    private static Result WebRow(Core core, string query) => Assert.Single(core.Search(query, 10), result => result.Kind == Kind.WebSearch);
+    private static Result WebResult(Core core, string query) => Assert.Single(core.Search(query, 10), result => result.Kind == Kind.WebSearch);
 
     [Fact]
     public void Google_is_used_until_another_engine_is_chosen()
@@ -24,9 +24,9 @@ public sealed class SearchEngineTests : IDisposable
         Assert.True(core.SetDataDirectory(_data.Path));
 
         Assert.Equal("google", core.SettingText(SearchEngine));
-        var row = WebRow(core, "rust tauri");
-        Assert.Equal("Google", row.Note);
-        Assert.Equal("https://www.google.com/search?q=rust+tauri", row.Locator);
+        var web = WebResult(core, "rust tauri");
+        Assert.Equal("Google", web.Note);
+        Assert.Equal("https://www.google.com/search?q=rust+tauri", web.Locator);
     }
 
     [Fact]
@@ -39,9 +39,9 @@ public sealed class SearchEngineTests : IDisposable
             Assert.Equal(SetSettingOutcome.Saved, core.SetSetting(SearchEngine, "duckduckgo"));
 
             Assert.Equal("duckduckgo", core.SettingText(SearchEngine));
-            var row = WebRow(core, "rust tauri");
-            Assert.Equal("DuckDuckGo", row.Note);
-            Assert.Equal("https://duckduckgo.com/?q=rust+tauri", row.Locator);
+            var web = WebResult(core, "rust tauri");
+            Assert.Equal("DuckDuckGo", web.Note);
+            Assert.Equal("https://duckduckgo.com/?q=rust+tauri", web.Locator);
         }
         Assert.Contains("search_engine = \"duckduckgo\"", File.ReadAllText(Path.Combine(_data.Path, "settings.toml")));
     }
@@ -56,7 +56,7 @@ public sealed class SearchEngineTests : IDisposable
         File.WriteAllText(file, File.ReadAllText(file).Replace("search_engine = \"google\"", "search_engine = \"bing\"", StringComparison.Ordinal));
         Assert.True(core.ReloadSettings());
 
-        Assert.Equal("Bing", WebRow(core, "rust tauri").Note);
+        Assert.Equal("Bing", WebResult(core, "rust tauri").Note);
     }
 
     [Fact]
@@ -79,6 +79,6 @@ public sealed class SearchEngineTests : IDisposable
 
         Assert.Null(core.SettingText(SearchEngine));
         Assert.Equal(SetSettingOutcome.Failed, core.SetSetting(SearchEngine, "bing"));
-        Assert.Equal("Google", WebRow(core, "rust").Note);
+        Assert.Equal("Google", WebResult(core, "rust").Note);
     }
 }

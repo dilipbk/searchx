@@ -15,7 +15,7 @@ namespace Ferrolight.Win32;
 public sealed record IconImage(byte[] Bgra, int Width, int Height);
 
 /// <summary>
-/// The icons rows show, fetched on a thread of their own (Windows says an icon
+/// The icons Results show, fetched on a thread of their own (Windows says an icon
 /// is never extracted on the thread that draws) and kept, at most
 /// <see cref="Capacity"/> of them, by <see cref="IconKey"/> and size:
 /// <list type="bullet">
@@ -29,7 +29,7 @@ public sealed record IconImage(byte[] Bgra, int Width, int Height);
 /// reading it could reach another computer or fetch a cloud file, which shows
 /// its type's instead (<see cref="IconFiles"/>).</item>
 /// </list>
-/// Rows ask for the icons they show; each one fetched is announced by
+/// The panel asks for the icons its Results show; each one fetched is announced by
 /// <see cref="Loaded"/>, on the icon thread. Where there was none, or fetching
 /// it failed, that is kept only for a minute, then the icon is fetched again
 /// when next asked for (<see cref="IconCache{TKey, TImage}"/>); a failure is

@@ -120,7 +120,7 @@ public sealed partial class PanelWindow : Window
     /// <summary>The person's folders that Windows draws with icons of their own, such as Downloads; see <see cref="IconKey.For"/>.</summary>
     public IReadOnlySet<string> FoldersWithOwnIcons { get; set; } = new HashSet<string>();
 
-    /// <summary>The user folder, from which Narrator reads where a file or folder is (<see cref="RowText.SpokenFolder"/>); null if not known.</summary>
+    /// <summary>The user folder, from which Narrator reads where a file or folder is (<see cref="ResultText.SpokenFolder"/>); null if not known.</summary>
     public string? UserFolder { get; set; }
 
     /// <summary>The panel was shown, or hidden. Raised on the interface's thread.</summary>
@@ -835,7 +835,7 @@ public sealed partial class PanelWindow : Window
         var rows = InlineAnswer.Rows(_listed.Count, inField);
         for (var i = inField ? 1 : 0; i < _listed.Count; i++)
         {
-            var row = Row(_listed[i], i, RowText.RowPosition(i, inField), rows);
+            var row = Row(_listed[i], i, ResultText.RowPosition(i, inField), rows);
             _rows.Add(row);
             Rows.Children.Add(row.Root);
         }
@@ -909,8 +909,8 @@ public sealed partial class PanelWindow : Window
             _rows[selected].Root.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         }
         var spoken = list.IsOpenWith
-            ? RowText.SpokenApp(list.Apps[list.SelectedIndex], list.SelectedIndex, list.Count)
-            : RowText.SpokenAction(list.Actions[list.SelectedIndex], list.Result, list.SelectedIndex, list.Count);
+            ? ResultText.SpokenApp(list.Apps[list.SelectedIndex], list.SelectedIndex, list.Count)
+            : ResultText.SpokenAction(list.Actions[list.SelectedIndex], list.Result, list.SelectedIndex, list.Count);
         if (IsShown && spoken != _announcedEntry)
         {
             _announcedEntry = spoken;
@@ -970,7 +970,7 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>The row of the Result at <paramref name="index"/>; null for the answer drawn in the field.</summary>
     private RowView? RowOf(int index) =>
-        RowText.RowPosition(index, _answerInField) is var at && at >= 0 && at < _rows.Count ? _rows[at] : null;
+        ResultText.RowPosition(index, _answerInField) is var at && at >= 0 && at < _rows.Count ? _rows[at] : null;
 
     private void BringSelectedIntoView()
     {
@@ -994,9 +994,9 @@ public sealed partial class PanelWindow : Window
             return;
         }
         _announced = _model.Results[index];
-        Notify(RowText.Asking(_announced, _model.Confirming) is { } asking
-            ? RowText.SpokenAsking(asking)
-            : RowText.Announcement(_announced, index, _model.Results.Count, _answerInField, UserFolder));
+        Notify(ResultText.Asking(_announced, _model.Confirming) is { } asking
+            ? ResultText.SpokenAsking(asking)
+            : ResultText.Announcement(_announced, index, _model.Results.Count, _answerInField, UserFolder));
     }
 
     /// <summary>Reads <paramref name="text"/> out to Narrator, as the keyboard stays in the field.</summary>
@@ -1041,7 +1041,7 @@ public sealed partial class PanelWindow : Window
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         // A Command asking before it runs says so in place of its name, and what Enter and Esc do under it.
-        var asking = RowText.Asking(result, _model.Confirming);
+        var asking = ResultText.Asking(result, _model.Confirming);
         if (asking is not null)
         {
             text.Children.Add(new TextBlock { Style = _rowEmphasisNameStyle, Text = asking.Question });
@@ -1051,7 +1051,7 @@ public sealed partial class PanelWindow : Window
         {
             text.Children.Add(RowTitle(result));
         }
-        if (asking is null && RowText.SubtitleParts(result) is var (head, tail))
+        if (asking is null && ResultText.SubtitleParts(result) is var (head, tail))
         {
             // Cut in its middle when too long, so a file's last folder stays in sight; Narrator reads the row's name, which holds it whole.
             text.Children.Add(new HeadTailLine
@@ -1064,7 +1064,7 @@ public sealed partial class PanelWindow : Window
             });
         }
         // Narrator reads the key with the row's name, so the hint itself is not read again.
-        var hint = new TextBlock { Style = _forgetHintStyle, Text = RowText.ForgetHint };
+        var hint = new TextBlock { Style = _forgetHintStyle, Text = ResultText.ForgetHint };
         AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
         var label = new Border
         {
@@ -1107,10 +1107,10 @@ public sealed partial class PanelWindow : Window
         root.Children.Add(fill);
         root.Children.Add(pill);
         root.Children.Add(content);
-        AutomationProperties.SetName(root, asking is not null ? RowText.SpokenAsking(asking) : RowText.Spoken(result, position, count));
+        AutomationProperties.SetName(root, asking is not null ? ResultText.SpokenAsking(asking) : ResultText.Spoken(result, position, count));
         root.PointerEntered += (_, _) => _model.Select(index);
         root.Tapped += (_, _) => _model.Activate(index);
-        return new RowView(root, fill, pill, hint, selected => RowText.ShowsForgetHint(result, selected));
+        return new RowView(root, fill, pill, hint, selected => ResultText.ShowsForgetHint(result, selected));
     }
 
     /// <summary>
@@ -1127,13 +1127,13 @@ public sealed partial class PanelWindow : Window
         {
             var app = list.Apps[index];
             (glyph, title, keys) = (Glyphs.OpenWithApp, app.Name, app.IsDefault ? "Default" : "");
-            spoken = RowText.SpokenApp(app, index, list.Count);
+            spoken = ResultText.SpokenApp(app, index, list.Count);
         }
         else
         {
             var action = list.Actions[index];
             (glyph, title, keys) = (Glyphs.For(action, list.Result), action.Title(list.Result), action.Shortcut() ?? "");
-            spoken = RowText.SpokenAction(action, list.Result, index, list.Count);
+            spoken = ResultText.SpokenAction(action, list.Result, index, list.Count);
         }
         var icon = new Border { Width = 28, Height = 28, Child = new FontIcon { Style = _rowIconStyle, Glyph = glyph } };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);

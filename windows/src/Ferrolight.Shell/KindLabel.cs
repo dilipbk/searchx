@@ -2,7 +2,7 @@ using Ferrolight.Boundary;
 
 namespace Ferrolight.Shell;
 
-/// <summary>The label shown on a row for its Kind: the same words as on the Mac.</summary>
+/// <summary>The label shown on a Result for its Kind: the same words as on the Mac.</summary>
 public static class KindLabel
 {
     public static string For(Kind kind) => kind switch
