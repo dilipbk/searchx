@@ -11,6 +11,9 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Ferrolight.Win32;
 
+/// <summary>An icon at a size: what is fetched, kept and announced, as one.</summary>
+public readonly record struct IconRequest(IconKey Key, int Size);
+
 /// <summary>An icon: <see cref="Width"/> by <see cref="Height"/> pixels of top-down BGRA with premultiplied alpha.</summary>
 public sealed record IconImage(byte[] Bgra, int Width, int Height);
 
@@ -41,9 +44,9 @@ public sealed unsafe class Icons : IDisposable
     /// <summary>The most icons kept: a few screens of rows, and every file type among them.</summary>
     public const int Capacity = 512;
 
-    private readonly IconCache<(IconKey Key, int Size), IconImage> _cache = new(Capacity);
-    private readonly BlockingCollection<(IconKey Key, int Size)> _queue = new();
-    private readonly HashSet<(IconKey, int)> _pending = [];
+    private readonly IconCache<IconRequest, IconImage> _cache = new(Capacity);
+    private readonly BlockingCollection<IconRequest> _queue = new();
+    private readonly HashSet<IconRequest> _pending = [];
     private readonly Lock _lock = new();
     private readonly Thread _thread;
 
@@ -57,26 +60,27 @@ public sealed unsafe class Icons : IDisposable
     /// <summary>The Windows ID of the icon thread, once started, to tell its processor time apart.</summary>
     public uint ThreadId { get; private set; }
 
-    /// <summary>An icon was fetched, or found missing (null): its key, size and pixels. Raised on the icon thread.</summary>
-    public event Action<IconKey, int, IconImage?>? Loaded;
+    /// <summary>An icon was fetched, or found missing (null): which one, and its pixels. Raised on the icon thread.</summary>
+    public event Action<IconRequest, IconImage?>? Loaded;
 
     /// <summary>
     /// The icon for <paramref name="key"/> at <paramref name="size"/> pixels, if fetched already; null
     /// inside means there was none lately. False when it is to be asked for with <see cref="Request"/>.
     /// </summary>
-    public bool TryGet(IconKey key, int size, out IconImage? icon) => _cache.TryGet((key, size), Environment.TickCount64, out icon);
+    public bool TryGet(IconKey key, int size, out IconImage? icon) => _cache.TryGet(new IconRequest(key, size), Environment.TickCount64, out icon);
 
     /// <summary>Asks for the icon to be fetched, unless it is already being fetched. Any thread.</summary>
     public void Request(IconKey key, int size)
     {
+        var request = new IconRequest(key, size);
         lock (_lock)
         {
-            if (!_pending.Add((key, size)))
+            if (!_pending.Add(request))
             {
                 return;
             }
         }
-        _queue.Add((key, size));
+        _queue.Add(request);
     }
 
     public void Dispose() => _queue.CompleteAdding();
@@ -84,27 +88,27 @@ public sealed unsafe class Icons : IDisposable
     private void Run()
     {
         ThreadId = PInvoke.GetCurrentThreadId();
-        foreach (var (key, size) in _queue.GetConsumingEnumerable())
+        foreach (var request in _queue.GetConsumingEnumerable())
         {
             IconImage? icon = null;
             try
             {
-                icon = Load(key, size);
+                icon = Load(request.Key, request.Size);
             }
             catch (Exception failure)
             {
                 // The row keeps its glyph, and the icon is fetched again when next asked for after a while.
-                if (_cache.FirstFailure((key, size)))
+                if (_cache.FirstFailure(request))
                 {
-                    Log.Error($"the {key.Source} icon for \"{key.Value}\" at {size} pixels could not be fetched: {failure.Message}");
+                    Log.Error($"the icon {request.Key} at {request.Size} pixels could not be fetched: {failure.Message}");
                 }
             }
-            _cache.Set((key, size), icon, Environment.TickCount64);
+            _cache.Set(request, icon, Environment.TickCount64);
             lock (_lock)
             {
-                _pending.Remove((key, size));
+                _pending.Remove(request);
             }
-            Loaded?.Invoke(key, size, icon);
+            Loaded?.Invoke(request, icon);
         }
     }
 
@@ -112,12 +116,12 @@ public sealed unsafe class Icons : IDisposable
     /// The icon for <paramref name="key"/>, fitted to <paramref name="size"/> pixels
     /// square; null if Windows has none. Call on a thread in a single-threaded apartment.
     /// </summary>
-    public static IconImage? Load(IconKey key, int size) => key.Source switch
+    public static IconImage? Load(IconKey key, int size) => key switch
     {
-        IconSource.App => FromShellItem(AppLocator.OpenAddress(key.Value), size),
-        IconSource.FileType => OfType(IconKey.Extension("x" + key.Value), isFolder: false, size),
-        IconSource.Folder => OfType("", isFolder: true, size),
-        IconSource.OwnIcon => OwnIcon(key.Value, size),
+        IconKey.AppKey app => FromShellItem(AppLocator.OpenAddress(app.AppUserModelId), size),
+        IconKey.FileTypeKey type => OfType(type.TypeExtension, isFolder: false, size),
+        IconKey.FolderKey => OfType("", isFolder: true, size),
+        IconKey.OwnIconKey own => OwnIcon(own.Path, size),
         _ => null,
     };
 
@@ -130,24 +134,21 @@ public sealed unsafe class Icons : IDisposable
     /// </summary>
     private static IconImage? OwnIcon(string path, int size)
     {
-        // A key for an own icon is a file of a type that carries one, or one of the person's own folders.
         var extension = IconKey.Extension(path);
         var carriesOwn = IconKey.OwnIconTypes.Contains(extension, StringComparer.OrdinalIgnoreCase);
-        var ofType = carriesOwn ? IconKey.FileType(extension) : IconKey.Folder;
-        if (!IconFiles.IsWholeLocal(path, out var isFolder))
+        var isLocal = IconFiles.IsWholeLocal(path, out var isFolder);
+        // Where it is not read, a key for an own icon is a file of a type that carries one, or one of the person's own folders.
+        var ofType = isFolder || (!isLocal && !carriesOwn) ? IconKey.Folder : IconKey.FileType(extension);
+        // Any other file, such as a .url, is drawn by a handler that can name an icon anywhere.
+        if (!isLocal || (!isFolder && !carriesOwn))
         {
             return Load(ofType, size);
-        }
-        if (!isFolder && !carriesOwn)
-        {
-            // Any other file, such as a .url, is drawn by a handler that can name an icon anywhere.
-            return Load(IconKey.FileType(extension), size);
         }
         if (!isFolder && extension == ".lnk" && IconFiles.Shortcut(path) is var instead && instead != IconKey.OwnIcon(path))
         {
             return Load(instead, size);
         }
-        return FromShellItem(path, size) ?? Load(isFolder ? IconKey.Folder : IconKey.FileType(extension), size);
+        return FromShellItem(path, size) ?? Load(ofType, size);
     }
 
     /// <summary>The icon of the shell item Windows parses <paramref name="name"/> as.</summary>
