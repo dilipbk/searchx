@@ -498,13 +498,7 @@ internal static class Snapshots
             // The real window, acrylic and corners, as Windows drew it on screen.
             model.Edit("cal");
             panel.UseAcrylic();
-            panel.ShowAt(workArea, scale);
-            await Task.Delay(1000);
-            // The panel as seen: its client area, without the window's invisible borders.
-            var area = panel.ClientArea;
-            var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
-            await CheckAndSaveAsync(folder, $"window-composited-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
-                covered ? "is not of the panel: another window covers it on screen" : null);
+            await ShowAndSaveAsync(panel, workArea, scale, 1000, folder, $"window-composited-{themeName}.png", panelSize, report);
 
             // The apps this machine has, with their own icons, as Windows drew them.
             core.ReplaceItems(Kind.App, AppRules.Select(await AppsFolder.ReadAsync()));
@@ -512,12 +506,7 @@ internal static class Snapshots
             {
                 panel.Icons = icons;
                 model.Edit("c");
-                panel.ShowAt(workArea, scale);
-                await Task.Delay(3000);
-                area = panel.ClientArea;
-                covered = !WindowStyle.IsSeenAt(panel.Handle, area);
-                await CheckAndSaveAsync(folder, $"window-app-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
-                    covered ? "is not of the panel: another window covers it on screen" : null);
+                await ShowAndSaveAsync(panel, workArea, scale, 3000, folder, $"window-app-icons-{themeName}.png", panelSize, report);
                 panel.Icons = null;
             }
 
@@ -526,12 +515,7 @@ internal static class Snapshots
             {
                 panel.Icons = icons;
                 model.Edit("sample");
-                panel.ShowAt(workArea, scale);
-                await Task.Delay(3000);
-                area = panel.ClientArea;
-                covered = !WindowStyle.IsSeenAt(panel.Handle, area);
-                await CheckAndSaveAsync(folder, $"window-file-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
-                    covered ? "is not of the panel: another window covers it on screen" : null);
+                await ShowAndSaveAsync(panel, workArea, scale, 3000, folder, $"window-file-icons-{themeName}.png", panelSize, report);
                 panel.Icons = null;
             }
 
@@ -547,12 +531,7 @@ internal static class Snapshots
                 profilePanel.Icons = icons;
                 panel.HidePanel();
                 profileModel.Edit("do");
-                profilePanel.ShowAt(workArea, scale);
-                await Task.Delay(3000);
-                area = profilePanel.ClientArea;
-                covered = !WindowStyle.IsSeenAt(profilePanel.Handle, area);
-                await CheckAndSaveAsync(folder, $"window-folder-icons-{themeName}.png", ScreenCapture.Capture(area), scale, panelSize, report,
-                    covered ? "is not of the panel: another window covers it on screen" : null);
+                await ShowAndSaveAsync(profilePanel, workArea, scale, 3000, folder, $"window-folder-icons-{themeName}.png", panelSize, report);
                 profilePanel.Icons = null;
                 profilePanel.HidePanel();
             }
@@ -854,6 +833,21 @@ internal static class Snapshots
         });
         var forgot = ConfirmBox.Ask(owner, App.ForgetQuestion, App.ForgetExplanation, App.ForgetButton);
         return await picture is { } shot ? (shot.Image, shot.Seen, forgot) : null;
+    }
+
+    /// <summary>
+    /// Shows <paramref name="panel"/>, waits <paramref name="settleMilliseconds"/> for Windows to draw it,
+    /// and checks and saves it as seen on screen: its client area, without the window's invisible borders.
+    /// </summary>
+    private static async Task ShowAndSaveAsync(PanelWindow panel, PixelRect workArea, double scale, int settleMilliseconds,
+        string folder, string file, (int Width, int Height) minimum, CheckReport report)
+    {
+        panel.ShowAt(workArea, scale);
+        await Task.Delay(settleMilliseconds);
+        var area = panel.ClientArea;
+        var covered = !WindowStyle.IsSeenAt(panel.Handle, area);
+        await CheckAndSaveAsync(folder, file, ScreenCapture.Capture(area), scale, minimum, report,
+            covered ? "is not of the panel: another window covers it on screen" : null);
     }
 
     /// <summary>

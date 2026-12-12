@@ -119,10 +119,9 @@ internal static partial class SelfCheck
                 "centred a fifth of the way down the pointer's monitor");
 
             var typingSeenBefore = panel.TypingSeen;
-            var typing = Stopwatch.StartNew();
             Keyboard.Type("bluetooth");
-            var typed = await Until(() => model.Query == "bluetooth", TimeSpan.FromSeconds(3));
-            if (!report.Check(typed, $"what is typed goes into the search field (\"{model.Query}\"{(typed ? $", after {typing.Elapsed.TotalSeconds:0.0} s" : ", after 3 s")})"))
+            var typed = await Timed(() => model.Query == "bluetooth", TimeSpan.FromSeconds(3));
+            if (!report.Check(typed.Held, $"what is typed goes into the search field (\"{model.Query}\", {typed.Text("after")})"))
             {
                 NoteKeyboard(report, panel, "after typing");
             }
@@ -995,15 +994,13 @@ internal static partial class SelfCheck
         bool Listed() => core.Search(shortcutName, 5).Any(r => r.Kind == Kind.App && r.Name == shortcutName);
         try
         {
-            var clock = Stopwatch.StartNew();
             Shortcuts.Create(shortcut, program);
             // Windows lists a new shortcut on its own schedule: on the ARM64 runner, at times after more than 5 s (#121).
-            var appeared = await Until(Listed, ListingLimit);
-            report.Check(appeared, $"a shortcut added to the Start menu is found as an app ({(appeared ? $"after {clock.Elapsed.TotalSeconds:0.0} s, {app.Apps.Readings} readings in all" : $"not within {ListingLimit.TotalSeconds:0} s")})");
-            clock.Restart();
+            var appeared = await Timed(Listed, ListingLimit);
+            report.Check(appeared.Held, $"a shortcut added to the Start menu is found as an app ({appeared.Text()}{(appeared.Held ? $", {app.Apps.Readings} readings in all" : "")})");
             File.Delete(shortcut);
-            var gone = await Until(() => !Listed(), ListingLimit);
-            report.Check(appeared && gone, $"the shortcut removed is no longer found ({(!appeared ? "it was never found" : gone ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : $"still there after {ListingLimit.TotalSeconds:0} s")})");
+            var gone = await Timed(() => !Listed(), ListingLimit);
+            report.Check(appeared.Held && gone.Held, $"the shortcut removed is no longer found ({(appeared.Held ? gone.Text("still there after") : "it was never found")})");
         }
         finally
         {
@@ -1045,15 +1042,14 @@ internal static partial class SelfCheck
         var core = app.Core;
         var profile = app.IndexedFolder ?? "";
         report.Note($"user folder: {profile}; data folder: {app.DataFolder}; temporary folder: {Path.GetTempPath()}");
-        await Until(() => app.Indexing is not null, TimeSpan.FromSeconds(30));
-        if (!report.Check(app.Indexing == IndexFolderOutcome.Started, $"indexing the user folder started ({app.Indexing?.ToString() ?? "not within 30 s"})"))
+        var reported = await Timed(() => app.Indexing is not null, TimeSpan.FromSeconds(30));
+        if (!report.Check(app.Indexing == IndexFolderOutcome.Started, $"indexing the user folder started ({app.Indexing?.ToString() ?? reported.Text()})"))
         {
             return;
         }
-        var clock = Stopwatch.StartNew();
-        var caughtUp = await Until(() => core.IndexStatus().State == IndexState.Watching, TimeSpan.FromSeconds(120));
+        var caughtUp = await Timed(() => core.IndexStatus().State == IndexState.Watching, TimeSpan.FromSeconds(120));
         var status = core.IndexStatus();
-        report.Check(caughtUp, $"the user folder was read and is watched ({(caughtUp ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : $"still {status.State} after 120 s")}): "
+        report.Check(caughtUp.Held, $"the user folder was read and is watched ({caughtUp.Text($"still {status.State} after")}): "
             + $"{status.Files:N0} files and {status.Folders:N0} folders, {status.UnreadableFolders} folders unreadable, {status.NonUnicodeNames} names not Unicode, saved index loaded: {(status.LoadedSavedIndex ? "yes" : "no")}");
         report.Check(app.IndexLine.EndsWith(" indexed", StringComparison.Ordinal), $"the menu says \"{app.IndexLine}\"");
 
@@ -1094,14 +1090,12 @@ internal static partial class SelfCheck
             Directory.CreateDirectory(folder);
             var needle = Path.Combine(folder, $"ferrolight needle {tag}.txt");
             File.WriteAllText(needle, "Ferrolight's self-check");
-            clock.Restart();
-            var made = await Until(() => Found($"ferrolight needle {tag}", Kind.File, needle) && Found($"Ferrolight check {tag}", Kind.Folder, folder), TimeSpan.FromSeconds(5));
-            report.Check(made, $"a folder and a file made in {place} are found ({(made ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+            var made = await Timed(() => Found($"ferrolight needle {tag}", Kind.File, needle) && Found($"Ferrolight check {tag}", Kind.Folder, folder), TimeSpan.FromSeconds(5));
+            report.Check(made.Held, $"a folder and a file made in {place} are found ({made.Text()})");
             var renamed = Path.Combine(folder, $"ferrolight renamed {tag}.txt");
             File.Move(needle, renamed);
-            clock.Restart();
-            var moved = await Until(() => Found($"ferrolight renamed {tag}", Kind.File, renamed) && !Found($"ferrolight needle {tag}", Kind.File, needle), TimeSpan.FromSeconds(5));
-            report.Check(moved, $"the file renamed is found by its new name only ({(moved ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+            var moved = await Timed(() => Found($"ferrolight renamed {tag}", Kind.File, renamed) && !Found($"ferrolight needle {tag}", Kind.File, needle), TimeSpan.FromSeconds(5));
+            report.Check(moved.Held, $"the file renamed is found by its new name only ({moved.Text()})");
 
             // Enter on the file opens it in its app.
             await CheckOpensAsync(app, report, $"ferrolight renamed {tag}", renamed, Kind.File);
@@ -1109,9 +1103,8 @@ internal static partial class SelfCheck
             // An app that opened it can hold it a moment after it ends.
             var freed = await Until(() => TryDelete(renamed), TimeSpan.FromSeconds(10));
             report.Check(freed, $"the file opened could be deleted once its app had ended{(freed ? "" : ": still in use after 10 s")}");
-            clock.Restart();
-            var deleted = await Until(() => !Found($"ferrolight renamed {tag}", Kind.File, renamed), TimeSpan.FromSeconds(5));
-            report.Check(deleted, $"the file deleted is no longer found ({(deleted ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "still there after 5 s")})");
+            var deleted = await Timed(() => !Found($"ferrolight renamed {tag}", Kind.File, renamed), TimeSpan.FromSeconds(5));
+            report.Check(deleted.Held, $"the file deleted is no longer found ({deleted.Text("still there after")})");
 
             // Enter on the folder opens it in Explorer.
             await CheckOpensAsync(app, report, $"Ferrolight check {tag}", folder, Kind.Folder);
@@ -1141,9 +1134,8 @@ internal static partial class SelfCheck
         {
             File.WriteAllText(temporary, "");
             File.WriteAllText(after, "");
-            clock.Restart();
-            var laterFound = await Until(() => Found($"ferrolight after temporary {tag}", Kind.File, after), TimeSpan.FromSeconds(5));
-            report.Check(laterFound, $"a file made in {place} after one in the temporary folder is found ({(laterFound ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+            var laterFound = await Timed(() => Found($"ferrolight after temporary {tag}", Kind.File, after), TimeSpan.FromSeconds(5));
+            report.Check(laterFound.Held, $"a file made in {place} after one in the temporary folder is found ({laterFound.Text()})");
             // By its path: the later file's name holds every word of the query too.
             var leaked = core.Search($"ferrolight temporary {tag}", 10).Where(r => r.Locator.StartsWith(inAppData, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
             report.Check(laterFound && leaked.Count == 0, $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary}{(leaked.Count == 0 ? "" : $"; found {string.Join(", ", leaked)}")})");
@@ -1201,10 +1193,9 @@ internal static partial class SelfCheck
         File.WriteAllText(note, "Ferrolight's self-check, far down");
         var program = Path.Combine(deep, $"ferrolight deep program {tag}.exe");
         File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), program, overwrite: true);
-        var clock = Stopwatch.StartNew();
-        var found = await Until(() => app.Core.Search($"ferrolight deep note {tag}", 20).Any(r => r.Kind == Kind.File && r.Locator == note), TimeSpan.FromSeconds(5));
-        report.Check(found, $"a file at a {note.Length}-character path is found ({(found ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
-        if (found)
+        var found = await Timed(() => app.Core.Search($"ferrolight deep note {tag}", 20).Any(r => r.Kind == Kind.File && r.Locator == note), TimeSpan.FromSeconds(5));
+        report.Check(found.Held, $"a file at a {note.Length}-character path is found ({found.Text()})");
+        if (found.Held)
         {
             await CheckOpensAsync(app, report, $"ferrolight deep note {tag}", note, Kind.File);
         }
@@ -1477,6 +1468,21 @@ internal static partial class SelfCheck
         {
             return false;
         }
+    }
+
+    /// <summary>How a wait ended: whether its condition came to hold, how long that took, and its limit.</summary>
+    private readonly record struct Waited(bool Held, TimeSpan Took, TimeSpan Limit)
+    {
+        /// <summary>"after 1.2 s" when it held; otherwise <paramref name="missed"/> and the limit, such as "not within 5 s".</summary>
+        public string Text(string missed = "not within") => Held ? $"after {Took.TotalSeconds:0.0} s" : $"{missed} {Limit.TotalSeconds:0} s";
+    }
+
+    /// <summary><see cref="Until"/>, timed, so a check can say how long it waited from the same limit it waited for.</summary>
+    private static async Task<Waited> Timed(Func<bool> condition, TimeSpan limit)
+    {
+        var clock = Stopwatch.StartNew();
+        var held = await Until(condition, limit);
+        return new(held, clock.Elapsed, limit);
     }
 
     /// <summary>Waits until <paramref name="condition"/> holds, checking every 100 ms, for at most <paramref name="limit"/>; whether it came to hold.</summary>
