@@ -13,6 +13,9 @@ use ferrolight_settings::Settings as Values;
 #[derive(Debug, Default)]
 pub(crate) struct Folders {
     following: Mutex<Option<Following>>,
+    /// The person's own folders, such as Documents, wherever the system says
+    /// they are: `~` stands for each that is outside every indexed folder too.
+    own: Mutex<Vec<PathBuf>>,
 }
 
 /// What the settings' folders are read against, and what is indexed now.
@@ -34,6 +37,31 @@ impl Folders {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Sets the person's own folders, for the next time the folders are indexed.
+    pub(crate) fn set_own(&self, own: Vec<PathBuf>) {
+        // A single assignment, so it is whole after a panic.
+        *self
+            .own
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = own;
+    }
+
+    /// The folders `values` name, with `~` as `home`, and, when they name
+    /// `home` itself, the person's own folders, so those moved out of it, as
+    /// Documents moved to another drive, are indexed too.
+    fn indexed(&self, values: &Values, home: &Path) -> Vec<PathBuf> {
+        let mut indexed = values.indexed_paths(home);
+        if indexed.iter().any(|folder| folder == home) {
+            let own = self
+                .own
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // One inside another indexed folder is indexed with it, once.
+            indexed.extend(own.iter().cloned());
+        }
+        indexed
+    }
+
     /// Indexes the folders `values` name, with `~` as `home`, saving the index
     /// in `data_dir`, and follows the settings from now on.
     pub(crate) fn index(
@@ -44,7 +72,7 @@ impl Folders {
         data_dir: Option<&Path>,
     ) -> io::Result<()> {
         let mut following = self.lock();
-        let indexed = values.indexed_paths(home);
+        let indexed = self.indexed(values, home);
         let excluded = values.excluded_paths(home);
         let result = core.index_folders(&indexed, &excluded, data_dir);
         // Kept even when nothing could be indexed, so a change to the settings
@@ -71,7 +99,7 @@ impl Folders {
         let Some(following) = following.as_mut() else {
             return;
         };
-        let indexed = values.indexed_paths(&following.home);
+        let indexed = self.indexed(values, &following.home);
         let excluded = values.excluded_paths(&following.home);
         if indexed == following.indexed && excluded == following.excluded {
             return;

@@ -326,6 +326,16 @@ public sealed unsafe partial class Core : IDisposable
             Native.ferrolight_core_record_pick(core, queryStart, queryLength, (uint)result.Kind, locatorStart, locatorLength));
 
     /// <summary>
+    /// Tells the core where the person's own folders are, such as Documents, which
+    /// may have been moved out of the home folder: while the settings index the
+    /// home folder, the next <see cref="IndexFolders"/> indexes them too. A folder
+    /// whose name has no UTF-8 form is left out.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool SetOwnFolders(IEnumerable<string> folders) =>
+        WithList(folders.Select(StrictUtf8Bytes).OfType<byte[]>().ToArray(), Native.ferrolight_core_set_own_folders);
+
+    /// <summary>
     /// Starts indexing the folders the settings name, with <paramref name="home"/>
     /// as the person's home folder (by default the whole of it), saving the index
     /// in <paramref name="dataDirectory"/> and loading the one saved there. What is

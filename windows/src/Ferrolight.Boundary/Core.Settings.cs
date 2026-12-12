@@ -86,21 +86,33 @@ public sealed unsafe partial class Core
     public SetSettingOutcome SetSetting(string key, IReadOnlyList<string> items)
     {
         var keyBytes = Encoding.UTF8.GetBytes(key);
-        var itemBytes = items.Select(Encoding.UTF8.GetBytes).ToArray();
-        var handles = itemBytes.Select(bytes => System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned)).ToArray();
+        return WithList(items.Select(Encoding.UTF8.GetBytes).ToArray(), (core, start, count) =>
+        {
+            fixed (byte* keyStart = keyBytes)
+            {
+                return (SetSettingOutcome)Native.ferrolight_core_set_setting_list(core, keyStart, (nuint)keyBytes.Length, start, count);
+            }
+        });
+    }
+
+    private delegate T ListCall<T>(FerrolightCore* core, FerrolightText* items, nuint count);
+
+    /// <summary>Calls <paramref name="call"/> with <paramref name="items"/> as the core's list of texts, each pinned for the call.</summary>
+    private T WithList<T>(byte[][] items, ListCall<T> call)
+    {
+        var handles = items.Select(bytes => System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned)).ToArray();
         try
         {
-            var texts = new FerrolightText[itemBytes.Length];
-            for (var i = 0; i < itemBytes.Length; i++)
+            var texts = new FerrolightText[items.Length];
+            for (var i = 0; i < items.Length; i++)
             {
-                texts[i] = new FerrolightText { text = (byte*)handles[i].AddrOfPinnedObject(), len = (nuint)itemBytes[i].Length };
+                texts[i] = new FerrolightText { text = (byte*)handles[i].AddrOfPinnedObject(), len = (nuint)items[i].Length };
             }
             using var core = Hold();
-            fixed (byte* keyStart = keyBytes)
             fixed (FerrolightText* start = texts)
             {
                 // A list of none is still a list: the core takes null only with a count of 0, and a pinned empty array may be null.
-                return (SetSettingOutcome)Native.ferrolight_core_set_setting_list(core.Pointer, keyStart, (nuint)keyBytes.Length, start, (nuint)texts.Length);
+                return call(core.Pointer, start, (nuint)texts.Length);
             }
         }
         finally

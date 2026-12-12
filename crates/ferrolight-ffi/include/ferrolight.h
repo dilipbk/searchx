@@ -802,6 +802,18 @@ typedef struct FerrolightText {
 } FerrolightText;
 
 /*
+ * Sets the person's own folders, such as Documents and Downloads, at the
+ * `count` paths at `items` (UTF-8), wherever the system says they are. When
+ * files.indexed_folders names the home folder (`~`),
+ * ferrolight_core_index_folders also indexes them, so one moved out of the
+ * home folder, as Documents moved to another drive, is found; one inside is
+ * indexed with it, once. Takes effect the next time the folders are indexed.
+ * False if `core` is null, `items` is null while `count` is not 0, or a path
+ * is not UTF-8. `items` is null only when `count` is 0.
+ */
+bool ferrolight_core_set_own_folders(FerrolightCore *core, const FerrolightText *items, size_t count);
+
+/*
  * Something copied: what the app hands to ferrolight_core_record_clipboard,
  * and what ferrolight_clipboard_entry_read gives back of a kept entry. Fields
  * the content kind does not use are null, zero or false.

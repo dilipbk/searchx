@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use ferrolight_ffi::{
     ferrolight_core_free, ferrolight_core_index_folder, ferrolight_core_index_folders,
     ferrolight_core_new, ferrolight_core_reload_settings, ferrolight_core_search,
-    ferrolight_core_set_data_directory, ferrolight_core_set_setting_list, ferrolight_results_count,
-    ferrolight_results_free, ferrolight_results_get, FerrolightCore, FerrolightResult,
-    FerrolightText,
+    ferrolight_core_set_data_directory, ferrolight_core_set_own_folders,
+    ferrolight_core_set_setting_list, ferrolight_results_count, ferrolight_results_free,
+    ferrolight_results_get, FerrolightCore, FerrolightResult, FerrolightText,
 };
 
 use crate::support::{eventually, TempFolder};
@@ -55,6 +55,22 @@ fn set_folders(core: *mut FerrolightCore, key: &str, folders: &[&str]) -> u32 {
     unsafe {
         ferrolight_core_set_setting_list(core, key.as_ptr(), key.len(), items.as_ptr(), items.len())
     }
+}
+
+fn texts(items: &[&str]) -> Vec<FerrolightText> {
+    items
+        .iter()
+        .map(|item| FerrolightText {
+            text: item.as_ptr(),
+            len: item.len(),
+        })
+        .collect()
+}
+
+fn set_own_folders(core: *mut FerrolightCore, folders: &[&str]) -> bool {
+    let items = texts(folders);
+    // SAFETY: `items` and the text they point at outlive the call.
+    unsafe { ferrolight_core_set_own_folders(core, items.as_ptr(), items.len()) }
 }
 
 /// The locators of the files `query` finds, sorted.
@@ -253,5 +269,74 @@ fn indexing_one_folder_by_hand_stops_following_the_folder_settings() {
         files_found(core, "plan"),
         [PathBuf::from(home.at("Work/plan.txt"))]
     );
+    free(core);
+}
+
+#[test]
+fn the_persons_own_folders_moved_out_of_the_home_folder_are_indexed_with_it() {
+    let home = sample_home();
+    let moved = TempFolder::new("folders-moved-documents");
+    moved.file("plan moved.txt");
+    let data = TempFolder::new("folders-moved-data");
+    let core = core_with_settings(&data);
+    // Documents moved to another drive, and one still in the home folder.
+    assert!(set_own_folders(core, &[moved.text(), &home.at("Work")]));
+
+    assert_eq!(
+        index_folders(core, home.text(), data.text()),
+        INDEX_FOLDER_STARTED
+    );
+
+    let mut expected = vec![
+        PathBuf::from(home.at("Archive/plan old.txt")),
+        PathBuf::from(home.at("Work/plan.txt")),
+        PathBuf::from(home.at("plan home.txt")),
+        PathBuf::from(moved.at("plan moved.txt")),
+    ];
+    expected.sort();
+    eventually_finds(core, "plan", &expected);
+    free(core);
+}
+
+#[test]
+fn the_persons_own_folders_are_left_out_when_the_settings_do_not_index_the_home_folder() {
+    let home = sample_home();
+    let moved = TempFolder::new("folders-moved-not-home");
+    moved.file("plan moved.txt");
+    let data = TempFolder::new("folders-moved-not-home-data");
+    let core = core_with_settings(&data);
+    assert_eq!(
+        set_folders(core, "files.indexed_folders", &["~/Work"]),
+        SET_SETTING_SAVED
+    );
+    assert!(set_own_folders(core, &[moved.text()]));
+
+    assert_eq!(
+        index_folders(core, home.text(), data.text()),
+        INDEX_FOLDER_STARTED
+    );
+
+    eventually_finds(core, "plan", &[PathBuf::from(home.at("Work/plan.txt"))]);
+    free(core);
+}
+
+#[test]
+fn own_folders_that_are_not_text_are_refused() {
+    let core = ferrolight_core_new();
+    let bad = [0xFFu8, 0xFE];
+    let items = [FerrolightText {
+        text: bad.as_ptr(),
+        len: bad.len(),
+    }];
+    // SAFETY: `items` and the bytes it points at outlive the calls.
+    unsafe {
+        assert!(!ferrolight_core_set_own_folders(core, items.as_ptr(), 1));
+        assert!(!ferrolight_core_set_own_folders(
+            std::ptr::null_mut(),
+            items.as_ptr(),
+            1
+        ));
+        assert!(!ferrolight_core_set_own_folders(core, std::ptr::null(), 1));
+    }
     free(core);
 }

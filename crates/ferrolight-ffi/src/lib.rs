@@ -784,6 +784,57 @@ pub unsafe extern "C" fn ferrolight_core_index_folder(
     })
 }
 
+/// Sets the person's own folders, such as Documents and Downloads, at the
+/// `count` paths at `items`, wherever the system says they are. When the
+/// settings index the home folder (`~`), [`ferrolight_core_index_folders`]
+/// also indexes them, so one moved out of the home folder, as Documents moved
+/// to another drive, is found. Takes effect the next time the folders are
+/// indexed. False
+/// if `core` is null, `items` is null while `count` is not 0, or a path is not
+/// UTF-8.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed, and `items` is null
+/// or valid for reads of `count` texts, each of whose non-null pointers is
+/// valid for reads of its length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_own_folders(
+    core: *mut FerrolightCore,
+    items: *const FerrolightText,
+    count: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `items` is null or valid for reads
+        // of `count` texts.
+        let Some(items) = (unsafe { list(items, count) }) else {
+            return false;
+        };
+        let Some(own) = items
+            .iter()
+            // SAFETY: by this function's contract, each non-null pointer is valid
+            // for reads of its length.
+            .map(|item| unsafe { path_text(item.text, item.len) })
+            .collect::<Option<Vec<String>>>()
+        else {
+            return false;
+        };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its folders synchronise every other call.
+        let core = unsafe { &*core };
+        core.folders.set_own(
+            own.into_iter()
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+                .collect(),
+        );
+        true
+    })
+}
+
 /// Starts indexing the folders the settings name (`files.indexed_folders`,
 /// leaving out `files.excluded_folders`), with `~` standing for the folder at
 /// `home`, saving the index in `data_dir`, and returns a

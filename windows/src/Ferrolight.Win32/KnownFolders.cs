@@ -20,6 +20,18 @@ public static unsafe class KnownFolders
     /// </summary>
     public static string? DataFolder => LocalAppData is string local ? System.IO.Path.Combine(local, "Ferrolight") : null;
 
+    /// <summary>
+    /// Desktop, Documents, Downloads, Music, Pictures and Videos, wherever the person
+    /// has moved them, such as to another drive: the core indexes those outside the
+    /// user folder with it (#80).
+    /// </summary>
+    public static IEnumerable<string> Own() =>
+        new[]
+        {
+            PInvoke.FOLDERID_Desktop, PInvoke.FOLDERID_Documents, PInvoke.FOLDERID_Downloads,
+            PInvoke.FOLDERID_Music, PInvoke.FOLDERID_Pictures, PInvoke.FOLDERID_Videos,
+        }.Select(Path).OfType<string>();
+
     /// <summary>The folders Windows draws with icons of their own, those that exist, compared without regard to case.</summary>
     public static HashSet<string> WithOwnIcons()
     {

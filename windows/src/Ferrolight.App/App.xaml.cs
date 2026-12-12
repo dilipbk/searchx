@@ -471,6 +471,7 @@ public partial class App : Application
                     throw new InvalidOperationException("Windows did not say where the user folder or its data folder is.");
                 }
                 Directory.CreateDirectory(DataFolder);
+                core.SetOwnFolders(KnownFolders.Own());
                 outcome = core.IndexFolders(IndexedFolder, DataFolder);
             }
             catch (Exception exception)
