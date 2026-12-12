@@ -78,7 +78,7 @@ Apps are what Start shows: the entries of Start's app list, `shell:AppsFolder`, 
 
 ## How files are found
 
-The core indexes the user folder (`C:\Users\<name>`, from `FOLDERID_Profile`) and keeps it current; the app only starts it, on a thread of its own, and asks how far it has got (ADR 0001, ADR 0004).
+The core indexes the user folder (`C:\Users\<name>`, from `FOLDERID_Profile`), and Desktop, Documents, Downloads, Music, Pictures and Videos wherever the person has moved them, such as to another drive (the app says where Windows keeps them; the core indexes those outside the user folder while the settings index `~`, #80), and keeps them current; the app only starts it, on a thread of its own, and asks how far it has got (ADR 0001, ADR 0004).
 
 - **What is left out:** the core decides, from what each folder listing says, and opens nothing to learn it:
   - files Windows marks Hidden or System are left out (`NTUSER.DAT`, `desktop.ini`, `thumbs.db`, and the old junctions such as `My Documents` and `Application Data`), except a dotfile marked Hidden alone, as Git for Windows can mark `.gitignore`, which is found like any dotfile;
@@ -232,6 +232,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 
 - On the first run, right-clicking the icon shows "Indexing… N files" counting up while the menu stays open, then "N files indexed"; the time it took and the number are worth noting.
 - A file in Documents, Desktop or Downloads is found by its name and by its initials, with the folder it is in under its name.
+- With Documents moved to another drive (its Properties, Location), a file in it is found by its name.
 - A file several folders deep, such as `Documents\Clients\2026\Acme Holdings International\Contracts and Agreements\Signed\acme contract.pdf`, shows its folder line cut in the middle with its last folder (`\Signed`) whole; a second file of the same name in `…\Drafts` is told apart by it. Short folder lines read as one piece, with no gap.
 - "AppData" lists the AppData folder, but nothing inside it is found ("Roaming", "Local", a browser's profile folder).
 - `NTUSER.DAT`, `desktop.ini`, `My Documents`, `Application Data` and `Local Settings` are not found, and "Documents" lists Documents once.

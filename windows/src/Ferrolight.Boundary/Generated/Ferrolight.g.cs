@@ -374,6 +374,10 @@ public static unsafe partial class Native
     public static extern bool ferrolight_core_clear_calculations(FerrolightCore* core);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_set_own_folders(FerrolightCore* core, [NativeTypeName("const FerrolightText *")] FerrolightText* items, [NativeTypeName("size_t")] nuint count);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("uint32_t")]
     public static extern uint ferrolight_core_open_clipboard(FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* data_dir, [NativeTypeName("size_t")] nuint data_dir_len, [NativeTypeName("const uint8_t *")] byte* key, [NativeTypeName("size_t")] nuint key_len);
 

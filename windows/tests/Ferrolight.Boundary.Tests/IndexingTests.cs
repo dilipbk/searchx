@@ -65,6 +65,28 @@ public sealed class IndexingTests : IDisposable
     }
 
     [Fact]
+    public void Documents_moved_out_of_the_home_folder_is_indexed_with_it()
+    {
+        var moved = Directory.CreateTempSubdirectory("ferrolight-moved-documents-").FullName;
+        try
+        {
+            var letter = Path.Combine(moved, "moved letter.txt");
+            File.WriteAllText(letter, "");
+            using var core = new Core();
+
+            Assert.True(core.SetOwnFolders([moved, Path.Combine(_home, "Documents")]));
+            Assert.Equal(IndexFolderOutcome.Started, core.IndexFolders(_home, _data));
+            WaitUntilWatching(core);
+
+            Assert.Contains(core.Search("moved letter", 10), r => r.Kind == Kind.File && r.Locator == letter);
+        }
+        finally
+        {
+            Directory.Delete(moved, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_home_folder_whose_name_is_not_text_is_refused_rather_than_another_indexed()
     {
         // A lone surrogate has no UTF-8 form. Written with U+FFFD in its place, it names
