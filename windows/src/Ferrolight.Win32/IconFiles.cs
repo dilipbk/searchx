@@ -16,10 +16,18 @@ namespace Ferrolight.Win32;
 /// </summary>
 internal static unsafe class IconFiles
 {
-    // Windows' attributes of a cloud file whose contents are not all on the computer.
-    private const uint Offline = 0x1000;
-    private const uint RecallOnOpen = 0x4_0000;
-    private const uint RecallOnDataAccess = 0x40_0000;
+    /// <summary>
+    /// Windows' attributes of a file whose contents are not all on the computer, so
+    /// reading it for its icon would fetch it. The core's rule for what it indexes
+    /// (<c>attributes</c> in <c>crates/ferrolight-core/src/disk.rs</c>) reads the
+    /// two recall attributes alone: it only lists folders and never reads a file,
+    /// and listing is what they say fetches. Reading a file is more, so here
+    /// <c>OFFLINE</c>, contents kept elsewhere, also counts (#92, #103).
+    /// </summary>
+    private const FILE_FLAGS_AND_ATTRIBUTES NotAllHere =
+        FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_OFFLINE
+        | FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_RECALL_ON_OPEN
+        | FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
 
     /// <summary>GetDriveType's DRIVE_FIXED: a disk inside this computer, as against a removable, network, CD or RAM drive.</summary>
     private const uint FixedDrive = 3;
@@ -58,7 +66,7 @@ internal static unsafe class IconFiles
         var name = path.Length >= 248 && !path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\" + path : path;
         WIN32_FIND_DATAW data;
         using var found = PInvoke.FindFirstFileEx(name, FINDEX_INFO_LEVELS.FindExInfoBasic, &data, FINDEX_SEARCH_OPS.FindExSearchNameMatch, 0);
-        if (found.IsInvalid || (data.dwFileAttributes & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0)
+        if (found.IsInvalid || (data.dwFileAttributes & (uint)NotAllHere) != 0)
         {
             return false;
         }

@@ -84,6 +84,12 @@ pub(crate) const LIBRARY_FOLDERS: &[&str] = &[
 pub(crate) const WINDOWS_FOLDERS: &[&str] = &["AppData"];
 
 /// Windows' file attributes that the rules read, as Windows defines them.
+///
+/// The Windows app has its own rule for which files it may read for an icon
+/// (`NotAllHere` in `windows/src/Ferrolight.Win32/IconFiles.cs`). Reading a
+/// file is more than listing a folder, so that rule also counts
+/// `FILE_ATTRIBUTE_OFFLINE` (0x1000), which this one need not: the core
+/// never reads a file (#92, #103).
 pub(crate) mod attributes {
     pub const HIDDEN: u32 = 0x2;
     pub const SYSTEM: u32 = 0x4;
