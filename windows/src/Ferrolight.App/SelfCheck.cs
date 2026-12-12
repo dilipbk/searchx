@@ -1133,17 +1133,23 @@ internal static partial class SelfCheck
             }
         }
 
-        // What apps write in AppData, here the temporary folder, is never found.
+        // What apps write in AppData, here the temporary folder, is never found. A file made after it in
+        // the user folder is waited for, so a slow index cannot pass for one that leaves AppData out.
         var temporary = Path.Combine(Path.GetTempPath(), $"ferrolight temporary {tag}.txt");
+        var after = Path.Combine(place, $"ferrolight after temporary {tag}.txt");
         try
         {
             File.WriteAllText(temporary, "");
-            await Task.Delay(2000);
-            report.Check(!core.Search($"ferrolight temporary {tag}", 10).Any(r => r.Kind is Kind.File or Kind.Folder), $"a file written in the temporary folder, inside AppData, is not found ({temporary})");
+            File.WriteAllText(after, "");
+            clock.Restart();
+            var caughtUp = await Until(() => Found($"ferrolight after temporary {tag}", Kind.File, after), TimeSpan.FromSeconds(5));
+            report.Check(caughtUp, $"a file made in {place} after one in the temporary folder is found ({(caughtUp ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+            report.Check(caughtUp && !core.Search($"ferrolight temporary {tag}", 10).Any(r => r.Kind is Kind.File or Kind.Folder), $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary})");
         }
         finally
         {
             File.Delete(temporary);
+            File.Delete(after);
         }
 
         // Icons of a file type, the folder, and the person's own Documents.
@@ -1154,6 +1160,18 @@ internal static partial class SelfCheck
             await CheckIconAsync(app, report, IconKey.OwnIcon(own), $"the icon of {own}");
         }
         LogIndexed(report, core);
+    }
+
+    /// <summary>
+    /// A process of one of <paramref name="apps"/>, not among <paramref name="running"/>, whose window
+    /// is titled with <paramref name="file"/>'s name: the one opening it started. Only that one is ended
+    /// afterwards, as on a person's PC a new Notepad can be their own.
+    /// </summary>
+    private static Process? OpenedIn(string[] apps, HashSet<int> running, string file)
+    {
+        var name = Path.GetFileNameWithoutExtension(file);
+        return apps.SelectMany(Process.GetProcessesByName)
+            .FirstOrDefault(p => !running.Contains(p.Id) && p.MainWindowTitle.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Notes how many files and folders the user folder holds as indexed, for the runner's numbers.</summary>
@@ -1224,8 +1242,8 @@ internal static partial class SelfCheck
         if (kind == Kind.File)
         {
             Process? started = null;
-            await Until(() => (started = apps.SelectMany(Process.GetProcessesByName).FirstOrDefault(p => !running.Contains(p.Id))) is not null, TimeSpan.FromSeconds(15));
-            report.Check(started is not null, $"Enter on the file opened it in its app ({(started is null ? "no new notepad or OpenWith process" : $"a new {started.ProcessName} process")})");
+            await Until(() => (started = OpenedIn(apps, running, path)) is not null, TimeSpan.FromSeconds(15));
+            report.Check(started is not null, $"Enter on the file opened it in its app ({(started is null ? $"no new notepad or OpenWith window titled \"{Path.GetFileNameWithoutExtension(path)}\"" : $"a new {started.ProcessName} process, \"{started.MainWindowTitle}\"")})");
             try
             {
                 // Waited for, so the file it opened is let go before it is deleted.

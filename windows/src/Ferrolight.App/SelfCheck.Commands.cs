@@ -266,8 +266,8 @@ internal static partial class SelfCheck
                 await Task.Delay(Settle);
                 Keyboard.Press(Key.Enter);
                 Process? started = null;
-                await Until(() => (started = Process.GetProcessesByName("notepad").FirstOrDefault(p => !running.Contains(p.Id))) is not null, TimeSpan.FromSeconds(15));
-                report.Check(started is not null && !panel.IsShown, $"choosing Notepad there opens the file in Notepad ({(started is null ? "no new notepad process" : "a new notepad process")})");
+                await Until(() => (started = OpenedIn(["notepad"], running, text)) is not null, TimeSpan.FromSeconds(15));
+                report.Check(started is not null && !panel.IsShown, $"choosing Notepad there opens the file in Notepad ({(started is null ? $"no new notepad window titled \"{Path.GetFileNameWithoutExtension(text)}\"" : $"a new notepad process, \"{started.MainWindowTitle}\"")})");
                 try
                 {
                     started?.Kill(entireProcessTree: true);
