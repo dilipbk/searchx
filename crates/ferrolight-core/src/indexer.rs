@@ -448,7 +448,7 @@ impl Shared {
             let left_out = |path: &PathBuf| {
                 at_top(path)
                     && left_out_by_attributes(path)
-                    && locate(&index.files, folders, path).is_none()
+                    && !matches!(locate(&index.files, folders, path), Some((_, true)))
             };
             paths.retain(|path| !left_out(path));
             reshaped.retain(|path| !left_out(path));
