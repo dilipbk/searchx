@@ -1142,9 +1142,9 @@ internal static partial class SelfCheck
             File.WriteAllText(temporary, "");
             File.WriteAllText(after, "");
             clock.Restart();
-            var caughtUp = await Until(() => Found($"ferrolight after temporary {tag}", Kind.File, after), TimeSpan.FromSeconds(5));
-            report.Check(caughtUp, $"a file made in {place} after one in the temporary folder is found ({(caughtUp ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
-            report.Check(caughtUp && !core.Search($"ferrolight temporary {tag}", 10).Any(r => r.Kind is Kind.File or Kind.Folder), $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary})");
+            var laterFound = await Until(() => Found($"ferrolight after temporary {tag}", Kind.File, after), TimeSpan.FromSeconds(5));
+            report.Check(laterFound, $"a file made in {place} after one in the temporary folder is found ({(laterFound ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
+            report.Check(laterFound && !core.Search($"ferrolight temporary {tag}", 10).Any(r => r.Kind is Kind.File or Kind.Folder), $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary})");
         }
         finally
         {
