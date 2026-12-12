@@ -1264,22 +1264,24 @@ internal static partial class SelfCheck
     /// app working, not idling, so a window in which the list was read is tried
     /// again, up to four times, naming what changed. If the machine never goes
     /// quiet, the report says idle could not be measured, rather than passing it.
-    /// Windows counts processor time in ticks of about 15.6 ms, so the window is
-    /// 30 s long: 0.1% of it is 30 ms, which one stray tick does not reach and
-    /// steady work does.
+    /// Windows charges processor time in whole ticks of 15.6 ms, so the window is
+    /// long enough that two stray ticks stay under 0.1% of it, and steady work
+    /// does not (<see cref="IdleReading"/>, #129). Time used by threads that
+    /// ended within the window is noted apart, as no thread still running shows it.
     /// </summary>
     private static async Task CheckIdleAsync(App app, CheckReport report)
     {
         // Start menu shortcuts added and removed above are still being read again for a while (#121).
         report.Note($"waiting {app.Apps.QuietIn.TotalSeconds:0} s for the app list's last reading after the shortcut removed");
         await Task.Delay(app.Apps.QuietIn + TimeSpan.FromSeconds(1));
-        var idleFor = TimeSpan.FromSeconds(30);
+        var idleFor = IdleReading.Window;
         const int attempts = 4;
+        var writeFor = (idleFor + TimeSpan.FromSeconds(1)) * attempts + TimeSpan.FromSeconds(10);
         // Another program, so its work is not counted as the app's, writes in AppData all along.
-        using var writer = WriteInAppData(TimeSpan.FromSeconds(attempts * 31 + 10));
+        using var writer = WriteInAppData(writeFor);
         report.Note($"while idle, another program writes {Path.Combine(Path.GetTempPath(), "ferrolight-idle-noise.txt")} every half second ({(writer is null ? "it could not be started" : "started")})");
         var registryKey = $@"{SelfCheckRunKeys}\Idle {Environment.ProcessId}";
-        using var registryWriter = WriteInRegistry(registryKey, TimeSpan.FromSeconds(attempts * 31 + 10));
+        using var registryWriter = WriteInRegistry(registryKey, writeFor);
         report.Note($@"and another writes HKEY_CURRENT_USER\{registryKey} every half second ({(registryWriter is null ? "it could not be started" : "started")})");
         var logs = new[] { "ntuser.dat.LOG1", "ntuser.dat.LOG2" }.Select(name => Path.Combine(app.IndexedFolder ?? "", name)).ToArray();
         var logsBefore = logs.Select(File.GetLastWriteTimeUtc).ToArray();
@@ -1292,7 +1294,6 @@ internal static partial class SelfCheck
             await Task.Delay(idleFor);
             me.Refresh();
             var used = me.TotalProcessorTime - before;
-            var share = used / idleFor * 100;
             var read = app.Apps.Readings - readings;
             // Which threads used it, to find what runs while nothing should.
             // The core's threads carry the names Rust gave them, such as the index's and its watcher's.
@@ -1302,15 +1303,19 @@ internal static partial class SelfCheck
                 [(int)app.Apps.ThreadId] = "apps",
                 [(int)app.Icons.ThreadId] = "icons",
             };
-            var busy = ThreadTimes(me)
+            var running = ThreadTimes(me)
                 .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
+                .ToList();
+            var ended = IdleReading.UsedByEndedThreads(used, running.Select(t => t.Used));
+            var busy = running
                 .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
                 .OrderByDescending(t => t.Used)
                 .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key}"} {t.Used.TotalMilliseconds:0} ms");
-            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}");
+            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms");
             if (read == 0)
             {
-                report.Check(share < 0.1, $"hidden and idle, the app used {used.TotalMilliseconds:0} ms of processor in {idleFor.TotalSeconds:0} s ({share:0.000}% of one core; under 0.1% passes)");
+                var reading = new IdleReading(used, idleFor);
+                report.Check(reading.Passes, reading.Check);
                 break;
             }
             if (attempt == attempts)
