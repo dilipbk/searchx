@@ -120,6 +120,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>The person's folders that Windows draws with icons of their own, such as Downloads; see <see cref="IconKey.For"/>.</summary>
     public IReadOnlySet<string> FoldersWithOwnIcons { get; set; } = new HashSet<string>();
 
+    /// <summary>The user folder, from which Narrator reads where a file or folder is (<see cref="RowText.SpokenFolder"/>); null if not known.</summary>
+    public string? UserFolder { get; set; }
+
     /// <summary>The panel was shown, or hidden. Raised on the interface's thread.</summary>
     public event Action? Shown, Hidden;
 
@@ -993,7 +996,7 @@ public sealed partial class PanelWindow : Window
         _announced = _model.Results[index];
         Notify(RowText.Asking(_announced, _model.Confirming) is { } asking
             ? RowText.SpokenAsking(asking)
-            : RowText.Announcement(_announced, index, _model.Results.Count, _answerInField));
+            : RowText.Announcement(_announced, index, _model.Results.Count, _answerInField, UserFolder));
     }
 
     /// <summary>Reads <paramref name="text"/> out to Narrator, as the keyboard stays in the field.</summary>

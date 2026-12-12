@@ -106,6 +106,54 @@ public static class RowText
         return folder.EndsWith(':') ? folder + "\\" : folder;
     }
 
+    /// <summary>
+    /// Where what is at <paramref name="path"/> is, as Narrator reads it: by the
+    /// folders it is in, never as a path, which Narrator reads out backslash by
+    /// backslash (#91). Inside <paramref name="userFolder"/>, from there ("in
+    /// Documents, Taxes", or "in the user folder" at its top), as the Mac reads
+    /// <c>~/Documents/Taxes</c>; elsewhere, the folders then the drive ("in Work,
+    /// Projects, on drive D", "on drive D" at its top) or the computer of a
+    /// network path. Null where <see cref="FolderOf"/> is.
+    /// </summary>
+    public static string? SpokenFolder(string path, string? userFolder)
+    {
+        if (FolderOf(path) is not string folder)
+        {
+            return null;
+        }
+        var home = userFolder?.TrimEnd('\\');
+        if (!string.IsNullOrEmpty(home))
+        {
+            if (folder.Equals(home, StringComparison.OrdinalIgnoreCase))
+            {
+                return "in the user folder";
+            }
+            if (folder.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"in {Folders(folder[(home.Length + 1)..])}";
+            }
+        }
+        string place, inside;
+        if (folder.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            var rest = folder[2..];
+            var separator = rest.IndexOf('\\');
+            (place, inside) = separator < 0 ? (rest, "") : (rest[..separator], rest[(separator + 1)..]);
+        }
+        else if (folder.Length >= 2 && folder[1] == ':')
+        {
+            (place, inside) = ($"drive {char.ToUpperInvariant(folder[0])}", folder[2..]);
+        }
+        else
+        {
+            return folder;
+        }
+        return Folders(inside) is { Length: > 0 } folders ? $"in {folders}, on {place}" : $"on {place}";
+    }
+
+    /// <summary>The folders of <paramref name="relative"/>, a path inside another, joined by ", ".</summary>
+    private static string Folders(string relative) => string.Join(", ", relative.Split('\\', StringSplitOptions.RemoveEmptyEntries));
+
     /// <summary>The key that forgets what learning did for a row, as the Mac's "⇧⌘⌫ Forget".</summary>
     public const string ForgetHint = "Ctrl+Shift+Delete Forget";
 
@@ -129,10 +177,10 @@ public static class RowText
     /// field (<paramref name="answerInField"/>, at 0) as after the Query, and any
     /// other as a row, counted among the rows alone.
     /// </summary>
-    public static string Announcement(Result result, int index, int results, bool answerInField) =>
+    public static string Announcement(Result result, int index, int results, bool answerInField, string? userFolder = null) =>
         answerInField && index == 0
             ? SpokenInField(result)
-            : Spoken(result, RowPosition(index, answerInField), InlineAnswer.Rows(results, answerInField));
+            : Spoken(result, RowPosition(index, answerInField), InlineAnswer.Rows(results, answerInField), userFolder: userFolder);
 
     /// <summary>What Narrator reads for the answer drawn in the field after the Query: the answer, its note, its Kind's label, where it is, and what Enter does.</summary>
     public static string SpokenInField(Result answer)
@@ -146,12 +194,15 @@ public static class RowText
     /// of <paramref name="count"/> rows, is selected: its lead and name, the line
     /// under them, its Kind's label, where it is in the list, and the keys it
     /// takes: where learning put it, the key that forgets that; for a clipboard
-    /// entry, the keys that paste it with its formatting, pin and delete it.
+    /// entry, the keys that paste it with its formatting, pin and delete it. For
+    /// a file or folder, the line under the name is read as
+    /// <see cref="SpokenFolder"/> says, not as its path.
     /// </summary>
-    public static string Spoken(Result result, int index, int count, DateTimeOffset? now = null)
+    public static string Spoken(Result result, int index, int count, DateTimeOffset? now = null, string? userFolder = null)
     {
         var title = result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : result.Name;
-        var subtitle = Subtitle(result, now) is string line ? $", {line}" : "";
+        var line = result.Kind is Kind.File or Kind.Folder ? SpokenFolder(result.Locator, userFolder) : Subtitle(result, now);
+        var subtitle = line is not null ? $", {line}" : "";
         var keys = result.Forgettable ? ", Ctrl+Shift+Delete forgets it" : "";
         if (result.Entry is { } entry)
         {

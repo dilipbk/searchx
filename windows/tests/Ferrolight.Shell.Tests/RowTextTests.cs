@@ -48,11 +48,46 @@ public class RowTextTests
         Assert.Equal(@"D:\", RowText.Subtitle(file));
     }
 
+    private const string UserFolder = @"C:\Users\dilip";
+
     [Fact]
-    public void A_file_row_is_read_out_with_the_folder_it_is_in()
+    public void A_file_is_read_out_with_its_folders_inside_the_user_folder_not_its_path()
+    {
+        // Narrator would read a path out as "C colon backslash Users backslash…" (#91).
+        var report = new Result("Tax Report.pdf", @"C:\Users\dilip\Documents\Taxes\Tax Report.pdf", Kind.File, Tier.NamePrefix);
+        Assert.Equal("Tax Report.pdf, in Documents, Taxes, File, 2 of 5", RowText.Spoken(report, index: 1, count: 5, userFolder: UserFolder));
+        Assert.Equal(@"C:\Users\dilip\Documents\Taxes", RowText.Subtitle(report));
+    }
+
+    [Fact]
+    public void A_file_at_the_top_of_the_user_folder_is_read_out_as_in_it()
     {
         var report = new Result("Tax Report.pdf", @"C:\Users\dilip\Tax Report.pdf", Kind.File, Tier.NamePrefix);
-        Assert.Equal(@"Tax Report.pdf, C:\Users\dilip, File, 2 of 5", RowText.Spoken(report, index: 1, count: 5));
+        Assert.Equal("Tax Report.pdf, in the user folder, File, 2 of 5", RowText.Spoken(report, index: 1, count: 5, userFolder: UserFolder));
+    }
+
+    [Theory]
+    [InlineData(@"C:\USERS\DILIP\Documents\a.txt", "in Documents")]
+    [InlineData(@"C:\Users\dilipbk\a.txt", "in Users, dilipbk, on drive C")]
+    [InlineData(@"D:\Work\Projects\plan.txt", "in Work, Projects, on drive D")]
+    [InlineData(@"D:\notes.txt", "on drive D")]
+    [InlineData(@"\\server\share\Team\plan.txt", "in share, Team, on server")]
+    public void Where_a_file_is_is_read_out_by_its_folders(string path, string? spoken)
+    {
+        Assert.Equal(spoken, RowText.SpokenFolder(path, UserFolder));
+    }
+
+    [Fact]
+    public void A_folder_is_read_out_by_the_folders_it_is_in_too()
+    {
+        var taxes = new Result("Taxes", @"C:\Users\dilip\Documents\Taxes", Kind.Folder, Tier.NamePrefix);
+        Assert.Equal("Taxes, in Documents, Folder, 1 of 1", RowText.Spoken(taxes, index: 0, count: 1, userFolder: UserFolder));
+    }
+
+    [Fact]
+    public void Without_a_user_folder_a_file_is_read_out_by_its_drive()
+    {
+        Assert.Equal("in Users, dilip, on drive C", RowText.SpokenFolder(@"C:\Users\dilip\Tax Report.pdf", userFolder: null));
     }
 
     [Fact]
