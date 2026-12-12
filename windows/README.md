@@ -74,7 +74,7 @@ Apps are what Start shows: the entries of Start's app list, `shell:AppsFolder`, 
 - **Duplicates:** two entries that start the same program without arguments are one app.
 - **Threads:** the list is read on a thread of its own, in a single-threaded apartment as the shell needs.
 - **Staying current:** the list is read again a second after the per-user or all-users Start menu folder changes, or after Windows reports a Store app installed, updated or removed (`PackageCatalog`). It is read again 5, 15 and 45 seconds after the change, as the shell catalogues a new shortcut on its own schedule, which on a slow PC can take longer than 5 seconds (#121). A further change starts the readings over. Between changes the thread waits, using no processor.
-- **Icons:** they are fetched with `IShellItemImageFactory` on another such thread, at 24 points for the monitor's scale, and kept, 256 at most.
+- **Icons:** they are fetched with `IShellItemImageFactory` on another such thread, at 24 points for the monitor's scale, and kept with the files' and folders' icons, 512 at most. One that could not be fetched is asked for again after a minute, and the first failure for each icon is logged.
 
 ## How files are found
 
@@ -215,7 +215,7 @@ GitHub Actions builds, tests, self-checks and screenshots the app, and its self-
 - With Narrator on, a selected row that can be forgotten is read with ", Ctrl+Shift+Delete forgets it" at the end, and after Ctrl+Shift+Delete on a Pick the same row is read again without it.
 - With Narrator on, a file in Documents\Taxes is read as "…, in Documents, Taxes, File, …", with no "C colon backslash" in it.
 - With a long app name chosen (or Text size at 200%), the selected row's hint stays whole and the name is cut short with "…" before it, in light, dark and contrast themes.
-- Right-clicking the icon shows "Forget what Ferrolight learned…" between the hotkey line and Quit, and F chooses it. It asks first, in a dialog with Forget and Cancel, Cancel chosen; Enter, Cancel, Esc or closing it changes nothing, and choosing the menu item again while it asks opens no second dialog. Forget (or Alt+F) forgets: with nothing typed the panel lists nothing, and a Pick is no longer first for its Query.
+- Right-clicking the icon shows "Forget what Ferrolight learned…" after the clipboard history's choices and above "Settings…", and F chooses it. It asks first, in a dialog with Forget and Cancel, Cancel chosen; Enter, Cancel, Esc or closing it changes nothing, and choosing the menu item again while it asks opens no second dialog. Forget (or Alt+F) forgets: with nothing typed the panel lists nothing, and a Pick is no longer first for its Query.
 - On a second monitor with a different scale, the panel opens there, sharp and the right size.
 - On a 1366×768 screen at 150%, typing "e" lists fewer rows so the panel ends above the taskbar, and the arrows scroll the selected row into view.
 - With Text size at 200% (Settings, Accessibility, Text size), the field and rows grow with the text and no name is cut off at the top or bottom.
@@ -361,4 +361,4 @@ Check a package's licence before adding one (ADR 0002: no GPL or AGPL). All are 
 | ClangSharpPInvokeGenerator 23.1.5 | Generating the core's declarations; a tool, never shipped | MIT |
 | xunit.v3.aot.mtp-off 4.0.4, with the xunit.v3 `.aot` packages and xunit.analyzers it brings | Tests, under the JIT and compiled ahead of time; its own runner, without Microsoft Testing Platform, which brings telemetry | Apache-2.0 |
 
-The Windows App SDK's licence says the software "may collect information about you and your use of the software, and send that to Microsoft". As far as is known, that goes through Windows' own diagnostic-data settings, not through anything Ferrolight does: Ferrolight sends nothing (ADR 0006). The self-check looks at the app's network connections at four moments while it runs and finds none open; it cannot see one opened and closed between its looks.
+The Windows App SDK's licence says the software "may collect information about you and your use of the software, and send that to Microsoft". As far as is known, that goes through Windows' own diagnostic-data settings, not through anything Ferrolight does: Ferrolight sends nothing (ADR 0006). The self-check looks at the app's network connections after each part of it, from starting to the end, and finds none open; its report names each look. It cannot see one opened and closed between its looks.
