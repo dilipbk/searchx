@@ -28,10 +28,12 @@
 //!   and the old junctions such as `My Documents`) is left out altogether,
 //!   except a dotfile marked Hidden alone, as Git for Windows can mark
 //!   `.gitignore`: it is kept, and found like any dotfile;
-//! - a folder Windows marks Hidden or System, such as `AppData`, is an Item whose
-//!   contents are skipped, as a dot-folder's are; so is a folder named in
-//!   [`WINDOWS_FOLDERS`] directly inside the indexed folder, even without that
-//!   mark;
+//! - a folder Windows marks Hidden or System is left out altogether, as Explorer
+//!   hides it, except a dot-folder or one named in [`WINDOWS_FOLDERS`], such as
+//!   `AppData`: that is an Item whose contents are skipped, as a dot-folder's
+//!   are; so is a folder named in [`WINDOWS_FOLDERS`] directly inside the
+//!   indexed folder, even without that mark, as `Links` and `Favorites`, where
+//!   Windows makes shortcuts of its own;
 //! - a cloud folder whose contents are not all on the computer yet (marked to be
 //!   fetched when it is listed or opened) is an Item whose contents are skipped,
 //!   so indexing never makes a sync app such as OneDrive fetch anything. Once
@@ -78,10 +80,14 @@ pub(crate) const LIBRARY_FOLDERS: &[&str] = &[
 
 /// Folders whose contents are skipped on Windows when they are directly inside
 /// the indexed folder, compared without regard to ASCII case: the folder in the
-/// user folder where apps keep their data, which Windows marks Hidden. Named
-/// here too so that it stays skipped if someone removes the mark. A folder of
-/// the same name deeper in, such as a project's own `appdata`, is read.
-pub(crate) const WINDOWS_FOLDERS: &[&str] = &["AppData"];
+/// user folder where apps keep their data, which Windows marks Hidden, and the
+/// folders of shortcuts Windows makes itself (`Links\Downloads.lnk`,
+/// `Favorites\Bing.url`), which a person never made (#87). `AppData` is named
+/// here too so that it stays skipped if someone removes the mark, and is found
+/// although it is marked. A folder of the same name deeper in, such as a
+/// project's own `appdata`, is read.
+pub(crate) const WINDOWS_FOLDERS: &[&str] =
+    &["AppData", "Links", "Searches", "Favorites", "Contacts"];
 
 /// Windows' file attributes that the rules read, as Windows defines them.
 ///
@@ -114,10 +120,11 @@ pub(crate) enum ByAttributes {
 
 /// What the Windows file `attributes` of an entry named `name` make of it: a
 /// file (or link, or package) when `is_folder` is false. Hidden or System files
-/// are left out, except a dotfile marked Hidden but not System, which is kept
-/// and found as dotfiles are; Hidden or System folders, and cloud folders whose
-/// listing would be fetched, keep their Item but not their contents. Elsewhere
-/// the attributes are 0.
+/// and folders are left out, as Explorer hides them, except a dotfile marked
+/// Hidden but not System, which is kept and found as dotfiles are; a dot-folder
+/// or one of [`WINDOWS_FOLDERS`] (`AppData`) marked so, and a cloud folder
+/// whose listing would be fetched, keeps its Item but not its contents (#96).
+/// Elsewhere the attributes are 0.
 pub(crate) fn attribute_rule(attributes: u32, is_folder: bool, name: &str) -> ByAttributes {
     use attributes::*;
     let hidden_dotfile = !is_folder && name.starts_with('.') && attributes & SYSTEM == 0;
@@ -127,6 +134,9 @@ pub(crate) fn attribute_rule(attributes: u32, is_folder: bool, name: &str) -> By
         (false, true, _) => ByAttributes::LeaveOut,
         (false, false, _) => ByAttributes::Keep,
         (true, false, false) => ByAttributes::Keep,
+        (true, true, _) if !name.starts_with('.') && !is_windows_folder(name) => {
+            ByAttributes::LeaveOut
+        }
         (true, _, _) => ByAttributes::SkipContents,
     }
 }
@@ -530,13 +540,40 @@ mod tests {
     }
 
     #[test]
-    fn hidden_system_and_unfetched_cloud_folders_keep_their_item_but_not_their_contents() {
+    fn unfetched_cloud_folders_keep_their_item_but_not_their_contents() {
         assert_eq!(attribute_rule(0, true, "Documents"), ByAttributes::Keep);
-        for attributes in [HIDDEN, SYSTEM, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS] {
+        for attributes in [RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS] {
             assert_eq!(
                 attribute_rule(attributes, true, "Documents"),
                 ByAttributes::SkipContents
             );
+        }
+    }
+
+    #[test]
+    fn hidden_or_system_folders_are_left_out_except_appdata_which_keeps_its_item() {
+        for attributes in [HIDDEN, SYSTEM, HIDDEN | RECALL_ON_DATA_ACCESS] {
+            assert_eq!(
+                attribute_rule(attributes, true, "Private"),
+                ByAttributes::LeaveOut
+            );
+        }
+        assert_eq!(
+            attribute_rule(HIDDEN, true, "AppData"),
+            ByAttributes::SkipContents
+        );
+    }
+
+    #[test]
+    fn windows_own_shortcut_folders_are_skipped_only_directly_inside_the_indexed_folder() {
+        let at_top = if cfg!(windows) {
+            Rules::SkipContents
+        } else {
+            Rules::Read
+        };
+        for name in ["Links", "Searches", "Favorites", "Contacts"] {
+            assert_eq!(folder_rules(name, Some("dilip"), true), at_top);
+            assert_eq!(folder_rules(name, Some("Documents"), false), Rules::Read);
         }
     }
 
