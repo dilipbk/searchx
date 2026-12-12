@@ -16,7 +16,12 @@ mod rank;
 mod reconcile;
 mod saved;
 mod stored;
+// Unit tests share the integration tests' helpers, which name this crate
+// `ferrolight_core` as they would from outside it.
 #[cfg(test)]
+extern crate self as ferrolight_core;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
 mod test_support;
 mod top;
 
