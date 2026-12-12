@@ -1138,7 +1138,7 @@ internal static partial class SelfCheck
             report.Check(laterFound.Held, $"a file made in {place} after one in the temporary folder is found ({laterFound.Text()})");
             // By its path: the later file's name holds every word of the query too.
             var leaked = core.Search($"ferrolight temporary {tag}", 10).Where(r => r.Locator.StartsWith(inAppData, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
-            report.Check(laterFound && leaked.Count == 0, $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary}{(leaked.Count == 0 ? "" : $"; found {string.Join(", ", leaked)}")})");
+            report.Check(laterFound.Held && leaked.Count == 0, $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary}{(leaked.Count == 0 ? "" : $"; found {string.Join(", ", leaked)}")})");
         }
         finally
         {
