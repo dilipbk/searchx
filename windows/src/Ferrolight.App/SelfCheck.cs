@@ -1144,7 +1144,9 @@ internal static partial class SelfCheck
             clock.Restart();
             var laterFound = await Until(() => Found($"ferrolight after temporary {tag}", Kind.File, after), TimeSpan.FromSeconds(5));
             report.Check(laterFound, $"a file made in {place} after one in the temporary folder is found ({(laterFound ? $"after {clock.Elapsed.TotalSeconds:0.0} s" : "not within 5 s")})");
-            report.Check(laterFound && !core.Search($"ferrolight temporary {tag}", 10).Any(r => r.Kind is Kind.File or Kind.Folder), $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary})");
+            // By its path: the later file's name holds every word of the query too.
+            var leaked = core.Search($"ferrolight temporary {tag}", 10).Where(r => r.Locator.StartsWith(inAppData, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
+            report.Check(laterFound && leaked.Count == 0, $"a file written in the temporary folder, inside AppData, is not found once a later one is ({temporary}{(leaked.Count == 0 ? "" : $"; found {string.Join(", ", leaked)}")})");
         }
         finally
         {
