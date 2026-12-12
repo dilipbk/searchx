@@ -29,7 +29,7 @@ public static class ShortcutIcon
     /// not a cloud file waiting to be fetched, without reading or reaching it.
     /// A shortcut with no icon file to one of the person's own folders, in
     /// <paramref name="knownFolders"/>, shows that folder's own icon, as the
-    /// folder's own row does (see <see cref="IconKey.For"/>).
+    /// folder's own Result does (see <see cref="IconKey.For"/>).
     /// </summary>
     public static IconKey For(string shortcut, string iconFile, string target, bool targetIsFolder, Func<string, bool> isWholeLocalFile, IReadOnlySet<string> knownFolders)
     {

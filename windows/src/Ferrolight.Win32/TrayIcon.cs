@@ -261,10 +261,18 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             s_openMenu = menu;
             s_indexLine = state.IndexLine;
             PInvoke.SetTimer((HWND)hwnd, IndexTimer, IndexLineEvery, &OnIndexTimer);
-            var chosen = PInvoke.TrackPopupMenuEx(menu, (uint)flags, x, y, (HWND)hwnd, null);
-            PInvoke.KillTimer((HWND)hwnd, IndexTimer);
-            s_openMenu = HMENU.Null;
-            s_indexLine = null;
+            BOOL chosen;
+            try
+            {
+                chosen = PInvoke.TrackPopupMenuEx(menu, (uint)flags, x, y, (HWND)hwnd, null);
+            }
+            finally
+            {
+                // However the menu ends, its timer ends with it (#97).
+                PInvoke.KillTimer((HWND)hwnd, IndexTimer);
+                s_openMenu = HMENU.Null;
+                s_indexLine = null;
+            }
             PInvoke.PostMessage((HWND)hwnd, PInvoke.WM_NULL, default, default);
             // Nothing chosen is 0; a line saying how something stands cannot be chosen.
             return chosen.Value is > 0 and < (int)StatusCommands ? (TrayChoice)chosen.Value : TrayChoice.None;

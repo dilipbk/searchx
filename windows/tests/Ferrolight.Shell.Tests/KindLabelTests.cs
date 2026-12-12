@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Ferrolight.Shell.Tests;
 
-/// <summary>The label on each row: the same words as on the Mac.</summary>
+/// <summary>The label on each Result: the same words as on the Mac.</summary>
 public class KindLabelTests
 {
     [Theory]

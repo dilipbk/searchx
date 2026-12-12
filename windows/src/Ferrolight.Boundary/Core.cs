@@ -44,7 +44,7 @@ public readonly record struct Item(string Name, string Locator);
 /// shown before the name in a quieter style, as "Search the web for" before the
 /// Query; <see cref="Note"/> is shown with it, as the web search's search engine.
 /// Both are empty for an Item. <see cref="Forgettable"/> is set where what was
-/// learned put it, so the selected row can offer to forget that: first for a
+/// learned put it, so the selected Result can offer to forget that: first for a
 /// Query because of a Pick, listed with nothing typed because it was opened
 /// before, or a past Query from the Query History offered as a Suggestion.
 /// An answer's <see cref="Name"/> is the text it shows, its <see cref="Copied"/>
@@ -330,11 +330,31 @@ public sealed unsafe partial class Core : IDisposable
     /// as the person's home folder (by default the whole of it), saving the index
     /// in <paramref name="dataDirectory"/> and loading the one saved there. What is
     /// skipped is decided by the core. May wait for a saved index to load, so call
-    /// it off the interface's thread; the rest happens in the background.
+    /// it off the interface's thread; the rest happens in the background. A folder
+    /// whose name has no UTF-8 form (a lone surrogate) is refused rather than
+    /// written with a stand-in, which would name another folder: the home folder
+    /// as <see cref="IndexFolderOutcome.NotAFolder"/>, the data folder as
+    /// <see cref="IndexFolderOutcome.CouldNotStart"/>, as the core itself answers
+    /// for a data folder that is not UTF-8.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public IndexFolderOutcome IndexFolders(string home, string dataDirectory) =>
-        (IndexFolderOutcome)WithUtf8(home, dataDirectory, Native.ferrolight_core_index_folders);
+    public IndexFolderOutcome IndexFolders(string home, string dataDirectory)
+    {
+        if (StrictUtf8Bytes(home) is not { } homeBytes)
+        {
+            return IndexFolderOutcome.NotAFolder;
+        }
+        if (StrictUtf8Bytes(dataDirectory) is not { } dataBytes)
+        {
+            return IndexFolderOutcome.CouldNotStart;
+        }
+        using var core = Hold();
+        fixed (byte* homeStart = homeBytes)
+        fixed (byte* dataStart = dataBytes)
+        {
+            return (IndexFolderOutcome)Native.ferrolight_core_index_folders(core.Pointer, homeStart, (nuint)homeBytes.Length, dataStart, (nuint)dataBytes.Length);
+        }
+    }
 
     /// <summary>What the file index holds and what it is doing. Quick enough to call often.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
@@ -372,19 +392,8 @@ public sealed unsafe partial class Core : IDisposable
     /// there fails later, and <see cref="RecordPick"/> then returns false.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public bool SetDataDirectory(string folder)
-    {
-        byte[] bytes;
-        try
-        {
-            bytes = StrictUtf8.GetBytes(folder);
-        }
-        catch (EncoderFallbackException)
-        {
-            return false;
-        }
-        return WithBytes(bytes, Native.ferrolight_core_set_data_directory);
-    }
+    public bool SetDataDirectory(string folder) =>
+        StrictUtf8Bytes(folder) is { } bytes && WithBytes(bytes, Native.ferrolight_core_set_data_directory);
 
     /// <summary>
     /// Forgets what put <paramref name="result"/> where it is among the Results for
@@ -624,6 +633,19 @@ public sealed unsafe partial class Core : IDisposable
 
     /// <summary>A call on the core's raw handle with two texts, each as UTF-8 bytes and their length.</summary>
     private delegate T TextsCall<T>(FerrolightCore* core, byte* first, nuint firstLength, byte* second, nuint secondLength);
+
+    /// <summary><paramref name="text"/> as UTF-8, or null if it has no UTF-8 form (a lone surrogate).</summary>
+    private static byte[]? StrictUtf8Bytes(string text)
+    {
+        try
+        {
+            return StrictUtf8.GetBytes(text);
+        }
+        catch (EncoderFallbackException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Runs <paramref name="call"/> with the core held and <paramref name="text"/> as UTF-8, both valid only while it runs.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>

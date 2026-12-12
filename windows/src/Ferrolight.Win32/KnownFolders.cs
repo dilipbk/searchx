@@ -45,18 +45,17 @@ public static unsafe class KnownFolders
     /// <summary>Where the known folder <paramref name="id"/> is, without creating it; null if it has no place.</summary>
     private static string? Path(Guid id)
     {
-        PWSTR path;
-        // KF_FLAG_DONT_VERIFY: the path alone, the folder not looked at.
-        if (PInvoke.SHGetKnownFolderPath(&id, KNOWN_FOLDER_FLAG.KF_FLAG_DONT_VERIFY, HANDLE.Null, &path).Failed)
-        {
-            return null;
-        }
+        PWSTR path = default;
         try
         {
-            return path.ToString();
+            // KF_FLAG_DONT_VERIFY: the path alone, the folder not looked at.
+            return PInvoke.SHGetKnownFolderPath(&id, KNOWN_FOLDER_FLAG.KF_FLAG_DONT_VERIFY, HANDLE.Null, &path).Failed
+                ? null
+                : path.ToString();
         }
         finally
         {
+            // Freed whether or not the call succeeded, as Windows asks (#97); freeing null does nothing.
             PInvoke.CoTaskMemFree(path.Value);
         }
     }

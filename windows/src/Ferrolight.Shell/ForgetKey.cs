@@ -17,7 +17,7 @@ public enum ForgetPress
     /// <summary>Not the forget key: the search field has it, as any text box would.</summary>
     NotForget,
 
-    /// <summary>The forget key, pressed: forgets what learning did for the selected row.</summary>
+    /// <summary>The forget key, pressed: forgets what learning did for the selected Result.</summary>
     Forget,
 
     /// <summary>The forget key, still held down and repeating: it does nothing more.</summary>
@@ -26,7 +26,7 @@ public enum ForgetPress
 
 /// <summary>
 /// Ctrl+Shift+Delete, with no other modifier, forgets what was learned for the
-/// selected row, as Shift-Command-Delete with no other does on the Mac. Held
+/// selected Result, as Shift-Command-Delete with no other does on the Mac. Held
 /// down, it forgets once: with nothing typed, each press selects the next Item
 /// listed, which a repeat would forget too.
 /// </summary>

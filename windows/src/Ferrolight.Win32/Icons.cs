@@ -15,7 +15,7 @@ namespace Ferrolight.Win32;
 public sealed record IconImage(byte[] Bgra, int Width, int Height);
 
 /// <summary>
-/// The icons rows show, fetched on a thread of their own (Windows says an icon
+/// The icons Results show, fetched on a thread of their own (Windows says an icon
 /// is never extracted on the thread that draws) and kept, at most
 /// <see cref="Capacity"/> of them, by <see cref="IconKey"/> and size:
 /// <list type="bullet">
@@ -29,8 +29,11 @@ public sealed record IconImage(byte[] Bgra, int Width, int Height);
 /// reading it could reach another computer or fetch a cloud file, which shows
 /// its type's instead (<see cref="IconFiles"/>).</item>
 /// </list>
-/// Rows ask for the icons they show; each one fetched is announced by
-/// <see cref="Loaded"/>, on the icon thread. While nothing is asked, the thread
+/// The panel asks for the icons its Results show; each one fetched is announced by
+/// <see cref="Loaded"/>, on the icon thread. Where there was none, or fetching
+/// it failed, that is kept only for a minute, then the icon is fetched again
+/// when next asked for (<see cref="IconCache{TKey, TImage}"/>); a failure is
+/// logged the first time for each icon. While nothing is asked, the thread
 /// waits and uses no processor.
 /// </summary>
 public sealed unsafe class Icons : IDisposable
@@ -38,7 +41,7 @@ public sealed unsafe class Icons : IDisposable
     /// <summary>The most icons kept: a few screens of rows, and every file type among them.</summary>
     public const int Capacity = 512;
 
-    private readonly LruCache<(IconKey Key, int Size), IconImage?> _cache = new(Capacity);
+    private readonly IconCache<(IconKey Key, int Size), IconImage> _cache = new(Capacity);
     private readonly BlockingCollection<(IconKey Key, int Size)> _queue = new();
     private readonly HashSet<(IconKey, int)> _pending = [];
     private readonly Lock _lock = new();
@@ -57,8 +60,11 @@ public sealed unsafe class Icons : IDisposable
     /// <summary>An icon was fetched, or found missing (null): its key, size and pixels. Raised on the icon thread.</summary>
     public event Action<IconKey, int, IconImage?>? Loaded;
 
-    /// <summary>The icon for <paramref name="key"/> at <paramref name="size"/> pixels, if fetched already; null inside means there is none.</summary>
-    public bool TryGet(IconKey key, int size, out IconImage? icon) => _cache.TryGet((key, size), out icon);
+    /// <summary>
+    /// The icon for <paramref name="key"/> at <paramref name="size"/> pixels, if fetched already; null
+    /// inside means there was none lately. False when it is to be asked for with <see cref="Request"/>.
+    /// </summary>
+    public bool TryGet(IconKey key, int size, out IconImage? icon) => _cache.TryGet((key, size), Environment.TickCount64, out icon);
 
     /// <summary>Asks for the icon to be fetched, unless it is already being fetched. Any thread.</summary>
     public void Request(IconKey key, int size)
@@ -85,11 +91,15 @@ public sealed unsafe class Icons : IDisposable
             {
                 icon = Load(key, size);
             }
-            catch (Exception)
+            catch (Exception failure)
             {
-                // Something without an icon Windows can draw keeps the row's glyph.
+                // The row keeps its glyph, and the icon is fetched again when next asked for after a while.
+                if (_cache.FirstFailure((key, size)))
+                {
+                    Log.Error($"the {key.Source} icon for \"{key.Value}\" at {size} pixels could not be fetched: {failure.Message}");
+                }
             }
-            _cache.Set((key, size), icon);
+            _cache.Set((key, size), icon, Environment.TickCount64);
             lock (_lock)
             {
                 _pending.Remove((key, size));

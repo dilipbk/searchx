@@ -60,26 +60,26 @@ public sealed class ActionKeysTests
 }
 
 /// <summary>What the asking row and the list Ctrl+K opens say, and what Narrator reads for them.</summary>
-public sealed class ActionRowTextTests
+public sealed class ActionResultTextTests
 {
     private static readonly Result Restart = new("Restart", "restart", Kind.Command, Tier.ExactName);
 
     [Fact]
     public void A_command_asking_shows_its_question_and_what_enter_and_esc_do()
     {
-        Assert.Equal(new CommandConfirmation("Restart now?", "Press Enter again to restart, Esc to cancel"), RowText.Asking(Restart, Restart));
-        Assert.Null(RowText.Asking(Restart, null));
-        Assert.Null(RowText.Asking(Restart, new Result("Shut down", "shut-down", Kind.Command, Tier.ExactName)));
-        Assert.Equal("Restart now?, Press Enter again to restart, Esc to cancel", RowText.SpokenAsking(RowText.Asking(Restart, Restart)!));
+        Assert.Equal(new CommandConfirmation("Restart now?", "Press Enter again to restart, Esc to cancel"), ResultText.Asking(Restart, Restart));
+        Assert.Null(ResultText.Asking(Restart, null));
+        Assert.Null(ResultText.Asking(Restart, new Result("Shut down", "shut-down", Kind.Command, Tier.ExactName)));
+        Assert.Equal("Restart now?, Press Enter again to restart, Esc to cancel", ResultText.SpokenAsking(ResultText.Asking(Restart, Restart)!));
     }
 
     [Fact]
     public void Each_action_is_read_with_its_keys_and_where_it_is()
     {
         var file = new Result("notes.txt", @"C:\Users\me\notes.txt", Kind.File, Tier.ExactName);
-        Assert.Equal("Reveal in File Explorer, Ctrl+Enter, 2 of 5", RowText.SpokenAction(ResultAction.RevealInExplorer, file, 1, 5));
-        Assert.Equal("Copy name, 4 of 5", RowText.SpokenAction(ResultAction.CopyName, file, 3, 5));
-        Assert.Equal("Notepad, default, 1 of 2", RowText.SpokenApp(new OpenWithApp("Notepad", "n", true), 0, 2));
-        Assert.Equal("WordPad, 2 of 2", RowText.SpokenApp(new OpenWithApp("WordPad", "w", false), 1, 2));
+        Assert.Equal("Reveal in File Explorer, Ctrl+Enter, 2 of 5", ResultText.SpokenAction(ResultAction.RevealInExplorer, file, 1, 5));
+        Assert.Equal("Copy name, 4 of 5", ResultText.SpokenAction(ResultAction.CopyName, file, 3, 5));
+        Assert.Equal("Notepad, default, 1 of 2", ResultText.SpokenApp(new OpenWithApp("Notepad", "n", true), 0, 2));
+        Assert.Equal("WordPad, 2 of 2", ResultText.SpokenApp(new OpenWithApp("WordPad", "w", false), 1, 2));
     }
 }

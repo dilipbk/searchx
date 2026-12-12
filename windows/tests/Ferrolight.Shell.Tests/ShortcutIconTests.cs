@@ -72,7 +72,7 @@ public class ShortcutIconTests
     [Fact]
     public void A_shortcut_with_no_icon_file_to_one_of_the_persons_own_folders_shows_that_folders_icon()
     {
-        // As the folder's own row does, such as the Downloads shortcut Windows puts in Links.
+        // As the folder's own Result does, such as the Downloads shortcut Windows puts in Links.
         Assert.Equal(IconKey.OwnIcon(@"C:\Users\dilip\Downloads"), For("", @"C:\Users\dilip\Downloads", targetIsFolder: true));
         Assert.Equal(IconKey.OwnIcon(@"c:\users\dilip\downloads"), For("", @"c:\users\dilip\downloads", targetIsFolder: true));
         Assert.Equal(IconKey.Folder, For(@"\\203.0.113.5\share\x.ico", @"C:\Users\dilip\Downloads", targetIsFolder: true));

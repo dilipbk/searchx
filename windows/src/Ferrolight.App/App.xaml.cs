@@ -198,6 +198,7 @@ public partial class App : Application
         {
             Icons = _icons,
             FoldersWithOwnIcons = KnownFolders.WithOwnIcons(),
+            UserFolder = IndexedFolder,
             ClipboardImage = id => core.ClipboardEntry(id) is { ImageFormat: ImageFormat.Png, Image: byte[] png } ? png : null,
         };
         _model.Edit("");

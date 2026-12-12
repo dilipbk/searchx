@@ -2,7 +2,7 @@ using Ferrolight.Boundary;
 
 namespace Ferrolight.Shell;
 
-/// <summary>Where a row's icon comes from.</summary>
+/// <summary>Where a Result's icon comes from.</summary>
 public enum IconSource
 {
     /// <summary>An app in Start's list, by its AppUserModelID.</summary>
@@ -16,7 +16,7 @@ public enum IconSource
 }
 
 /// <summary>
-/// Which icon a row shows, so rows that show the same icon share one fetch and
+/// Which icon a Result shows, so Results that show the same icon share one fetch and
 /// one cached picture. As on the Mac, a file shows its type's icon, fetched once
 /// per type, unless it is of a type that carries its own icon (a program, a
 /// shortcut, an icon); a folder shows the folder icon, unless it is one of the
@@ -42,7 +42,7 @@ public readonly record struct IconKey(IconSource Source, string Value)
     public static IconKey OwnIcon(string path) => new(IconSource.OwnIcon, path);
 
     /// <summary>
-    /// The icon for <paramref name="result"/>, or null for a row with no icon to
+    /// The icon for <paramref name="result"/>, or null for a Result with no icon to
     /// fetch. <paramref name="knownFolders"/> are the paths of the person's own
     /// folders, compared as the set compares them.
     /// </summary>

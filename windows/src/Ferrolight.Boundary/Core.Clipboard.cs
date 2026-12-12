@@ -346,21 +346,7 @@ public sealed unsafe partial class Core
     }
 
     /// <summary><paramref name="text"/> as UTF-8, or null if it is empty or has no UTF-8 form, for a folder that must stay the folder it names.</summary>
-    private static byte[]? StrictBytes(string text)
-    {
-        if (text.Length == 0)
-        {
-            return null;
-        }
-        try
-        {
-            return StrictUtf8.GetBytes(text);
-        }
-        catch (EncoderFallbackException)
-        {
-            return null;
-        }
-    }
+    private static byte[]? StrictBytes(string text) => text.Length == 0 ? null : StrictUtf8Bytes(text);
 
     /// <summary>A copy of <paramref name="length"/> bytes at <paramref name="start"/>, or null where the core gave none.</summary>
     private static byte[]? BytesOrNull(byte* start, nuint length) =>

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Ferrolight.Shell.Tests;
 
-/// <summary>Which icon a row shows: one per app, one per file type, and one per file or folder only where it has its own.</summary>
+/// <summary>Which icon a Result shows: one per app, one per file type, and one per file or folder only where it has its own.</summary>
 public class IconKeyTests
 {
     private static readonly HashSet<string> KnownFolders = new(StringComparer.OrdinalIgnoreCase)
