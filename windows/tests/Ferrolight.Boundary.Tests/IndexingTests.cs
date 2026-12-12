@@ -65,6 +65,38 @@ public sealed class IndexingTests : IDisposable
     }
 
     [Fact]
+    public void A_home_folder_whose_name_is_not_text_is_refused_rather_than_another_indexed()
+    {
+        // A lone surrogate has no UTF-8 form. Written with U+FFFD in its place, it names
+        // another folder, here one that exists, so that folder would be indexed instead.
+        var standIn = _home + "-�";
+        Directory.CreateDirectory(standIn);
+        File.WriteAllText(Path.Combine(standIn, "not mine.txt"), "");
+        try
+        {
+            using var core = new Core();
+
+            Assert.Equal(IndexFolderOutcome.NotAFolder, core.IndexFolders(_home + "-\uD800", _data));
+            Assert.Equal(IndexState.Idle, core.IndexStatus().State);
+        }
+        finally
+        {
+            Directory.Delete(standIn, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_data_folder_whose_name_is_not_text_is_refused_rather_than_another_used()
+    {
+        Write("receipt.txt");
+        using var core = new Core();
+
+        Assert.Equal(IndexFolderOutcome.CouldNotStart, core.IndexFolders(_home, _data + "-\uD800"));
+        Assert.Equal(IndexState.Idle, core.IndexStatus().State);
+        Assert.False(Directory.Exists(_data + "-�"));
+    }
+
+    [Fact]
     public void The_index_is_saved_in_the_data_folder_and_loaded_from_it_next_time()
     {
         Write("receipt.txt");
