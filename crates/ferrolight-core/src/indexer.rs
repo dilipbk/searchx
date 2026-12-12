@@ -434,7 +434,8 @@ impl Shared {
         };
         // What Windows marks to be left out, written directly in an indexed
         // folder, as the registry's logs in the user folder are, is never an
-        // Item: nothing needs listing for it.
+        // Item: nothing needs listing for it, unless the index holds it, as when
+        // a folder there was marked Hidden just now.
         let at_top = |path: &PathBuf| {
             let parent = path.parent();
             folders
@@ -442,9 +443,16 @@ impl Shared {
                 .iter()
                 .any(|folder| parent == Some(folder.root.as_path()))
         };
-        let left_out = |path: &PathBuf| at_top(path) && left_out_by_attributes(path);
-        paths.retain(|path| !left_out(path));
-        reshaped.retain(|path| !left_out(path));
+        {
+            let index = read_index(&self.index);
+            let left_out = |path: &PathBuf| {
+                at_top(path)
+                    && left_out_by_attributes(path)
+                    && locate(&index.files, folders, path).is_none()
+            };
+            paths.retain(|path| !left_out(path));
+            reshaped.retain(|path| !left_out(path));
+        }
         // Watched before anything is listed, so nothing made meanwhile is missed.
         if let Some(watch) = watch {
             let at_the_top = reshaped.iter().any(|path| {

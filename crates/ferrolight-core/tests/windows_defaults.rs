@@ -92,7 +92,7 @@ fn files_windows_marks_hidden_or_system_are_left_out() {
 }
 
 #[test]
-fn a_folder_windows_marks_hidden_or_system_is_found_but_its_contents_are_skipped() {
+fn a_folder_windows_marks_hidden_or_system_is_left_out_with_its_contents() {
     let tree = TempFolder::new("hiddenfolders");
     tree.file("Private/needle one.txt");
     tree.file("Protected/needle two.txt");
@@ -105,8 +105,28 @@ fn a_folder_windows_marks_hidden_or_system_is_found_but_its_contents_are_skipped
         found(&core, "needle"),
         [file(tree.at("Open/needle three.txt"))]
     );
-    assert_eq!(found(&core, "private"), [folder(tree.at("Private"))]);
-    assert_eq!(found(&core, "protected"), [folder(tree.at("Protected"))]);
+    assert_eq!(found(&core, "private"), []);
+    assert_eq!(found(&core, "protected"), []);
+}
+
+#[test]
+fn the_contents_of_the_folders_of_shortcuts_windows_makes_are_skipped() {
+    let tree = TempFolder::new("shortcutfolders");
+    tree.file("Links/Downloads.lnk");
+    tree.file("Favorites/Bing.url");
+    tree.file("Searches/Everywhere.search-ms");
+    tree.file("Contacts/someone.contact");
+    tree.file("Documents/Links/Downloads list.txt");
+    let core = indexing(&tree);
+
+    assert_eq!(
+        found(&core, "downloads"),
+        [file(tree.at("Documents/Links/Downloads list.txt"))]
+    );
+    assert_eq!(found(&core, "bing"), []);
+    assert_eq!(found(&core, "everywhere"), []);
+    assert_eq!(found(&core, "someone"), []);
+    assert_eq!(found(&core, "favorites"), [folder(tree.at("Favorites"))]);
 }
 
 #[test]
@@ -286,7 +306,7 @@ fn a_file_written_in_appdata_while_watching_is_never_found() {
 }
 
 #[test]
-fn a_top_folder_marked_hidden_while_watching_keeps_its_item_and_loses_its_contents() {
+fn a_top_folder_marked_hidden_while_watching_is_left_out_with_its_contents() {
     let tree = TempFolder::new("hiddenlater");
     tree.file("Secrets/needle.txt");
     let core = watching(&tree);
@@ -298,7 +318,7 @@ fn a_top_folder_marked_hidden_while_watching_keeps_its_item_and_loses_its_conten
     mark(&tree.at("Secrets"), FILE_ATTRIBUTE_HIDDEN);
 
     eventually_found(&core, "needle", &[]);
-    assert_eq!(found(&core, "secrets"), [folder(tree.at("Secrets"))]);
+    eventually_found(&core, "secrets", &[]);
 }
 
 #[test]
