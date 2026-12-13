@@ -67,6 +67,11 @@ public final class SearchModel: ObservableObject {
     /// when there is none.
     @Published public private(set) var completion: String = ""
 
+    /// The Correction the core searched for in place of the Query, drawn as
+    /// "Showing results for" above the Results; the field keeps what was typed
+    /// (ADR 0009). Empty when the Query was searched as typed.
+    @Published public private(set) var correction: String = ""
+
     /// The Scope the core says the Query is narrowed to, once a space ends it;
     /// nil while there is none.
     @Published public private(set) var scope: ChosenScope?
@@ -408,11 +413,12 @@ public final class SearchModel: ObservableObject {
         selectedIndex = results.isEmpty ? nil : 0
     }
 
-    /// Asks the core for the Query's Results, keeping its Completion and
-    /// Scope, and returns the Results.
+    /// Asks the core for the Query's Results, keeping its Completion,
+    /// Correction and Scope, and returns the Results.
     private func lookUp() -> [SearchResult] {
         let found = core.lookUp(query, limit: Self.resultLimit)
         completion = found.completion
+        correction = found.correction
         scope = found.scope
         return found.results
     }

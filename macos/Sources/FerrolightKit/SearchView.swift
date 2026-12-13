@@ -151,17 +151,19 @@ public struct SearchView: View {
         fieldHeight + separatorHeight + listHeadingHeight + listHeight(resultCount: actionEntries)
     }
 
-    /// The height of the window showing `results` for `query`, or `actionList`
-    /// in their place while it is open.
-    static func height(results: [SearchResult], query: String, actionList: ActionList?)
-        -> CGFloat
-    {
+    /// The height of the window showing `results` for `query`, under the line
+    /// naming the `correction` searched for in its place if there is one, or
+    /// `actionList` in their place while it is open.
+    static func height(
+        results: [SearchResult], query: String, correction: String, actionList: ActionList?
+    ) -> CGFloat {
         if let actionList { return height(actionEntries: actionList.count) }
         let showsNoMatches =
             results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
         // An answer drawn in the field takes no row.
         let rows = listedRows(results, query: query).count
-        return height(resultCount: rows, showsNoMatches: showsNoMatches)
+        let heading = rows > 0 && !correction.isEmpty ? listHeadingHeight : 0
+        return height(resultCount: rows, showsNoMatches: showsNoMatches) + heading
     }
 
     /// The line above the list Command-K opened: the name of the Result it is
@@ -286,6 +288,9 @@ public struct SearchView: View {
                 actionListView(actionList)
             } else if !rows.isEmpty {
                 separator
+                if !model.correction.isEmpty {
+                    correctionLine(model.correction)
+                }
             } else if Self.showsNoMatches(model) {
                 separator
                 Text("No matches")
@@ -302,7 +307,8 @@ public struct SearchView: View {
         .frame(
             width: Self.width,
             height: Self.height(
-                results: model.results, query: model.query, actionList: model.actionList),
+                results: model.results, query: model.query, correction: model.correction,
+                actionList: model.actionList),
             alignment: .top
         )
         .background(Color(nsColor: .windowBackgroundColor))
@@ -348,6 +354,20 @@ public struct SearchView: View {
             activate: { [model] in model.activate(at: $0) }
         )
         .frame(height: shown.isEmpty ? 0 : Self.listHeight(resultCount: shown.count))
+    }
+
+    /// The line above the Results of a Correction, naming it in bold. It is
+    /// outside the list, so no key or click can select it, and a screen reader
+    /// reaches it before the list.
+    private func correctionLine(_ correction: String) -> some View {
+        Text("Showing results for \(Text(correction).bold().foregroundStyle(.primary))")
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, Self.fieldPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: Self.listHeadingHeight, alignment: .bottom)
     }
 
     /// The list Command-K opened, in place of the Results: a line naming the

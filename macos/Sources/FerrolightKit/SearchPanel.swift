@@ -64,7 +64,8 @@ public final class SearchPanel: NSPanel {
             guard let self else { return }
             self.fitHeight(
                 SearchView.height(
-                    results: results, query: self.model.query, actionList: self.model.actionList))
+                    results: results, query: self.model.query,
+                    correction: self.model.correction, actionList: self.model.actionList))
         }
         // Each search closes the list Command-K opened, before its Results land;
         // closing a list that was not open changes nothing, and taking it as a
@@ -75,7 +76,8 @@ public final class SearchPanel: NSPanel {
                 guard let self else { return }
                 self.fitHeight(
                     SearchView.height(
-                        results: self.model.results, query: self.model.query, actionList: list))
+                        results: self.model.results, query: self.model.query,
+                        correction: self.model.correction, actionList: list))
             }
     }
 

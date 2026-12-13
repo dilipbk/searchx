@@ -970,6 +970,43 @@ extension SearchModelTests {
         XCTAssertEqual(model.fieldText, "terminal")
     }
 
+    // Correction.
+
+    func testATypoShowsTheResultsOfTheCorrectionTheCoreSearchedFor() throws {
+        let model = try makeModel(apps: ["Safari", "Safari Technology Preview", "Calculator"])
+
+        model.query = "safrai"
+
+        XCTAssertEqual(model.correction, "safari")
+        XCTAssertEqual(model.query, "safrai")
+        XCTAssertEqual(model.results.map(\.name), ["Safari", "Safari Technology Preview"])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testTheKeysMoveOverTheResultsUnderTheCorrectionAlone() throws {
+        let model = try makeModel(apps: ["Safari", "Safari Technology Preview"])
+        model.query = "safrai"
+
+        model.selectNext()
+        XCTAssertEqual(model.selectedIndex, 1)
+        model.selectPrevious()
+        model.selectPrevious()
+        XCTAssertEqual(model.selectedIndex, 0)
+        model.openSelection()
+
+        XCTAssertEqual(opened.map(\.name), ["Safari"])
+    }
+
+    func testAQueryFoundAsTypedHasNoCorrection() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "safrai"
+        XCTAssertEqual(model.correction, "safari")
+
+        model.query = "saf"
+
+        XCTAssertEqual(model.correction, "")
+    }
+
     // Reopening.
 
     func testReopenedWithinAMinuteTheQueryIsKept() throws {
