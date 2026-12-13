@@ -169,6 +169,7 @@ public sealed partial class PanelWindow : Window
         // Settings, Accessibility, Text size: the words grow, so the field and rows grow with them.
         TextScale = _uiSettings.TextScaleFactor;
         FieldRow.Height = new GridLength(PanelLayout.FieldHeightAt(TextScale));
+        CorrectionLine.Height = PanelLayout.CorrectionHeightAt(TextScale);
         _uiSettings.TextScaleFactorChanged += (settings, _) => DispatcherQueue.TryEnqueue(() => ChangeTextScale(settings.TextScaleFactor));
 
         // Shown the first time, the panel's contents load only after the window is
@@ -370,7 +371,8 @@ public sealed partial class PanelWindow : Window
     private static T Resource<T>(ResourceDictionary resources, string key) => resources[key].As<T>();
 
     /// <summary>The panel's place for the rows it lists now, on the monitor it was last shown on.</summary>
-    private PixelRect Place() => PanelLayout.Place(_workArea, _scale, _rows.Count, TextScale);
+    private PixelRect Place() =>
+        PanelLayout.Place(_workArea, _scale, _rows.Count, TextScale, correcting: CorrectionShown.Length > 0);
 
     /// <summary>Where the panel is placed for the rows it lists now, as seen; for the self-check to compare with where Windows put it.</summary>
     internal PixelRect Placement => Place();
@@ -399,6 +401,9 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>What the search field says while it is empty, such as "Search files".</summary>
     public string PlaceholderShown => SearchBox.PlaceholderText;
+
+    /// <summary>The Correction named above the rows, such as "calculator"; empty when none is.</summary>
+    public string CorrectionShown => CorrectionLine.Visibility == Visibility.Visible ? CorrectionWord.Text : "";
 
     /// <summary>The Completion drawn after the field's text, such as "minal"; empty when none is.</summary>
     public string CompletionShown => CompletionText.Visibility == Visibility.Visible ? CompletionText.Text : "";
@@ -443,6 +448,7 @@ public sealed partial class PanelWindow : Window
     {
         TextScale = textScale;
         FieldRow.Height = new GridLength(PanelLayout.FieldHeightAt(TextScale));
+        CorrectionLine.Height = PanelLayout.CorrectionHeightAt(TextScale);
         // Every row is made again at its new height.
         _listed = null;
         Render();
@@ -492,6 +498,7 @@ public sealed partial class PanelWindow : Window
                 break;
         }
         DrawChip();
+        DrawCorrection();
         var inField = DrawAnswerInField();
         if (_model.ActionList is { } list)
         {
@@ -850,6 +857,28 @@ public sealed partial class PanelWindow : Window
         _thumbnailHosts.Clear();
         _shortcutLabels.Clear();
         Rows.Children.Clear();
+    }
+
+    /// <summary>
+    /// Names the Correction the core searched for above the Results, or hides the
+    /// line when there is none or the list Command-K opened is in their place;
+    /// sizes the panel again when the line comes or goes. The core returns a
+    /// Correction only with Results to show.
+    /// </summary>
+    private void DrawCorrection()
+    {
+        var correction = _model.ActionList is null ? _model.Correction : "";
+        if (correction == CorrectionShown)
+        {
+            return;
+        }
+        CorrectionWord.Text = correction;
+        CorrectionLine.Visibility = correction.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (IsShown)
+        {
+            var place = Place();
+            Resizing(() => SetClientSize(place.Width, place.Height));
+        }
     }
 
     /// <summary>Shows the rows made, scrolled to the top, and sizes the panel for them.</summary>

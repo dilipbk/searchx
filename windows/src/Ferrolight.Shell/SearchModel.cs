@@ -72,6 +72,13 @@ public sealed class SearchModel(
     /// </summary>
     public string Completion { get; private set; } = "";
 
+    /// <summary>
+    /// The Correction the core searched for in place of the Query, drawn as
+    /// "Showing results for" above the Results; the field keeps what was typed
+    /// (ADR 0009). Empty when the Query was searched as typed.
+    /// </summary>
+    public string Correction { get; private set; } = "";
+
     /// <summary>The Scope the core says the Query is narrowed to, once a space ends it; null while there is none.</summary>
     public ChosenScope? Scope { get; private set; }
 
@@ -732,7 +739,7 @@ public sealed class SearchModel(
     }
 
     /// <summary>
-    /// Keeps what the core <paramref name="found"/>: its Completion and Scope, and
+    /// Keeps what the core <paramref name="found"/>: its Completion, Correction and Scope, and
     /// its Results unless they are the list already kept, Result for Result: then
     /// that list stays, so the panel, which makes its rows again only for a new
     /// list, does no work when nothing changed.
@@ -740,6 +747,7 @@ public sealed class SearchModel(
     private void Take(Found found)
     {
         Completion = found.Completion;
+        Correction = found.Correction;
         Scope = found.Scope;
         if (!found.Results.SequenceEqual(Results))
         {

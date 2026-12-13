@@ -110,6 +110,7 @@
         <Grid.RowDefinitions>
             <RowDefinition x:Name="FieldRow" Height="56" />
             <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="CorrectionRow" Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <Grid Grid.Row="0" Padding="18,0,12,0" ColumnSpacing="12">
@@ -181,7 +182,26 @@
         </Grid>
         <Rectangle x:Name="Separator" Grid.Row="1" Height="1" Visibility="Collapsed"
                    Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-        <ScrollViewer x:Name="Scroller" Grid.Row="2" Visibility="Collapsed"
+        <!--
+          The Correction the core searched for in place of the Query, as on the Mac:
+          "Showing results for" in grey, the Correction in bold (ADR 0009). It is not
+          a row, so no key or click selects it, and it comes before the list, so
+          Narrator reads it first. Its height is set in code, to grow with the text.
+        -->
+        <Border x:Name="CorrectionLine" Grid.Row="2" Visibility="Collapsed" Padding="18,0,18,0">
+            <Grid VerticalAlignment="Bottom">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Showing results for" FontSize="12" TextWrapping="NoWrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="CorrectionWord" Grid.Column="1" Margin="3,0,0,0" FontSize="12" FontWeight="Bold"
+                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            </Grid>
+        </Border>
+        <ScrollViewer x:Name="Scroller" Grid.Row="3" Visibility="Collapsed"
                       VerticalScrollBarVisibility="Auto" Padding="6">
             <StackPanel x:Name="Rows" AutomationProperties.Name="Results" />
         </ScrollViewer>

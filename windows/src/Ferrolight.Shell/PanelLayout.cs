@@ -22,6 +22,12 @@ public static class PanelLayout
     public const double ListPadding = 6;
     public const double SeparatorHeight = 1;
 
+    /// <summary>The height of the line naming a Correction above the rows, as on the Mac.</summary>
+    public const double CorrectionHeight = 30;
+
+    /// <summary>The Correction line's height when text is <paramref name="textScale"/> times its usual size.</summary>
+    public static double CorrectionHeightAt(double textScale) => CorrectionHeight * Math.Max(textScale, 1);
+
     /// <summary>How far down the monitor's work area the panel's top is.</summary>
     public const double TopFraction = 0.2;
 
@@ -39,20 +45,22 @@ public static class PanelLayout
     /// Where the panel goes on a monitor whose work area (the screen less the
     /// taskbar) is <paramref name="workArea"/> and whose scale is <paramref name="scale"/>
     /// (1.0 at 96 DPI), when it lists <paramref name="resultCount"/> Results with
-    /// text at <paramref name="textScale"/> times its usual size. Rows that would
+    /// text at <paramref name="textScale"/> times its usual size, under the line
+    /// naming a Correction when <paramref name="correcting"/>. Rows that would
     /// run past the work area's bottom are left to scroll, keeping at least one.
     /// </summary>
-    public static PixelRect Place(PixelRect workArea, double scale, int resultCount, double textScale = 1.0)
+    public static PixelRect Place(PixelRect workArea, double scale, int resultCount, double textScale = 1.0, bool correcting = false)
     {
+        var line = correcting && resultCount > 0 ? CorrectionHeightAt(textScale) : 0;
         var width = Math.Min((int)Math.Round(Width * scale), workArea.Width);
         var x = workArea.X + (workArea.Width - width) / 2;
         var y = workArea.Y + (int)Math.Round(workArea.Height * TopFraction);
         var rows = Math.Min(resultCount, VisibleRows);
-        while (rows > 1 && y + Pixels(HeightWithRows(rows, textScale), scale) > workArea.Bottom)
+        while (rows > 1 && y + Pixels(HeightWithRows(rows, textScale) + line, scale) > workArea.Bottom)
         {
             rows--;
         }
-        return new PixelRect(x, y, width, Pixels(HeightWithRows(rows, textScale), scale));
+        return new PixelRect(x, y, width, Pixels(HeightWithRows(rows, textScale) + line, scale));
     }
 
     /// <summary>
