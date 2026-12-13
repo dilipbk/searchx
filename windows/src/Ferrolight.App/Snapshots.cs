@@ -114,6 +114,8 @@ internal static class Snapshots
         ("scope-chip-with-completion", model => model.Edit("/app ter")),
         // The long-named app chosen for "player" would complete "windows", but its name does not fit after it.
         ("completion-does-not-fit", model => model.Edit("windows")),
+        // Correction (#141): a typo searched as the spelling the core corrected it to, named above the rows; the field keeps the typo.
+        ("correction", model => model.Edit("calcualtor")),
         // Commands (#56), each with its glyph: found by the start of its name and by a later word; Restart and
         // Empty Recycle Bin after Enter, asking before they run.
         ("commands-lock", model => model.Edit("lock")),
@@ -294,6 +296,9 @@ internal static class Snapshots
             "within the Apps chip, \"minal\" is drawn right after \"ter\""),
         ["completion-does-not-fit"] = ((panel, model) => model.Completion.Length > 0 && panel.CompletionShown.Length == 0,
             "a Completion too long for the field is not drawn"),
+        ["correction"] = ((panel, model) => panel.CorrectionShown == "calculator" && panel.FieldShows == "calcualtor"
+                && model.Selected?.Name == "Calculator",
+            "\"calcualtor\" shows \"Showing results for calculator\" above Calculator, selected, and the field keeps the typo"),
         ["commands-lock"] = ((_, model) => model.Results.Count > 0 && model.Results[0] is { Name: "Lock", Kind: Kind.Command },
             "the Command Lock is first for \"lock\""),
         ["commands-dark-mode"] = ((_, model) => model.Results.Count > 0 && model.Results[0] is { Name: "Toggle dark mode", Kind: Kind.Command },
@@ -467,6 +472,10 @@ internal static class Snapshots
                 {
                     report.Check(panel.AnswerGap > 0, $"search-{name}: a gap is left between the Query and the answer drawn after it");
                     report.Note($"search-{name}: the field draws \"{model.Query}{InlineAnswer.QueryGap}{panel.AnswerInField.Answer}\"{(panel.AnswerInField.Note.Length > 0 ? $" and \"{panel.AnswerInField.Note}\" at its right" : ", with no note")}; {panel.AnswerPlacement}");
+                }
+                if (panel.CorrectionShown.Length > 0)
+                {
+                    report.Note($"search-{name}: \"Showing results for {panel.CorrectionShown}\" is drawn above {panel.RowCount} rows; the field keeps \"{panel.FieldShows}\"");
                 }
                 if (panel.CompletionShown.Length > 0)
                 {

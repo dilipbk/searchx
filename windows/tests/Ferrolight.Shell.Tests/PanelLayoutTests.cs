@@ -18,6 +18,23 @@ public class PanelLayoutTests
     }
 
     [Fact]
+    public void The_line_naming_a_correction_adds_its_height_above_the_rows()
+    {
+        var workArea = new PixelRect(0, 0, 1920, 1080);
+
+        Assert.Equal(
+            PanelLayout.Place(workArea, scale: 1.0, resultCount: 2).Height + 30,
+            PanelLayout.Place(workArea, scale: 1.0, resultCount: 2, textScale: 1.0, correcting: true).Height);
+        Assert.Equal(
+            PanelLayout.Place(workArea, scale: 1.5, resultCount: 2, textScale: 2.0).Height + 90,
+            PanelLayout.Place(workArea, scale: 1.5, resultCount: 2, textScale: 2.0, correcting: true).Height);
+        // With no rows there is no line.
+        Assert.Equal(
+            PanelLayout.Place(workArea, scale: 1.0, resultCount: 0).Height,
+            PanelLayout.Place(workArea, scale: 1.0, resultCount: 0, textScale: 1.0, correcting: true).Height);
+    }
+
+    [Fact]
     public void The_panel_is_centred_with_its_top_a_fifth_of_the_way_down()
     {
         var workArea = new PixelRect(0, 0, 1920, 1040);
