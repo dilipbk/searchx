@@ -189,9 +189,17 @@
           Narrator reads it first. Its height is set in code, to grow with the text.
         -->
         <Border x:Name="CorrectionLine" Grid.Row="2" Visibility="Collapsed" Padding="18,0,18,0">
-            <TextBlock FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"><Run Text="Showing results for " /><Run
-                    x:Name="CorrectionWord" FontWeight="Bold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" /></TextBlock>
+            <Grid VerticalAlignment="Bottom">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Showing results for " FontSize="12" TextWrapping="NoWrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="CorrectionWord" Grid.Column="1" FontSize="12" FontWeight="Bold"
+                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            </Grid>
         </Border>
         <ScrollViewer x:Name="Scroller" Grid.Row="3" Visibility="Collapsed"
                       VerticalScrollBarVisibility="Auto" Padding="6">
