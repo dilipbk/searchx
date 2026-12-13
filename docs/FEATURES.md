@@ -35,6 +35,14 @@ Planned to start once the Mac's keystroke target is met ([#45](https://github.co
 7. **Commands**, secondary actions, the web fallback row ([#56](https://github.com/dilipbk/searchx/issues/56)).
 8. Settings and first-run setup, the Windows builds in the releases, and measured numbers ([#57](https://github.com/dilipbk/searchx/issues/57)).
 
+## Build order for Correction
+
+The first Next feature, designed in [ADR 0009](adr/0009-correction-replaces-the-list-never-the-field.md). The core comes first; each interface then draws one line.
+
+1. The core searches for a **Correction** ([#139](https://github.com/dilipbk/searchx/issues/139)).
+2. macOS shows "Showing results for" ([#140](https://github.com/dilipbk/searchx/issues/140)).
+3. Windows shows "Showing results for" ([#141](https://github.com/dilipbk/searchx/issues/141)).
+
 ## v1: instant and exact
 
 ### Summoning
@@ -145,7 +153,7 @@ Planned to start once the Mac's keystroke target is met ([#45](https://github.co
   - Ferrolight decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
   - If nothing local matches strongly, the **AI Answer** starts by itself after about half a second without typing. If a strong local match exists, it stays first and the **AI Answer** waits below until selected.
   - A setting turns automatic starting off.
-- **Correction** for typos.
+- **Correction** for typos, from the names of apps, Commands, **Scopes** and learned **Items** (ADR 0009); from file names later, if it fits the speed gate.
 - Whole-disk indexing as an opt-in, using a small privileged helper.
 - Opt-in automatic update check. *(added)*
 - Search inside file contents. *(added)*

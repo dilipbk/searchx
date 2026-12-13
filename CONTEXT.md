@@ -81,5 +81,5 @@ A past **Query** offered as a **Result** so it can be run again, or a **Scope** 
 _Avoid_: Recent search, autocomplete
 
 **Correction**:
-An alternative spelling of the **Query** offered when the typed one finds little.
+A spelling of the **Query** that the core searches for in its place when the typed one finds nothing solid; the field keeps what was typed (ADR 0009).
 _Avoid_: Did-you-mean, typo fix, spell check
