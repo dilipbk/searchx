@@ -153,7 +153,7 @@ The first Next feature, designed in [ADR 0009](adr/0009-correction-replaces-the-
   - Ferrolight decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
   - If nothing local matches strongly, the **AI Answer** starts by itself after about half a second without typing. If a strong local match exists, it stays first and the **AI Answer** waits below until selected.
   - A setting turns automatic starting off.
-- **Correction** for typos, from the names of apps, Commands, **Scopes** and learned **Items** (ADR 0009); from file names later, if it fits the speed gate.
+- **Correction** for typos, from the names of apps, settings pages, Commands and learned **Items**, and past **Queries** (ADR 0009); from file names later, if it fits the speed gate.
 - Whole-disk indexing as an opt-in, using a small privileged helper.
 - Opt-in automatic update check. *(added)*
 - Search inside file contents. *(added)*

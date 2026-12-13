@@ -282,6 +282,10 @@ public static unsafe partial class Native
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("const uint8_t *")]
+    public static extern byte* ferrolight_results_correction([NativeTypeName("const FerrolightResults *")] FerrolightResults* results, [NativeTypeName("size_t *")] nuint* len);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("const uint8_t *")]
     public static extern byte* ferrolight_results_scope([NativeTypeName("const FerrolightResults *")] FerrolightResults* results, [NativeTypeName("size_t *")] nuint* len, [NativeTypeName("size_t *")] nuint* words_start);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

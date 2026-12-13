@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 17)
+        XCTAssertEqual(Core.abiVersion, 18)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -713,6 +713,15 @@ extension CoreTests {
 
         XCTAssertEqual(core.lookUp("saf", limit: 50).completion, "ari")
         XCTAssertEqual(core.lookUp("saf ", limit: 50).completion, "")
+    }
+
+    func testATypoComesWithTheCorrectionItWasSearchedForAs() throws {
+        let core = try coreWithSettingsPages()
+        let found = core.lookUp("safrai", limit: 50)
+
+        XCTAssertEqual(found.correction, "safari")
+        XCTAssertEqual(found.results.first?.name, "Safari")
+        XCTAssertEqual(core.lookUp("saf", limit: 50).correction, "")
     }
 
     func testTheScopeAQueryIsNarrowedToComesWithTheResultsOnceASpaceEndsIt() throws {

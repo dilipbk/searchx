@@ -3,6 +3,7 @@
 //! Terms such as Query, Item, Kind, Result and Tier are defined in `CONTEXT.md`
 //! at the repository root.
 
+mod correction;
 mod disk;
 mod files;
 mod first_read;
@@ -217,6 +218,15 @@ impl Tier {
     }
 }
 
+/// The Results found for a Query, and the Correction they were found for in
+/// its place, if one was (ADR 0009).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Corrected {
+    pub results: Vec<SearchResult>,
+    /// The spelling searched for in place of the Query typed, folded.
+    pub correction: Option<String>,
+}
+
 /// One Result for a Query: the Item it points at, the Tier it matched with,
 /// and why it is ranked where it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -319,6 +329,10 @@ pub struct Core {
     memory: Mutex<Memory>,
     /// The Queries Results were chosen for.
     queries: Mutex<QueryHistory>,
+    /// The last Correction used: the folded Query typed and the spelling
+    /// searched for in its place, so choosing a Result for it records that
+    /// spelling in the Query History.
+    last_correction: Mutex<Option<(String, String)>>,
 }
 
 /// Everything a Query is answered from.
@@ -668,6 +682,103 @@ impl Core {
             .collect()
     }
 
+    /// The best `limit` Results for `query` within `scope`, as
+    /// [`Core::search_in`] finds them, unless they hold nothing solid: then,
+    /// if a Correction of the Query finds something solid, its Results in their
+    /// place, with the Correction (ADR 0009).
+    ///
+    /// Solid is a Result that matches better than Loose or was picked for this
+    /// very Query. A Correction changes the one word of the Query that begins
+    /// no word of the names of the apps, settings pages and Commands, of the
+    /// Items opened before, or of past Queries, by at most one edit for a word
+    /// of 4 to 7 characters and two for 8 or more. It is used only if its
+    /// Results hold an app, settings page or Command, or an Item opened before,
+    /// that matches better than Loose. Within a Scope only its own Items
+    /// supply spellings, and a Scope of files or folders is never corrected.
+    pub fn search_correcting(&self, query: &str, scope: Option<Scope>, limit: usize) -> Corrected {
+        let results = self.search_in(query, scope, limit);
+        let better_than_loose =
+            |result: &SearchResult| result.tier.is_some_and(|tier| tier < Tier::Loose);
+        let solid = |result: &SearchResult| {
+            better_than_loose(result) || result.why.picked == Some(Picked::ThisQuery)
+        };
+        if results.iter().any(solid) {
+            return Corrected {
+                results,
+                correction: None,
+            };
+        }
+        let Some(spelling) = self.correction(query, scope) else {
+            return Corrected {
+                results,
+                correction: None,
+            };
+        };
+        let corrected = self.search_in(&spelling, scope, limit);
+        let known = |result: &SearchResult| {
+            better_than_loose(result)
+                && (!matches!(result.kind, Kind::File | Kind::Folder) || result.why.opened_before)
+        };
+        if !corrected.iter().any(known) {
+            return Corrected {
+                results,
+                correction: None,
+            };
+        }
+        *self
+            .last_correction
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some((fold::fold_query(query), spelling.clone()));
+        Corrected {
+            results: corrected,
+            correction: Some(spelling),
+        }
+    }
+
+    /// The spelling to search for in place of `query` within `scope`; see
+    /// [`Core::search_correcting`].
+    fn correction(&self, query: &str, scope: Option<Scope>) -> Option<String> {
+        if matches!(
+            scope,
+            Some(Scope::Files | Scope::Folders | Scope::FileType(_))
+        ) {
+            return None;
+        }
+        let query = FoldedQuery::new(query)?;
+        let (apps_filter, files_filter) = filters(scope);
+        let mut vocabulary: Vec<(String, f64)> = Vec::new();
+        {
+            let index = self.read();
+            let mut add = |folded: &str, frecency: f64| {
+                vocabulary
+                    .extend(correction::words(folded).map(|word| (word.to_owned(), frecency)));
+            };
+            for entry in 0..index.apps.len() {
+                let flags = index.apps.flags[entry];
+                if flags & (HIDDEN | DEAD | ROOT) == 0 && apps_filter.admits(flags) {
+                    add(index.apps.folded(entry), 0.0);
+                }
+            }
+            for (candidate, frecency) in self.memory().frequent(&index) {
+                if index.admits(&candidate, apps_filter, files_filter) {
+                    add(
+                        index.names_of(&candidate).folded(candidate.index as usize),
+                        frecency,
+                    );
+                }
+            }
+        }
+        if scope.is_none() {
+            let queries = self.queries();
+            for folded in queries.folded() {
+                vocabulary.extend(correction::words(folded).map(|word| (word.to_owned(), 0.0)));
+            }
+        }
+        let words: Vec<&str> = query.text.split(' ').collect();
+        correction::correct(&words, &vocabulary)
+    }
+
     /// The `limit` Items opened most, by Frecency, best first.
     fn frequent(&self, limit: usize) -> Vec<SearchResult> {
         let index = self.read();
@@ -782,10 +893,19 @@ impl Core {
         at: SystemTime,
     ) -> io::Result<()> {
         let at = files::seconds(at);
-        let learned = self
-            .memory()
-            .record(fold::fold_query(query), kind, locator, at);
-        let recorded = self.queries().record(query, at);
+        let folded = fold::fold_query(query);
+        // A Result found by a Correction teaches the typed Query, but the
+        // history keeps the spelling, so no Suggestion offers a typo back.
+        let history = match &*self
+            .last_correction
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        {
+            Some((typed, spelling)) if *typed == folded => spelling.clone(),
+            _ => query.to_owned(),
+        };
+        let learned = self.memory().record(folded, kind, locator, at);
+        let recorded = self.queries().record(&history, at);
         learned.and(recorded)
     }
 
