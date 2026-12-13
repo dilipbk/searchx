@@ -194,9 +194,9 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Showing results for " FontSize="12" TextWrapping="NoWrap"
+                <TextBlock Text="Showing results for" FontSize="12" TextWrapping="NoWrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock x:Name="CorrectionWord" Grid.Column="1" FontSize="12" FontWeight="Bold"
+                <TextBlock x:Name="CorrectionWord" Grid.Column="1" Margin="3,0,0,0" FontSize="12" FontWeight="Bold"
                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
             </Grid>
