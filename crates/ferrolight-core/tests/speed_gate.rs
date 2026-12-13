@@ -399,7 +399,7 @@ fn add_apps(core: &Core, generator: &mut Generator) {
     }
 }
 
-const QUERIES: [(&str, &str); 11] = [
+const QUERIES: [(&str, &str); 14] = [
     ("one character", "a"),
     ("two characters", "re"),
     ("four characters", "repo"),
@@ -411,6 +411,10 @@ const QUERIES: [(&str, &str); 11] = [
     ("loose", "qrtrly"),
     ("sentence", "how is the weather in the sydney today"),
     ("no match", "zqxjvw"),
+    // Typos, which are searched for again as corrected (ADR 0009).
+    ("typo", "safrai"),
+    ("typo, words", "vsiual studio"),
+    ("typo, files", "quartely report"),
 ];
 
 /// Learns about [`LEARNED`] Items: apps found by the app words, and files
@@ -471,7 +475,7 @@ fn warm_up(core: &Core, queries: &[Timed]) {
     let started = Instant::now();
     while started.elapsed() < WARM_UP {
         for &(_, query, scope) in queries {
-            core.search_in(query, scope, LIMIT);
+            core.search_correcting(query, scope, LIMIT);
         }
     }
 }
@@ -485,7 +489,7 @@ fn time_table(core: &Core, heading: &str, queries: &[Timed]) -> Vec<String> {
     for _ in 0..RUNS {
         for (n, &(_, query, scope)) in queries.iter().enumerate() {
             let started = Instant::now();
-            let results = core.search_in(query, scope, LIMIT);
+            let results = core.search_correcting(query, scope, LIMIT).results;
             durations[n].push(started.elapsed());
             found[n] = results.len();
         }

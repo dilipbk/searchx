@@ -109,6 +109,11 @@ impl QueryHistory {
         self.save()
     }
 
+    /// Every past Query, folded.
+    pub fn folded(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|entry| entry.folded.as_str())
+    }
+
     /// The past Queries that start with `typed` and are longer than it, ignoring
     /// case, accents and repeated spaces: the most used first, then the most
     /// recent; at most `limit`.

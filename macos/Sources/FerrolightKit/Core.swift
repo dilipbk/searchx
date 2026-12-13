@@ -470,11 +470,18 @@ public struct Found: Sendable, Hashable {
     /// The Scope the Query is narrowed to, once a space ends it; nil for an
     /// ordinary Query, several Scopes that fit equally, or one still being typed.
     public let scope: ChosenScope?
+    /// The Correction the Query was searched for as, in its place, because as
+    /// typed it found nothing solid; empty when there is none (ADR 0009).
+    public let correction: String
 
-    public init(results: [SearchResult], completion: String = "", scope: ChosenScope? = nil) {
+    public init(
+        results: [SearchResult], completion: String = "", scope: ChosenScope? = nil,
+        correction: String = ""
+    ) {
         self.results = results
         self.completion = completion
         self.scope = scope
+        self.correction = correction
     }
 }
 
@@ -486,7 +493,7 @@ public struct Found: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 17
+    public static let expectedABIVersion: UInt32 = 18
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -554,6 +561,9 @@ public final class Core: @unchecked Sendable {
         var completionLength = 0
         let completion = Self.string(
             ferrolight_results_completion(found, &completionLength), completionLength)
+        var correctionLength = 0
+        let correction = Self.string(
+            ferrolight_results_correction(found, &correctionLength), correctionLength)
         var labelLength = 0
         var wordsStart = 0
         let label = Self.string(
@@ -592,7 +602,7 @@ public final class Core: @unchecked Sendable {
                     isChoosable: result.choosable,
                     mayShowInField: result.may_show_in_field))
         }
-        return Found(results: results, completion: completion, scope: scope)
+        return Found(results: results, completion: completion, scope: scope, correction: correction)
     }
 
     /// What a clipboard Result says about its entry; nil for a notice.

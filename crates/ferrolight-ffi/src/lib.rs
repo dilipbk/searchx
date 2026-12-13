@@ -33,7 +33,7 @@ use ferrolight_answers::EXCHANGE_RATES_URL;
 use ferrolight_clipboard::{
     Content, ContentKind, Copied, Dimensions, Entry, ImageFormat, Recorded, Refusal, SourceApp,
 };
-use ferrolight_core::{Core, IndexState, Item, Kind, Picked, SearchResult, Tier};
+use ferrolight_core::{Core, Corrected, IndexState, Item, Kind, Picked, SearchResult, Tier};
 use ferrolight_settings::Value;
 use ferrolight_updates::LATEST_RELEASE_URL;
 use zeroize::Zeroize;
@@ -46,7 +46,7 @@ use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALI
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 17;
+pub const ABI_VERSION: u32 = 18;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -118,6 +118,9 @@ pub struct FerrolightResults {
     /// The text that would finish the Query as the top Result's name
     /// (Completion); empty when there is none.
     completion: String,
+    /// The spelling the Query was searched for as, in its place, when it found
+    /// nothing solid (Correction); empty when there is none.
+    correction: String,
     /// The Scope the Query is narrowed to, once a space ends the letters that
     /// name it: its label and the byte offset in the Query where the words
     /// after it start.
@@ -966,7 +969,7 @@ pub unsafe extern "C" fn ferrolight_core_search(
         let core = unsafe { &*core };
         let chosen = scope::choose(&query);
         let scope = named_scope(&query, &chosen);
-        let (rows, completion) = match chosen {
+        let (rows, completion, correction) = match chosen {
             Chosen::One {
                 scope: Scope::Clipboard,
                 words,
@@ -977,26 +980,32 @@ pub unsafe extern "C" fn ferrolight_core_search(
                     .map(Row::from)
                     .collect(),
                 String::new(),
+                None,
             ),
             Chosen::One {
                 scope: Scope::Items(items),
                 words,
             } => {
-                let found = core.core.search_in(words, Some(items), limit);
-                let completion = completion(words, &found);
-                let rows = found.into_iter().map(item_row).collect();
-                (with_suggestions(core, &query, rows, limit), completion)
+                let found = core.core.search_correcting(words, Some(items), limit);
+                let completion = completion(words, &found.results);
+                let rows = found.results.into_iter().map(item_row).collect();
+                (
+                    with_suggestions(core, &query, rows, limit),
+                    completion,
+                    found.correction,
+                )
             }
             // The Scopes that fit are offered to pick from, then the Query is
             // searched as typed, so a path still finds what it names.
             Chosen::Several(scopes) => {
                 let mut rows: Vec<Row> = scopes.into_iter().take(limit).map(scope_row).collect();
-                let (ordinary, _) = ordinary_rows(core, &query, limit - rows.len());
+                // Scopes are offered for what was typed, so it is not corrected.
+                let (ordinary, _, _) = ordinary_rows(core, &query, limit - rows.len(), false);
                 rows.extend(ordinary);
-                (rows, String::new())
+                (rows, String::new(), None)
             }
             Chosen::None => {
-                let (rows, completion) = ordinary_rows(core, &query, limit);
+                let (rows, completion, correction) = ordinary_rows(core, &query, limit, true);
                 let found_nothing = rows.is_empty();
                 let mut rows = with_suggestions(core, &query, rows, limit);
                 // Last, after any past Queries, when nothing on this device matches.
@@ -1004,12 +1013,13 @@ pub unsafe extern "C" fn ferrolight_core_search(
                     let engine = core.settings.search_engine();
                     rows.extend(web::web_search(&query, engine).map(web_search_row));
                 }
-                (rows, completion)
+                (rows, completion, correction)
             }
         };
         Box::into_raw(Box::new(FerrolightResults {
             rows,
             completion,
+            correction: correction.unwrap_or_default(),
             scope,
         }))
     })
@@ -1032,8 +1042,15 @@ fn named_scope(query: &str, chosen: &Chosen<'_>) -> Option<(&'static str, usize)
 
 /// The Results of a Query narrowed to no Scope: its Instant Answer or the
 /// calculations it recalls, then the apps, files, folders, settings pages and
-/// Commands it finds; and the Completion of the Query, if the first of them is an Item.
-fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> (Vec<Row>, String) {
+/// Commands it finds, or a Correction of it finds; the Completion of the Query,
+/// if the first of them is an Item; and the Correction, if one was used. Only
+/// when `correcting` is a Correction looked for.
+fn ordinary_rows(
+    core: &FerrolightCore,
+    query: &str,
+    limit: usize,
+    correcting: bool,
+) -> (Vec<Row>, String, Option<String>) {
     let mut rows: Vec<Row> = core
         .answers
         .rows(query)
@@ -1041,19 +1058,25 @@ fn ordinary_rows(core: &FerrolightCore, query: &str, limit: usize) -> (Vec<Row>,
         .take(limit)
         .map(Row::from)
         .collect();
-    // A Query that recalls past calculations finds no Items.
-    let items = if answers::recalls(query) {
-        Vec::new()
+    // A Query that recalls past calculations finds no Items, and one with an
+    // answer is not corrected: it means what was typed.
+    let found = if answers::recalls(query) {
+        Corrected::default()
+    } else if correcting && rows.is_empty() {
+        core.core.search_correcting(query, None, limit)
     } else {
-        core.core.search(query, limit - rows.len())
+        Corrected {
+            results: core.core.search(query, limit - rows.len()),
+            correction: None,
+        }
     };
     let completion = if rows.is_empty() {
-        completion(query, &items)
+        completion(query, &found.results)
     } else {
         String::new()
     };
-    rows.extend(items.into_iter().map(item_row));
-    (rows, completion)
+    rows.extend(found.results.into_iter().map(item_row));
+    (rows, completion, found.correction)
 }
 
 /// The text that would finish `typed` as the name of the first of `found`,
@@ -1238,6 +1261,33 @@ pub unsafe extern "C" fn ferrolight_results_completion(
             unsafe { len.write(completion.len()) };
         }
         start_or_null(completion.as_bytes())
+    })
+}
+
+/// Returns the Correction the Query the Results were found for was searched for
+/// as, in its place, because as typed it found nothing solid: the corrected
+/// Query, folded, valid until the Results are freed; writes its length to
+/// `len` unless it is null. Null, with a length of 0, when there is none or
+/// `results` is null.
+///
+/// # Safety
+///
+/// `results` is null or came from [`ferrolight_core_search`] and has not been
+/// freed. `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_results_correction(
+    results: *const FerrolightResults,
+    len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, `results` is null or live.
+        let correction = unsafe { results.as_ref() }.map_or("", |results| &results.correction);
+        if !len.is_null() {
+            // SAFETY: `len` is not null and, by this function's contract, valid
+            // for writing one length.
+            unsafe { len.write(correction.len()) };
+        }
+        start_or_null(correction.as_bytes())
     })
 }
 

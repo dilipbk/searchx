@@ -13,8 +13,9 @@ use ferrolight_ffi::{
     ferrolight_core_record_calculation, ferrolight_core_record_pick, ferrolight_core_replace_items,
     ferrolight_core_search, ferrolight_core_set_data_directory,
     ferrolight_core_set_query_history_paused, ferrolight_results_completion,
-    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get,
-    ferrolight_results_scope, FerrolightCore, FerrolightItem, FerrolightResult,
+    ferrolight_results_correction, ferrolight_results_count, ferrolight_results_free,
+    ferrolight_results_get, ferrolight_results_scope, FerrolightCore, FerrolightItem,
+    FerrolightResult,
 };
 
 use crate::support::{eventually, TempFolder};
@@ -714,4 +715,54 @@ fn a_null_core_is_refused_by_the_query_history_calls() {
         ));
         assert!(!ferrolight_core_query_history_paused(ptr::null()));
     }
+}
+
+// Correction: a Query that finds nothing solid is searched for as corrected,
+// and the corrected Query comes back for the interface to show (ADR 0009).
+
+/// The Correction `query` was searched for as, empty for none, and the names
+/// of the Results.
+fn corrected(core: *const FerrolightCore, query: &str) -> (String, Vec<String>) {
+    // SAFETY: `query` outlives the call.
+    let results = unsafe { ferrolight_core_search(core, query.as_ptr(), query.len(), 50) };
+    assert!(!results.is_null());
+    let mut len = usize::MAX;
+    // SAFETY: `results` is alive and `len` is a valid place to write.
+    let correction = text(
+        unsafe { ferrolight_results_correction(results, &mut len) },
+        len,
+    );
+    // SAFETY: freed once, and not used again.
+    unsafe { ferrolight_results_free(results) };
+    (correction, names(core, query))
+}
+
+#[test]
+fn a_typo_is_searched_for_as_corrected_and_the_correction_comes_back() {
+    let core = sample_core();
+    let (correction, names) = corrected(core, "noets");
+    assert_eq!(correction, "notes");
+    assert_eq!(names, ["Notes"], "no offer to search the web for the typo");
+    assert_eq!(corrected(core, "notes").0, "");
+    free(core);
+}
+
+#[test]
+fn a_typo_after_a_scope_is_corrected_within_it() {
+    let core = sample_core();
+    assert_eq!(corrected(core, "/app noets").0, "notes");
+    assert_eq!(corrected(core, "/settings noets").0, "");
+    free(core);
+}
+
+#[test]
+fn answers_and_the_clipboard_are_never_corrected() {
+    let core = sample_core();
+    assert_eq!(corrected(core, "12 + 3").0, "");
+    assert_eq!(corrected(core, "/clip noets").0, "");
+    let mut len = usize::MAX;
+    // SAFETY: null is a documented argument, and `len` a valid place to write.
+    assert!(unsafe { ferrolight_results_correction(ptr::null(), &mut len) }.is_null());
+    assert_eq!(len, 0);
+    free(core);
 }

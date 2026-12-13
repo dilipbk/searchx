@@ -249,7 +249,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 17. Check it before making any other call. */
+/* The version of this boundary: 18. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -315,6 +315,18 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * what was typed (within a Scope, with the words after it); none after a
  * space.
  *
+ * Correction. When a Query with no answer finds nothing better than a loose
+ * match and was picked for nothing, the core may search for a spelling of it
+ * with one word changed by an edit or two, taken from the names of apps,
+ * settings pages, Commands and Items opened before, and from past Queries;
+ * within a Scope, from its own Items, and never in a Scope of files or folders
+ * or the clipboard. When that spelling finds an app, settings page, Command or
+ * Item opened before that matches well, its Results are returned in place of
+ * the Query's, and ferrolight_results_correction gives the spelling, for the
+ * interface to show above them ("Showing results for calculator"); the search
+ * field keeps what was typed. Choosing one of them is recorded with
+ * ferrolight_core_record_pick and the typed Query as usual.
+ *
  * Scopes. A Query that starts, after any spaces, with `/` and letters up to the
  * first space (or its end) may be narrowed to a Scope; the words after that
  * space filter within it. Nobody has to remember a Scope's exact name: each
@@ -366,6 +378,15 @@ bool ferrolight_results_get(const FerrolightResults *results, size_t index, Ferr
  * or `results` is null.
  */
 const uint8_t *ferrolight_results_completion(const FerrolightResults *results, size_t *len);
+
+/*
+ * The Correction the Query the Results were found for was searched for as, in
+ * its place (see ferrolight_core_search): the corrected Query, folded, valid
+ * until the Results are freed. Writes its length to `len` unless `len` is
+ * null. Returns null, with a length of 0, when there is none or `results` is
+ * null.
+ */
+const uint8_t *ferrolight_results_correction(const FerrolightResults *results, size_t *len);
 
 /*
  * The Scope the Query the Results were found for is narrowed to (see

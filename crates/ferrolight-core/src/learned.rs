@@ -320,8 +320,13 @@ impl Memory {
             let Some((names, entry)) = remembered.entry_in(index) else {
                 continue;
             };
-            let Some(tier) = tier_of(names, entry, query) else {
-                continue;
+            // An Item picked for this very Query is offered even when its name
+            // no longer matches it, as when the Query was a typo it was found
+            // for by a Correction (ADR 0009); it ranks as Loose, first by its Pick.
+            let tier = match tier_of(names, entry, query) {
+                Some(tier) => tier,
+                None if exact[item].is_some() => Tier::Loose,
+                None => continue,
             };
             matching.push((
                 candidate(names, entry, tier),

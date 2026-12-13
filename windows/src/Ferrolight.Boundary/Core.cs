@@ -91,9 +91,11 @@ public sealed record ChosenScope(string Label, string Prefix);
 /// <summary>
 /// What a Query found: its Results in the core's order, its Completion (the
 /// text that would finish the Query as the first Result's name, empty when there
-/// is none), and the Scope it is narrowed to, if the core names one.
+/// is none), the Scope it is narrowed to, if the core names one, and the
+/// Correction it was searched for as, in its place, empty when there is none
+/// (ADR 0009).
 /// </summary>
-public sealed record Found(IReadOnlyList<Result> Results, string Completion, ChosenScope? Scope);
+public sealed record Found(IReadOnlyList<Result> Results, string Completion, ChosenScope? Scope, string Correction = "");
 
 /// <summary>What the file index is doing: a FERROLIGHT_INDEX_STATE_ code.</summary>
 public enum IndexState : uint
@@ -153,7 +155,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 17;
+    public const uint ExpectedAbiVersion = 18;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -299,13 +301,15 @@ public sealed unsafe partial class Core : IDisposable
             }
             nuint completionLength;
             var completion = Native.ferrolight_results_completion(results, &completionLength);
+            nuint correctionLength;
+            var correction = Native.ferrolight_results_correction(results, &correctionLength);
             nuint labelLength, wordsStart;
             var label = Native.ferrolight_results_scope(results, &labelLength, &wordsStart);
             // The words start after whole characters of the Query the core was given, so the bytes before them are its text.
             var scope = label == null || wordsStart > (nuint)text.Length
                 ? null
                 : new ChosenScope(Utf8.Read(label, labelLength), Encoding.UTF8.GetString(text, 0, (int)wordsStart));
-            return new Found(found, Utf8.Read(completion, completionLength), scope);
+            return new Found(found, Utf8.Read(completion, completionLength), scope, Utf8.Read(correction, correctionLength));
         }
         finally
         {

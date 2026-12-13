@@ -87,6 +87,16 @@ public sealed class ScopeTests : IDisposable
     }
 
     [Fact]
+    public void A_typo_comes_with_the_correction_it_was_searched_for_as()
+    {
+        var found = _core.Find("calcualtor", 10);
+
+        Assert.Equal("calculator", found.Correction);
+        Assert.Equal("Calculator", found.Results[0].Name);
+        Assert.Equal("", _core.Find("calc", 10).Correction);
+    }
+
+    [Fact]
     public void The_query_history_can_be_paused_and_cleared()
     {
         var terminal = _core.Search("term", 10).First(r => r.Name == "Terminal");
