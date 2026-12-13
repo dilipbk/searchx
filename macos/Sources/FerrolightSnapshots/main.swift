@@ -178,6 +178,11 @@ let states: [SnapshotState] = [
     SnapshotState("commands-lock", "lock", 0, .commands),
     SnapshotState("commands-dark-mode", "dark", 0, .commands),
     SnapshotState("commands-restart-asking", "restart", 0, .commands, returnPresses: 1),
+    // A typo the core corrected: the Results of "safari" under the line naming
+    // it, the field keeping "safrai"; and the second Result selected, the line
+    // never.
+    SnapshotState("correction", "safrai", 0, .apps),
+    SnapshotState("correction-second-selected", "safrai", 1, .apps),
     // A Query that finds nothing on this device: the offer to search the web.
     SnapshotState("web-search", "rust tauri", 0, .apps),
     SnapshotState(

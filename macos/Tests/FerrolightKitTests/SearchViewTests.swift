@@ -328,6 +328,26 @@ final class SearchViewTests: XCTestCase {
             SearchView.height(actionEntries: SearchView.visibleRows))
     }
 
+    // Correction.
+
+    func testTheWindowFitsTheLineNamingTheCorrectionAboveTheList() {
+        let safari = SearchResult(
+            name: "Safari", locator: "/Applications/Safari.app", kind: .app, tier: .exactName)
+
+        XCTAssertEqual(
+            SearchView.height(
+                results: [safari], query: "safrai", correction: "safari", actionList: nil),
+            SearchView.fieldHeight + SearchView.separatorHeight + SearchView.listHeadingHeight
+                + SearchView.listHeight(resultCount: 1))
+        XCTAssertEqual(
+            SearchView.height(results: [safari], query: "saf", correction: "", actionList: nil),
+            SearchView.height(resultCount: 1, showsNoMatches: false))
+        // The line is drawn over Results only, never over "No matches".
+        XCTAssertEqual(
+            SearchView.height(results: [], query: "safrai", correction: "safari", actionList: nil),
+            SearchView.height(resultCount: 0, showsNoMatches: true))
+    }
+
     func testTimeAgoIsWordedByMinutesHoursAndDays() {
         let cases: [(TimeInterval, String)] = [
             (-30, "just now"), (0, "just now"), (59, "just now"), (60, "1 min ago"),
