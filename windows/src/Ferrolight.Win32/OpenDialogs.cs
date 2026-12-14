@@ -40,6 +40,31 @@ public static unsafe class OpenDialogs
     }
 
     /// <summary>
+    /// The dialog the thread <paramref name="thread"/> of this app has open,
+    /// shown yet or not, whatever is in front: a question that thread asks,
+    /// found by whose it is rather than by where the keyboard is, so the
+    /// self-check can close it even when another window has taken the front.
+    /// Zero when it has none.
+    /// </summary>
+    public static nint FindOn(uint thread)
+    {
+        var processId = (uint)Environment.ProcessId;
+        var window = HWND.Null;
+        while (true)
+        {
+            window = PInvoke.FindWindowEx(HWND.Null, window, DialogClass, null);
+            if (window.IsNull)
+            {
+                return nint.Zero;
+            }
+            if (PInvoke.GetWindowThreadProcessId(window, out var owner) == thread && owner == processId)
+            {
+                return window;
+            }
+        }
+    }
+
+    /// <summary>
     /// Where the window is as seen: its frame as Windows draws it, without the
     /// invisible borders around it that its window rectangle counts.
     /// </summary>
