@@ -40,11 +40,12 @@ public static unsafe class OpenDialogs
     }
 
     /// <summary>
-    /// The dialog the thread <paramref name="thread"/> of this app has open,
-    /// shown yet or not, whatever is in front: a question that thread asks,
-    /// found by whose it is rather than by where the keyboard is, so the
-    /// self-check can close it even when another window has taken the front.
-    /// Zero when it has none.
+    /// The dialog the thread <paramref name="thread"/> of this app shows,
+    /// whatever is in front: a question that thread asks, found by whose it is
+    /// rather than by where the keyboard is, so the self-check can close it even
+    /// when another window has taken the front. Only a shown one: that thread
+    /// can also have a hidden dialog window that is no question, and answering
+    /// or closing that would leave the question open. Zero when it shows none.
     /// </summary>
     public static nint FindOn(uint thread)
     {
@@ -57,11 +58,36 @@ public static unsafe class OpenDialogs
             {
                 return nint.Zero;
             }
-            if (PInvoke.GetWindowThreadProcessId(window, out var owner) == thread && owner == processId)
+            if (PInvoke.GetWindowThreadProcessId(window, out var owner) == thread && owner == processId && PInvoke.IsWindowVisible(window))
             {
                 return window;
             }
         }
+    }
+
+    /// <summary>
+    /// Every dialog window of the thread <paramref name="thread"/>, shown or
+    /// hidden, with its title, for the self-check's report when a question it
+    /// answered did not go away.
+    /// </summary>
+    public static string DescribeOn(uint thread)
+    {
+        var processId = (uint)Environment.ProcessId;
+        var found = new List<string>();
+        var window = HWND.Null;
+        while (true)
+        {
+            window = PInvoke.FindWindowEx(HWND.Null, window, DialogClass, null);
+            if (window.IsNull)
+            {
+                break;
+            }
+            if (PInvoke.GetWindowThreadProcessId(window, out var owner) == thread && owner == processId)
+            {
+                found.Add($"{(PInvoke.IsWindowVisible(window) ? "shown" : "hidden")} \"{TopWindows.Title(window)}\" (0x{(nint)window:X})");
+            }
+        }
+        return found.Count == 0 ? "no dialog windows on its thread" : $"dialog windows on its thread: {string.Join(", ", found)}";
     }
 
     /// <summary>

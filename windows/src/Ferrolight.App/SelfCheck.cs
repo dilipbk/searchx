@@ -904,7 +904,11 @@ internal static partial class SelfCheck
                 }
                 await Task.Delay(100);
             }
-            var account = watch.Answered || front.Length == 0 ? watch.Account : $"{watch.Account}; as Enter was pressed, {front}";
+            var account = watch.Answered ? watch.Account : $"{watch.Account}; {OpenDialogs.DescribeOn(thread)}";
+            if (!watch.Answered && front.Length > 0)
+            {
+                account += $"; as Enter was pressed, {front}";
+            }
             if (watch.GaveUp)
             {
                 // This thread is still held by the question: nothing after it can run.
