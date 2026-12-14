@@ -72,23 +72,20 @@ fn row_minimum(edits: &[usize], i: usize, width: usize) -> usize {
 }
 
 /// The words Correction may choose from, each once, with the highest
-/// Frecency of the Items whose names hold it (0 for none).
+/// Frecency of the Items whose names hold it (0 for none). The words are
+/// borrowed from the names and Queries they come from.
 #[derive(Default)]
-pub(crate) struct Vocabulary {
-    words: HashMap<Box<str>, f64>,
+pub(crate) struct Vocabulary<'a> {
+    words: HashMap<&'a str, f64>,
 }
 
-impl Vocabulary {
+impl<'a> Vocabulary<'a> {
     /// Adds the [`words`] of a folded name, or of a past Query, whose Item has
     /// `frecency`.
-    pub fn add(&mut self, folded: &str, frecency: f64) {
+    pub fn add(&mut self, folded: &'a str, frecency: f64) {
         for word in words(folded) {
-            match self.words.get_mut(word) {
-                Some(highest) => *highest = highest.max(frecency),
-                None => {
-                    self.words.insert(word.into(), frecency);
-                }
-            }
+            let highest = self.words.entry(word).or_insert(frecency);
+            *highest = highest.max(frecency);
         }
     }
 }
@@ -127,7 +124,7 @@ pub(crate) fn correct(words: &[&str], vocabulary: &Vocabulary) -> Option<String>
             found
                 .cmp(&edits)
                 .then(highest.total_cmp(&frecency))
-                .then_with(|| (**spelling).cmp(first))
+                .then_with(|| spelling.cmp(&first))
                 .is_lt()
         });
         if better {
@@ -152,7 +149,7 @@ pub(crate) fn words(folded: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use super::{correct, distance, Vocabulary};
 
-    fn vocabulary(words: &[(&str, f64)]) -> Vocabulary {
+    fn vocabulary(words: &[(&'static str, f64)]) -> Vocabulary<'static> {
         let mut vocabulary = Vocabulary::default();
         for &(word, frecency) in words {
             vocabulary.add(word, frecency);

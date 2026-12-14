@@ -220,3 +220,29 @@ fn a_correction_is_used_only_when_it_finds_something_solid() {
     // Nothing to correct to: no word is close enough.
     assert_eq!(search(&core, "zqxjvw", None).0, None);
 }
+
+#[test]
+fn a_correction_that_finds_nothing_known_leaves_the_loose_matches_of_the_typed_query() {
+    let core = sample_core();
+    core.record_query("report", an_hour_ago()).unwrap();
+    // "reprt" is one edit from the past Query "report", which finds only a
+    // file never opened: the typed Query's own Loose match is kept.
+    assert_eq!(
+        search(&core, "reprt", None),
+        (None, vec!["quarterly report.pdf".to_string()])
+    );
+}
+
+#[test]
+fn a_pick_for_the_typed_query_keeps_its_loose_matches_below_it() {
+    let core = sample_core();
+    core.record_pick("qrtrly", Kind::App, &app_locator("Notes"), an_hour_ago())
+        .unwrap();
+    assert_eq!(
+        search(&core, "qrtrly", None),
+        (
+            None,
+            vec!["Notes".to_string(), "quarterly report.pdf".to_string()]
+        )
+    );
+}

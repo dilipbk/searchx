@@ -747,29 +747,30 @@ impl Core {
         }
         let query = FoldedQuery::new(query)?;
         let (apps_filter, files_filter) = filters(scope);
+        // The words are borrowed from the index and the Query History, so both
+        // are held until the spelling is chosen. The index is always taken
+        // before the Query History, and nothing holds the Query History while
+        // taking the index.
+        let index = self.read();
+        let frequent = self.memory().frequent(&index);
+        let queries = scope.is_none().then(|| self.queries());
         let mut vocabulary = correction::Vocabulary::default();
-        {
-            let index = self.read();
-            for entry in 0..index.apps.len() {
-                let flags = index.apps.flags[entry];
-                if flags & (HIDDEN | DEAD | ROOT) == 0 && apps_filter.admits(flags) {
-                    vocabulary.add(index.apps.folded(entry), 0.0);
-                }
-            }
-            for (candidate, frecency) in self.memory().frequent(&index) {
-                if index.admits(&candidate, apps_filter, files_filter) {
-                    vocabulary.add(
-                        index.names_of(&candidate).folded(candidate.index as usize),
-                        frecency,
-                    );
-                }
+        for entry in 0..index.apps.len() {
+            let flags = index.apps.flags[entry];
+            if flags & (HIDDEN | DEAD | ROOT) == 0 && apps_filter.admits(flags) {
+                vocabulary.add(index.apps.folded(entry), 0.0);
             }
         }
-        if scope.is_none() {
-            let queries = self.queries();
-            for folded in queries.folded() {
-                vocabulary.add(folded, 0.0);
+        for (candidate, frecency) in frequent {
+            if index.admits(&candidate, apps_filter, files_filter) {
+                vocabulary.add(
+                    index.names_of(&candidate).folded(candidate.index as usize),
+                    frecency,
+                );
             }
+        }
+        for folded in queries.iter().flat_map(|queries| queries.folded()) {
+            vocabulary.add(folded, 0.0);
         }
         let words: Vec<&str> = query.text.split(' ').collect();
         correction::correct(&words, &vocabulary)
