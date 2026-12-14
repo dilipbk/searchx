@@ -94,7 +94,7 @@ fi
 
 other="$work/other"
 release_folder "$other" 0.2.0
-sed -i 's/Ferrolight-0.2.0-macOS.zip/Ferrolight-0.1.0-macOS.zip/' "$other/Ferrolight-0.2.0-macOS.zip.sha256"
+perl -pi -e 's/Ferrolight-0.2.0-macOS.zip/Ferrolight-0.1.0-macOS.zip/' "$other/Ferrolight-0.2.0-macOS.zip.sha256"
 if "$render" 0.2.0 "$other" 14.0 > /dev/null 2> "$work/error"; then
     fail "notes were written from a checksum file naming another zip"
 else

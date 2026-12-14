@@ -1,4 +1,4 @@
-Ferrolight is a keyboard-first launcher for macOS and Windows. Press Option+Space on a Mac, or Alt+Space on Windows, type a few letters, and open an app, a file, a folder or a settings page; it also answers calculations and unit and currency conversions as you type, and keeps an encrypted clipboard history if you want one. It learns what you choose and puts it first next time. Everything stays on your computer: no account and no telemetry.
+Ferrolight is a keyboard-first launcher for macOS and Windows. Press Option+Space on a Mac, or Alt+Space on Windows, type a few letters, and open an app, a file, a folder or a settings page; it also answers calculations and unit and currency conversions as you type, and keeps an encrypted clipboard history if you want one. If you mistype a name, it shows the results for the spelling you meant. It learns what you choose and puts it first next time. Everything stays on your computer: no account and no telemetry.
 
 ## This is a preview
 
