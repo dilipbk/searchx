@@ -1072,49 +1072,54 @@ impl Index {
         let chunks = names.len().div_ceil(ITEMS_PER_CHUNK);
         // Set once any task keeps a candidate better than Loose.
         let better_than_loose = AtomicBool::new(false);
+        let scan_chunk = |(mut top, mut survivors): (Top, Vec<u32>), chunk: usize| {
+            // A Loose candidate is shown only when nothing better is found
+            // anywhere, so once any task keeps a better one, the rest stop
+            // looking for Loose ones.
+            if better_than_loose.load(AtomicOrdering::Relaxed) {
+                top.refuse_loose();
+            }
+            let start = chunk * ITEMS_PER_CHUNK;
+            let end = (start + ITEMS_PER_CHUNK).min(names.len());
+            // Collect the Items worth a closer look without a branch per Item:
+            // whether one passes is close to a coin toss for a short Query.
+            let masks = &names.masks[start..end];
+            let mut count = 0;
+            if top.worst_kept_tier() < Tier::WordPrefix {
+                // Only name matches are kept, so only names the Query starts matter.
+                let prefixes = &names.prefixes[start..end];
+                for (offset, (&mask, &prefix)) in masks.iter().zip(prefixes).enumerate() {
+                    survivors[count] = offset as u32;
+                    count += usize::from(
+                        (mask & query.mask == query.mask)
+                            & (prefix & query.prefix_mask == query.prefix),
+                    );
+                }
+            } else {
+                for (offset, &mask) in masks.iter().enumerate() {
+                    survivors[count] = offset as u32;
+                    count += usize::from(mask & query.mask == query.mask);
+                }
+            }
+            for &offset in &survivors[..count] {
+                self.consider(names, start + offset as usize, query, filter, &mut top);
+            }
+            if top.keeps_better_than_loose() {
+                better_than_loose.store(true, AtomicOrdering::Relaxed);
+            }
+            (top, survivors)
+        };
+        if chunks <= MIN_CHUNKS_PER_TASK {
+            // One task would scan them all, as for the apps: scanning here
+            // finds the same, without handing the work to another thread and
+            // waiting for it to wake.
+            let survivors = vec![0; names.len().min(ITEMS_PER_CHUNK)];
+            return (0..chunks).fold((Top::new(limit), survivors), scan_chunk).0;
+        }
         (0..chunks)
             .into_par_iter()
             .with_min_len(MIN_CHUNKS_PER_TASK)
-            .fold(
-                || (Top::new(limit), vec![0; ITEMS_PER_CHUNK]),
-                |(mut top, mut survivors), chunk| {
-                    // A Loose candidate is shown only when nothing better is found
-                    // anywhere, so once any task keeps a better one, the rest stop
-                    // looking for Loose ones.
-                    if better_than_loose.load(AtomicOrdering::Relaxed) {
-                        top.refuse_loose();
-                    }
-                    let start = chunk * ITEMS_PER_CHUNK;
-                    let end = (start + ITEMS_PER_CHUNK).min(names.len());
-                    // Collect the Items worth a closer look without a branch per Item:
-                    // whether one passes is close to a coin toss for a short Query.
-                    let masks = &names.masks[start..end];
-                    let mut count = 0;
-                    if top.worst_kept_tier() < Tier::WordPrefix {
-                        // Only name matches are kept, so only names the Query starts matter.
-                        let prefixes = &names.prefixes[start..end];
-                        for (offset, (&mask, &prefix)) in masks.iter().zip(prefixes).enumerate() {
-                            survivors[count] = offset as u32;
-                            count += usize::from(
-                                (mask & query.mask == query.mask)
-                                    & (prefix & query.prefix_mask == query.prefix),
-                            );
-                        }
-                    } else {
-                        for (offset, &mask) in masks.iter().enumerate() {
-                            survivors[count] = offset as u32;
-                            count += usize::from(mask & query.mask == query.mask);
-                        }
-                    }
-                    for &offset in &survivors[..count] {
-                        self.consider(names, start + offset as usize, query, filter, &mut top);
-                    }
-                    if top.keeps_better_than_loose() {
-                        better_than_loose.store(true, AtomicOrdering::Relaxed);
-                    }
-                    (top, survivors)
-                },
-            )
+            .fold(|| (Top::new(limit), vec![0; ITEMS_PER_CHUNK]), scan_chunk)
             .map(|(top, _)| top)
             .reduce(|| Top::new(limit), |a, b| a.merge(b, self))
     }
