@@ -6,6 +6,10 @@ A keyboard-first launcher for macOS, Windows and Linux that finds the exact app,
 
 ### Asking and being shown
 
+**Panel**:
+The floating window, summoned by the hotkey, where a **Query** is typed and **Results** are shown.
+_Avoid_: Window, popup, launcher bar
+
 **Query**:
 The text a person has typed into Ferrolight at a given moment.
 _Avoid_: Search, input, prompt, search term
@@ -21,6 +25,14 @@ _Avoid_: Type, category, class
 **Result**:
 One row shown in response to a **Query**, pointing at an **Item** or carrying an answer.
 _Avoid_: Match, hit, row
+
+**Selected Result**:
+The one **Result** that Enter would choose, moved with the arrow keys.
+_Avoid_: Highlight, focus, selection
+
+**Key Hint**:
+The keys shown at the right of the **Selected Result** for what they would do to it, such as `↵ Open · ⌘K Actions`.
+_Avoid_: Shortcut label, footer, legend
 
 **Tier**:
 The class of how well an **Item**'s name matches a **Query**, from exact name down to loose match; a better **Tier** always ranks above a worse one.
