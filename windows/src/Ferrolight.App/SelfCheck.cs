@@ -842,18 +842,14 @@ internal static partial class SelfCheck
         // "Forget what Ferrolight learned…" in the icon's menu. Its question holds this thread
         // until answered, so another thread answers it: first with Enter, where Cancel is chosen.
         report.Check(core.RecordPick("network", picked), $"choosing {picked.Name} for \"network\" once more is recorded");
-        var answer = AnswerQuestionAsync(forget: false);
-        app.ForgetLearned();
-        var (seen, answered) = await answer;
-        report.Check(seen, "\"Forget what Ferrolight learned…\" asks first");
-        report.Check(answered, "Enter answers the question at once");
+        var (seen, answered, account) = await AskToForgetAsync(app, forget: false, report);
+        report.Check(seen, $"\"Forget what Ferrolight learned…\" asks first ({account})");
+        report.Check(answered, $"Enter answers the question at once ({account})");
         var kept = core.Search("network", 10);
         report.Check(kept.Count > 0 && kept[0].IsSame(picked), $"Enter, with Cancel chosen, forgets nothing ({(kept.Count > 0 ? kept[0].Name : "nothing")} first for \"network\")");
 
-        answer = AnswerQuestionAsync(forget: true);
-        app.ForgetLearned();
-        (seen, answered) = await answer;
-        report.Check(seen && answered, "its Forget button answers the question");
+        (seen, answered, account) = await AskToForgetAsync(app, forget: true, report);
+        report.Check(seen && answered, $"its Forget button answers the question ({account})");
         var stillListed = core.Search("", 20).Where(r => r.Kind is Kind.App or Kind.File or Kind.Folder or Kind.Settings).Select(r => r.Name).ToList();
         report.Check(stillListed.Count == 0, $"after forgetting everything, nothing is listed with nothing typed ({(stillListed.Count == 0 ? "none" : string.Join(", ", stillListed.Take(5)))})");
         var again = core.Search("network", 10);
@@ -861,39 +857,70 @@ internal static partial class SelfCheck
     }
 
     /// <summary>
-    /// Answers, from another thread, the question <see cref="App.ForgetLearned"/> is
-    /// about to ask: with its Forget button, or with Enter, which answers whatever
-    /// is chosen. Whether the question was seen, and whether it went away as
-    /// answered; if it did not, it is closed, as Cancel, so the check goes on.
+    /// Chooses "Forget what Ferrolight learned…", whose question holds this
+    /// thread until it is answered, while another thread answers it: with its
+    /// Forget button, or with Enter, which answers whatever is chosen. That
+    /// thread looks for the question by this thread, not by what is in front,
+    /// until the menu's choice returns, and closes it, as Cancel, if it shows
+    /// late or the answer does not take, so the check goes on. Should the
+    /// choice still not return, the check fails and the self-check ends
+    /// at once, rather than wait for CI's six-minute limit. Whether the question
+    /// was seen, whether it went away as answered, and what happened to it.
     /// </summary>
-    private static Task<(bool Seen, bool Answered)> AnswerQuestionAsync(bool forget) => Task.Run(async () =>
+    private static async Task<(bool Seen, bool Answered, string Account)> AskToForgetAsync(App app, bool forget, CheckReport report)
     {
-        OpenDialog? found = null;
-        for (var tries = 0; tries < 50 && (found = OpenDialogs.Find()) is null; tries++)
+        var thread = Foreground.CurrentThreadId;
+        using var returned = new ManualResetEventSlim();
+        var watching = Task.Run(async () =>
         {
-            await Task.Delay(100);
-        }
-        if (found is not { } dialog)
-        {
-            return (false, false);
-        }
-        await Task.Delay(400);
-        if (forget)
-        {
-            OpenDialogs.Press(dialog.Handle, ConfirmBox.DoButton);
-        }
-        else
-        {
-            WindowStyle.BringToFront(dialog.Handle);
-            Keyboard.Press(Key.Enter);
-        }
-        var answered = await Until(() => !OpenDialogs.IsOpen(dialog.Handle), TimeSpan.FromSeconds(2));
-        if (!answered)
-        {
-            OpenDialogs.Close(dialog.Handle);
-        }
-        return (true, answered);
-    });
+            var watch = new QuestionWatch();
+            var clock = Stopwatch.StartNew();
+            var front = "";
+            while (true)
+            {
+                var hasReturned = returned.IsSet;
+                var open = OpenDialogs.FindOn(thread);
+                var step = watch.Next(clock.Elapsed, open, hasReturned);
+                if (step == QuestionStep.Answer)
+                {
+                    if (forget)
+                    {
+                        OpenDialogs.Press(watch.Handle, ConfirmBox.DoButton);
+                    }
+                    else
+                    {
+                        WindowStyle.BringToFront(watch.Handle);
+                        front = KeyboardFocus.Describe(nint.Zero);
+                        Keyboard.Press(Key.Enter);
+                    }
+                }
+                else if (step == QuestionStep.Close)
+                {
+                    OpenDialogs.Close(watch.Handle);
+                }
+                if (watch.Finished)
+                {
+                    break;
+                }
+                await Task.Delay(100);
+            }
+            var account = watch.Answered ? watch.Account : $"{watch.Account}; {OpenDialogs.DescribeOn(thread)}";
+            if (!watch.Answered && front.Length > 0)
+            {
+                account += $"; as Enter was pressed, {front}";
+            }
+            if (watch.GaveUp)
+            {
+                // This thread is still held by the question: nothing after it can run.
+                report.Fail($"\"Forget what Ferrolight learned…\" returns once its question is answered or closed ({account}; now {KeyboardFocus.Describe(nint.Zero)})");
+                report.WriteAndExit();
+            }
+            return (watch.Seen, watch.Answered, account);
+        });
+        app.ForgetLearned();
+        returned.Set();
+        return await watching;
+    }
 
     /// <summary>Ctrl+Shift+Delete, held and let go in the order a person presses it.</summary>
     private static void PressForget()
