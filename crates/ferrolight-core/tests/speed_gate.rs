@@ -13,6 +13,10 @@
 //! every Query once, so a burst of noise from the machine is spread over every
 //! Query's runs instead of landing on one Query's.
 //!
+//! Every table's Results are checked too, against a fingerprint of each one
+//! recorded when the gate was last changed ([`RESULTS`]), so making the core
+//! faster cannot change what it finds unnoticed.
+//!
 //! Ignored by plain `cargo test`; CI runs it in release mode with
 //! `cargo test --release -p ferrolight-core --test speed_gate -- --ignored --nocapture`.
 
@@ -21,7 +25,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use ferrolight_core::{Core, FileType, Item, Kind, Scope};
+use ferrolight_core::{Core, Corrected, FileType, Item, Kind, Scope};
 
 const FILES: usize = 1_000_000;
 const FOLDERS: usize = 100_000;
@@ -480,20 +484,127 @@ fn warm_up(core: &Core, queries: &[Timed]) {
     }
 }
 
-/// Times every Query in `queries`, prints a table headed `heading`, and
-/// returns the ones over budget.
-fn time_table(core: &Core, heading: &str, queries: &[Timed]) -> Vec<String> {
+/// FNV-1a, 64-bit: a fixed hash, so a fingerprint is the same on every
+/// machine and with every Rust version.
+fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xCBF2_9CE4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
+    })
+}
+
+/// A fingerprint of everything a search found, in order: each Result's Kind,
+/// locator, Tier and why it is there, and the Correction. A file's locator is
+/// taken from below [`home`], with `/` between folders, so it is the same on
+/// every operating system.
+fn fingerprint(corrected: &Corrected) -> u64 {
+    let home = home().display().to_string();
+    let mut text = format!("{:?}\n", corrected.correction);
+    for result in &corrected.results {
+        let locator = result
+            .locator
+            .strip_prefix(&home)
+            .unwrap_or(&result.locator)
+            .replace('\\', "/");
+        text += &format!(
+            "{:?} {locator} {:?} {:?}\n",
+            result.kind, result.tier, result.why
+        );
+    }
+    fnv1a(&text)
+}
+
+/// The fingerprint of each table's Results, one per Query, as the gate found
+/// them when it was last changed. Run the gate to print the ones it finds.
+const RESULTS: [(&str, &[u64]); 4] = [
+    (
+        "Query",
+        &[
+            0x0681DF4AF9F77B5D,
+            0x5BF6182F6F8C43EB,
+            0xE8B5D9DA25062C61,
+            0xE8B5D9DA25062C61,
+            0x8E85F00835845BB5,
+            0xC751A8E921CDEA9D,
+            0x7AE686F3C2722200,
+            0x0D680A599DE4AF04,
+            0xFBABF62C01553AC9,
+            0x33546AD8481114A3,
+            0x33546AD8481114A3,
+            0xEFC24181C85EFF5B,
+            0x33546AD8481114A3,
+            0x8DD83E7D89183A8E,
+        ],
+    ),
+    (
+        "Scope",
+        &[
+            0xE010B21A12CE9C27,
+            0x483190D297682536,
+            0xBD926D08319EF77D,
+            0xA39462232BF9C957,
+        ],
+    ),
+    (
+        "with learning",
+        &[
+            0xEB757EEBC8CA9073,
+            0xC312E3ADCB230627,
+            0xBFA37CC09A74FB9C,
+            0xBFA37CC09A74FB9C,
+            0x173F807B94E52E59,
+            0xC751A8E921CDEA9D,
+            0xE15F856B9F163257,
+            0xE1F0DA4446F8EDCA,
+            0x0897D65D8DF06474,
+            0x33546AD8481114A3,
+            0x33546AD8481114A3,
+            0xC6DE24A3748D9F17,
+            0x33546AD8481114A3,
+            0x5202665FD6C6B4A3,
+        ],
+    ),
+    (
+        "after churn",
+        &[
+            0xDC2BB4FFAA3F6E12,
+            0x317DC87AACE62D44,
+            0x58AA0AFE0193067A,
+            0x58AA0AFE0193067A,
+            0xBB839F480FDB151C,
+            0xFE559C1688715B63,
+            0x541D698CB4420CDD,
+            0xAEED12521E06BDAF,
+            0x704192B1799DDF7E,
+            0x33546AD8481114A3,
+            0x33546AD8481114A3,
+            0x0B037C2E1FBF62DC,
+            0x33546AD8481114A3,
+            0xD2E9BD4BFD3715CC,
+        ],
+    ),
+];
+
+/// The fingerprints the gate finds, by table, compared with [`RESULTS`] at the end.
+static FOUND: std::sync::Mutex<Vec<(&str, Vec<u64>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Times every Query in `queries`, prints a table headed `heading`, records
+/// a fingerprint of each Query's Results under `table`, and returns the
+/// Queries over budget.
+fn time_table(core: &Core, table: &'static str, heading: &str, queries: &[Timed]) -> Vec<String> {
     warm_up(core, queries);
     let mut durations = vec![Vec::with_capacity(RUNS); queries.len()];
     let mut found = vec![0; queries.len()];
+    let mut fingerprints = vec![0; queries.len()];
     for _ in 0..RUNS {
         for (n, &(_, query, scope)) in queries.iter().enumerate() {
             let started = Instant::now();
-            let results = core.search_correcting(query, scope, LIMIT).results;
+            let corrected = core.search_correcting(query, scope, LIMIT);
             durations[n].push(started.elapsed());
-            found[n] = results.len();
+            found[n] = corrected.results.len();
+            fingerprints[n] = fingerprint(&corrected);
         }
     }
+    FOUND.lock().unwrap().push((table, fingerprints));
     println!(
         "{heading:<16} {:<40} {:>8} {:>10} {:>10}",
         "text", "Results", "median", "worst"
@@ -513,10 +624,11 @@ fn time_table(core: &Core, heading: &str, queries: &[Timed]) -> Vec<String> {
     slow
 }
 
-/// Times every Query in [`QUERIES`], with no Scope.
-fn time_queries(core: &Core) -> Vec<String> {
+/// Times every Query in [`QUERIES`], with no Scope, as the table `table`.
+fn time_queries(core: &Core, table: &'static str) -> Vec<String> {
     time_table(
         core,
+        table,
         "Query",
         &QUERIES.map(|(label, query)| (label, query, None)),
     )
@@ -526,6 +638,7 @@ fn time_queries(core: &Core) -> Vec<String> {
 fn time_scoped_queries(core: &Core) -> Vec<String> {
     time_table(
         core,
+        "Scope",
         "Scope",
         &SCOPED.map(|(label, query, scope)| (label, query, Some(scope))),
     )
@@ -577,7 +690,7 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         bytes_at_half as f64 / 1e6,
     );
 
-    let mut slow = time_queries(&core);
+    let mut slow = time_queries(&core, "Query");
     slow.extend(time_scoped_queries(&core));
 
     // Learning: as much as is ever kept, about files that churn removes next.
@@ -589,7 +702,7 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         started.elapsed()
     );
     slow.extend(
-        time_queries(&core)
+        time_queries(&core, "with learning")
             .into_iter()
             .map(|q| format!("with learning: {q}")),
     );
@@ -620,7 +733,7 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         per_file(live_bytes() - bytes_at_start, status.files),
     );
     slow.extend(
-        time_queries(&core)
+        time_queries(&core, "after churn")
             .into_iter()
             .map(|q| format!("after churn: {q}")),
     );
@@ -647,6 +760,36 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         per_file(bytes_of_core, FILES)
     );
 
+    let found = FOUND.lock().unwrap();
+    for (table, fingerprints) in found.iter() {
+        let hex: Vec<String> = fingerprints.iter().map(|f| format!("0x{f:016X}")).collect();
+        println!("results: {table:<14} [{}]", hex.join(", "));
+    }
+    let changed: Vec<String> = found
+        .iter()
+        .zip(RESULTS)
+        .flat_map(|((table, fingerprints), (expected_table, expected))| {
+            assert_eq!(
+                table, &expected_table,
+                "the tables are timed in the order RESULTS lists"
+            );
+            let labels: Vec<&str> = if *table == "Scope" {
+                SCOPED.iter().map(|&(label, _, _)| label).collect()
+            } else {
+                QUERIES.iter().map(|&(label, _)| label).collect()
+            };
+            fingerprints
+                .iter()
+                .zip(labels)
+                .enumerate()
+                .filter(move |&(n, (found, _))| expected.get(n) != Some(found))
+                .map(move |(_, (_, label))| format!("{table}: {label}"))
+        })
+        .collect();
+    assert!(
+        changed.is_empty(),
+        "Results differ from those recorded in RESULTS: {changed:?}"
+    );
     assert!(
         slow.is_empty(),
         "Queries over the {BUDGET:?} budget: {slow:?}"
