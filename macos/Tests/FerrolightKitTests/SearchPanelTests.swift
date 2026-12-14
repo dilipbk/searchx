@@ -154,10 +154,8 @@ extension SearchPanelTests {
         XCTAssertFalse(own.smartInsertDeleteEnabled)
         XCTAssertEqual(own.enabledTextCheckingTypes, 0)
         XCTAssertEqual(own.inlinePredictionType, .no)
-        if #available(macOS 15.0, *) {
-            XCTAssertEqual(own.mathExpressionCompletionType, .no)
-            XCTAssertEqual(own.writingToolsBehavior, NSWritingToolsBehavior.none)
-        }
+        XCTAssertEqual(own.mathExpressionCompletionType, .no)
+        XCTAssertEqual(own.writingToolsBehavior, NSWritingToolsBehavior.none)
         XCTAssertFalse(try XCTUnwrap(panel.queryField).isAutomaticTextCompletionEnabled)
 
         // Typing a misspelling and a quote leaves them as typed.

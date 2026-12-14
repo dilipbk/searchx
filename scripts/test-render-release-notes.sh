@@ -48,7 +48,7 @@ expect_contains() {
 # The notes of a release with all three zips.
 good="$work/good"
 release_folder "$good" 0.2.0
-if notes="$("$render" 0.2.0 "$good" 14.0)"; then
+if notes="$("$render" 0.2.0 "$good" 26.0)"; then
     pass "the notes are written for a release with the three zips"
 else
     fail "the notes could not be written for a release with the three zips"
@@ -68,7 +68,8 @@ expect_contains "$notes" "Smart App Control" "Smart App Control blocking unsigne
 expect_contains "$notes" "tested on GitHub's ARM64 runners only" "ARM64 being tested in CI only is said"
 expect_contains "$notes" "shasum -a 256 -c Ferrolight-0.2.0-macOS.zip.sha256" "the Mac zip can be checked with shasum"
 expect_contains "$notes" "Get-FileHash" "the Windows zips can be checked with Get-FileHash"
-expect_contains "$notes" "macOS 14.0 or later" "the minimum macOS is given"
+expect_contains "$notes" "macOS 26.0 or later" "the minimum macOS is given"
+expect_contains "$notes" "0.3.0 is the last release for macOS 14 and 15" "the notes say where macOS 14 and 15 stop"
 min_build="$(sed -n 's|.*<TargetPlatformMinVersion>10\.0\.\([0-9]*\)\.0</TargetPlatformMinVersion>.*|\1|p' "$root/windows/src/Ferrolight.App/Ferrolight.App.csproj")"
 [[ "$min_build" =~ ^[0-9]+$ ]] || fail "the app's minimum Windows build could not be read from its project"
 expect_contains "$notes" "build $min_build" "the minimum Windows build is the app project's ($min_build)"
@@ -77,7 +78,7 @@ expect_contains "$notes" "build $min_build" "the minimum Windows build is the ap
 missing="$work/missing"
 release_folder "$missing" 0.2.0
 rm "$missing/Ferrolight-0.2.0-Windows-arm64.zip.sha256"
-if "$render" 0.2.0 "$missing" 14.0 > /dev/null 2> "$work/error"; then
+if "$render" 0.2.0 "$missing" 26.0 > /dev/null 2> "$work/error"; then
     fail "notes were written without the ARM64 zip's checksum file"
 else
     pass "without the ARM64 zip's checksum file, no notes are written ($(head -1 "$work/error"))"
@@ -86,7 +87,7 @@ fi
 malformed="$work/malformed"
 release_folder "$malformed" 0.2.0
 printf 'not-a-checksum  Ferrolight-0.2.0-Windows-x64.zip\n' > "$malformed/Ferrolight-0.2.0-Windows-x64.zip.sha256"
-if "$render" 0.2.0 "$malformed" 14.0 > /dev/null 2> "$work/error"; then
+if "$render" 0.2.0 "$malformed" 26.0 > /dev/null 2> "$work/error"; then
     fail "notes were written with a checksum that is not SHA-256"
 else
     pass "with a checksum that is not SHA-256, no notes are written ($(head -1 "$work/error"))"
@@ -95,7 +96,7 @@ fi
 other="$work/other"
 release_folder "$other" 0.2.0
 perl -pi -e 's/Ferrolight-0.2.0-macOS.zip/Ferrolight-0.1.0-macOS.zip/' "$other/Ferrolight-0.2.0-macOS.zip.sha256"
-if "$render" 0.2.0 "$other" 14.0 > /dev/null 2> "$work/error"; then
+if "$render" 0.2.0 "$other" 26.0 > /dev/null 2> "$work/error"; then
     fail "notes were written from a checksum file naming another zip"
 else
     pass "from a checksum file naming another zip, no notes are written ($(head -1 "$work/error"))"

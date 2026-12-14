@@ -69,4 +69,4 @@ Edit `release/notes-template.md`, one set of notes for every platform. When a re
 - `{{MIN_MACOS}}`, from `LSMinimumSystemVersion` in the Mac app's Info.plist;
 - `{{MIN_WINDOWS_BUILD}}`, from `TargetPlatformMinVersion` in `windows/src/Ferrolight.App/Ferrolight.App.csproj`.
 
-`scripts/test-render-release-notes.sh` tests it, in CI and before each release. To see the result, make a folder with the three checksum files, then run `scripts/render-release-notes.sh 0.1.0 <folder> 14.0`.
+`scripts/test-render-release-notes.sh` tests it, in CI and before each release. To see the result, make a folder with the three checksum files, then run `scripts/render-release-notes.sh 0.1.0 <folder> 26.0`.

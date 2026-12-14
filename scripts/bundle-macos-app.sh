@@ -37,7 +37,7 @@ slices="build/slices"
 rm -rf "$slices"
 binaries=()
 for arch in arm64 x86_64; do
-    triple="$arch-apple-macosx14.0"
+    triple="$arch-apple-macosx26.0"
     scratch=".build/release-$arch"
     swift build -c release --product Ferrolight --triple "$triple" --scratch-path "$scratch"
     built="$(swift build -c release --triple "$triple" --scratch-path "$scratch" --show-bin-path)/Ferrolight"
@@ -81,7 +81,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key>
     <string>$version</string>
     <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
+    <string>26.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
