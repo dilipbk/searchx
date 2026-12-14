@@ -2,6 +2,8 @@
 //! typed one finds nothing solid (ADR 0009). The spellings come from a short
 //! list of words, so each is compared with the typed word in full.
 
+use std::collections::HashMap;
+
 /// The edits a typed word of `length` characters may be from a spelling: none
 /// for 1 to 3 characters, which have too many neighbours; one for 4 to 7; two
 /// for 8 or more.
@@ -16,12 +18,20 @@ fn edits_allowed(length: usize) -> usize {
 /// The edits that turn `a` into `b`, each a letter added, removed, changed, or
 /// swapped with the one beside it (optimal string alignment); `None` when more
 /// than `limit`.
+#[cfg(test)]
 pub(crate) fn distance(a: &[char], b: &[char], limit: usize) -> Option<usize> {
+    distance_in(a, b, limit, &mut Vec::new())
+}
+
+/// [`distance`], with `edits` as scratch space, kept by the caller so it is
+/// allocated only once for many words.
+fn distance_in(a: &[char], b: &[char], limit: usize, edits: &mut Vec<usize>) -> Option<usize> {
     if a.len().abs_diff(b.len()) > limit {
         return None;
     }
     let width = b.len() + 1;
-    let mut edits = vec![0; (a.len() + 1) * width];
+    edits.clear();
+    edits.resize((a.len() + 1) * width, 0);
     for (i, row) in edits.chunks_mut(width).enumerate() {
         row[0] = i;
     }
@@ -29,6 +39,7 @@ pub(crate) fn distance(a: &[char], b: &[char], limit: usize) -> Option<usize> {
         *cell = j;
     }
     for i in 1..=a.len() {
+        let mut row_best = usize::MAX;
         for j in 1..=b.len() {
             let changed = usize::from(a[i - 1] != b[j - 1]);
             let mut best = (edits[(i - 1) * width + j] + 1)
@@ -38,20 +49,54 @@ pub(crate) fn distance(a: &[char], b: &[char], limit: usize) -> Option<usize> {
                 best = best.min(edits[(i - 2) * width + j - 2] + 1);
             }
             edits[i * width + j] = best;
+            row_best = row_best.min(best);
+        }
+        // Every way through the table crosses each row, and a swap reaches
+        // back at most one row: once two rows in a row are over the limit,
+        // so is the end.
+        if i > 1 && row_best.min(row_minimum(edits, i - 1, width)) > limit {
+            return None;
         }
     }
     let total = edits[a.len() * width + b.len()];
     (total <= limit).then_some(total)
 }
 
+/// The fewest edits in row `i` of the table [`distance_in`] fills.
+fn row_minimum(edits: &[usize], i: usize, width: usize) -> usize {
+    edits[i * width..(i + 1) * width]
+        .iter()
+        .copied()
+        .min()
+        .unwrap_or(usize::MAX)
+}
+
+/// The words Correction may choose from, each once, with the highest
+/// Frecency of the Items whose names hold it (0 for none). The words are
+/// borrowed from the names and Queries they come from.
+#[derive(Default)]
+pub(crate) struct Vocabulary<'a> {
+    words: HashMap<&'a str, f64>,
+}
+
+impl<'a> Vocabulary<'a> {
+    /// Adds the [`words`] of a folded name, or of a past Query, whose Item has
+    /// `frecency`.
+    pub fn add(&mut self, folded: &'a str, frecency: f64) {
+        for word in words(folded) {
+            let highest = self.words.entry(word).or_insert(frecency);
+            *highest = highest.max(frecency);
+        }
+    }
+}
+
 /// `words`, the folded Query's words, with the one that begins no word of
 /// `vocabulary` replaced by the closest word there, joined by spaces; `None`
-/// when no word or more than one is unknown, or nothing is close enough. Each
-/// word of `vocabulary` comes with the Frecency of the Item it names (0 for
-/// none): the fewest edits win, then the highest Frecency, then the first in
+/// when no word or more than one is unknown, or nothing is close enough. The
+/// fewest edits win, then the highest Frecency, then the first in
 /// alphabetical order.
-pub(crate) fn correct(words: &[&str], vocabulary: &[(String, f64)]) -> Option<String> {
-    let known = |word: &str| vocabulary.iter().any(|(known, _)| known.starts_with(word));
+pub(crate) fn correct(words: &[&str], vocabulary: &Vocabulary) -> Option<String> {
+    let known = |word: &str| vocabulary.words.keys().any(|known| known.starts_with(word));
     let mut unknown = words.iter().enumerate().filter(|(_, word)| !known(word));
     let (at, word) = unknown.next()?;
     if unknown.next().is_some() {
@@ -62,18 +107,31 @@ pub(crate) fn correct(words: &[&str], vocabulary: &[(String, f64)]) -> Option<St
     if limit == 0 {
         return None;
     }
-    let (_, _, spelling) = vocabulary
-        .iter()
-        .filter_map(|(spelling, frecency)| {
-            let spelling_chars: Vec<char> = spelling.chars().collect();
-            let edits = distance(&typed, &spelling_chars, limit)?;
-            Some((edits, *frecency, spelling.as_str()))
-        })
-        .min_by(|a, b| {
-            a.0.cmp(&b.0)
-                .then(b.1.total_cmp(&a.1))
-                .then_with(|| a.2.cmp(b.2))
-        })?;
+    let (mut spelling_chars, mut edits) = (Vec::new(), Vec::new());
+    let mut best: Option<(usize, f64, &str)> = None;
+    for (spelling, &frecency) in &vocabulary.words {
+        // A character is one to four bytes, so a spelling with too few or too
+        // many bytes has too few or too many characters, without counting them.
+        if spelling.len() + limit < typed.len() || spelling.len() > 4 * (typed.len() + limit) {
+            continue;
+        }
+        spelling_chars.clear();
+        spelling_chars.extend(spelling.chars());
+        let Some(found) = distance_in(&typed, &spelling_chars, limit, &mut edits) else {
+            continue;
+        };
+        let better = best.is_none_or(|(edits, highest, first)| {
+            found
+                .cmp(&edits)
+                .then(highest.total_cmp(&frecency))
+                .then_with(|| spelling.cmp(&first))
+                .is_lt()
+        });
+        if better {
+            best = Some((found, frecency, spelling));
+        }
+    }
+    let (_, _, spelling) = best?;
     let mut corrected = words.to_vec();
     corrected[at] = spelling;
     Some(corrected.join(" "))
@@ -89,7 +147,15 @@ pub(crate) fn words(folded: &str) -> impl Iterator<Item = &str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{correct, distance};
+    use super::{correct, distance, Vocabulary};
+
+    fn vocabulary(words: &[(&'static str, f64)]) -> Vocabulary<'static> {
+        let mut vocabulary = Vocabulary::default();
+        for &(word, frecency) in words {
+            vocabulary.add(word, frecency);
+        }
+        vocabulary
+    }
 
     fn edits(a: &str, b: &str) -> Option<usize> {
         let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
@@ -110,12 +176,40 @@ mod tests {
 
     #[test]
     fn corrects_only_the_one_unknown_word() {
-        let vocabulary = [("visual".to_string(), 0.0), ("studio".to_string(), 0.0)];
+        let vocabulary = vocabulary(&[("visual", 0.0), ("studio", 0.0)]);
         assert_eq!(
             correct(&["visul", "studio"], &vocabulary).as_deref(),
             Some("visual studio")
         );
         assert_eq!(correct(&["visul", "stdio"], &vocabulary), None);
         assert_eq!(correct(&["visual", "stud"], &vocabulary), None);
+    }
+
+    #[test]
+    fn a_word_listed_more_than_once_counts_with_its_highest_frecency() {
+        let vocabulary = vocabulary(&[
+            ("chrome", 1.0),
+            ("chrume", 2.0),
+            ("chrome", 3.0),
+            ("chrome", 0.0),
+        ]);
+        assert_eq!(correct(&["chrxme"], &vocabulary).as_deref(), Some("chrome"));
+    }
+
+    #[test]
+    fn the_fewest_edits_win_then_the_highest_frecency_then_alphabetical_order() {
+        let vocabulary = vocabulary(&[
+            ("notes", 5.0),
+            ("nodes", 0.0),
+            ("mates", 0.0),
+            ("motes", 0.0),
+        ]);
+        // Fewer edits beat Frecency: "nodes" is one edit from "nodex", "notes" two.
+        assert_eq!(correct(&["nodex"], &vocabulary).as_deref(), Some("nodes"));
+        // Then Frecency: "notes" and "motes" are both one edit from "xotes".
+        assert_eq!(correct(&["xotes"], &vocabulary).as_deref(), Some("notes"));
+        // Then alphabetical order: "mates" and "motes" are both one edit from
+        // "mtes", and neither has Frecency.
+        assert_eq!(correct(&["mtes"], &vocabulary).as_deref(), Some("mates"));
     }
 }

@@ -127,6 +127,44 @@ pub(crate) fn initials_key(folded: &[u8], starts: impl IntoIterator<Item = usize
     u32::from_le_bytes(key)
 }
 
+/// The bit of a [`near_pairs`] mask that holds `second` coming soon after `first`.
+pub(crate) fn near_pair_bit(first: char, second: char) -> u64 {
+    let pair = u64::from(first) << 21 | u64::from(second);
+    1 << (pair.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58)
+}
+
+/// A 64-bit "which letters come soon after which" mask, hashed into buckets:
+/// a bit for each pair of letters or digits of the folded name where the
+/// second comes one to `gap + 1` characters after the first. A Loose match
+/// needs every such pair of adjacent characters of a Query word to be one,
+/// unless the second starts a word of the name.
+///
+/// So a pair is left out when its second character starts a word, at
+/// `word_starts` (byte offsets, in order), since that already lets it through:
+/// fewer bits set rule out more names.
+pub(crate) fn near_pairs(folded: &str, word_starts: &[u16], gap: usize) -> u64 {
+    let mut starts = word_starts
+        .iter()
+        .map(|&start| usize::from(start))
+        .peekable();
+    let chars: Vec<(char, bool)> = folded
+        .char_indices()
+        .map(|(at, c)| (c, starts.next_if_eq(&at).is_some()))
+        .collect();
+    let mut mask = 0;
+    for (at, &(first, _)) in chars.iter().enumerate() {
+        if !first.is_alphanumeric() {
+            continue;
+        }
+        for &(second, starts_word) in chars.iter().skip(at + 1).take(gap + 1) {
+            if !starts_word && second.is_alphanumeric() {
+                mask |= near_pair_bit(first, second);
+            }
+        }
+    }
+    mask
+}
+
 /// A 64-bit "which pairs of adjacent bytes occur" mask, hashed into buckets.
 /// A text that contains another holds all of its pairs.
 pub(crate) fn pair_mask(folded: &[u8]) -> u64 {
