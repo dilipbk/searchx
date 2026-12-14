@@ -43,6 +43,19 @@ The first Next feature, designed in [ADR 0009](adr/0009-correction-replaces-the-
 2. macOS shows "Showing results for" ([#140](https://github.com/dilipbk/searchx/issues/140)).
 3. Windows shows "Showing results for" ([#141](https://github.com/dilipbk/searchx/issues/141)).
 
+## Build order for the redesign
+
+The look designed in [ADR 0010](adr/0010-native-materials-with-a-few-signature-moments.md), on macOS 26 and later ([ADR 0011](adr/0011-macos-26-is-the-mac-minimum.md)). It is built before the File preview design session: macOS first, then Windows. Every piece is checked with screenshots rendered on GitHub Actions.
+
+1. macOS 26 is the Mac minimum ([#158](https://github.com/dilipbk/searchx/issues/158)).
+2. The macOS **Panel** in Liquid Glass, with Heat ([#151](https://github.com/dilipbk/searchx/issues/151)).
+3. The macOS **Selected Result** drop, **Key Hints**, and rows without kind chips ([#152](https://github.com/dilipbk/searchx/issues/152)).
+4. The app icon, menu-bar glyph and wordmark ([#153](https://github.com/dilipbk/searchx/issues/153)).
+5. The macOS Setup welcome page, Settings and the update window ([#154](https://github.com/dilipbk/searchx/issues/154)).
+6. The Windows **Panel**: Heat, the drop, **Key Hints** and shorter paths ([#155](https://github.com/dilipbk/searchx/issues/155)).
+7. The Windows app icon and tray glyph ([#156](https://github.com/dilipbk/searchx/issues/156)).
+8. The Windows Setup welcome page, and Mica for Setup, Settings and the update window ([#157](https://github.com/dilipbk/searchx/issues/157)).
+
 ## v1: instant and exact
 
 ### Summoning
