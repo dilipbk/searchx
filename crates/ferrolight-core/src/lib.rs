@@ -1320,7 +1320,9 @@ fn word_tier(names: &Names, index: usize, query: &FoldedQuery, worst: Tier) -> O
         Some(Tier::Substring)
     } else if worst < Tier::Loose {
         None
-    } else if query.abbreviates(name(), word_starts()) {
+    } else if query.may_abbreviate(names.word_initials[index], names.near_pairs[index])
+        && query.abbreviates(name(), word_starts())
+    {
         Some(Tier::Loose)
     } else {
         None

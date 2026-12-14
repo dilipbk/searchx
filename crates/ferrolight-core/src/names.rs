@@ -3,12 +3,14 @@
 //!
 //! Each entry's name and its folded form sit next to each other in one text
 //! buffer, beside a mask of the characters it holds, its first bytes, its pairs of
-//! adjacent bytes, the first byte of each of its first words and the offsets where
-//! its words start. An entry can be renamed
+//! adjacent bytes, the first byte of each of its first words, the characters
+//! that start its words, which characters come soon after which, and the
+//! offsets where its words start. An entry can be renamed
 //! or removed in place: its old text is left behind as garbage until the owner
 //! compacts the store, so entry numbers stay stable in between.
 
 use crate::fold;
+use crate::query::LOOSE_GAP;
 
 /// An entry whose name starts with a dot: found only by a Query that does too.
 pub(crate) const HIDDEN: u8 = 1;
@@ -107,6 +109,12 @@ pub(crate) struct Names {
     /// names are ruled out of an Initials match without reading their text; see
     /// [`fold::initials_key`].
     pub initials: Vec<u32>,
+    /// Which characters start each folded name's words, as [`fold::character_bit`]s.
+    pub word_initials: Vec<u64>,
+    /// Which characters come soon after which in each folded name; see
+    /// [`fold::near_pairs`]. With [`Names::word_initials`], most names are ruled
+    /// out of a Loose match without reading their text.
+    pub near_pairs: Vec<u64>,
     /// Each entry's place within a Tier before its length is considered: lower first.
     pub keys: Vec<u64>,
     /// [`HIDDEN`], [`DEAD`], [`FOLDER`] and [`ROOT`].
@@ -140,6 +148,8 @@ impl Names {
         push(&mut self.prefixes, 0);
         push(&mut self.pairs, 0);
         push(&mut self.initials, 0);
+        push(&mut self.word_initials, 0);
+        push(&mut self.near_pairs, 0);
         push(&mut self.keys, key);
         push(&mut self.flags, flags);
         push(&mut self.word_at, 0);
@@ -220,6 +230,15 @@ impl Names {
                 .map(|&start| usize::from(start)),
         );
         self.initials[index] = initials;
+        let folded = self.folded(index);
+        let word_initials = self
+            .word_starts(index)
+            .iter()
+            .filter_map(|&start| folded[usize::from(start)..].chars().next())
+            .fold(0, |mask, c| mask | fold::character_bit(c));
+        let near_pairs = fold::near_pairs(folded, self.word_starts(index), LOOSE_GAP);
+        self.word_initials[index] = word_initials;
+        self.near_pairs[index] = near_pairs;
     }
 
     /// Marks entry `index` removed: it never matches again and its text is garbage.
@@ -274,6 +293,8 @@ impl Names {
             prefixes: Vec::with_capacity(kept),
             pairs: Vec::with_capacity(kept),
             initials: Vec::with_capacity(kept),
+            word_initials: Vec::with_capacity(kept),
+            near_pairs: Vec::with_capacity(kept),
             keys: Vec::with_capacity(kept),
             flags: Vec::with_capacity(kept),
             word_starts: Vec::with_capacity(self.word_starts.len() - self.garbage_words),
@@ -302,6 +323,8 @@ impl Names {
             new.prefixes.push(self.prefixes[i]);
             new.pairs.push(self.pairs[i]);
             new.initials.push(self.initials[i]);
+            new.word_initials.push(self.word_initials[i]);
+            new.near_pairs.push(self.near_pairs[i]);
             new.keys.push(self.keys[i]);
             new.flags.push(self.flags[i]);
             new.word_count.push(self.word_count[i]);
@@ -320,6 +343,8 @@ impl Names {
         self.prefixes.shrink_to_fit();
         self.pairs.shrink_to_fit();
         self.initials.shrink_to_fit();
+        self.word_initials.shrink_to_fit();
+        self.near_pairs.shrink_to_fit();
         self.keys.shrink_to_fit();
         self.flags.shrink_to_fit();
         self.word_starts.shrink_to_fit();

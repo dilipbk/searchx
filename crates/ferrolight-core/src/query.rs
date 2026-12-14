@@ -19,6 +19,12 @@ pub(crate) struct FoldedQuery {
     /// [`fold::initials_key`].
     initials: u32,
     initials_mask: u32,
+    /// The first letter of each Query word that must start a word of the name
+    /// for a Loose match, as [`fold::character_bit`]s.
+    loose_initials: u64,
+    /// For each pair of adjacent letters or digits in a Query word, its
+    /// [`fold::near_pair_bit`] and the second one's [`fold::character_bit`].
+    loose_pairs: Vec<(u64, u64)>,
     words: Vec<String>,
     finders: Vec<Finder<'static>>,
     /// Whether the Query is all ASCII, so it can be matched byte by byte.
@@ -45,7 +51,31 @@ impl FoldedQuery {
         let prefix_mask = fold::prefix_key_mask(text.len());
         let first_characters = text.char_indices().map(|(at, _)| at).take(4);
         let initials_mask = (1u64 << (8 * first_characters.clone().count())) - 1;
+        let mut loose_initials = 0;
+        let mut loose_pairs = Vec::new();
+        for word in &words {
+            let mut chars = word.chars();
+            let Some(first) = chars.next() else {
+                continue;
+            };
+            if first.is_alphanumeric() {
+                loose_initials |= fold::character_bit(first);
+            }
+            let mut previous = first;
+            for c in chars {
+                // Only pairs of letters and digits are kept in a name's mask.
+                if previous.is_alphanumeric() && c.is_alphanumeric() {
+                    let pair = (fold::near_pair_bit(previous, c), fold::character_bit(c));
+                    if !loose_pairs.contains(&pair) {
+                        loose_pairs.push(pair);
+                    }
+                }
+                previous = c;
+            }
+        }
         Some(Self {
+            loose_initials,
+            loose_pairs,
             initials: fold::initials_key(text.as_bytes(), first_characters),
             initials_mask: initials_mask as u32,
             prefix: fold::prefix_key(text.as_bytes()) & prefix_mask,
@@ -106,6 +136,21 @@ impl FoldedQuery {
         self.finders
             .iter()
             .all(|finder| finder.find(name.as_bytes()).is_some())
+    }
+
+    /// Whether a name whose [`Names::word_initials`] and [`Names::near_pairs`]
+    /// are `word_initials` and `near_pairs` can be a Loose match: a quick test
+    /// that rules out most names, which [`FoldedQuery::abbreviates`] then
+    /// confirms.
+    ///
+    /// [`Names::word_initials`]: crate::names::Names::word_initials
+    /// [`Names::near_pairs`]: crate::names::Names::near_pairs
+    pub fn may_abbreviate(&self, word_initials: u64, near_pairs: u64) -> bool {
+        word_initials & self.loose_initials == self.loose_initials
+            && self
+                .loose_pairs
+                .iter()
+                .all(|&(pair, second)| near_pairs & pair != 0 || word_initials & second != 0)
     }
 
     /// Every Query word, in any order, abbreviates part of the name: its first
@@ -230,4 +275,116 @@ fn abbreviates_word<T: Copy + PartialEq>(
         std::mem::swap(reach, next);
     }
     !reach.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FoldedQuery;
+    use crate::names::Names;
+
+    /// SplitMix64: a small fixed-seed generator, so every run tests the same names.
+    struct Generator(u64);
+
+    impl Generator {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    /// Characters a name is made of: few letters, so that Query words often
+    /// match; separators, camelCase, digits, a dot, accents and Devanagari.
+    const PIECES: &[&str] = &[
+        "a", "b", "c", "d", "e", "r", "s", "A", "B", "S", "1", "2", " ", "-", "_", ".", "é", "É",
+        "न", "म", "स्", "ते", "ß",
+    ];
+
+    fn random_name(generator: &mut Generator) -> String {
+        let length = 1 + generator.below(24);
+        (0..length)
+            .map(|_| PIECES[generator.below(PIECES.len())])
+            .collect()
+    }
+
+    /// One to three words, each either letters picked in order from `name`
+    /// (folded), so that many are matches, or random pieces.
+    fn random_query(generator: &mut Generator, folded: &str) -> String {
+        let chars: Vec<char> = folded.chars().filter(|c| !c.is_whitespace()).collect();
+        let words = 1 + generator.below(3);
+        let mut query = Vec::new();
+        for _ in 0..words {
+            let word: String = if generator.below(3) > 0 && !chars.is_empty() {
+                let mut at = generator.below(chars.len());
+                let mut word = String::new();
+                for _ in 0..1 + generator.below(5) {
+                    if at >= chars.len() {
+                        break;
+                    }
+                    word.push(chars[at]);
+                    at += 1 + generator.below(6);
+                }
+                word
+            } else {
+                random_name(generator).replace(' ', "")
+            };
+            if !word.is_empty() {
+                query.push(word);
+            }
+        }
+        query.join(" ")
+    }
+
+    #[test]
+    fn the_quick_loose_test_never_rules_out_a_loose_match() {
+        let mut generator = Generator(0x1005E);
+        let mut names = Names::default();
+        let (mut matches, mut ruled_out) = (0, 0);
+        for _ in 0..200_000 {
+            let entry = names.push(&random_name(&mut generator), 0, 0) as usize;
+            let folded = names.folded(entry).to_owned();
+            let Some(query) = FoldedQuery::new(&random_query(&mut generator, &folded)) else {
+                continue;
+            };
+            let abbreviates = query.abbreviates(&folded, names.word_starts(entry));
+            let may = query.may_abbreviate(names.word_initials[entry], names.near_pairs[entry]);
+            assert!(
+                may || !abbreviates,
+                "{:?} abbreviates {:?}, but the quick test rules it out",
+                query.text,
+                names.name(entry)
+            );
+            matches += usize::from(abbreviates);
+            ruled_out += usize::from(!may);
+        }
+        // The test is worth something only if it sees both kinds of name.
+        assert!(matches > 10_000, "{matches} matches");
+        assert!(ruled_out > 10_000, "{ruled_out} ruled out");
+    }
+
+    #[test]
+    fn a_name_lacking_a_word_that_starts_with_the_first_letter_is_ruled_out() {
+        let mut names = Names::default();
+        let taxes = names.push("Quarterly Taxes", 0, 0) as usize;
+        let gitignore = names.push(".gitignore", 0, 0) as usize;
+        let may = |query: &str, entry: usize| {
+            FoldedQuery::new(query)
+                .unwrap()
+                .may_abbreviate(names.word_initials[entry], names.near_pairs[entry])
+        };
+        assert!(may("qrtrly", taxes));
+        assert!(may("txs qrt", taxes));
+        // "a" starts no word of the name.
+        assert!(!may("artly", taxes));
+        // No word starts with "y", and it comes long after the "q".
+        assert!(!may("qy", taxes));
+        // A word starting with punctuation may start anywhere.
+        assert!(may(".gtgnr", gitignore));
+    }
 }
