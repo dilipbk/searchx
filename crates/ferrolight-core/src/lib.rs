@@ -747,22 +747,18 @@ impl Core {
         }
         let query = FoldedQuery::new(query)?;
         let (apps_filter, files_filter) = filters(scope);
-        let mut vocabulary: Vec<(String, f64)> = Vec::new();
+        let mut vocabulary = correction::Vocabulary::default();
         {
             let index = self.read();
-            let mut add = |folded: &str, frecency: f64| {
-                vocabulary
-                    .extend(correction::words(folded).map(|word| (word.to_owned(), frecency)));
-            };
             for entry in 0..index.apps.len() {
                 let flags = index.apps.flags[entry];
                 if flags & (HIDDEN | DEAD | ROOT) == 0 && apps_filter.admits(flags) {
-                    add(index.apps.folded(entry), 0.0);
+                    vocabulary.add(index.apps.folded(entry), 0.0);
                 }
             }
             for (candidate, frecency) in self.memory().frequent(&index) {
                 if index.admits(&candidate, apps_filter, files_filter) {
-                    add(
+                    vocabulary.add(
                         index.names_of(&candidate).folded(candidate.index as usize),
                         frecency,
                     );
@@ -772,7 +768,7 @@ impl Core {
         if scope.is_none() {
             let queries = self.queries();
             for folded in queries.folded() {
-                vocabulary.extend(correction::words(folded).map(|word| (word.to_owned(), 0.0)));
+                vocabulary.add(folded, 0.0);
             }
         }
         let words: Vec<&str> = query.text.split(' ').collect();
