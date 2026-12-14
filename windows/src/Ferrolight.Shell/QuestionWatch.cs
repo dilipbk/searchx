@@ -79,6 +79,12 @@ public sealed class QuestionWatch
         _last = elapsed;
         if (returned)
         {
+            // The question holds the thread until it goes, so it has gone, if
+            // perhaps between two looks.
+            if (_seenAt is not null)
+            {
+                _goneAt ??= elapsed;
+            }
             Finished = true;
             return QuestionStep.Wait;
         }

@@ -43,9 +43,9 @@ public static unsafe class OpenDialogs
     /// The dialog the thread <paramref name="thread"/> of this app shows,
     /// whatever is in front: a question that thread asks, found by whose it is
     /// rather than by where the keyboard is, so the self-check can close it even
-    /// when another window has taken the front. Only a shown one: that thread
-    /// can also have a hidden dialog window that is no question, and answering
-    /// or closing that would leave the question open. Zero when it shows none.
+    /// when another window has taken the front. Only a shown one, as
+    /// <see cref="Find"/> takes, so it is answered once it can be. Zero when it
+    /// shows none.
     /// </summary>
     public static nint FindOn(uint thread)
     {

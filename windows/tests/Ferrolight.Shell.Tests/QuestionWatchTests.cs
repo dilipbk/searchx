@@ -35,6 +35,31 @@ public class QuestionWatchTests
     }
 
     [Fact]
+    public void Returning_right_after_the_answer_counts_as_answered_even_unseen_going()
+    {
+        // Answered between two looks: the held thread returns before the watch sees it gone.
+        var watch = new QuestionWatch();
+        watch.Next(S(0.1), Question, returned: false);
+        Assert.Equal(QuestionStep.Answer, watch.Next(S(0.6), Question, returned: false));
+        watch.Next(S(0.7), null, returned: true);
+        Assert.True(watch.Finished);
+        Assert.True(watch.Answered);
+        Assert.Contains("went away", watch.Account);
+    }
+
+    [Fact]
+    public void Returning_after_closing_is_not_answered()
+    {
+        var watch = new QuestionWatch();
+        watch.Next(S(0.1), Question, returned: false);
+        watch.Next(S(0.6), Question, returned: false);
+        Assert.Equal(QuestionStep.Close, watch.Next(S(2.7), Question, returned: false));
+        watch.Next(S(2.8), null, returned: true);
+        Assert.False(watch.Answered);
+        Assert.Contains("closed 1 time, it went away", watch.Account);
+    }
+
+    [Fact]
     public void It_is_answered_only_once()
     {
         var watch = new QuestionWatch();
