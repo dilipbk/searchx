@@ -1,7 +1,7 @@
 # Ferrolight for macOS
 
 The macOS interface: an AppKit floating panel with SwiftUI contents over the Rust
-core (ADR 0003). It needs macOS 14 or later, Xcode and rustup.
+core (ADR 0003). It needs macOS 26 or later, Xcode and rustup.
 
 ## Building the macOS app
 
@@ -305,8 +305,7 @@ selected entry and Command-Delete deletes it, without asking.
 The menu-bar menu also has "Pause clipboard history" (nothing is recorded
 while it is checked, also after a relaunch), "Keep for" (1, 7, 30 or 90 days;
 30 by default; unpinned entries older than that are forgotten) and "Clear
-clipboard history", which keeps pinned entries. On macOS 15.4 and later, if
-reading the clipboard is turned off for Ferrolight in Privacy & Security, it
+clipboard history", which keeps pinned entries. If reading the clipboard is turned off for Ferrolight in Privacy & Security, it
 stops looking and the menu says so instead of asking again and again.
 
 ### Check for updates
@@ -680,9 +679,8 @@ reset Accessibility io.github.dilipbk.ferrolight`):
 - Turning "Clipboard history" off: `/clipboard` says it is off and nothing is
   recorded; turning it on again shows what was there.
 - Quitting and reopening keeps the history, its pins and the pause.
-- On macOS 15.4 or later, turn off clipboard access for Ferrolight in System
-  Settings, Privacy & Security, Paste from Other Apps (if your version has the
-  setting), and copy something: nothing is recorded and the menu says reading
+- Turn off clipboard access for Ferrolight in System Settings, Privacy &
+  Security, Paste from Other Apps, and copy something: nothing is recorded and the menu says reading
   the clipboard is not allowed, with no repeated prompts.
 
 Check for updates (the one check CI cannot make: a real request to GitHub):

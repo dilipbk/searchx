@@ -80,7 +80,8 @@ jobs:
   macos:
     name: Build and check (macOS)
     needs: version
-    runs-on: macos-latest
+    # Named, not macos-latest: the app needs Xcode 26 and the macOS 26 SDK (ADR 0011).
+    runs-on: macos-26
     timeout-minutes: 60
     permissions:
       contents: read

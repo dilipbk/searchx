@@ -55,7 +55,7 @@ Because previews are not signed by Apple, every build has a different signature,
 
 ### Requirements
 
-- macOS {{MIN_MACOS}} or later.
+- macOS {{MIN_MACOS}} or later. 0.3.0 is the last release for macOS 14 and 15.
 - Apple silicon or Intel: this is one universal app for both.
 
 ## Windows

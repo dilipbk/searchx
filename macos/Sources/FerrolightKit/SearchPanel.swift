@@ -444,15 +444,12 @@ final class QueryFieldEditor: NSTextView {
         smartInsertDeleteEnabled = false
         enabledTextCheckingTypes = 0
         inlinePredictionType = .no
-        if #available(macOS 15.0, *) {
-            mathExpressionCompletionType = .no
-            writingToolsBehavior = .none
-        }
+        mathExpressionCompletionType = .no
+        writingToolsBehavior = .none
     }
 
     // Kept off: the field sets up its editor for each edit, Writing Tools
     // included.
-    @available(macOS 15.0, *)
     override var writingToolsBehavior: NSWritingToolsBehavior {
         get { .none }
         set {}

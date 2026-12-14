@@ -271,11 +271,6 @@ public final class SystemPasteboard: PasteboardReading {
     }
 
     public var isAccessDenied: Bool {
-        #if compiler(>=6.1)
-            if #available(macOS 15.4, *) {
-                return pasteboard.accessBehavior == .alwaysDeny
-            }
-        #endif
-        return false
+        pasteboard.accessBehavior == .alwaysDeny
     }
 }

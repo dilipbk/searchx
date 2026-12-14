@@ -14,7 +14,7 @@ Ferrolight publishes its speed, memory and idle targets, and the numbers it gets
 
 ## Measuring on your Mac
 
-You need a Mac with macOS 14 or later, Xcode and rustup, and a clone of this repository. From the repository root:
+You need a Mac with macOS 26 or later, Xcode and rustup, and a clone of this repository. From the repository root:
 
 ```sh
 scripts/measure-macos.sh

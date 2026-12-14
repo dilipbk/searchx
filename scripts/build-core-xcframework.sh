@@ -10,8 +10,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
-# The macOS app supports macOS 14 and later; build the core for the same.
-export MACOSX_DEPLOYMENT_TARGET=14.0
+# The macOS app supports macOS 26 and later (ADR 0011); build the core for the same.
+export MACOSX_DEPLOYMENT_TARGET=26.0
 
 # Install the toolchain rust-toolchain.toml pins, with the components it lists,
 # instead of leaving rustup to install it on first use, which rustup warns it

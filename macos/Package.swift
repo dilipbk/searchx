@@ -7,7 +7,9 @@ import PackageDescription
 
 let package = Package(
     name: "Ferrolight",
-    platforms: [.macOS(.v14)],
+    // macOS 26 for Liquid Glass (ADR 0011). Written as a string: `.v26` needs
+    // swift-tools-version 6.2, which would also turn on the Swift 6 language mode.
+    platforms: [.macOS("26.0")],
     products: [
         .executable(name: "Ferrolight", targets: ["Ferrolight"]),
         .executable(name: "FerrolightSnapshots", targets: ["FerrolightSnapshots"]),
