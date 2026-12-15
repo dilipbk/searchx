@@ -117,11 +117,11 @@ let states: [SnapshotState] = [
     SnapshotState("no-matches", "/app zqxw", 0, .apps),
     SnapshotState("long-name", "micro", 0, .apps),
     SnapshotState("many-results", "a", 0, .apps),
-    // The drop on the last row, scrolled to; the first and a middle row are
-    // in "query-saf" and "files-query-notes-file-selected".
-    SnapshotState("many-results-last-selected", "a", 99, .apps),
     SnapshotState("files-query-notes", "notes", 0, .files),
     SnapshotState("files-query-notes-file-selected", "notes", 2, .files),
+    // The drop on the last of the five rows; the list shown afresh starts at
+    // its top, so the last row of a longer list would be out of view.
+    SnapshotState("files-query-notes-last-selected", "notes", 4, .files),
     SnapshotState("files-long-name", "quarterly", 0, .files),
     // A name written from the right reads that way, in a row laid out from the left.
     SnapshotState("files-rtl-name", "דוח", 0, .files),
