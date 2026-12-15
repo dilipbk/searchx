@@ -25,7 +25,8 @@
 #   --no-build     use the core and app already built
 #   --no-core      skip the search core's speed gate and crawl measurement
 #   --files N      files in the tree (default 500,000)
-#   --runs N       times the panel is shown (default 30)
+#   --runs N       times the panel is shown with the Preview off, and
+#                  again with it on (default 30)
 #   --idle S       seconds of each idle reading (default 180)
 #   --output DIR   where the report goes (default macos/build/performance)
 set -euo pipefail
@@ -143,10 +144,10 @@ echo "== Writing $files files"
 stamp="$(date +%Y-%m-%d-%H%M%S)"
 report="$output/ferrolight-performance-$stamp.md"
 profile="$output/ferrolight-keystroke-profile-$stamp.txt"
-echo "== Measuring the app (about $(((idle * 2 + runs * 2 + profile_seconds + 60) / 60)) minutes; leave the Mac alone)"
+echo "== Measuring the app (about $(((idle * 2 + runs * 4 + profile_seconds + 60) / 60)) minutes; leave the Mac alone)"
 # Far longer than a run takes even with the display asleep; past it the app is
 # taken to be stuck, and where it was stuck is written beside the report.
-limit=$((idle * 2 + runs * 15 + profile_seconds + 420))
+limit=$((idle * 2 + runs * 30 + profile_seconds + 420))
 scripts/run-with-watchdog.sh "$limit" "$output/ferrolight-hang-$stamp.txt" \
     "$binary" --measure --workspace "$workspace" --files "$files" --runs "$runs" --idle "$idle" \
     "${includes[@]}" --report "$report" --profile "$profile" --profile-seconds "$profile_seconds"

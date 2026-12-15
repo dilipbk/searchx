@@ -134,6 +134,7 @@ public final class PerformanceMeasurement: NSObject {
         controller.loadApps()
         controller.loadSettingsPages()
         try await index()
+        try fillPreviewedFiles()
         try await pause(2)
         try await showAndType()
         if let profile = options.profile {
@@ -195,8 +196,49 @@ public final class PerformanceMeasurement: NSObject {
         print(String(format: "indexed %ld files and %ld folders in %.1f s", status.files, status.folders, seconds))
     }
 
-    /// Shows the panel `runs` times as the hotkey does, each time typing one
-    /// of `queries` into it a key at a time, then hides it.
+    /// One time the panel is shown: the Query typed, and whether the Preview is on.
+    struct Show: Equatable {
+        let query: String
+        let showsPreview: Bool
+    }
+
+    /// Each time the panel is shown: `queries` in turn, `runs` of them, each
+    /// typed twice in a row, with the Preview off and on. Which comes first
+    /// alternates, also between the times one Query comes round, so that what
+    /// the first leaves in memory helps neither.
+    nonisolated static func shows(runs: Int) -> [Show] {
+        (0..<runs).flatMap { run in
+            let query = queries[run % queries.count]
+            let previewFirst = (run + run / queries.count) % 2 == 1
+            return [previewFirst, !previewFirst].map { Show(query: query, showsPreview: $0) }
+        }
+    }
+
+    /// Gives the files the Preview will show something to show: the tree's are
+    /// empty. Only files inside the tree made for the measurement are written.
+    private func fillPreviewedFiles() throws {
+        var contents: [String: Data] = [:]
+        for query in Self.queries {
+            for length in 1...query.count {
+                let found = controller.core.search(String(query.prefix(length)), limit: 1)
+                guard let first = found.first, first.kind == .file,
+                    first.locator.hasPrefix(options.tree + "/")
+                else { continue }
+                let type = (first.locator as NSString).pathExtension
+                if contents[type] == nil { contents[type] = SyntheticTree.contents(ofType: type) }
+                try contents[type]?.write(to: URL(fileURLWithPath: first.locator))
+            }
+        }
+    }
+
+    /// Turns the Preview on or off, while the panel is hidden.
+    private func setShowsPreview(_ shows: Bool) {
+        if controller.model.showsPreview != shows { controller.model.togglePreview() }
+    }
+
+    /// Shows the panel as the hotkey does, for each of `shows`, each time typing
+    /// its Query into it a key at a time, then hides it. What is typed with the
+    /// Preview on is counted on its own; every other number is with it off.
     private func showAndType() async throws {
         guard let content = panel.contentView else { throw Failure("the panel has no contents") }
         let link = content.displayLink(target: self, selector: #selector(displayRefreshed(_:)))
@@ -213,6 +255,7 @@ public final class PerformanceMeasurement: NSObject {
             }
         }
         defer {
+            setShowsPreview(false)
             panel.resizing = { $0() }
             link.invalidate()
             displayLink = nil
@@ -226,10 +269,13 @@ public final class PerformanceMeasurement: NSObject {
         var keyFrame: [Double] = []
         var keyScreen: [Double] = []
         var keySplit: [KeystrokeTiming] = []
+        var previewKeyFrame: [Double] = []
         let milliseconds = { (from: CFTimeInterval, to: CFTimeInterval) in (to - from) * 1000 }
 
-        print(MeasureProgress.showing(runs: options.runs))
-        for run in 0..<options.runs {
+        let shows = Self.shows(runs: options.runs)
+        print(MeasureProgress.showing(runs: shows.count))
+        for (run, show) in shows.enumerated() {
+            setShowsPreview(show.showsPreview)
             // The hotkey: what its handler does, timed from the handler.
             macOSShowedPanelAt = nil
             guard !panel.isVisible else { throw Failure("the panel was already showing") }
@@ -237,21 +283,20 @@ public final class PerformanceMeasurement: NSObject {
             panel.toggle()
             guard panel.isVisible else { throw Failure("the panel did not show") }
             let frame = await frameReady()
-            hotkeyFrame.append(milliseconds(pressed, frame))
-            if let screen = await nextRefresh(after: frame) {
+            if !show.showsPreview { hotkeyFrame.append(milliseconds(pressed, frame)) }
+            if let screen = await nextRefresh(after: frame), !show.showsPreview {
                 hotkeyScreen.append(milliseconds(pressed, screen))
             }
             let deadline = CACurrentMediaTime() + 1
             while macOSShowedPanelAt == nil, CACurrentMediaTime() < deadline {
                 try await pause(0.001)
             }
-            if let shown = macOSShowedPanelAt { hotkeyMacOS.append(milliseconds(pressed, shown)) }
+            if let shown = macOSShowedPanelAt, !show.showsPreview { hotkeyMacOS.append(milliseconds(pressed, shown)) }
             try await pause(0.15)
 
             // The Query, a key at a time.
-            let query = Self.queries[run % Self.queries.count]
             var typed = ""
-            for character in query {
+            for character in show.query {
                 guard panel.isVisible else {
                     throw Failure("the panel was hidden while typing: something else took the keyboard. Leave the Mac alone while it measures.")
                 }
@@ -266,6 +311,14 @@ public final class PerformanceMeasurement: NSObject {
                 let handled = CACurrentMediaTime()
                 let frame = await frameReady()
                 let taken = parts.take()
+                if show.showsPreview {
+                    previewKeyFrame.append(milliseconds(started, frame))
+                    // The same waits as with it off, so both are typed alike.
+                    _ = await nextRefresh(after: frame)
+                    _ = controller.core.lookUp(typed, limit: SearchModel.resultLimit)
+                    try await pause(0.08)
+                    continue
+                }
                 keyFrame.append(milliseconds(started, frame))
                 if let screen = await nextRefresh(after: frame) {
                     keyScreen.append(milliseconds(started, screen))
@@ -285,7 +338,7 @@ public final class PerformanceMeasurement: NSObject {
             }
             try await pause(0.2)
             panel.hide()
-            if let line = MeasureProgress.shown(run: run + 1, of: options.runs) { print(line) }
+            if let line = MeasureProgress.shown(run: run + 1, of: shows.count) { print(line) }
             try await pause(0.3)
         }
 
@@ -294,6 +347,9 @@ public final class PerformanceMeasurement: NSObject {
         }
         values.merge(frame.values(named: "app.hotkey_frame_ms")) { $1 }
         values.merge(keys.values(named: "app.keystroke_frame_ms")) { $1 }
+        if let keys = LatencySummary(previewKeyFrame) {
+            values.merge(keys.values(named: "app.preview_keystroke_frame_ms")) { $1 }
+        }
         if let split = KeystrokeSplit(keySplit) {
             values.merge(split.values(named: "app.keystroke_split")) { $1 }
         }

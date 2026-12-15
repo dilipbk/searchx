@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -582,6 +583,27 @@ public enum SyntheticTree {
         return (files, folders)
     }
 
+    /// Something for the Preview to show of a file of `type`: more text than the
+    /// core reads, or an image of a photo's size. Nil for a type left empty.
+    static func contents(ofType type: String) -> Data? {
+        switch type {
+        case "txt", "md", "csv", "swift":
+            let line = "A line of text as long as those in a file a person would keep, 0123456789.\n"
+            return Data(String(repeating: line, count: 400).utf8)
+        case "png", "jpeg":
+            let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 3000, pixelsHigh: 2000, bitsPerSample: 8,
+                samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0)
+            guard let bitmap, let pixels = bitmap.bitmapData else { return nil }
+            for n in 0..<(bitmap.bytesPerRow * bitmap.pixelsHigh) {
+                pixels[n] = UInt8(truncatingIfNeeded: n / 997)
+            }
+            return bitmap.representation(using: type == "png" ? .png : .jpeg, properties: [:])
+        default: return nil
+        }
+    }
+
     /// The name of file `n`: "quarterly report 18342.pdf". The number keeps every name unique.
     static func fileName(_ n: Int) -> String {
         let hash = mix(UInt64(n))
@@ -628,12 +650,15 @@ public struct PerformanceReport {
     public static let hotkey = "Hotkey to window visible"
     public static let keystroke = "Keystroke to Results updated (frame ready)"
     public static let keystrokeOnScreen = "Keystroke to Results on screen (at the next refresh)"
+    public static let keystrokeWithPreview =
+        "Keystroke to Results updated, Preview on (frame ready)"
     public static let memory = "Memory with a 500,000-file index"
     public static let idle = "Processor use while hidden"
     public static let idleWithClipboard = "Processor use while hidden, clipboard history on"
     /// Every row, in order.
     public static let measures = [
-        searchCore, hotkey, keystroke, keystrokeOnScreen, memory, idle, idleWithClipboard,
+        searchCore, hotkey, keystroke, keystrokeOnScreen, keystrokeWithPreview, memory, idle,
+        idleWithClipboard,
     ]
 
     /// The idle targets' bound: under one thousandth of one processor core is
@@ -725,6 +750,9 @@ public struct PerformanceReport {
         rows.append(latencyRow(Self.hotkey, key: "app.hotkey_screen_ms", target: 50))
         rows.append(latencyRow(Self.keystroke, key: "app.keystroke_frame_ms", target: 16))
         rows.append(latencyRow(Self.keystrokeOnScreen, key: "app.keystroke_screen_ms", target: nil))
+        rows.append(
+            latencyRow(
+                Self.keystrokeWithPreview, key: "app.preview_keystroke_frame_ms", target: 16))
 
         let memoryTarget = "under 150 MB"
         if let megabytes = number("app.memory_footprint_mb"), let files = number("app.index_files") {
@@ -771,6 +799,14 @@ public struct PerformanceReport {
             lines.append(line + ".")
         }
         lines.append(contentsOf: keystrokeSplit)
+        if let on = number("app.preview_keystroke_frame_ms.p95"),
+            let off = number("app.keystroke_frame_ms.p95")
+        {
+            lines.append(
+                String(
+                    format: "The Preview's cost, 95th percentile of keystrokes: %.1f ms with it on, %.1f ms with it off, in the same run.",
+                    on, off))
+        }
         for (key, when) in [
             ("app.idle_threads", "while hidden"),
             ("app.idle_clipboard_threads", "while hidden with clipboard history on"),
@@ -864,7 +900,7 @@ public struct PerformanceReport {
         if values["run.dirty"] == "true" { commit += ", with uncommitted changes" }
         lines.append("- Ferrolight: commit \(commit)")
         var how = "- Measured with `scripts/measure-macos.sh`"
-        if let runs = values["app.runs"] { how += ": the panel shown \(runs) times" }
+        if let runs = values["app.runs"] { how += ": the panel shown \(runs) times with the Preview off and as often with it on" }
         if let idle = values["app.idle_seconds"] { how += ", \(idle) s for each idle reading" }
         lines.append(how)
         if values["run.mode"] == "quick" {

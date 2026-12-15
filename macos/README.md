@@ -83,8 +83,8 @@ alone to see each row's number at its right.
 
 Command-K lists, in place of the rows, what can be done with the selected one,
 each with the keys that do it at once: for an app, file or folder, Open (Return),
-Reveal in Finder (Command-Return), Copy Path (Option-Command-C) and Copy Name
-(Shift-Command-C); for a file or folder also Open With…, which lists the apps
+Reveal in Finder (Command-Return), Copy Path (Option-Command-C), Copy Name
+(Shift-Command-C) and Show Preview or Hide Preview (Command-Y); for a file or folder also Open With…, which lists the apps
 macOS offers for it, the default first, to open it with one. A clipboard entry
 lists Paste, Paste with Formatting for formatted text, Pin or Unpin
 (Command-P) and Delete (Command-Delete); anything else lists what Return does.
@@ -92,6 +92,19 @@ The arrows, Return and a click work in the list; Esc goes back from the apps to
 the list, and from the list to the rows, as Command-K again or typing does.
 Revealing, copying and opening with another app count as choosing the thing,
 as opening it does.
+
+Command-Y shows the Preview beside the rows, or hides it, and it stays that way
+after a restart (`general.show_preview` in settings.toml). It follows the
+selected row: the first lines of a text, code, Markdown or CSV file; for any
+other file, the still picture Quick Look makes of it, or its icon when there is
+none within two seconds; the icon of an app or a folder; and for anything else
+its symbol. Under it are the name and, for an app, file or folder, its type,
+size and when it last changed. A file not downloaded from a cloud folder shows
+its icon, and is never downloaded for the Preview. While it is on, the panel is
+1,020 points wide instead of 680 (less on a narrow screen), and as tall as eight
+rows whenever there are rows. Nothing in it plays, scrolls or takes a click.
+What it reads is kept only in memory, and forgotten when the panel hides; macOS
+may keep its own pictures, as it does for Finder.
 
 Type `=` alone, or choose "Show calculation history" in the menu-bar menu, to
 see the calculations whose answers you copied, newest first (at most 100);
@@ -422,8 +435,17 @@ press a global hotkey or watch a window come and go. A person checks that:
   default browser. `/file rust tauri` offers no such row.
 - Holding Command shows ⌘1 to ⌘9 at the right of the first nine rows, and
   letting go hides them; Command-3 opens the third row.
-- Command-K on a file lists Open, Reveal in Finder, Copy Path, Copy Name and
-  Open With…, each with its keys; Open With… lists the apps Finder's Open With
+- Command-Y widens the panel about its middle and shows the Preview; typing goes
+  on in the field, and a click on the Preview changes nothing. Holding the down
+  arrow through many files never stutters, and the Preview ends on the file
+  selected. The glass looks the same behind it. Quit and reopen Ferrolight: it
+  is still on.
+- With the Preview on, select an iCloud Drive file that Finder shows with a
+  cloud: the Preview shows its icon, and Finder still shows the cloud after it.
+- With VoiceOver on, the Preview is one element, read as "Preview of", the name,
+  and the details; the arrow keys still read the rows.
+- Command-K on a file lists Open, Reveal in Finder, Copy Path, Copy Name, Open
+  With… and Show Preview, each with its keys; Open With… lists the apps Finder's Open With
   menu lists, the default first and tagged, and Return opens the file with the
   one selected. Esc goes back, then back to the rows. Command-Return reveals the
   selected file in Finder; Option-Command-C and Shift-Command-C copy its full
