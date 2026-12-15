@@ -146,6 +146,29 @@ fn another_package_gets_a_picture_and_no_size() {
     assert_eq!((shown.shows, shown.size), (Shows::Picture, None));
 }
 
+/// Following a link could reach another computer, and on Windows sign in to it,
+/// only because the link was selected.
+#[test]
+fn a_link_gets_an_icon_and_is_not_followed() {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file as symlink;
+    let folder = TempFolder::new("preview-link");
+    let target = folder.file("a.txt");
+    fs::write(&target, b"one").unwrap();
+    let link = folder.at("link.txt");
+    if cfg!(windows) && symlink(&target, &link).is_err() {
+        return; // Windows lets only some accounts make links.
+    } else if cfg!(unix) {
+        symlink(&target, &link).unwrap();
+    }
+
+    let shown = preview(&link);
+
+    assert_eq!((shown.shows, shown.size), (Shows::Icon, None));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_that_may_not_be_read_gets_an_icon() {

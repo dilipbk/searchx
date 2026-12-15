@@ -40,8 +40,8 @@ pub struct Preview {
 }
 
 /// What the Preview of the app, file or folder at `path` shows. Reads the disk,
-/// so it can take long on a slow one. A file that is not downloaded is never
-/// opened, and nothing read is kept.
+/// so it can take long on a slow one. A link is not followed, a file that is not
+/// downloaded is never opened, and nothing read is kept.
 pub fn preview(path: &Path) -> Preview {
     // The thread is the interface's, so it is left as it was.
     let mode = disk::expose_placeholders();
@@ -61,7 +61,9 @@ fn look(path: &Path) -> Preview {
             modified: Some(listed.modified),
         };
     }
-    let Ok(metadata) = fs::metadata(path) else {
+    // Of a link itself, never of what it leads to: following it could reach
+    // another computer, and on Windows sign in to it, with nothing opened.
+    let Ok(metadata) = fs::symlink_metadata(path) else {
         return Preview {
             shows: Shows::Icon,
             size: None,
@@ -89,7 +91,8 @@ fn shows(path: &Path, metadata: &Metadata) -> Shows {
             Shows::Icon
         };
     }
-    // Opening a pipe would wait until something writes to it.
+    // A link is not followed, and opening a pipe would wait until something
+    // writes to it.
     if !metadata.is_file() || metadata.len() == 0 {
         return Shows::Icon;
     }
