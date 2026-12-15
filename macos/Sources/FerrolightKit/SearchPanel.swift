@@ -40,9 +40,8 @@ public final class SearchPanel: NSPanel {
         super.init(
             contentRect: NSRect(
                 origin: .zero,
-                size: NSSize(
-                    width: SearchView.width,
-                    height: SearchView.height(resultCount: 0, showsNoMatches: false))),
+                size: Self.windowSize(
+                    forGlassHeight: SearchView.height(resultCount: 0, showsNoMatches: false))),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
@@ -53,12 +52,13 @@ public final class SearchPanel: NSPanel {
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
-        // The window's shadow draws a dark hairline round the glass's edge.
+        // The window's shadow draws a dark hairline round the glass's edge;
+        // the glass casts a shadow of its own into the margin round it.
         hasShadow = false
         isMovableByWindowBackground = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        contentView = Self.roundCut(holding: Self.glass(holding: hosting))
+        contentView = Self.margin(around: Self.glass(holding: hosting))
 
         // Each is published before the change lands; the Query is already set.
         resultChanges = model.$results.sink { [weak self] results in
@@ -93,27 +93,39 @@ public final class SearchPanel: NSPanel {
         return glass
     }
 
-    /// A view cut to the glass's round corners, filled by `glass`.
+    /// The clear space on each side of the glass, inside the window.
     ///
-    /// Bare glass as a borderless window's content view leaves the window
-    /// square: macOS shades the corners outside the glass and shadows the
-    /// square outline. Cut round, the window is transparent outside the
-    /// corners.
-    static func roundCut(holding glass: NSGlassEffectView) -> NSView {
-        let cut = NSView()
-        cut.wantsLayer = true
-        cut.layer?.cornerRadius = SearchView.cornerRadius
-        cut.layer?.cornerCurve = .continuous
-        cut.layer?.masksToBounds = true
-        glass.frame = cut.bounds
+    /// Glass draws its rim and its shadow just outside its own edge. A window
+    /// the size of the glass cuts them off: the shadow showed only in the
+    /// window's square corners, and cut round, the glass had no rim or
+    /// shadow at all and looked faint. With room round it, the glass looks as
+    /// the system's own glass does.
+    static let glassMargin: CGFloat = 32
+
+    /// The size of the window that holds glass `height` tall.
+    static func windowSize(forGlassHeight height: CGFloat) -> NSSize {
+        NSSize(width: SearchView.width + 2 * glassMargin, height: height + 2 * glassMargin)
+    }
+
+    /// A clear view holding `glass` with `glassMargin` on every side, the
+    /// glass following the view's size. Nothing clips the glass.
+    static func margin(around glass: NSGlassEffectView) -> NSView {
+        let size = windowSize(forGlassHeight: SearchView.height(resultCount: 0, showsNoMatches: false))
+        let view = NSView(frame: NSRect(origin: .zero, size: size))
+        glass.frame = view.bounds.insetBy(dx: glassMargin, dy: glassMargin)
         glass.autoresizingMask = [.width, .height]
-        cut.addSubview(glass)
-        return cut
+        view.addSubview(glass)
+        return view
     }
 
     /// The glass the panel is made of.
     var glass: NSGlassEffectView? {
         contentView?.subviews.first as? NSGlassEffectView
+    }
+
+    /// Where the glass is, in screen coordinates.
+    var glassFrame: NSRect {
+        frame.insetBy(dx: Self.glassMargin, dy: Self.glassMargin)
     }
 
     // A borderless panel cannot become key unless it says so, and the search
@@ -393,12 +405,14 @@ public final class SearchPanel: NSPanel {
         }
     }
 
+    /// Makes the glass `height` tall, keeping its top edge where it is.
     private func fitHeight(_ height: CGFloat) {
-        guard frame.height != height else { return }
+        let size = Self.windowSize(forGlassHeight: height)
+        guard frame.height != size.height else { return }
         resizing {
             let top = frame.maxY
             setFrame(
-                NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
+                NSRect(x: frame.minX, y: top - size.height, width: size.width, height: size.height),
                 display: isVisible)
         }
         // The resize lays the contents out there and then, while the change
@@ -415,7 +429,8 @@ public final class SearchPanel: NSPanel {
                 ?? NSScreen.main ?? NSScreen.screens.first
         else { return }
         let visible = screen.visibleFrame
-        let top = visible.maxY - (visible.height * 0.2).rounded()
+        // The glass's top edge, not the window's, sits a fifth of the way down.
+        let top = visible.maxY - (visible.height * 0.2).rounded() + Self.glassMargin
         setFrameTopLeftPoint(NSPoint(x: (visible.midX - frame.width / 2).rounded(), y: top))
     }
 

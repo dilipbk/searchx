@@ -48,8 +48,9 @@ final class SearchPanelTests: XCTestCase {
 
     func testIsSizedToItsContent() throws {
         let (panel, _) = try makePanel()
-        XCTAssertEqual(panel.frame.width, SearchView.width)
-        XCTAssertGreaterThan(panel.frame.height, 0)
+        XCTAssertEqual(panel.glassFrame.width, SearchView.width)
+        XCTAssertEqual(
+            panel.glassFrame.height, SearchView.height(resultCount: 0, showsNoMatches: false))
     }
 
     // The look (ADR 0010).
@@ -63,20 +64,17 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertTrue(glass.contentView is NSHostingView<SearchView>)
     }
 
-    // Bare glass as a borderless window's content view leaves the window
-    // square: macOS shades the corners outside the glass and shadows the
-    // square outline. A view clipped to the glass's shape holds it instead,
-    // so the window is transparent outside the round corners.
-    func testTheWindowIsCutToTheGlassShapeSoItsCornersAreClear() throws {
+    // Glass draws its rim and shadow just outside its edge. Held in a clear
+    // margin that clips nothing, it has room to; cut to the window's edge,
+    // it had none and looked faint.
+    func testTheGlassHasAClearMarginRoundItThatClipsNothing() throws {
         let (panel, _) = try makePanel()
         let content = try XCTUnwrap(panel.contentView)
-        XCTAssertFalse(content is NSGlassEffectView)
-        let layer = try XCTUnwrap(content.layer)
-        XCTAssertTrue(layer.masksToBounds)
-        XCTAssertEqual(layer.cornerRadius, SearchView.cornerRadius)
-        XCTAssertEqual(layer.cornerCurve, .continuous)
         let glass = try XCTUnwrap(panel.glass)
         XCTAssertTrue(glass.superview === content)
+        XCTAssertEqual(glass.frame, content.bounds.insetBy(dx: 32, dy: 32))
+        XCTAssertFalse(content.layer?.masksToBounds ?? false)
+        XCTAssertNil(content.layer?.mask)
         XCTAssertFalse(panel.isOpaque)
         XCTAssertEqual(panel.backgroundColor, .clear)
     }
@@ -87,16 +85,16 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertFalse(panel.hasShadow)
     }
 
-    func testTheGlassFillsTheWindowAsItsHeightChanges() throws {
+    func testTheGlassKeepsItsMarginAsItsHeightChanges() throws {
         let (panel, model) = try makePanel(apps: ["Safari", "Safari Technology Preview"])
         let content = try XCTUnwrap(panel.contentView)
         let glass = try XCTUnwrap(panel.glass)
-        XCTAssertEqual(glass.frame, content.bounds)
 
         model.query = "saf"
 
-        XCTAssertGreaterThan(content.bounds.height, SearchView.height(resultCount: 0, showsNoMatches: false))
-        XCTAssertEqual(glass.frame, content.bounds)
+        XCTAssertGreaterThan(
+            glass.frame.height, SearchView.height(resultCount: 0, showsNoMatches: false))
+        XCTAssertEqual(glass.frame, content.bounds.insetBy(dx: 32, dy: 32))
     }
 
     func testTheCaretIsHeat() throws {
@@ -116,7 +114,16 @@ final class SearchPanelTests: XCTestCase {
         }
 
         XCTAssertEqual(model.fieldText, "safari")
-        XCTAssertEqual(panel.frame.width, SearchView.width)
+        XCTAssertEqual(panel.glassFrame.width, SearchView.width)
+    }
+
+    func testKeepsTheGlassTopEdgeWhereItIsAsItGrows() throws {
+        let (panel, model) = try makePanel(apps: ["App 1", "App 2", "App 3"])
+        let top = panel.glassFrame.maxY
+
+        model.query = "app"
+
+        XCTAssertEqual(panel.glassFrame.maxY, top)
     }
 
     func testGrowsWithItsRows() throws {
@@ -155,7 +162,7 @@ final class SearchPanelTests: XCTestCase {
         var heights: [CGFloat] = []
         panel.resizing = { [unowned panel] resize in
             resize()
-            heights.append(panel.frame.height)
+            heights.append(panel.glassFrame.height)
         }
 
         model.query = "app"
@@ -170,7 +177,7 @@ final class SearchPanelTests: XCTestCase {
         model.query = "120 + 15%"
 
         XCTAssertEqual(model.results.map(\.kind), [.answer])
-        XCTAssertEqual(panel.frame.height, SearchView.fieldHeight)
+        XCTAssertEqual(panel.glassFrame.height, SearchView.fieldHeight)
     }
 }
 
@@ -590,7 +597,7 @@ extension SearchPanelTests {
 
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
         XCTAssertEqual(model.actionList?.actions.count, 4)
-        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 4))
+        XCTAssertEqual(panel.glassFrame.height, SearchView.height(actionEntries: 4))
         XCTAssertGreaterThan(panel.frame.height, withResults)
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
 
