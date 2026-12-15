@@ -336,16 +336,84 @@ final class SearchViewTests: XCTestCase {
 
         XCTAssertEqual(
             SearchView.height(
-                results: [safari], query: "safrai", correction: "safari", actionList: nil),
+                results: [safari], query: "safrai", correction: "safari", actionList: nil,
+                showsPreview: false),
             SearchView.fieldHeight + SearchView.separatorHeight + SearchView.listHeadingHeight
                 + SearchView.listHeight(resultCount: 1))
         XCTAssertEqual(
-            SearchView.height(results: [safari], query: "saf", correction: "", actionList: nil),
+            SearchView.height(results: [safari], query: "saf", correction: "", actionList: nil,
+                showsPreview: false),
             SearchView.height(resultCount: 1, showsNoMatches: false))
         // The line is drawn over Results only, never over "No matches".
         XCTAssertEqual(
-            SearchView.height(results: [], query: "safrai", correction: "safari", actionList: nil),
+            SearchView.height(results: [], query: "safrai", correction: "safari", actionList: nil,
+                showsPreview: false),
             SearchView.height(resultCount: 0, showsNoMatches: true))
+    }
+
+    // The Preview beside the Results (ADR 0012).
+
+    func testThePreviewAddsItsWidthAndShrinksBeforeTheResultsOnANarrowScreen() {
+        let widths = { (widest: CGFloat) -> [CGFloat] in
+            let widths = SearchView.widths(showsPreview: true, widest: widest)
+            return [widths.results, widths.preview]
+        }
+        XCTAssertEqual(widths(.infinity), [680, 340])
+        XCTAssertEqual(widths(1400), [680, 340])
+        XCTAssertEqual(widths(1020), [680, 340])
+        XCTAssertEqual(widths(950), [680, 270])
+        XCTAssertEqual(widths(900), [680, 220])
+        XCTAssertEqual(widths(800), [580, 220])
+        let off = SearchView.widths(showsPreview: false, widest: 800)
+        XCTAssertEqual([off.results, off.preview], [680, 0])
+    }
+
+    func testWithThePreviewOnTheWindowIsAsTallAsEightRowsWhateverIsListed() {
+        let eightRows = SearchView.height(
+            resultCount: SearchView.visibleRows, showsNoMatches: false)
+        let list = ActionList(
+            result: budget, actions: ResultAction.actions(for: budget), apps: [])
+        let height = { (results: [SearchResult], correction: String, list: ActionList?) in
+            SearchView.height(
+                results: results, query: "budget", correction: correction, actionList: list,
+                showsPreview: true)
+        }
+
+        XCTAssertEqual(height([budget], "", nil), eightRows)
+        XCTAssertEqual(height(Array(repeating: budget, count: 20), "", nil), eightRows)
+        XCTAssertEqual(height([budget], "budget", nil), eightRows)
+        XCTAssertEqual(height([budget], "", list), eightRows)
+    }
+
+    func testWithThePreviewOnTheWindowIsAsTallAsTodayWithNoResultListedAsARow() {
+        let sum = answer("138", to: "120 + 15%")
+        let onlyTheAnswer = ActionList(result: sum, actions: [.choose], apps: [])
+        for (results, query, list) in [
+            ([], "", nil), ([], "zqxw", nil), ([sum], "120 + 15%", nil),
+            ([sum], "120 + 15%", onlyTheAnswer),
+        ] as [([SearchResult], String, ActionList?)] {
+            XCTAssertEqual(
+                SearchView.height(
+                    results: results, query: query, correction: "", actionList: list,
+                    showsPreview: true),
+                SearchView.height(
+                    results: results, query: query, correction: "", actionList: list,
+                    showsPreview: false), query)
+        }
+    }
+
+    func testAListUnderALineIsShorterWithThePreviewOnSoBothFitInEightRows() {
+        let full = SearchView.listHeight(resultCount: SearchView.visibleRows)
+        XCTAssertEqual(
+            SearchView.listHeight(resultCount: 20, underHeading: true, showsPreview: true),
+            full - SearchView.listHeadingHeight)
+        XCTAssertEqual(
+            SearchView.listHeight(resultCount: 20, underHeading: false, showsPreview: true), full)
+        XCTAssertEqual(
+            SearchView.listHeight(resultCount: 20, underHeading: true, showsPreview: false), full)
+        XCTAssertEqual(
+            SearchView.listHeight(resultCount: 2, underHeading: true, showsPreview: true),
+            SearchView.listHeight(resultCount: 2))
     }
 
     func testTimeAgoIsWordedByMinutesHoursAndDays() {

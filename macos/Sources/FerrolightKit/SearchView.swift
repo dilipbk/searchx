@@ -9,7 +9,12 @@ import SwiftUI
 /// only the words after it; and the Completion is drawn in grey after the Query,
 /// only while the caret ends it.
 public struct SearchView: View {
+    /// The width of the Results, and of the window while the Preview is off.
     public static let width: CGFloat = 680
+    /// The width the Preview adds at their right, and the least it shrinks to
+    /// on a narrow screen.
+    static let previewWidth: CGFloat = 340
+    static let narrowestPreview: CGFloat = 220
     static let fieldHeight: CGFloat = 56
     static let rowHeight: CGFloat = 44
     static let visibleRows = 8
@@ -27,7 +32,9 @@ public struct SearchView: View {
     /// The space between a Scope's chip and the field after it.
     static let chipSpacing: CGFloat = 8
     /// The width of the Query field: the window less the space at both ends,
-    /// the magnifying glass and the space after it.
+    /// the magnifying glass and the space after it. The field is wider while
+    /// the Preview is on, but an answer is still drawn in it only if it fits
+    /// here, so turning the Preview on never moves one out of the list.
     static let fieldWidth: CGFloat = width - 2 * fieldPadding - glassWidth - glassSpacing
 
     /// The font of the Query, and of an answer drawn after it.
@@ -52,12 +59,19 @@ public struct SearchView: View {
     let icons: IconProvider
     /// The home folder, written as `~` in the folder shown under a file or folder.
     let home: String
+    /// What the Preview shows. Not observed here: only the Preview draws it.
+    let preview: PreviewLoader
 
-    /// A view of `model`, with icons from `icons`, writing paths inside `home` from `~`.
-    public init(model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory()) {
+    /// A view of `model`, with icons from `icons`, writing paths inside `home`
+    /// from `~`, and beside the Results what `preview` loads.
+    public init(
+        model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory(),
+        preview: PreviewLoader
+    ) {
         self.model = model
         self.icons = icons
         self.home = home
+        self.preview = preview
     }
 
     /// The line under a Result's name: for a file or folder, the folder it is in,
@@ -138,6 +152,25 @@ public struct SearchView: View {
         CGFloat(min(resultCount, visibleRows)) * rowHeight + 2 * listPadding
     }
 
+    /// The height of a list of `resultCount` rows, under a line of its own if
+    /// `underHeading`. While the Preview is on the line takes its room from the
+    /// list, as the window is never taller than eight rows.
+    static func listHeight(resultCount: Int, underHeading: Bool, showsPreview: Bool) -> CGFloat {
+        let height = listHeight(resultCount: resultCount)
+        guard showsPreview, underHeading else { return height }
+        return min(height, listHeight(resultCount: visibleRows) - listHeadingHeight)
+    }
+
+    /// The widths of the Results and of the Preview beside them, in a window at
+    /// most `widest` wide: too narrow for both, the Preview shrinks first, then
+    /// the Results.
+    static func widths(showsPreview: Bool, widest: CGFloat) -> (results: CGFloat, preview: CGFloat)
+    {
+        guard showsPreview else { return (width, 0) }
+        let preview = min(max(widest - width, narrowestPreview), previewWidth)
+        return (min(width, max(widest - preview, 0)), preview)
+    }
+
     /// What the empty search field says: what can be searched, which a Scope's
     /// chip narrows ("Search files").
     static func placeholder(chip: ChosenScope?) -> String {
@@ -153,10 +186,15 @@ public struct SearchView: View {
 
     /// The height of the window showing `results` for `query`, under the line
     /// naming the `correction` searched for in its place if there is one, or
-    /// `actionList` in their place while it is open.
+    /// `actionList` in their place while it is open. While the Preview is on,
+    /// it is as tall as eight rows with any Result listed as a row.
     static func height(
-        results: [SearchResult], query: String, correction: String, actionList: ActionList?
+        results: [SearchResult], query: String, correction: String, actionList: ActionList?,
+        showsPreview: Bool
     ) -> CGFloat {
+        if showsPreview, !listedRows(results, query: query).isEmpty {
+            return height(resultCount: visibleRows, showsNoMatches: false)
+        }
         if let actionList { return height(actionEntries: actionList.count) }
         let showsNoMatches =
             results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -265,6 +303,8 @@ public struct SearchView: View {
     public var body: some View {
         let answer = Self.inlineAnswer(in: model.results, query: model.query)
         let rows = Self.listedRows(model.results, query: model.query)
+        let widths = Self.widths(
+            showsPreview: model.showsPreview, widest: model.widestPanel)
         VStack(spacing: 0) {
             HStack(spacing: Self.glassSpacing) {
                 Image(systemName: "magnifyingglass")
@@ -283,16 +323,40 @@ public struct SearchView: View {
             .padding(.horizontal, Self.fieldPadding)
             .frame(height: Self.fieldHeight)
 
-            if let actionList = model.actionList {
+            if model.actionList != nil || !rows.isEmpty || Self.showsNoMatches(model) {
                 separator
+            }
+            HStack(alignment: .top, spacing: 0) {
+                list(rows)
+                    .frame(width: model.previewedResult == nil ? nil : widths.results)
+                if let previewed = model.previewedResult {
+                    PreviewView(result: previewed, loader: preview, icons: icons)
+                        .frame(width: widths.preview)
+                }
+            }
+        }
+        .frame(
+            width: widths.results + widths.preview,
+            height: Self.height(
+                results: model.results, query: model.query, correction: model.correction,
+                actionList: model.actionList, showsPreview: model.showsPreview),
+            alignment: .top
+        )
+        // The panel's glass draws the background and the edge (ADR 0010).
+        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+    }
+
+    /// What is under the field: the Results listed as `rows`, the list
+    /// Command-K opened in their place, or that there are none.
+    private func list(_ rows: [ListedRow]) -> some View {
+        VStack(spacing: 0) {
+            if let actionList = model.actionList {
                 actionListView(actionList)
             } else if !rows.isEmpty {
-                separator
                 if !model.correction.isEmpty {
                     correctionLine(model.correction)
                 }
             } else if Self.showsNoMatches(model) {
-                separator
                 Text("No matches")
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
@@ -304,15 +368,6 @@ public struct SearchView: View {
             // made once and kept, not made again each time rows come back.
             resultTable(shown: model.actionList == nil)
         }
-        .frame(
-            width: Self.width,
-            height: Self.height(
-                results: model.results, query: model.query, correction: model.correction,
-                actionList: model.actionList),
-            alignment: .top
-        )
-        // The panel's glass draws the background and the edge (ADR 0010).
-        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
     }
 
     private var separator: some View {
@@ -349,7 +404,12 @@ public struct SearchView: View {
             select: { [model] in model.select(at: $0) },
             activate: { [model] in model.activate(at: $0) }
         )
-        .frame(height: shown.isEmpty ? 0 : Self.listHeight(resultCount: shown.count))
+        .frame(
+            height: shown.isEmpty
+                ? 0
+                : Self.listHeight(
+                    resultCount: shown.count, underHeading: !model.correction.isEmpty,
+                    showsPreview: model.previewedResult != nil))
     }
 
     /// The line above the Results of a Correction, naming it in bold. It is
@@ -397,7 +457,10 @@ public struct SearchView: View {
                     .padding(.vertical, Self.listPadding)
                 }
                 .scrollIndicators(.never)
-                .frame(height: Self.listHeight(resultCount: list.count))
+                .frame(
+                    height: Self.listHeight(
+                        resultCount: list.count, underHeading: true,
+                        showsPreview: model.previewedResult != nil))
                 .onChange(of: list.selectedIndex) { _, selected in
                     proxy.scrollTo(selected)
                 }

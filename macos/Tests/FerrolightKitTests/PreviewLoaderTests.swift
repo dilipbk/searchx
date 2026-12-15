@@ -1,0 +1,321 @@
+import AppKit
+import XCTest
+
+@testable import FerrolightKit
+
+/// What the Preview has loaded for the Result it shows (ADR 0012), with the
+/// disk and Quick Look replaced by stand-ins the tests answer for.
+@MainActor
+final class PreviewLoaderTests: XCTestCase {
+    private var folders: [TempFolder] = []
+    private let disk = Disk()
+    private let quickLook = QuickLook()
+
+    /// What the core is said to read, by path; safe on any thread.
+    private final class Disk: @unchecked Sendable {
+        private let lock = NSLock()
+        private var previews: [String: Core.Preview] = [:]
+        private var asked: [String] = []
+        /// Holds every read until it is signalled, if set.
+        var gate: DispatchSemaphore?
+
+        func set(_ path: String, _ shows: Core.Preview.Shows) {
+            lock.withLock {
+                previews[path] = Core.Preview(
+                    shows: shows, size: 14, modified: Date(timeIntervalSince1970: 0))
+            }
+        }
+        func read(_ path: String) -> PreviewLoader.Read {
+            lock.withLock { asked.append(path) }
+            gate?.wait()
+            return lock.withLock {
+                PreviewLoader.Read(
+                    preview: previews[path] ?? Core.Preview(shows: .icon, size: nil, modified: nil),
+                    type: "Made-up document")
+            }
+        }
+        var reads: [String] { lock.withLock { asked } }
+    }
+
+    /// Pictures asked for and not answered yet, by path.
+    @MainActor
+    private final class QuickLook {
+        private var waiting: [String: CheckedContinuation<NSImage?, Never>] = [:]
+        private(set) var asked: [String] = []
+        private(set) var cancelled: [String] = []
+
+        func picture(_ path: String) async -> NSImage? {
+            asked.append(path)
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { waiting[path] = $0 }
+            } onCancel: {
+                Task { @MainActor in self.cancelled.append(path) }
+            }
+        }
+        func answer(_ path: String, _ image: NSImage?) {
+            waiting.removeValue(forKey: path)?.resume(returning: image)
+        }
+        func answerAll() { for path in waiting.keys { answer(path, nil) } }
+    }
+
+    override func tearDown() async throws {
+        disk.gate?.signal()
+        quickLook.answerAll()
+    }
+
+    /// A model with the Preview on over the apps given, and its loader, begun
+    /// as when the panel is shown.
+    private func make(
+        _ names: [String], iconAfter: Duration = .milliseconds(20),
+        giveUpAfter: Duration = .seconds(5)
+    ) throws -> (SearchModel, PreviewLoader) {
+        let core = try XCTUnwrap(Core())
+        core.replaceItems(kind: .app, items: names.map { Item(name: $0, locator: "/\($0)") })
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        model.togglePreview()
+        let disk = self.disk
+        let quickLook = self.quickLook
+        let loader = PreviewLoader(
+            model: model, read: { disk.read($0) }, picture: { path, _, _ in await quickLook.picture(path) },
+            iconAfter: iconAfter, giveUpAfter: giveUpAfter)
+        loader.begin()
+        return (model, loader)
+    }
+
+    private func wait(
+        _ what: String, file: StaticString = #filePath, line: UInt = #line,
+        until met: () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !met() {
+            guard Date() < deadline else {
+                return XCTFail("after 5 s, not yet: \(what)", file: file, line: line)
+            }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    func testTextIsShownWithItsDetailsAndNoPictureIsAskedFor() async throws {
+        disk.set("/a", .text("# Café"))
+        let (model, loader) = try make(["a"])
+
+        model.query = "a"
+
+        try await wait("the text") { loader.loaded?.content == .text("# Café") }
+        XCTAssertEqual(loader.loaded?.result.locator, "/a")
+        XCTAssertEqual(loader.loaded?.details?.type, "Made-up document")
+        XCTAssertEqual(loader.loaded?.details?.preview.size, 14)
+        XCTAssertEqual(quickLook.asked, [])
+    }
+
+    func testOnlyTheStartOfALongTextIsDrawn() {
+        let lines = Array(repeating: "line", count: 500).joined(separator: "\r\n")
+        XCTAssertEqual(
+            PreviewLoader.start(of: lines).split(whereSeparator: \.isNewline).count,
+            PreviewLoader.mostLines)
+        XCTAssertEqual(
+            PreviewLoader.start(of: String(repeating: "é", count: 16_000)).count,
+            PreviewLoader.mostCharacters)
+        XCTAssertEqual(PreviewLoader.start(of: "a\n\nb\n"), "a\n\nb\n")
+        XCTAssertEqual(PreviewLoader.start(of: ""), "")
+    }
+
+    func testAPicturesPlaceIsEmptyThenShowsTheIconUntilThePictureIsReady() async throws {
+        disk.set("/a", .picture)
+        let (model, loader) = try make(["a"])
+        var shown: [PreviewLoader.Content] = []
+        let watching = loader.$loaded.sink { if let content = $0?.content { shown.append(content) } }
+        defer { watching.cancel() }
+
+        model.query = "a"
+        try await wait("the icon") { loader.loaded?.content == .icon }
+        let picture = NSImage(size: NSSize(width: 4, height: 4))
+        quickLook.answer("/a", picture)
+        try await wait("the picture") { loader.loaded?.content == .picture(picture) }
+
+        XCTAssertEqual(shown.first, .nothingYet)
+    }
+
+    func testAQuickPictureNeverShowsTheIcon() async throws {
+        disk.set("/a", .picture)
+        let (model, loader) = try make(["a"], iconAfter: .seconds(5))
+        var shown: [PreviewLoader.Content] = []
+        let watching = loader.$loaded.sink { if let content = $0?.content { shown.append(content) } }
+        defer { watching.cancel() }
+        let picture = NSImage(size: NSSize(width: 4, height: 4))
+
+        model.query = "a"
+        try await wait("the picture is asked for") { self.quickLook.asked == ["/a"] }
+        quickLook.answer("/a", picture)
+
+        try await wait("the picture") { loader.loaded?.content == .picture(picture) }
+        XCTAssertFalse(shown.contains(.icon))
+    }
+
+    func testWithNoPictureTheIconStaysAtOnce() async throws {
+        disk.set("/a", .picture)
+        let (model, loader) = try make(["a"], iconAfter: .seconds(5))
+
+        model.query = "a"
+        try await wait("the picture is asked for") { self.quickLook.asked == ["/a"] }
+        quickLook.answer("/a", nil)
+
+        try await wait("the icon") { loader.loaded?.content == .icon }
+    }
+
+    func testAPictureThatTakesTooLongIsCancelledAndTheIconStays() async throws {
+        disk.set("/a", .picture)
+        let (model, loader) = try make(["a"], giveUpAfter: .milliseconds(60))
+
+        model.query = "a"
+
+        try await wait("the request is cancelled") { self.quickLook.cancelled == ["/a"] }
+        quickLook.answer("/a", NSImage(size: NSSize(width: 4, height: 4)))
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(loader.loaded?.content, .icon)
+    }
+
+    func testMovingOnCancelsThePictureAndDropsItWhenItComesLate() async throws {
+        disk.set("/a 1", .picture)
+        disk.set("/a 2", .text("two"))
+        let (model, loader) = try make(["a 1", "a 2"])
+        model.query = "a"
+        try await wait("the first picture is asked for") { self.quickLook.asked == ["/a 1"] }
+
+        model.selectNext()
+
+        try await wait("the text") { loader.loaded?.content == .text("two") }
+        try await wait("the request is cancelled") { self.quickLook.cancelled == ["/a 1"] }
+        quickLook.answer("/a 1", NSImage(size: NSSize(width: 4, height: 4)))
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(loader.loaded?.content, .text("two"))
+    }
+
+    // Holding an arrow key down over a slow disk must not queue a read for
+    // every file passed.
+    func testAReadOutOfDateBeforeItStartsIsSkipped() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        disk.gate = gate
+        disk.set("/a 4", .text("four"))
+        let (model, loader) = try make(["a 1", "a 2", "a 3", "a 4"])
+        model.query = "a"
+        try await wait("the first read") { self.disk.reads == ["/a 1"] }
+
+        for _ in 0..<3 {
+            model.selectNext()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        for _ in 0..<4 { gate.signal() }
+
+        try await wait("the last text") { loader.loaded?.content == .text("four") }
+        XCTAssertEqual(disk.reads, ["/a 1", "/a 4"])
+    }
+
+    func testAnIconOnlyFileNeverAsksForAPicture() async throws {
+        disk.set("/a", .icon)
+        let (model, loader) = try make(["a"], iconAfter: .seconds(5))
+
+        model.query = "a"
+
+        try await wait("the icon") { loader.loaded?.content == .icon }
+        XCTAssertEqual(quickLook.asked, [])
+    }
+
+    func testAnyOtherResultShowsItsIconAndReadsNothing() async throws {
+        let (model, loader) = try make([])
+
+        model.query = "zqxw"
+
+        XCTAssertEqual(model.previewedResult?.kind, .webSearch)
+        try await wait("the icon") { loader.loaded?.content == .icon }
+        XCTAssertNil(loader.loaded?.details)
+        XCTAssertEqual(disk.reads, [])
+    }
+
+    func testAskingAgainForTheSameResultLoadsNothingAgain() async throws {
+        disk.set("/a", .text("one"))
+        let (model, loader) = try make(["a"])
+        model.query = "a"
+        try await wait("the text") { loader.loaded?.content == .text("one") }
+
+        model.refresh()
+        model.toggleActions()
+        model.selectNext()
+        try await Task.sleep(for: .milliseconds(30))
+
+        XCTAssertEqual(disk.reads, ["/a"])
+        XCTAssertEqual(loader.loaded?.content, .text("one"))
+    }
+
+    func testEverythingIsForgottenWhenThePanelHidesAndReadAgainWhenItShows() async throws {
+        disk.set("/a", .text("one"))
+        let (model, loader) = try make(["a"])
+        model.query = "a"
+        try await wait("the text") { loader.loaded != nil && loader.loaded?.content != .nothingYet }
+
+        loader.forget()
+
+        XCTAssertNil(loader.loaded)
+        model.refresh()
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertNil(loader.loaded)
+        disk.set("/a", .text("two"))
+        loader.begin()
+        try await wait("the new text") { loader.loaded?.content == .text("two") }
+    }
+
+    func testTurningThePreviewOffForgetsWhatWasRead() async throws {
+        disk.set("/a", .text("one"))
+        let (model, loader) = try make(["a"])
+        model.query = "a"
+        try await wait("the text") { loader.loaded?.content == .text("one") }
+
+        model.togglePreview()
+
+        try await wait("nothing") { loader.loaded == nil }
+    }
+
+    // The real disk and the real Quick Look.
+
+    func testQuickLookMakesAPictureOfAnImageAndNoneOfAFileItCannotRead() async throws {
+        let folder = try TempFolder("quick-look")
+        try pngImage(width: 600, height: 300).write(
+            to: URL(fileURLWithPath: folder.at("wide.png")))
+        try Data([0, 1, 2]).write(to: URL(fileURLWithPath: folder.at("broken.png")))
+        let box = CGSize(width: 300, height: 300)
+
+        let made = await PreviewLoader.quickLookPicture(folder.at("wide.png"), box, 2)
+        let picture = try XCTUnwrap(made)
+        let broken = await PreviewLoader.quickLookPicture(folder.at("broken.png"), box, 2)
+
+        XCTAssertEqual(picture.size.width / picture.size.height, 2, accuracy: 0.05)
+        XCTAssertLessThanOrEqual(picture.size.width, 300)
+        XCTAssertNil(broken)
+    }
+
+    // Otherwise every file the arrow keys pass would leave a task waiting.
+    func testACancelledPictureStillEnds() async throws {
+        let folder = try TempFolder("quick-look-cancelled")
+        try pngImage(width: 3000, height: 3000).write(
+            to: URL(fileURLWithPath: folder.at("large.png")))
+        for delay in [0, 1, 4] {
+            let ended = expectation(description: "ended after \(delay) ms")
+            let making = Task.detached {
+                _ = await PreviewLoader.quickLookPicture(
+                    folder.at("large.png"), CGSize(width: 300, height: 300), 2)
+                ended.fulfill()
+            }
+            try await Task.sleep(for: .milliseconds(delay))
+            making.cancel()
+            await fulfillment(of: [ended], timeout: 5)
+        }
+    }
+
+    func testTheTypeIsNamedAsFinderNamesIt() throws {
+        let folder = try TempFolder("preview-type")
+        try pngImage(width: 2, height: 2).write(to: URL(fileURLWithPath: folder.at("a.png")))
+
+        XCTAssertEqual(PreviewLoader.readFromDisk(folder.at("a.png")).type, "PNG image")
+        XCTAssertNil(PreviewLoader.readFromDisk(folder.at("gone.png")).type)
+    }
+}

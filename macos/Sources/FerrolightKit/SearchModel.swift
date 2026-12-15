@@ -65,6 +65,9 @@ public final class SearchModel: ObservableObject {
     /// Whether the Preview is on: the core keeps it, also after a restart.
     @Published public private(set) var showsPreview: Bool
 
+    /// How wide the panel may be on the screen it is on; the panel says.
+    @Published public internal(set) var widestPanel: CGFloat = .infinity
+
     /// The Completion of the Query: the text the core says would finish it as
     /// the first Result's name, drawn in grey after it; Tab types it. Empty
     /// when there is none.

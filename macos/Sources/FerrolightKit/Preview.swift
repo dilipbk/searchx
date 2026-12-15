@@ -20,6 +20,12 @@ extension Core {
         public let size: UInt64?
         /// When it last changed; nil when not known.
         public let modified: Date?
+
+        public init(shows: Shows, size: UInt64?, modified: Date?) {
+            self.shows = shows
+            self.size = size
+            self.modified = modified
+        }
     }
 
     /// What the Preview of the app, file or folder at `path` shows. Reads the

@@ -738,3 +738,59 @@ extension SearchPanelTests {
         XCTAssertEqual(model.query, "terminal")
     }
 }
+
+// The room the Preview takes (ADR 0012): while it is on the panel is always
+// wider, so that it never changes width while someone types.
+extension SearchPanelTests {
+    func testTurningThePreviewOnWidensThePanelAboutItsMiddleAndOffNarrowsIt() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        model.query = "saf"
+        panel.setFrameOrigin(NSPoint(x: 400, y: 300))
+        let before = panel.frame
+
+        model.togglePreview()
+
+        XCTAssertEqual(panel.frame.width, 1020)
+        XCTAssertEqual(panel.frame.midX, before.midX)
+        XCTAssertEqual(panel.frame.maxY, before.maxY)
+        XCTAssertEqual(
+            panel.frame.height,
+            SearchView.height(resultCount: SearchView.visibleRows, showsNoMatches: false))
+        model.togglePreview()
+        XCTAssertEqual(panel.frame, before)
+    }
+
+    func testThePanelKeepsItsWidthWhileTypingWithThePreviewOn() throws {
+        let (panel, model) = try makePanel(apps: ["Safari", "Safari Technology Preview"])
+        model.togglePreview()
+        XCTAssertEqual(panel.frame.size, NSSize(width: 1020, height: SearchView.fieldHeight))
+
+        for query in ["s", "saf", "safari t", "/app zqxw", "120 + 15%", ""] {
+            model.query = query
+            XCTAssertEqual(panel.frame.width, 1020, query)
+        }
+        XCTAssertEqual(panel.frame.height, SearchView.fieldHeight)
+    }
+
+    func testTheResultsKeepTheirWidthBesideThePreview() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        model.query = "saf"
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let fieldAlone = try XCTUnwrap(panel.queryField).frame.width
+        model.togglePreview()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        panel.contentView?.layoutSubtreeIfNeeded()
+
+        let content = try XCTUnwrap(panel.contentView)
+        let table = try XCTUnwrap(Self.table(in: content))
+        XCTAssertEqual(table.convert(table.bounds, to: content).minX, 0)
+        XCTAssertEqual(table.tableColumns.first?.width, SearchView.width)
+        let field = try XCTUnwrap(panel.queryField)
+        XCTAssertEqual(field.frame.width, fieldAlone + SearchView.previewWidth)
+    }
+
+    private static func table(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        return view.subviews.lazy.compactMap { table(in: $0) }.first
+    }
+}
