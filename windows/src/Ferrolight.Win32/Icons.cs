@@ -44,6 +44,16 @@ public sealed unsafe class Icons : IDisposable
     /// <summary>The most icons kept: a few screens of rows, and every file type among them.</summary>
     public const int Capacity = 512;
 
+    /// <summary>
+    /// Held while an icon is fetched. A type's icon is fetched in two steps, its
+    /// place in the process's lists of icons from <c>SHGetFileInfo</c>, then the
+    /// image at that place, and those lists are shared by every thread of the
+    /// process: while another thread adds to them, a type was drawn with no icon
+    /// at all (#164). Reentrant, as
+    /// a shortcut's icon is fetched as the icon it names.
+    /// </summary>
+    private static readonly Lock s_shell = new();
+
     private readonly IconCache<IconRequest, IconImage> _cache = new(Capacity);
     private readonly BlockingCollection<IconRequest> _queue = new();
     private readonly HashSet<IconRequest> _pending = [];
@@ -114,16 +124,24 @@ public sealed unsafe class Icons : IDisposable
 
     /// <summary>
     /// The icon for <paramref name="key"/>, fitted to <paramref name="size"/> pixels
-    /// square; null if Windows has none. Call on a thread in a single-threaded apartment.
+    /// square; null if Windows has none. Call on a thread in a single-threaded
+    /// apartment. Icons are fetched one at a time in the process, whichever thread
+    /// asks (<see cref="s_shell"/>).
     /// </summary>
-    public static IconImage? Load(IconKey key, int size) => key switch
+    public static IconImage? Load(IconKey key, int size)
     {
-        IconKey.AppKey app => FromShellItem(AppLocator.OpenAddress(app.AppUserModelId), size),
-        IconKey.FileTypeKey type => OfType(type.TypeExtension, isFolder: false, size),
-        IconKey.FolderKey => OfType("", isFolder: true, size),
-        IconKey.OwnIconKey own => OwnIcon(own.Path, size),
-        _ => null,
-    };
+        lock (s_shell)
+        {
+            return key switch
+            {
+                IconKey.AppKey app => FromShellItem(AppLocator.OpenAddress(app.AppUserModelId), size),
+                IconKey.FileTypeKey type => OfType(type.TypeExtension, isFolder: false, size),
+                IconKey.FolderKey => OfType("", isFolder: true, size),
+                IconKey.OwnIconKey own => OwnIcon(own.Path, size),
+                _ => null,
+            };
+        }
+    }
 
     /// <summary>
     /// The icon of the file or folder at <paramref name="path"/> itself, read only
