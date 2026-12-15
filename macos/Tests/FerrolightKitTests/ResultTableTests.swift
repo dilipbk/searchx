@@ -264,11 +264,20 @@ final class ResultTableTests: XCTestCase {
 
     // Drawing offscreen, as the screenshots do.
 
+    /// Draws what the panel's glass holds over the window background, which
+    /// stands in for the glass: drawn offscreen, glass hides what it holds.
     private func render(_ panel: SearchPanel) throws -> (NSBitmapImageRep, NSView) {
-        let content = try XCTUnwrap(panel.contentView)
+        let glass = try XCTUnwrap(panel.contentView as? NSGlassEffectView)
+        let content = try XCTUnwrap(glass.contentView)
         let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
         content.effectiveAppearance.performAsCurrentDrawingAppearance {
-            content.cacheDisplay(in: content.bounds, to: bitmap)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            NSColor.windowBackgroundColor.setFill()
+            content.bounds.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            content.displayIgnoringOpacity(content.bounds, in: context)
         }
         return (bitmap, content)
     }

@@ -1,6 +1,6 @@
 // Renders each screen state of the search window and the settings window to PNG
-// files, offscreen, in light and dark appearance, so they can be looked at
-// without a Mac.
+// files, offscreen, in light and dark appearance, each also with Increase
+// Contrast, so they can be looked at without a Mac.
 //
 // Usage: FerrolightSnapshots <output-directory>
 
@@ -511,9 +511,13 @@ func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
     return model
 }
 
-let appearances: [(name: String, appearance: NSAppearance.Name)] = [
-    ("light", .aqua),
-    ("dark", .darkAqua),
+/// Each appearance a screen is drawn in: light and dark, each also with
+/// Increase Contrast, under which Heat gives way to the system accent.
+let appearances: [(name: String, appearance: NSAppearance.Name, increasesContrast: Bool)] = [
+    ("light", .aqua, false),
+    ("dark", .darkAqua, false),
+    ("light-contrast", .aqua, true),
+    ("dark-contrast", .darkAqua, true),
 ]
 
 enum SnapshotError: Error, CustomStringConvertible {
@@ -680,6 +684,7 @@ func run() throws {
     var failures = renderUpdateCheck(to: directory)
     for state in states {
         for appearance in appearances {
+            Heat.increasesContrast = { appearance.increasesContrast }
             let file = directory.appendingPathComponent(
                 "search-\(state.name)-\(appearance.name).png")
             do {
@@ -689,8 +694,13 @@ func run() throws {
                 let view = SearchView(
                     model: model(for: state, cores: cores), icons: icons,
                     home: state.sample == .learned ? learnedHome : home)
+                // Drawn offscreen, glass hides what it holds, so the window
+                // background stands in for the panel's glass.
                 let bitmap = try render(
-                    view, appearance: appearance.appearance, editing: state.editing)
+                    view.background(
+                        RoundedRectangle(cornerRadius: SearchView.cornerRadius, style: .continuous)
+                            .fill(Color(nsColor: .windowBackgroundColor))),
+                    appearance: appearance.appearance, editing: state.editing)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")
                 }
@@ -755,6 +765,7 @@ func renderSettings(to directory: URL, scratch: URL) -> Int {
     var failures = 0
     for state in settingsStates {
         for appearance in appearances {
+            Heat.increasesContrast = { appearance.increasesContrast }
             let file = directory.appendingPathComponent(
                 "settings-\(state.name)-\(appearance.name).png")
             do {
@@ -884,6 +895,7 @@ func renderSetup(to directory: URL, scratch: URL) -> Int {
     var failures = 0
     for state in setupStates {
         for appearance in appearances {
+            Heat.increasesContrast = { appearance.increasesContrast }
             let file = directory.appendingPathComponent(
                 "setup-\(state.name)-\(appearance.name).png")
             do {

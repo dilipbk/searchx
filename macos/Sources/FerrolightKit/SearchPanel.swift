@@ -57,7 +57,7 @@ public final class SearchPanel: NSPanel {
         isMovableByWindowBackground = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        contentView = hosting
+        contentView = Self.glass(holding: hosting)
 
         // Each is published before the change lands; the Query is already set.
         resultChanges = model.$results.sink { [weak self] results in
@@ -79,6 +79,17 @@ public final class SearchPanel: NSPanel {
                         results: self.model.results, query: self.model.query,
                         correction: self.model.correction, actionList: list))
             }
+    }
+
+    /// The Liquid Glass the panel is made of (ADR 0010), holding `content`:
+    /// regular and untinted, so the person's own choice of clear or tinted
+    /// glass applies.
+    static func glass(holding content: NSView) -> NSGlassEffectView {
+        let glass = NSGlassEffectView()
+        glass.style = .regular
+        glass.cornerRadius = SearchView.cornerRadius
+        glass.contentView = content
+        return glass
     }
 
     // A borderless panel cannot become key unless it says so, and the search
@@ -446,6 +457,7 @@ final class QueryFieldEditor: NSTextView {
         inlinePredictionType = .no
         mathExpressionCompletionType = .no
         writingToolsBehavior = .none
+        insertionPointColor = Heat.color
     }
 
     // Kept off: the field sets up its editor for each edit, Writing Tools

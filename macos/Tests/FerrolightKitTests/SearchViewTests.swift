@@ -30,7 +30,7 @@ final class SearchViewTests: XCTestCase {
     // What the empty field says.
 
     func testTheEmptyFieldSaysWhatIsSearchedNarrowedByAScopesChip() {
-        XCTAssertEqual(SearchView.placeholder(chip: nil), "Search apps and files")
+        XCTAssertEqual(SearchView.placeholder(chip: nil), "Apps, files, answers…")
         XCTAssertEqual(
             SearchView.placeholder(chip: ChosenScope(label: "Files", prefix: "/file ")),
             "Search files")
