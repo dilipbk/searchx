@@ -70,10 +70,12 @@ final class SearchModelActionTests: XCTestCase {
 
         let list = try XCTUnwrap(model.actionList)
         XCTAssertEqual(list.result.locator, report)
-        XCTAssertEqual(list.actions, [.choose, .revealInFinder, .copyPath, .copyName, .openWith])
+        XCTAssertEqual(
+            list.actions,
+            [.choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview])
         XCTAssertFalse(list.isOpenWith)
         XCTAssertEqual(list.selectedIndex, 0)
-        XCTAssertEqual(list.count, 5)
+        XCTAssertEqual(list.count, 6)
     }
 
     func testCommandKAgainClosesTheListAndLeavesTheResultsAsTheyWere() throws {
@@ -111,7 +113,7 @@ final class SearchModelActionTests: XCTestCase {
         XCTAssertEqual(model.actionList?.selectedIndex, 1)
         XCTAssertEqual(model.selectedIndex, 0)
         for _ in 0..<10 { model.selectNext() }
-        XCTAssertEqual(model.actionList?.selectedIndex, 3)
+        XCTAssertEqual(model.actionList?.selectedIndex, 4)
         for _ in 0..<10 { model.selectPrevious() }
         XCTAssertEqual(model.actionList?.selectedIndex, 0)
     }
@@ -218,7 +220,9 @@ final class SearchModelActionTests: XCTestCase {
 
         model.toggleActions()
 
-        XCTAssertEqual(model.actionList?.actions, [.choose, .revealInFinder, .copyPath, .copyName])
+        XCTAssertEqual(
+            model.actionList?.actions,
+            [.choose, .revealInFinder, .copyPath, .copyName, .togglePreview])
     }
 
     func testTypingClosesTheList() throws {
@@ -392,5 +396,99 @@ extension SearchModelActionTests {
         XCTAssertTrue(model.togglePinOfSelection())
 
         XCTAssertNil(model.actionList)
+    }
+}
+
+// The Preview, turned on and off by Command-Y and from the list, and which
+// Result it shows (ADR 0012).
+extension SearchModelActionTests {
+    func testThePreviewIsTurnedOnAndOffAndKeptForTheNextStart() throws {
+        let data = try TempFolder("model-preview")
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        XCTAssertFalse(model.showsPreview)
+
+        model.togglePreview()
+
+        XCTAssertTrue(model.showsPreview)
+        let next = try XCTUnwrap(Core())
+        XCTAssertTrue(next.setDataDirectory(data.path))
+        XCTAssertTrue(SearchModel(core: next, open: { _ in }, copy: { _ in }).showsPreview)
+        model.togglePreview()
+        XCTAssertFalse(model.showsPreview)
+        XCTAssertFalse(core.showsPreview)
+    }
+
+    // The core learns where its settings are only after the model is made, and
+    // a person can change the settings file by hand.
+    func testShowingThePanelReadsAgainWhetherThePreviewIsOn() throws {
+        let core = try XCTUnwrap(Core())
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        core.setShowsPreview(true)
+
+        model.panelShowing()
+
+        XCTAssertTrue(model.showsPreview)
+    }
+
+    func testShowPreviewInTheListTurnsItOnClosesTheListAndKeepsThePanel() throws {
+        let data = try TempFolder("model-preview-pick")
+        folders.append(data)
+        let core = try XCTUnwrap(Core())
+        XCTAssertTrue(core.setDataDirectory(data.path))
+        core.replaceItems(
+            kind: .app, items: [Item(name: "Safari", locator: "/Applications/Safari.app")])
+        let model = makeModel(core: core)
+        model.query = "saf"
+        model.toggleActions()
+        let entry = try XCTUnwrap(model.actionList?.actions.firstIndex(of: .togglePreview))
+
+        model.chooseEntry(at: entry)
+
+        XCTAssertTrue(model.showsPreview)
+        XCTAssertNil(model.actionList)
+        XCTAssertEqual(dismissals, 0)
+        // Nothing was chosen, so nothing is learned from it.
+        model.refresh()
+        XCTAssertEqual(model.selectedResult?.isForgettable, false)
+    }
+
+    func testThePreviewShowsTheSelectedResultOnlyWhileItIsOn() throws {
+        let model = try makeModel(apps: ["Notes", "Notes Helper"])
+        model.query = "notes"
+        XCTAssertNil(model.previewedResult)
+
+        model.togglePreview()
+
+        XCTAssertEqual(model.previewedResult?.name, "Notes")
+        model.selectNext()
+        XCTAssertEqual(model.previewedResult?.name, "Notes Helper")
+    }
+
+    func testThereIsNoPreviewWithNoResultListedAsARow() throws {
+        let model = try makeModel()
+        model.togglePreview()
+        XCTAssertNil(model.previewedResult)
+        model.query = "/app zqxw"
+        XCTAssertNil(model.previewedResult)
+
+        // Drawn in the field, not as a row.
+        model.query = "120 + 15%"
+
+        XCTAssertEqual(model.selectedResult?.kind, .answer)
+        XCTAssertNil(model.previewedResult)
+    }
+
+    func testThePreviewStaysOnTheResultTheListIsAbout() throws {
+        let (model, report) = try modelWithReport()
+        model.togglePreview()
+        model.toggleActions()
+
+        model.selectNext()
+        XCTAssertEqual(model.previewedResult?.locator, report)
+        model.perform(.openWith)
+
+        XCTAssertEqual(model.previewedResult?.locator, report)
     }
 }

@@ -568,6 +568,9 @@ extension SearchPanelTests {
             (kVK_ANSI_KeypadEnter, "\u{3}", [.command, .numericPad], .action(.revealInFinder)),
             (kVK_ANSI_C, "c", [.command, .option], .action(.copyPath)),
             (kVK_ANSI_C, "C", [.command, .shift], .action(.copyName)),
+            (kVK_ANSI_Y, "y", .command, .preview),
+            (kVK_ANSI_Y, "y", [], nil),
+            (kVK_ANSI_Y, "Y", [.command, .shift], nil),
             (kVK_ANSI_C, "c", .command, nil),
             (kVK_ANSI_K, "k", [], nil),
             (kVK_ANSI_K, "k", [.command, .shift], nil),
@@ -589,13 +592,26 @@ extension SearchPanelTests {
         let commandK = try key(kVK_ANSI_K, "k", .command)
 
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
-        XCTAssertEqual(model.actionList?.actions.count, 4)
-        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 4))
+        XCTAssertEqual(model.actionList?.actions.count, 5)
+        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 5))
         XCTAssertGreaterThan(panel.frame.height, withResults)
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
 
         XCTAssertNil(model.actionList)
         XCTAssertEqual(panel.frame.height, withResults)
+    }
+
+    // Whatever is selected, and with nothing typed: it stays on until changed.
+    func testCommandYTurnsThePreviewOnAndOffWhateverIsSelected() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        let commandY = try key(kVK_ANSI_Y, "y", .command)
+        for query in ["", "saf", "120 + 15%", "="] {
+            model.query = query
+            XCTAssertTrue(panel.performKeyEquivalent(with: commandY), query)
+            XCTAssertTrue(model.showsPreview, query)
+            XCTAssertTrue(panel.performKeyEquivalent(with: commandY), query)
+            XCTAssertFalse(model.showsPreview, query)
+        }
     }
 
     func testCommandReturnRevealsTheSelectedResultInFinder() throws {

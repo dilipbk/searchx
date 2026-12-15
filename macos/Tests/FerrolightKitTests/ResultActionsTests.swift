@@ -27,7 +27,8 @@ final class ResultActionsTests: XCTestCase {
         for kind in [Kind.file, .folder] {
             XCTAssertEqual(
                 ResultAction.actions(for: result(kind)),
-                [.choose, .revealInFinder, .copyPath, .copyName, .openWith], "\(kind)")
+                [.choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview],
+                "\(kind)")
         }
     }
 
@@ -35,7 +36,8 @@ final class ResultActionsTests: XCTestCase {
         let safari = result(.app, name: "Safari", locator: "/Applications/Safari.app")
 
         XCTAssertEqual(
-            ResultAction.actions(for: safari), [.choose, .revealInFinder, .copyPath, .copyName])
+            ResultAction.actions(for: safari),
+            [.choose, .revealInFinder, .copyPath, .copyName, .togglePreview])
     }
 
     func testAClipboardEntryCanBePastedPinnedAndDeletedAndRichTextPastedWithItsFormatting() {
@@ -85,32 +87,41 @@ final class ResultActionsTests: XCTestCase {
             (result(.webSearch, name: "rust", locator: "https://www.google.com/"), "Search the Web"),
         ]
         for (result, title) in worded {
-            XCTAssertEqual(ResultAction.choose.title(for: result), title, "\(result.kind)")
+            XCTAssertEqual(ResultAction.choose.title(for: result, showsPreview: false), title, "\(result.kind)")
         }
     }
 
     func testEachSecondaryActionIsWordedTheSameForEveryResult() {
         let file = result(.file)
 
-        XCTAssertEqual(ResultAction.revealInFinder.title(for: file), "Reveal in Finder")
-        XCTAssertEqual(ResultAction.copyPath.title(for: file), "Copy Path")
-        XCTAssertEqual(ResultAction.copyName.title(for: file), "Copy Name")
-        XCTAssertEqual(ResultAction.openWith.title(for: file), "Open With…")
+        XCTAssertEqual(ResultAction.revealInFinder.title(for: file, showsPreview: false), "Reveal in Finder")
+        XCTAssertEqual(ResultAction.copyPath.title(for: file, showsPreview: false), "Copy Path")
+        XCTAssertEqual(ResultAction.copyName.title(for: file, showsPreview: false), "Copy Name")
+        XCTAssertEqual(ResultAction.openWith.title(for: file, showsPreview: false), "Open With…")
         XCTAssertEqual(
-            ResultAction.pasteWithFormatting.title(for: entry(.richText)), "Paste with Formatting")
-        XCTAssertEqual(ResultAction.delete.title(for: entry(.text)), "Delete")
+            ResultAction.pasteWithFormatting.title(for: entry(.richText), showsPreview: false), "Paste with Formatting")
+        XCTAssertEqual(ResultAction.delete.title(for: entry(.text), showsPreview: false), "Delete")
     }
 
     func testPinIsWordedUnpinForAPinnedEntry() {
-        XCTAssertEqual(ResultAction.togglePin.title(for: entry(.text)), "Pin")
-        XCTAssertEqual(ResultAction.togglePin.title(for: entry(.text, pinned: true)), "Unpin")
+        XCTAssertEqual(ResultAction.togglePin.title(for: entry(.text), showsPreview: false), "Pin")
+        XCTAssertEqual(ResultAction.togglePin.title(for: entry(.text, pinned: true), showsPreview: false), "Unpin")
+    }
+
+    func testThePreviewIsWordedShowWhileItIsOffAndHideWhileItIsOn() {
+        let file = result(.file)
+
+        XCTAssertEqual(
+            ResultAction.togglePreview.title(for: file, showsPreview: false), "Show Preview")
+        XCTAssertEqual(
+            ResultAction.togglePreview.title(for: file, showsPreview: true), "Hide Preview")
     }
 
     func testEachActionShowsTheKeysThatDoItAtOnceAndOpenWithNone() {
         let shortcuts: [(ResultAction, String?)] = [
             (.choose, "↩"), (.revealInFinder, "⌘↩"), (.copyPath, "⌥⌘C"), (.copyName, "⇧⌘C"),
             (.openWith, nil), (.pasteWithFormatting, "⌥↩"), (.togglePin, "⌘P"),
-            (.delete, "⌘⌫"),
+            (.delete, "⌘⌫"), (.togglePreview, "⌘Y"),
         ]
         for (action, shortcut) in shortcuts {
             XCTAssertEqual(action.shortcut, shortcut, "\(action)")

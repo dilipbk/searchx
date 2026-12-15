@@ -255,12 +255,15 @@ public final class SearchPanel: NSPanel {
     enum ActionKey: Equatable {
         /// Command-K: opens the list of what can be done with it, or closes it.
         case list
+        /// Command-Y: shows the Preview or hides it, whatever is selected.
+        case preview
         /// A key that does one of those at once.
         case action(ResultAction)
     }
 
     /// What a key equivalent does with the selected Result: Command-K opens
-    /// the list of actions, Command-Return reveals it in Finder,
+    /// the list of actions, Command-Y shows or hides the Preview of it,
+    /// Command-Return reveals it in Finder,
     /// Option-Command-C copies its path and Shift-Command-C its name. Nil for
     /// any other key.
     static func actionKey(for event: NSEvent) -> ActionKey? {
@@ -272,7 +275,11 @@ public final class SearchPanel: NSPanel {
             if code == kVK_Return || code == kVK_ANSI_KeypadEnter {
                 return .action(.revealInFinder)
             }
-            return key == "k" ? .list : nil
+            switch key {
+            case "k": return .list
+            case "y": return .preview
+            default: return nil
+            }
         }
         if modifiers == [.command, .option] {
             return key == "c" ? .action(.copyPath) : nil
@@ -291,7 +298,8 @@ public final class SearchPanel: NSPanel {
     // start, as in any text field. Shift-Command-Delete forgets what was
     // learned that put the selected Result where it is. Command-1 to Command-9
     // open the Result on that row, as a click on it does, while the Results are
-    // shown. Command-K lists what can be done with the selected Result, and
+    // shown. Command-Y shows or hides the Preview. Command-K lists what can be
+    // done with the selected Result, and
     // Command-Return, Option-Command-C and Shift-Command-C do some of it at once.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
         if model.actionList == nil, let row = Self.rowNumber(for: event),
@@ -304,6 +312,9 @@ public final class SearchPanel: NSPanel {
         switch Self.actionKey(for: event) {
         case .list?:
             if model.toggleActions() { return true }
+        case .preview?:
+            model.togglePreview()
+            return true
         case .action(let action)?:
             if model.perform(action) { return true }
         case nil:

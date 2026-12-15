@@ -421,7 +421,8 @@ public struct SearchView: View {
         var detail = ActionRowView.Detail.more
         if let keys = action.shortcut { detail = .keys(keys) }
         return ActionRowView(
-            title: action.title(for: list.result), icon: .symbol(action.symbol), detail: detail,
+            title: action.title(for: list.result, showsPreview: model.showsPreview),
+            icon: .symbol(action.symbol), detail: detail,
             isSelected: isSelected)
     }
 }

@@ -394,7 +394,9 @@ func checkActions(_ controller: AppController, on path: String) -> String? {
         return "Command-K on \(path) should list what can be done with it: "
             + "\(String(describing: model.actionList))"
     }
-    let expected: [ResultAction] = [.choose, .revealInFinder, .copyPath, .copyName, .openWith]
+    let expected: [ResultAction] = [
+        .choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview,
+    ]
     guard list.actions == expected else {
         return "Command-K on \(path) should list \(expected): \(list.actions)"
     }
@@ -402,7 +404,8 @@ func checkActions(_ controller: AppController, on path: String) -> String? {
     guard defaults.count <= 1, defaults.isEmpty || list.apps.first?.isDefault == true else {
         return "Open With should list the default app first, once: \(list.apps)"
     }
-    let titles = list.actions.map { $0.title(for: list.result) }.joined(separator: ", ")
+    let titles = list.actions.map { $0.title(for: list.result, showsPreview: model.showsPreview) }
+        .joined(separator: ", ")
     let apps = list.apps.map { $0.isDefault ? "\($0.name) (default)" : $0.name }
     print("Command-K on the receipt: \(titles); Open With: \(apps.joined(separator: ", "))")
     return nil
