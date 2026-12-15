@@ -79,7 +79,12 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertTrue(glass.superview === content)
         XCTAssertFalse(panel.isOpaque)
         XCTAssertEqual(panel.backgroundColor, .clear)
-        XCTAssertTrue(panel.hasShadow)
+    }
+
+    // The window's shadow draws a dark hairline round the glass's edge.
+    func testCastsNoWindowShadow() throws {
+        let (panel, _) = try makePanel()
+        XCTAssertFalse(panel.hasShadow)
     }
 
     func testTheGlassFillsTheWindowAsItsHeightChanges() throws {

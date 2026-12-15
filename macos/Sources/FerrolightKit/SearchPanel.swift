@@ -53,7 +53,8 @@ public final class SearchPanel: NSPanel {
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // The window's shadow draws a dark hairline round the glass's edge.
+        hasShadow = false
         isMovableByWindowBackground = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -97,7 +98,7 @@ public final class SearchPanel: NSPanel {
     /// Bare glass as a borderless window's content view leaves the window
     /// square: macOS shades the corners outside the glass and shadows the
     /// square outline. Cut round, the window is transparent outside the
-    /// corners, and its shadow follows them.
+    /// corners.
     static func roundCut(holding glass: NSGlassEffectView) -> NSView {
         let cut = NSView()
         cut.wantsLayer = true
@@ -399,7 +400,6 @@ public final class SearchPanel: NSPanel {
             setFrame(
                 NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
                 display: isVisible)
-            invalidateShadow()
         }
         // The resize lays the contents out there and then, while the change
         // that asked for it has not landed yet: the model announces each
