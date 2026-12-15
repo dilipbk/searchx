@@ -92,7 +92,7 @@ func renderBrand(app: URL, to directory: URL) -> Int {
     attempt("the app's own icon") {
         // macOS falls back to the generic app icon when a bundle's icon is missing.
         let generic = NSWorkspace.shared.icon(for: .applicationBundle)
-        func pixels(_ image: NSImage) throws -> Data? {
+        @MainActor func pixels(_ image: NSImage) throws -> Data? {
             try drawBitmap(width: 128, height: 128, pixelsPerPoint: 1, appearance: .aqua) { rect in
                 image.draw(in: rect)
             }.tiffRepresentation
