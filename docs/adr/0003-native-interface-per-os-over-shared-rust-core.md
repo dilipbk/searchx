@@ -4,7 +4,7 @@ Ferrolight has a separate, native interface on each operating system (macOS firs
 
 ## Per operating system
 
-- **macOS:** Swift, with an AppKit floating panel and SwiftUI for its contents. Supports macOS 26 and later, on Apple silicon and Intel (ADR 0011; macOS 14 and later up to 0.3.0).
+- **macOS:** Swift, with an AppKit floating panel and SwiftUI for its contents. Supports macOS 26 and later, on Apple silicon and Intel (ADR 0011; macOS 14 and later up to 0.2.0).
 - **Windows:** WinUI 3 with C#, compiled ahead of time, as Microsoft's own Command Palette and Run dialog are.
 - **Linux:** decided when Linux work starts.
 
