@@ -18,7 +18,7 @@ public struct SearchView: View {
     /// about, above its entries.
     static let listHeadingHeight: CGFloat = 30
     static let separatorHeight: CGFloat = 1
-    static let cornerRadius: CGFloat = 26
+    public static let cornerRadius: CGFloat = 26
     /// The space at both ends of the field's row, the magnifying glass's width
     /// and the space between the glass and the field.
     static let fieldPadding: CGFloat = 18

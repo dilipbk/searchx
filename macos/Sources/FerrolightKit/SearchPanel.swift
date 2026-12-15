@@ -84,7 +84,7 @@ public final class SearchPanel: NSPanel {
     /// The Liquid Glass the panel is made of (ADR 0010), holding `content`:
     /// regular and untinted, so the person's own choice of clear or tinted
     /// glass applies.
-    public static func glass(holding content: NSView) -> NSGlassEffectView {
+    static func glass(holding content: NSView) -> NSGlassEffectView {
         let glass = NSGlassEffectView()
         glass.style = .regular
         glass.cornerRadius = SearchView.cornerRadius

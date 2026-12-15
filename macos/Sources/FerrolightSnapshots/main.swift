@@ -539,7 +539,7 @@ enum SnapshotError: Error, CustomStringConvertible {
 @MainActor
 func render<Content: View>(
     _ view: Content, appearance: NSAppearance.Name, editsQuery: Bool = true,
-    editing: FieldEditing = .caretAtEnd, inGlass: Bool = false
+    editing: FieldEditing = .caretAtEnd
 ) throws -> NSBitmapImageRep {
     guard let nsAppearance = NSAppearance(named: appearance) else {
         throw SnapshotError.render("no appearance named \(appearance.rawValue)")
@@ -551,9 +551,6 @@ func render<Content: View>(
         throw SnapshotError.render("view has no size")
     }
     hosting.frame = NSRect(origin: .zero, size: size)
-    // The search window is drawn in the panel's glass, as in the app.
-    let drawn: NSView = inGlass ? SearchPanel.glass(holding: hosting) : hosting
-    drawn.frame = hosting.frame
 
     // An offscreen window gives the view an appearance and a backing to lay out in;
     // it is never ordered onto the screen.
@@ -562,8 +559,8 @@ func render<Content: View>(
     window.appearance = nsAppearance
     window.isOpaque = false
     window.backgroundColor = .clear
-    window.contentView = drawn
-    drawn.layoutSubtreeIfNeeded()
+    window.contentView = hosting
+    hosting.layoutSubtreeIfNeeded()
     // Let SwiftUI finish its first update before drawing.
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     if editsQuery { editQuery(in: hosting, window: window, editing: editing) }
@@ -587,7 +584,7 @@ func render<Content: View>(
     }
     bitmap.size = size
     nsAppearance.performAsCurrentDrawingAppearance {
-        drawn.cacheDisplay(in: drawn.bounds, to: bitmap)
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
     }
     try checkNotBlank(bitmap)
     return bitmap
@@ -697,9 +694,13 @@ func run() throws {
                 let view = SearchView(
                     model: model(for: state, cores: cores), icons: icons,
                     home: state.sample == .learned ? learnedHome : home)
+                // Drawn offscreen, glass hides what it holds, so the window
+                // background stands in for the panel's glass.
                 let bitmap = try render(
-                    view, appearance: appearance.appearance, editing: state.editing,
-                    inGlass: true)
+                    view.background(
+                        RoundedRectangle(cornerRadius: SearchView.cornerRadius, style: .continuous)
+                            .fill(Color(nsColor: .windowBackgroundColor))),
+                    appearance: appearance.appearance, editing: state.editing)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")
                 }
