@@ -182,17 +182,94 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertFalse(rows(apps).contains(where: \.showsShortcutColumn))
     }
 
-    func testTheForgetHintShowsOnlyOnTheSelectedForgettableRowWhileNoShortcutsShow() {
-        let results = [app("Safari", forgettable: true), app("Notes", forgettable: true)]
+    // The Key Hint at the right of the Selected Result.
 
-        XCTAssertEqual(rows(results, selected: 0).map(\.showsForgetHint), [true, false])
-        XCTAssertEqual(rows(results, selected: 1).map(\.showsForgetHint), [false, true])
+    func testOnlyTheSelectedResultShowsItsKeyHint() {
+        let results = [app("Safari"), app("Notes")]
+
         XCTAssertEqual(
-            rows(results, selected: 0, shortcuts: true).map(\.showsForgetHint), [false, false])
-        XCTAssertEqual(rows([app("Safari")], selected: 0).map(\.showsForgetHint), [false])
+            rows(results, selected: 0).map(\.keyHint), ["↵ Open · ⌘K Actions", nil])
+        XCTAssertEqual(
+            rows(results, selected: 1).map(\.keyHint), [nil, "↵ Open · ⌘K Actions"])
+        XCTAssertEqual(rows(results, selected: nil).map(\.keyHint), [nil, nil])
     }
 
-    func testACommandAskingBeforeItRunsSaysItsQuestionAndWhatReturnDoesWithoutTheForgetHint()
+    func testTheKeyHintSaysWhatReturnDoesAndOffersCommandKOnlyWhenItListsMore() {
+        let folder = SearchResult(
+            name: "Notes", locator: "/Users/ana/Notes", kind: .folder, tier: .exactName)
+        let page = SearchResult(
+            name: "Sound", locator: "x-apple.systempreferences:Sound", kind: .settingsPage,
+            tier: .exactName)
+        let lock = SearchResult(
+            name: "Lock Screen", locator: "lock-screen", kind: .command, tier: .namePrefix)
+        let past = SearchResult(name: "saf", locator: "saf", kind: .suggestion, tier: nil)
+        let web = SearchResult(
+            name: "rust tauri", locator: "https://www.google.com/search?q=rust+tauri",
+            kind: .webSearch, tier: nil, note: "Google", lead: "Search the web for")
+        let text = SearchResult(
+            name: "Invoice 42", locator: "", kind: .clipboard, tier: nil,
+            clipboard: ClipboardDetails(
+                entryID: 1, copiedAt: now, sourceApp: "Mail", content: .text, isPinned: false))
+
+        func hint(_ result: SearchResult, query: String = "x") -> String? {
+            rows([result], query: query).first?.keyHint
+        }
+
+        XCTAssertEqual(hint(file("/Users/ana/a.txt")), "↵ Open · ⌘K Actions")
+        XCTAssertEqual(hint(folder), "↵ Open · ⌘K Actions")
+        XCTAssertEqual(hint(text, query: "/clipboard "), "↵ Paste · ⌘K Actions")
+        XCTAssertEqual(hint(page), "↵ Open")
+        XCTAssertEqual(hint(lock), "↵ Run")
+        XCTAssertEqual(hint(past), "↵ Use")
+        XCTAssertEqual(hint(web), "↵ Search")
+    }
+
+    func testAnInstantAnswerInARowHintsThatReturnCopiesIt() throws {
+        let long = String(repeating: "9", count: 80)
+        let row = try XCTUnwrap(rows([answer(long, to: "9^80")], query: "9^80").first)
+
+        XCTAssertEqual(row.keyHint, "↵ Copy")
+    }
+
+    func testTheKeyHintFollowsTheActionsCommandKLists() {
+        let results: [SearchResult] = [
+            app("Safari"), file("/Users/ana/a.txt"), answer("138", to: "1", inField: false),
+            SearchResult(name: "Lock Screen", locator: "lock-screen", kind: .command, tier: nil),
+        ]
+        for result in results {
+            let actions = ResultAction.actions(for: result)
+            let hint = rows([result]).first?.keyHint ?? ""
+            XCTAssertTrue(hint.hasPrefix("↵ "), "\(result.name): \(hint)")
+            XCTAssertEqual(hint.contains("⌘K Actions"), actions.count > 1, result.name)
+        }
+    }
+
+    func testTheKeyHintAddsTheForgetKeyOnALearnedResult() {
+        let results = [app("Safari", forgettable: true), app("Notes", forgettable: true)]
+
+        XCTAssertEqual(
+            rows(results, selected: 1).map(\.keyHint),
+            [nil, "↵ Open · ⌘K Actions · ⇧⌘⌫ Forget"])
+        XCTAssertEqual(rows([app("Safari")]).first?.keyHint, "↵ Open · ⌘K Actions")
+    }
+
+    func testNoKeyHintWhileCommandIsHeldOrOnANotice() {
+        let notice = SearchResult(
+            name: "No calculations yet", locator: "=", kind: .answer, tier: nil,
+            note: "Press Return on an answer to keep it", isChoosable: false)
+
+        XCTAssertEqual(rows([app("Safari", forgettable: true)], shortcuts: true).first?.keyHint, nil)
+        XCTAssertNil(rows([notice], query: "=").first?.keyHint)
+    }
+
+    func testTheKindIsNoLongerDrawnButIsStillReadAloud() throws {
+        let row = try XCTUnwrap(rows([app("Safari")]).first)
+
+        XCTAssertEqual(row.kindLabel, "App")
+        XCTAssertTrue(row.accessibilityLabel.hasSuffix(", App"), row.accessibilityLabel)
+    }
+
+    func testACommandAskingBeforeItRunsSaysItsQuestionAndWhatReturnDoesWithoutAKeyHint()
         throws
     {
         let restart = SearchResult(
@@ -204,7 +281,7 @@ final class ResultRowsTests: XCTestCase {
 
         XCTAssertEqual(row.title, .question(confirmation.question))
         XCTAssertEqual(row.subtitle, confirmation.hint)
-        XCTAssertFalse(row.showsForgetHint)
+        XCTAssertNil(row.keyHint)
         XCTAssertEqual(rows([restart]).first?.title, .plain("Restart"))
     }
 

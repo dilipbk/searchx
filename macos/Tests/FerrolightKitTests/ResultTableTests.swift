@@ -172,6 +172,85 @@ final class ResultTableTests: XCTestCase {
         XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: 0)), "row 0 is not on screen")
     }
 
+    // The drop behind the Selected Result.
+
+    func testTheDropSitsUnderTheSelectedRowBelowEveryRow() throws {
+        let (panel, model) = try makePanel()
+        model.query = "app"
+        update(panel)
+        let table = try table(in: panel)
+
+        XCTAssertTrue(table.subviews.first === table.drop, "a row is under the drop")
+        XCTAssertFalse(table.drop.isHidden)
+        XCTAssertEqual(table.drop.frame, SelectionDrop.rect(forRow: table.rect(ofRow: 0)))
+        XCTAssertEqual(table.drop.frame.width, SearchView.width - 2 * ResultCellView.listInset)
+    }
+
+    func testTheDropSlidesToTheRowTheArrowSelects() throws {
+        let (panel, model) = try makePanel()
+        model.query = "app"
+        update(panel)
+        let table = try table(in: panel)
+        table.drop.reducesMotion = { false }
+        table.drop.now = { 500 }
+
+        model.selectNext()
+        update(panel)
+
+        XCTAssertTrue(table.drop.isMoving)
+        table.drop.step(at: 502)
+        XCTAssertFalse(table.drop.isMoving)
+        XCTAssertEqual(table.drop.frame, SelectionDrop.rect(forRow: table.rect(ofRow: 1)))
+    }
+
+    func testTheDropJumpsUnderReduceMotion() throws {
+        let (panel, model) = try makePanel()
+        model.query = "app"
+        update(panel)
+        let table = try table(in: panel)
+        table.drop.reducesMotion = { true }
+
+        model.selectNext()
+        update(panel)
+
+        XCTAssertFalse(table.drop.isMoving)
+        XCTAssertEqual(table.drop.frame, SelectionDrop.rect(forRow: table.rect(ofRow: 1)))
+    }
+
+    func testTypingMovesNoRowAndLeavesTheDropOnTheFirstRow() throws {
+        let (panel, model) = try makePanel()
+        model.query = "app"
+        update(panel)
+        let table = try table(in: panel)
+        table.drop.reducesMotion = { false }
+        table.drop.now = { 500 }
+
+        for query in ["app ", "app 1", "app 1"] {
+            model.query = query
+            update(panel)
+            XCTAssertFalse(table.drop.isMoving, query)
+            XCTAssertEqual(table.drop.frame, SelectionDrop.rect(forRow: table.rect(ofRow: 0)), query)
+            table.enumerateAvailableRowViews { rowView, row in
+                XCTAssertNil(rowView.layer?.animationKeys(), "row \(row) animates")
+            }
+        }
+    }
+
+    func testTheDropHidesWhileTheCommandKListIsOpen() throws {
+        let (panel, model) = try makePanel()
+        model.query = "app"
+        update(panel)
+        let table = try table(in: panel)
+
+        model.toggleActions()
+        update(panel)
+        XCTAssertTrue(table.drop.isHidden)
+
+        model.closeActions()
+        update(panel)
+        XCTAssertFalse(table.drop.isHidden)
+    }
+
     // The pointer and clicks.
 
     func testThePointerSelectsTheRowItMovesOntoButAStillPointerSelectsNothing() throws {
@@ -296,7 +375,23 @@ final class ResultTableTests: XCTestCase {
         )
     }
 
-    func testDrawsTheSelectionAndTheTitlesInLightAndDarkAndFollowsTheAppearance() throws {
+    /// Whether any pixel of `row` from `from` to `to` points in differs from
+    /// `background` by more than 60 in red.
+    private func inked(
+        _ bitmap: NSBitmapImageRep, _ content: NSView, _ table: ResultTableView, row: Int,
+        from: CGFloat, to: CGFloat, background: (r: Int, g: Int, b: Int)
+    ) -> Bool {
+        let rect = table.convert(table.rect(ofRow: row), to: content)
+        for x in stride(from: rect.minX + from, to: rect.minX + to, by: 0.5) {
+            for y in stride(from: rect.minY + 6, to: rect.maxY - 6, by: 1) {
+                let pixel = colour(bitmap, at: NSPoint(x: x, y: y), in: content)
+                if abs(pixel.r - background.r) > 60 { return true }
+            }
+        }
+        return false
+    }
+
+    func testDrawsTheDropAndTheTitlesInLightAndDarkAndFollowsTheAppearance() throws {
         let (panel, model) = try makePanel()
         model.query = "app"
         model.selectNext()
@@ -311,22 +406,78 @@ final class ResultTableTests: XCTestCase {
                 return NSPoint(x: rect.minX + x, y: rect.midY)
             }
 
-            // The selected row is filled with the accent colour near its left edge.
+            // The selected row has a faint Heat tint near its left edge, Ember
+            // or Molten: more red than blue, where the background is grey.
             let selected = colour(bitmap, at: point(row: 1, x: 12), in: content)
-            XCTAssertGreaterThan(selected.b, selected.r + 50, "\(name.rawValue): \(selected)")
+            XCTAssertGreaterThan(selected.r, selected.b + 12, "\(name.rawValue): \(selected)")
+            XCTAssertLessThan(selected.r, 250, "\(name.rawValue): the drop is not faint")
 
-            // The unselected first row: its background, and a title drawn on it.
+            // The unselected first row: its background, a title drawn on it,
+            // and nothing at its right, where its Kind's tag was.
             let background = colour(bitmap, at: point(row: 0, x: 12), in: content)
+            XCTAssertLessThan(abs(background.r - background.b), 6, "\(name.rawValue): \(background)")
             backgrounds.append(background.r)
-            var inked = false
             let titleLeft = ResultCellView.listInset + ResultCellView.contentInset
                 + ResultCellView.iconSide + ResultCellView.spacing
-            for x in stride(from: titleLeft, to: titleLeft + 40, by: 0.5) {
-                let pixel = colour(bitmap, at: point(row: 0, x: x), in: content)
-                if abs(pixel.r - background.r) > 60 { inked = true }
+            XCTAssertTrue(
+                inked(bitmap, content, table, row: 0, from: titleLeft, to: titleLeft + 40,
+                    background: background), "\(name.rawValue): no title was drawn")
+            let width = table.rect(ofRow: 0).width
+            XCTAssertFalse(
+                inked(bitmap, content, table, row: 0, from: width - 200, to: width - 10,
+                    background: background), "\(name.rawValue): a tag is drawn at the right")
+
+            // The selected row keeps its title's normal colour, and shows its
+            // Key Hint at its right.
+            let title = (0..<80).map { step in
+                colour(bitmap, at: point(row: 1, x: titleLeft + CGFloat(step) / 2), in: content)
             }
-            XCTAssertTrue(inked, "\(name.rawValue): no title was drawn")
+            let darkest = title.map { $0.r + $0.g + $0.b }.min() ?? 0
+            let lightest = title.map { $0.r + $0.g + $0.b }.max() ?? 0
+            if name == .aqua {
+                XCTAssertLessThan(darkest, 300, "light: the selected title is not dark")
+            } else {
+                XCTAssertGreaterThan(lightest, 600, "dark: the selected title is not light")
+            }
+            XCTAssertTrue(
+                inked(bitmap, content, table, row: 1, from: width - 150, to: width - 18,
+                    background: selected), "\(name.rawValue): no Key Hint was drawn")
         }
         XCTAssertGreaterThan(abs(backgrounds[0] - backgrounds[1]), 100, "\(backgrounds)")
+    }
+
+    func testUnderIncreaseContrastTheSelectedRowTakesTheSystemSelectionColours() throws {
+        let setting = Heat.increasesContrast
+        Heat.increasesContrast = { true }
+        defer { Heat.increasesContrast = setting }
+        let (panel, model) = try makePanel()
+        model.query = "app"
+        model.selectNext()
+        panel.appearance = NSAppearance(named: .aqua)
+        update(panel)
+        let table = try table(in: panel)
+        let (bitmap, content) = try render(panel)
+        let rect = table.convert(table.rect(ofRow: 1), to: content)
+
+        let fill = colour(bitmap, at: NSPoint(x: rect.minX + 12, y: rect.midY), in: content)
+        var expected: NSColor?
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            expected = NSColor.selectedContentBackgroundColor.usingColorSpace(.sRGB)
+        }
+        let wanted = try XCTUnwrap(expected)
+        XCTAssertEqual(fill.r, Int(wanted.redComponent * 255), accuracy: 6, "\(fill)")
+        XCTAssertEqual(fill.g, Int(wanted.greenComponent * 255), accuracy: 6, "\(fill)")
+        XCTAssertEqual(fill.b, Int(wanted.blueComponent * 255), accuracy: 6, "\(fill)")
+
+        // Its title is white on the fill.
+        let titleLeft = ResultCellView.listInset + ResultCellView.contentInset
+            + ResultCellView.iconSide + ResultCellView.spacing
+        let lightest = (0..<80).map { step -> Int in
+            let pixel = colour(
+                bitmap, at: NSPoint(x: rect.minX + titleLeft + CGFloat(step) / 2, y: rect.midY - 1),
+                in: content)
+            return pixel.r + pixel.g + pixel.b
+        }.max() ?? 0
+        XCTAssertGreaterThan(lightest, 700, "the selected title is not white")
     }
 }
