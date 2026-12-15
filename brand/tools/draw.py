@@ -241,7 +241,8 @@ def icon_json():
                  ]},
             ],
             "shadow": {"kind": "neutral", "opacity": 0.5},
-            "translucency": {"enabled": True, "value": 0.5},
+            # Opaque, so Heat and Molten keep their colours under the glass.
+            "translucency": {"enabled": False, "value": 0},
         }],
         "supported-platforms": {"squares": ["macOS"]},
     }

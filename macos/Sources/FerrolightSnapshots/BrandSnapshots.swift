@@ -5,7 +5,11 @@ import FerrolightKit
 // draws it, at 16, 32, 128 and 512 pixels; the menu-bar glyph in a light and a
 // dark menu bar; and the wordmark on light and dark.
 //
-// Usage: FerrolightSnapshots --brand <Ferrolight.app> <output-directory>
+// Usage: FerrolightSnapshots --brand <Ferrolight.app> <output-directory> <light|dark>
+//
+// macOS picks an app icon's appearance from the system's icon style, not from
+// the drawing appearance, so the icon is rendered once per run, named for the
+// appearance the run was started in: CI switches the style between two runs.
 
 /// The brand folder of this checkout.
 func brandFolder() -> URL {
@@ -75,7 +79,7 @@ func checkHasDrawing(_ bitmap: NSBitmapImageRep) throws {
 
 /// Renders the brand screenshots; returns how many failed.
 @MainActor
-func renderBrand(app: URL, to directory: URL) -> Int {
+func renderBrand(app: URL, to directory: URL, iconAppearance: String) -> Int {
     var failures = 0
     func attempt(_ name: String, _ body: () throws -> Void) {
         do { try body() } catch {
@@ -101,7 +105,21 @@ func renderBrand(app: URL, to directory: URL) -> Int {
             throw SnapshotError.render("\(app.path) shows the generic app icon")
         }
     }
-    for appearance in appearances {
+    for appearance in appearances where appearance.name == iconAppearance {
+        attempt("the \(appearance.name) icon's tile") {
+            // The tile, inside the glass rim, is near-white in light and near-black in dark.
+            let rep = try drawBitmap(
+                width: 128, height: 128, pixelsPerPoint: 1, appearance: appearance.appearance
+            ) { rect in icon.draw(in: rect) }
+            guard let colour = rep.colorAt(x: 24, y: 64)?.usingColorSpace(.deviceRGB) else {
+                throw SnapshotError.render("could not read the icon's tile")
+            }
+            let brightness = colour.brightnessComponent
+            if appearance.name == "dark" ? brightness > 0.3 : brightness < 0.7 {
+                throw SnapshotError.render(
+                    "the \(appearance.name) icon's tile has brightness \(brightness)")
+            }
+        }
         for side in [16, 32, 128, 512] {
             let name = "brand-icon-\(side)px-\(appearance.name).png"
             attempt(name) {

@@ -407,7 +407,19 @@ jobs:
           test "$(plutil -extract CFBundleIconName raw macos/build/Ferrolight.app/Contents/Info.plist)" = Ferrolight
       - name: Render the brand screenshots
         working-directory: macos
-        run: '"$(swift build --show-bin-path)/FerrolightSnapshots" --brand build/Ferrolight.app "$RUNNER_TEMP/brand-screenshots"'
+        # macOS draws app icons in the system's icon style, so the dark icon is
+        # rendered after switching the runner to dark appearance and dark icons.
+        run: |
+          snapshots="$(swift build --show-bin-path)/FerrolightSnapshots"
+          "$snapshots" --brand build/Ferrolight.app "$RUNNER_TEMP/brand-screenshots" light
+          defaults write -g AppleInterfaceStyle Dark
+          defaults write -g AppleIconAppearanceTheme RegularDark
+          killall iconservicesagent 2>/dev/null || true
+          status=0
+          "$snapshots" --brand build/Ferrolight.app "$RUNNER_TEMP/brand-screenshots" dark || status=$?
+          defaults delete -g AppleInterfaceStyle
+          defaults delete -g AppleIconAppearanceTheme
+          exit "$status"
       - name: Upload the brand screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
