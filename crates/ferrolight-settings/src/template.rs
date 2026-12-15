@@ -23,6 +23,8 @@ hotkey = "{hotkey}"
 theme = "system"
 # Start Ferrolight when you log in.
 start_at_login = false
+# Show a preview of the selected app, file or folder beside the results.
+show_preview = false
 
 [files]
 # The folders whose files and folders Ferrolight finds by name. ~ is your

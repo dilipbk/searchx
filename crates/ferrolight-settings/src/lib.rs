@@ -45,6 +45,8 @@ pub struct Settings {
     pub theme: Theme,
     /// `general.start_at_login`: whether Ferrolight starts when the person logs in.
     pub start_at_login: bool,
+    /// `general.show_preview`: whether the Preview is shown beside the Results.
+    pub show_preview: bool,
     /// `files.indexed_folders`: the folders whose files and folders are found
     /// by name, each `~`, starting with `~/`, or a full path.
     pub indexed_folders: Vec<String>,
@@ -71,6 +73,7 @@ impl Default for Settings {
             hotkey: hotkey::default_hotkey(),
             theme: Theme::System,
             start_at_login: false,
+            show_preview: false,
             indexed_folders: vec!["~".to_string()],
             excluded_folders: Vec::new(),
             keep_clipboard_history: None,
@@ -91,6 +94,7 @@ impl Settings {
             "general.hotkey" => Value::Text(self.hotkey.clone()),
             "general.theme" => Value::Text(self.theme.key().to_string()),
             "general.start_at_login" => Value::Bool(self.start_at_login),
+            "general.show_preview" => Value::Bool(self.show_preview),
             "files.indexed_folders" => Value::List(self.indexed_folders.clone()),
             "files.excluded_folders" => Value::List(self.excluded_folders.clone()),
             "clipboard.keep_history" => Value::Bool(self.keep_clipboard_history?),
@@ -126,6 +130,7 @@ impl Settings {
                 self.theme = Theme::from_key(&text).unwrap_or_default();
             }
             ("general.start_at_login", Value::Bool(on)) => self.start_at_login = on,
+            ("general.show_preview", Value::Bool(on)) => self.show_preview = on,
             ("files.indexed_folders", Value::List(folders)) => self.indexed_folders = folders,
             ("files.excluded_folders", Value::List(folders)) => self.excluded_folders = folders,
             ("clipboard.keep_history", Value::Bool(on)) => self.keep_clipboard_history = Some(on),

@@ -59,6 +59,7 @@ fn every_kind_of_value_is_written_and_read_back() {
     .unwrap();
     file.set("privacy.download_exchange_rates", Value::Bool(false))
         .unwrap();
+    file.set("general.show_preview", Value::Bool(true)).unwrap();
 
     let reread = SettingsFile::load(folder.path());
     assert!(reread.problems().is_empty(), "{:?}", reread.problems());
@@ -70,6 +71,7 @@ fn every_kind_of_value_is_written_and_read_back() {
         ["~/node_modules", "/tmp"]
     );
     assert!(!reread.settings().download_exchange_rates);
+    assert!(reread.settings().show_preview);
     assert!(
         folder.settings_text().contains("# The search engine"),
         "the written file's comments are kept"

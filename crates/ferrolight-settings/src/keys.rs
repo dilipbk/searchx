@@ -10,6 +10,7 @@ pub const KEYS: &[&str] = &[
     "general.hotkey",
     "general.theme",
     "general.start_at_login",
+    "general.show_preview",
     "files.indexed_folders",
     "files.excluded_folders",
     "clipboard.keep_history",
@@ -43,9 +44,10 @@ fn shape(key: &str) -> Option<Shape> {
     Some(match key {
         "general.hotkey" => Shape::Hotkey,
         "general.theme" => Shape::Choice(THEMES),
-        "general.start_at_login" | "clipboard.keep_history" | "privacy.download_exchange_rates" => {
-            Shape::Bool
-        }
+        "general.start_at_login"
+        | "general.show_preview"
+        | "clipboard.keep_history"
+        | "privacy.download_exchange_rates" => Shape::Bool,
         "files.indexed_folders" | "files.excluded_folders" => Shape::Folders,
         "clipboard.keep_days" => Shape::Days,
         "web.search_engine" => Shape::Choice(ENGINES),
