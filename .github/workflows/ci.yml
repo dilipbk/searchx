@@ -397,6 +397,37 @@ jobs:
           else
             echo "::notice::Rosetta is not installed; the x86_64 slice was not run"
           fi
+      # The brand marks (#153): the bundled icon as macOS draws it, the menu-bar
+      # glyph in a light and a dark menu bar, and the wordmark on light and dark.
+      - name: Check the app carries its icon
+        run: |
+          resources=macos/build/Ferrolight.app/Contents/Resources
+          ls -l "$resources"
+          test -s "$resources/Assets.car"
+          test -s "$resources/Ferrolight.icns"
+          test "$(plutil -extract CFBundleIconName raw macos/build/Ferrolight.app/Contents/Info.plist)" = Ferrolight
+      - name: Render the brand screenshots
+        working-directory: macos
+        # macOS draws app icons in the system's icon style, so the dark icon is
+        # rendered after switching the runner to dark appearance and dark icons.
+        run: |
+          snapshots="$(swift build --show-bin-path)/FerrolightSnapshots"
+          "$snapshots" --brand build/Ferrolight.app "$RUNNER_TEMP/brand-screenshots" light
+          defaults write -g AppleInterfaceStyle Dark
+          defaults write -g AppleIconAppearanceTheme RegularDark
+          killall iconservicesagent 2>/dev/null || true
+          status=0
+          "$snapshots" --brand build/Ferrolight.app "$RUNNER_TEMP/brand-screenshots" dark || status=$?
+          defaults delete -g AppleInterfaceStyle
+          defaults delete -g AppleIconAppearanceTheme
+          exit "$status"
+      - name: Upload the brand screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-brand-screenshots
+          path: ${{ runner.temp }}/brand-screenshots/*.png
+          if-no-files-found: error
       # docs/PERFORMANCE.md's measurement, quick and over a small tree, so that the
       # script cannot stop working unnoticed. The runner is a shared virtual
       # machine: its numbers are not published, and a missed target fails nothing.

@@ -820,13 +820,15 @@ public final class AppController: NSObject, NSMenuDelegate {
         followIndexWhileOnScreen()
     }
 
+    /// The status item's image: Ferrolight's glyph, which macOS tints (ADR 0010).
+    static func menuBarImage() -> NSImage {
+        MenuBarGlyph.image()
+    }
+
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let image = NSImage(
-                systemSymbolName: "magnifyingglass", accessibilityDescription: "Ferrolight")
-            image?.isTemplate = true
-            button.image = image
+            button.image = Self.menuBarImage()
         }
         let menu = NSMenu()
         menu.delegate = self

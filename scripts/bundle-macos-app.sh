@@ -55,6 +55,21 @@ mkdir -p "$app/Contents/MacOS"
 lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/Ferrolight"
 rm -rf "$slices"
 
+# The app icon: brand/icon/Ferrolight.icon, the Icon Composer document with its
+# light, dark and tinted appearances, compiled by actool into the asset catalogue
+# macOS 26 reads (Assets.car), with Ferrolight.icns beside it for older readers.
+mkdir -p "$app/Contents/Resources"
+xcrun actool "$root/brand/icon/Ferrolight.icon" --compile "$app/Contents/Resources" \
+    --platform macosx --target-device mac --minimum-deployment-target 26.0 \
+    --app-icon Ferrolight --output-partial-info-plist "build/icon-info.plist" \
+    --output-format human-readable-text --notices --warnings --errors
+for compiled in Assets.car Ferrolight.icns; do
+    if [[ ! -s "$app/Contents/Resources/$compiled" ]]; then
+        echo "error: actool did not make $compiled from brand/icon/Ferrolight.icon" >&2
+        exit 1
+    fi
+done
+
 # The ...UsageDescription sentences are what macOS shows when it asks whether
 # Ferrolight may list a protected folder while indexing the home folder, and,
 # for NSAppleEventsUsageDescription, whether it may control Finder or System
@@ -67,6 +82,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
+    <string>Ferrolight</string>
+    <key>CFBundleIconFile</key>
+    <string>Ferrolight</string>
+    <key>CFBundleIconName</key>
     <string>Ferrolight</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.dilipbk.ferrolight</string>
