@@ -57,7 +57,7 @@ public final class SearchPanel: NSPanel {
         isMovableByWindowBackground = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        contentView = Self.glass(holding: hosting)
+        contentView = Self.roundCut(holding: Self.glass(holding: hosting))
 
         // Each is published before the change lands; the Query is already set.
         resultChanges = model.$results.sink { [weak self] results in
@@ -90,6 +90,29 @@ public final class SearchPanel: NSPanel {
         glass.cornerRadius = SearchView.cornerRadius
         glass.contentView = content
         return glass
+    }
+
+    /// A view cut to the glass's round corners, filled by `glass`.
+    ///
+    /// Bare glass as a borderless window's content view leaves the window
+    /// square: macOS shades the corners outside the glass and shadows the
+    /// square outline. Cut round, the window is transparent outside the
+    /// corners, and its shadow follows them.
+    static func roundCut(holding glass: NSGlassEffectView) -> NSView {
+        let cut = NSView()
+        cut.wantsLayer = true
+        cut.layer?.cornerRadius = SearchView.cornerRadius
+        cut.layer?.cornerCurve = .continuous
+        cut.layer?.masksToBounds = true
+        glass.frame = cut.bounds
+        glass.autoresizingMask = [.width, .height]
+        cut.addSubview(glass)
+        return cut
+    }
+
+    /// The glass the panel is made of.
+    var glass: NSGlassEffectView? {
+        contentView?.subviews.first as? NSGlassEffectView
     }
 
     // A borderless panel cannot become key unless it says so, and the search
