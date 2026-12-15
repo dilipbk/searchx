@@ -58,11 +58,11 @@ The look designed in [ADR 0010](adr/0010-native-materials-with-a-few-signature-m
 
 ## Build order for File preview
 
-The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or-the-first-lines.md). Each piece gets its Issue once the design is approved.
+The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or-the-first-lines.md).
 
-1. The core says what a **Preview** shows, reads its text, and keeps whether it is on.
-2. The macOS **Preview**. It does not wait for the rest of the redesign.
-3. The Windows **Preview**, after the Windows **Panel** of the redesign ([#155](https://github.com/dilipbk/searchx/issues/155)), which changes the same window.
+1. The core says what a **Preview** shows, reads its text, and keeps whether it is on ([#172](https://github.com/dilipbk/searchx/issues/172)).
+2. The macOS **Preview** ([#173](https://github.com/dilipbk/searchx/issues/173)). It does not wait for the rest of the redesign.
+3. The Windows **Preview** ([#174](https://github.com/dilipbk/searchx/issues/174)), after the Windows **Panel** of the redesign ([#155](https://github.com/dilipbk/searchx/issues/155)), which changes the same window.
 
 ## v1: instant and exact
 
