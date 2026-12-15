@@ -84,7 +84,7 @@ public struct SearchView: View {
         return parent
     }
 
-    /// Shown at the right of the selected row when what was learned put it
+    /// Ends the Key Hint of the Selected Result when what was learned put it
     /// there: the key that forgets it.
     static let forgetHint = "⇧⌘⌫ Forget"
 

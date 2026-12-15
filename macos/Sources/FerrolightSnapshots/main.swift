@@ -117,6 +117,9 @@ let states: [SnapshotState] = [
     SnapshotState("no-matches", "/app zqxw", 0, .apps),
     SnapshotState("long-name", "micro", 0, .apps),
     SnapshotState("many-results", "a", 0, .apps),
+    // The drop on the last row, scrolled to; the first and a middle row are
+    // in "query-saf" and "files-query-notes-file-selected".
+    SnapshotState("many-results-last-selected", "a", 99, .apps),
     SnapshotState("files-query-notes", "notes", 0, .files),
     SnapshotState("files-query-notes-file-selected", "notes", 2, .files),
     SnapshotState("files-long-name", "quarterly", 0, .files),
