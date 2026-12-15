@@ -51,7 +51,7 @@ It prints `{{MACOS_ZIP}}: OK` when the download is intact. The SHA-256 checksum 
 
 Quit Ferrolight from its menu-bar icon, then replace `Ferrolight.app` in Applications with the new one and open it as described above. Your settings, history and everything Ferrolight has learned are kept.
 
-Because previews are not signed by Apple, every build has a different signature, and macOS may treat the update as a new app: it may ask again for access to your Desktop, Documents and Downloads folders, and ask whether Ferrolight may use its "Ferrolight clipboard history" key in your keychain. Allow both (choose **Always Allow** for the keychain) and your clipboard history stays readable. Signed releases from 1.0 on keep these permissions across updates.
+Because previews are not signed by Apple, every build has a different signature, and macOS may treat the update as a new app: it may ask again for access to your Desktop, Documents and Downloads folders, and ask whether Ferrolight may use its "Ferrolight clipboard history" key in your keychain. Allow both (choose **Always Allow** for the keychain) and your clipboard history stays readable. Signed releases from 2.0 on keep these permissions across updates.
 
 ### Requirements
 
