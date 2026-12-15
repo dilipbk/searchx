@@ -63,7 +63,7 @@ struct ResultRow: Equatable {
     /// The line under the title, if any.
     let subtitle: String?
     let truncation: Truncation
-    /// The Kind's word in the tag at the right.
+    /// The Kind's word, read aloud but not drawn: the icon shows it (ADR 0010).
     let kindLabel: String
     let icon: Icon
     /// Whether the row is drawn selected; a notice that cannot be chosen never is.
@@ -74,8 +74,9 @@ struct ResultRow: Equatable {
     /// The shortcut that opens the row, shown while Command is held; nil
     /// after the ninth row and for a notice that cannot be chosen.
     let shortcut: String?
-    /// Whether the row shows the key that forgets what was learned.
-    let showsForgetHint: Bool
+    /// The Key Hint at the row's right, such as "↵ Open · ⌘K Actions"; only
+    /// the Selected Result has one.
+    let keyHint: String?
 
     /// What VoiceOver reads for the row: its title, the line under it and its
     /// Kind.
@@ -128,12 +129,26 @@ enum ResultRows {
                 showsShortcutColumn: showsShortcuts,
                 shortcut: showsShortcuts && result.isChoosable
                     ? SearchView.rowShortcut(position: offset - first) : nil,
-                // Only on the selected row, the way to undo what was learned,
-                // where learning visibly put the Result; not while a Command
-                // asks first, nor while Command is held and the shortcuts show.
-                showsForgetHint: !showsShortcuts && isSelected && result.isForgettable
-                    && question == nil)
+                // Only on the Selected Result; not while a Command asks first,
+                // which says what Return does under its question, nor while
+                // Command is held and the shortcuts show.
+                keyHint: isSelected && !showsShortcuts && question == nil
+                    ? keyHint(for: result) : nil)
         }
+    }
+
+    /// The keys for what can be done with `result`, as Command-K lists its
+    /// actions (ADR 0004: the actions follow from the core's Kind): what
+    /// Return does; Command-K when it lists more than that; and, where
+    /// learning put the Result, the key that forgets it. Nil for a notice
+    /// that cannot be chosen.
+    static func keyHint(for result: SearchResult) -> String? {
+        let actions = ResultAction.actions(for: result)
+        guard actions.first == .choose else { return nil }
+        var keys = ["↵ " + ResultAction.keyHintWord(for: result)]
+        if actions.count > 1 { keys.append("⌘K Actions") }
+        if result.isForgettable { keys.append(SearchView.forgetHint) }
+        return keys.joined(separator: " · ")
     }
 
     static func title(of result: SearchResult, question: String?) -> ResultRow.Title {

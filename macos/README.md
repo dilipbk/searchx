@@ -143,9 +143,17 @@ most of what you pick are files and folders, they come before apps within each
 kind of match, and apps are no longer lifted above files that match better.
 With nothing typed, the panel lists what you open most.
 
+The selected row sits on a drop: a capsule faintly tinted with Ferrolight's
+accent, Ember in light appearance and Molten in dark, which slides to the next
+row as the selection moves (it jumps under Reduce Motion; under Increase
+Contrast it is the system's selection colour). Rows show no Kind tag; the icon
+says what each is, and VoiceOver reads it. Only the selected row shows its Key
+Hint at its right: what Return does and, when there is more, Command-K ("↵ Open
+· ⌘K Actions", "↵ Copy" on an answer).
+
 When the selected row is there because of what Ferrolight learned (first
-because you chose it for this Query, or listed with nothing typed), it shows
-"⇧⌘⌫ Forget" at its right; no other row does. Shift-Command-Delete then forgets
+because you chose it for this Query, or listed with nothing typed), its Key
+Hint ends with "⇧⌘⌫ Forget"; no other row's does. Shift-Command-Delete then forgets
 that Pick, and the row goes back to where it matches; with nothing typed, it
 forgets everything learned about that thing, so it leaves the list. "Forget
 what Ferrolight learned…" in the menu-bar menu forgets everything, after
@@ -381,6 +389,9 @@ press a global hotkey or watch a window come and go. A person checks that:
 - Option+Space shows the panel, and pressing it again hides it.
 - Typing filters the list as each character is typed; the field shows the Query.
 - The up and down arrows move the selection, and the list scrolls to keep it in view.
+- The drop slides to the next row with a slight spring and stretch, and no row
+  moves while typing. With Reduce Motion on (System Settings, Accessibility,
+  Display), it jumps instead.
 - Return opens the selected app and hides the panel.
 - Esc hides the panel, and so does clicking another window or app.
 - Showing the panel again within a minute selects the previous Query, so typing
@@ -396,8 +407,8 @@ press a global hotkey or watch a window come and go. A person checks that:
   "Pause clipboard history", "Keep for", "Clear clipboard history" and "Quit
   Ferrolight", and each works.
 - Learning: type "no", choose something other than the first row with the
-  arrows and Return; show the panel again, type "no": it is first, and shows
-  "⇧⌘⌫ Forget" while selected (other rows do not). Shift-Command-Delete puts it
+  arrows and Return; show the panel again, type "no": it is first, and its Key
+  Hint ends with "⇧⌘⌫ Forget" while selected (other rows show none). Shift-Command-Delete puts it
   back where it matches. With nothing typed, the things just opened are listed;
   Shift-Command-Delete on one takes it off the list. After quitting and
   reopening, all of this is still there; "Forget what Ferrolight learned…"

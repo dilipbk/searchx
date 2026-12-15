@@ -58,6 +58,19 @@ public enum ResultAction: Hashable, Sendable {
         }
     }
 
+    /// What Return does to `result`, in the one word its Key Hint gives it:
+    /// "Open", "Run", "Copy", "Paste", "Use" or "Search".
+    static func keyHintWord(for result: SearchResult) -> String {
+        switch result.kind {
+        case .app, .file, .folder, .settingsPage: return "Open"
+        case .command: return "Run"
+        case .answer: return "Copy"
+        case .clipboard: return "Paste"
+        case .suggestion: return "Use"
+        case .webSearch: return "Search"
+        }
+    }
+
     /// How what Return does is worded for `result`.
     private static func chooseTitle(for result: SearchResult) -> String {
         switch result.kind {

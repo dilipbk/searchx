@@ -101,6 +101,10 @@ struct ResultTable: NSViewRepresentable {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(systemColorsChanged),
                 name: NSColor.systemColorsDidChangeNotification, object: nil)
+            // Increase Contrast changes how the Selected Result is drawn.
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(systemColorsChanged),
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
             return scrollView
         }
 
@@ -123,7 +127,13 @@ struct ResultTable: NSViewRepresentable {
                     rowsUpdated += 1
                 }
             }
+            let oldChosen = table.chosenRow
             table.chosenRow = new.firstIndex(where: \.isSelected)
+            // The drop slides from the row it was on to the Selected Result;
+            // it appears at once when the list or the Selected Result's row
+            // had none before.
+            table.placeDrop(
+                animated: !old.isEmpty && oldChosen != nil && table.chosenRow != oldChosen)
 
             // Rows shown where there were none start at the top, whichever is
             // selected, as the SwiftUI list did, made afresh each time.
@@ -158,6 +168,7 @@ struct ResultTable: NSViewRepresentable {
             table.enumerateAvailableRowViews { rowView, _ in
                 (rowView.view(atColumn: 0) as? NSView)?.needsDisplay = true
             }
+            table.drop.needsDisplay = true
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int {
@@ -200,6 +211,8 @@ final class ResultTableView: NSTableView {
     var pointerLocation: () -> NSPoint = { NSEvent.mouseLocation }
     /// The row drawn selected, which assistive apps are told is selected.
     var chosenRow: Int?
+    /// The drop behind the Selected Result, under every row.
+    let drop = SelectionDrop(frame: .zero)
     /// The row a press began on; releasing over the same row clicks it.
     private var pressedRow: Int?
     /// Where on the screen the pointer was when it last moved over the rows.
@@ -213,11 +226,33 @@ final class ResultTableView: NSTableView {
             NSTrackingArea(
                 rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self,
                 userInfo: nil))
+        // Added first, so every row view, added after it, is drawn over it.
+        addSubview(drop, positioned: .below, relativeTo: nil)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("ResultTableView is not loaded from a nib")
+    }
+
+    /// Rests the drop on the chosen row, sliding it there when `animated`;
+    /// hides it when no row is chosen.
+    func placeDrop(animated: Bool) {
+        guard let chosenRow, chosenRow < numberOfRows else {
+            drop.rest(on: nil, animated: false)
+            return
+        }
+        var row = rect(ofRow: chosenRow)
+        // As wide as the one column, which the scroll view keeps as wide as
+        // the list, even before the table itself has been resized.
+        if let column = tableColumns.first, column.width > row.width { row.size.width = column.width }
+        drop.rest(on: SelectionDrop.rect(forRow: row), animated: animated)
+    }
+
+    // Keeps the resting drop as wide as its row when the list's width changes.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if !drop.isMoving { placeDrop(animated: false) }
     }
 
     // The search field keeps the keyboard.
@@ -272,12 +307,17 @@ final class ResultScrollView: NSScrollView {
         guard let table = documentView as? NSTableView, let column = table.tableColumns.first
         else { return }
         let width = contentView.bounds.width
-        if width > 0, column.width != width { column.width = width }
+        if width > 0, column.width != width {
+            column.width = width
+            if let table = table as? ResultTableView, !table.drop.isMoving {
+                table.placeDrop(animated: false)
+            }
+        }
     }
 }
 
 /// A row of the table: draws nothing of its own, the cell drawing the row and
-/// its selection, and tells assistive apps what the row says and whether it
+/// the drop under it its selection, and tells assistive apps what the row says and whether it
 /// is selected.
 final class ResultTableRowView: NSTableRowView {
     static let identifier = NSUserInterfaceItemIdentifier("ResultRow")
@@ -307,10 +347,13 @@ final class ResultTableRowView: NSTableRowView {
     }
 }
 
-/// One Result's row, drawn in one `draw(_:)`: its selection, icon, title, the
-/// line under it, the forget hint, the Kind's tag and the shortcut column,
-/// laid out as the SwiftUI rows were. Colours are resolved as it draws, so it
-/// follows light and dark mode and the accent colour.
+/// One Result's row, drawn in one `draw(_:)`: its icon, title, the line under
+/// it, the Key Hint and the shortcut column, laid out as the SwiftUI rows
+/// were. The drop under the row draws its selection, and the row keeps its
+/// normal colours on it, except under Increase Contrast, where it is drawn in
+/// the system's selected text colour on the system's selection colour. Colours
+/// are resolved as it draws, so it follows light and dark mode and the accent
+/// colour. The Kind is not drawn, as the icon shows it; VoiceOver reads it.
 final class ResultCellView: NSView {
     static let identifier = NSUserInterfaceItemIdentifier("ResultCell")
 
@@ -319,11 +362,9 @@ final class ResultCellView: NSView {
     static let contentInset: CGFloat = 10
     static let spacing: CGFloat = 12
     static let iconSide: CGFloat = 28
-    static let selectionRadius: CGFloat = 8
     /// From the title's line to the subtitle's, where the SwiftUI rows,
     /// spaced 1 apart, put them: measured against their screenshots.
     static let subtitleGap: CGFloat = 2
-    static let tagPadding = NSSize(width: 7, height: 2)
 
     static let titleFont = NSFont.systemFont(ofSize: 15)
     static let answerFont = NSFont.monospacedDigitSystemFont(ofSize: 20, weight: .bold)
@@ -331,8 +372,7 @@ final class ResultCellView: NSView {
     static let questionFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
     static let noticeFont = NSFont.systemFont(ofSize: 15, weight: .medium)
     static let subtitleFont = NSFont.systemFont(ofSize: 11.5)
-    static let tagFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-    static let forgetHintFont = NSFont.systemFont(ofSize: 11)
+    static let keyHintFont = NSFont.systemFont(ofSize: 12)
 
     var icons: IconProvider?
 
@@ -406,30 +446,31 @@ final class ResultCellView: NSView {
         lineHeight(font) + 4
     }
 
+    /// Whether the row is drawn in the system's selection colours: the
+    /// Selected Result under Increase Contrast, on the drop's solid fill.
+    static func drawsOnSelectionFill(_ row: ResultRow) -> Bool {
+        row.isSelected && Heat.increasesContrast()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let row else { return }
-        let selected = row.isSelected
-        let strong: NSColor = selected ? .white : .labelColor
-        let quiet: NSColor = selected ? .white.withAlphaComponent(0.85) : .secondaryLabelColor
+        let onFill = Self.drawsOnSelectionFill(row)
+        let strong: NSColor = onFill ? .alternateSelectedControlTextColor : .labelColor
+        let quiet: NSColor =
+            onFill
+            ? .alternateSelectedControlTextColor.withAlphaComponent(0.85) : .secondaryLabelColor
         let height = bounds.height
-
-        if selected {
-            NSColor.controlAccentColor.setFill()
-            Self.continuousRoundedRect(
-                bounds.insetBy(dx: Self.listInset, dy: 0), radius: Self.selectionRadius
-            ).fill()
-        }
 
         let left = bounds.minX + Self.listInset + Self.contentInset
         var right = bounds.maxX - Self.listInset - Self.contentInset
         drawIcon(
-            row.icon, selected: selected,
+            row.icon, onFill: onFill,
             in: NSRect(
                 x: left, y: (height - Self.iconSide) / 2, width: Self.iconSide,
                 height: Self.iconSide))
 
-        // At the right, each at its own width: the shortcut column, the Kind's
-        // tag and the forget hint.
+        // At the right, each at its own width: the shortcut column and the
+        // Key Hint, which never show together.
         if row.showsShortcutColumn {
             let column = SearchView.shortcutColumnWidth
             if let shortcut = row.shortcut {
@@ -439,39 +480,17 @@ final class ResultCellView: NSView {
             }
             right -= column + Self.spacing
         }
-        let tag = Self.text(
-            row.kindLabel, Self.tagFont,
-            selected ? .white.withAlphaComponent(0.9) : .secondaryLabelColor, .tail)
-        let tagSize = NSSize(
-            width: tag.size().width + 2 * Self.tagPadding.width,
-            height: Self.boxHeight(Self.tagFont) + 2 * Self.tagPadding.height)
-        let tagRect = NSRect(
-            x: right - tagSize.width, y: (height - tagSize.height) / 2,
-            width: tagSize.width,
-            height: tagSize.height)
-        (selected ? NSColor.white.withAlphaComponent(0.2) : NSColor.labelColor.withAlphaComponent(0.09))
-            .setFill()
-        NSBezierPath(roundedRect: tagRect, xRadius: tagSize.height / 2, yRadius: tagSize.height / 2)
-            .fill()
-        drawLine(
-            tag, at: NSPoint(x: tagRect.minX + Self.tagPadding.width, y: 0),
-            width: tag.size().width + 1, font: Self.tagFont)
-        right = tagRect.minX - 2 * Self.spacing
-        if row.showsForgetHint {
-            let hint = Self.text(
-                SearchView.forgetHint, Self.forgetHintFont, .white.withAlphaComponent(0.8), .tail)
+        if let keyHint = row.keyHint {
+            let hint = Self.text(keyHint, Self.keyHintFont, quiet, .tail)
             let width = Self.halfPointCeil(hint.size().width)
-            drawLine(
-                hint, at: NSPoint(x: right + Self.spacing - width, y: 0), width: width + 1,
-                font: Self.forgetHintFont)
+            drawLine(hint, at: NSPoint(x: right - width, y: 0), width: width + 1, font: Self.keyHintFont)
             right -= width + Self.spacing
         }
 
         // The title and the line under it, from after the icon to the space
-        // kept before the items at the right: the spacing on both sides of
-        // the SwiftUI row's spacer, and its least width.
+        // kept before the items at the right.
         let textLeft = left + Self.iconSide + Self.spacing
-        let textWidth = max(right - Self.spacing - textLeft, 0)
+        let textWidth = max(right - textLeft, 0)
         let title = titleText(row.title, truncation: row.truncation, strong: strong, quiet: quiet)
         let titleFont = Self.font(of: row.title)
         let titleHeight = Self.boxHeight(titleFont)
@@ -537,12 +556,13 @@ final class ResultCellView: NSView {
             attributes: [.font: font, .foregroundColor: colour, .paragraphStyle: paragraph])
     }
 
-    private func drawIcon(_ icon: ResultRow.Icon, selected: Bool, in rect: NSRect) {
-        let grey: NSColor = selected ? .white : .secondaryLabelColor
+    private func drawIcon(_ icon: ResultRow.Icon, onFill: Bool, in rect: NSRect) {
+        let grey: NSColor = onFill ? .alternateSelectedControlTextColor : .secondaryLabelColor
         switch icon {
         case .answerSymbol:
             drawSymbol(
-                ResultRows.answerSymbol, colour: selected ? .white : .controlAccentColor,
+                ResultRows.answerSymbol,
+                colour: onFill ? .alternateSelectedControlTextColor : .controlAccentColor,
                 in: rect.insetBy(dx: 1, dy: 1))
         case .suggestionSymbol:
             drawSymbol(ResultRows.suggestionSymbol, colour: grey, in: rect.insetBy(dx: 1, dy: 1))
