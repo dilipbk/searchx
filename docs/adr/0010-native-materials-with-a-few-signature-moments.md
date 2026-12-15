@@ -21,7 +21,7 @@ The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance
 ## Brand marks
 
 - **Fonts:** the interface uses only the system fonts, SF Pro and Segoe UI Variable. The wordmark is set in the system font's heavy weight, spaced by hand and filled with the Heat gradient. The dot of its i is a Molten droplet.
-- **App icon:** a glossy black seven-spike ferrofluid on a near-black tile, lit from behind by a Molten-to-Ember glow, with a thin Ember rim. Its seven-spike outline, in one colour, is the menu-bar and tray glyph. The agent draws it and builds every size and format: an `.icon` made with Icon Composer for macOS 26, and an `.ico` for Windows. A designer polishes it before 1.0.
+- **App icon:** a forward-leaning F of two strokes with soft corners, and a small separate parallelogram at its foot. In dark appearance the F is filled with Heat, Ember at the lower left rising to Molten at the upper right, on a near-black tile. In light appearance the F is near-black on a near-white tile. The small parallelogram is solid Molten in both, the one accent, echoing the Molten droplet on the wordmark's i. The F and its parallelogram, in one colour, are the menu-bar and tray glyph. The agent draws it as vectors and builds every size and format: an `.icon` for macOS 26, with its light, dark and tinted appearances, and an `.ico` for Windows. A designer polishes it before 1.0.
 - **Setup** opens with a welcome page: the icon on glass, the wordmark, one sentence and Continue.
 
 ## Considered Options
@@ -32,6 +32,7 @@ The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance
 - **Heat on every control in Settings and Setup:** fights the system's own controls and wears the accent out. It is kept for the moments that matter.
 - **Kind chips on every row:** they repeat what the icon already says, and make each row busier. Screen readers keep the kind.
 - **Key Hints on every row:** the same keys repeated down the list. On the **Selected Result** they say what Enter will do to the row that Enter acts on.
+- **A black ferrofluid icon:** glossy black spikes on a near-black tile, lit from behind by Heat, with the spikes' outline as the glyph. It was the first choice and is the idea behind the brand, but its look depends on a rendered 3D gloss and glow: it cannot carry a near-white light appearance or a tinted one, and its flat outline loses what makes it ferrofluid. The F is flat, reads at 16 px, works as a one-colour glyph and in every appearance. A letter mark is more common than a picture, so the Molten parallelogram is what makes the F Ferrolight's, and it is kept prominent.
 - **A custom typeface:** a download and a licence to check, and worse text rendering than the system fonts on each platform.
 
 ## Consequences
