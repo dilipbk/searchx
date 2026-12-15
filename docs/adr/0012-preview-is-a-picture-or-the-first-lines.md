@@ -12,6 +12,8 @@ The core decides which of three things a **Result** gets, and reads the text. Th
 | Any other file, such as an image, PDF, video, audio or Office file | A still picture from the operating system: the image, the first page, a frame, the artwork. A large icon if it has none |
 | Folder or app | A large icon |
 | A file that is not downloaded from a cloud folder | A large icon. Nothing is ever downloaded for a **Preview** |
+| A link | A large icon. It is not followed, as it could lead to another computer |
+| On Windows, a shortcut, and a file on a share or a network drive | A large icon. Windows would send the person's credentials to the other computer only because the file was selected (#75, ADR 0006) |
 | Any other **Result** | Its icon or symbol, and its name |
 
 - Under it are the name and, for a file, its type, size and the date it last changed. A folder has no size, nor has a package that macOS shows as one file, as its size would mean reading everything in it.
