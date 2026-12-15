@@ -20,8 +20,8 @@ The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance
 
 ## Brand marks
 
-- **Fonts:** the interface uses only the system fonts, SF Pro and Segoe UI Variable. The wordmark is set in the system font's heavy weight, spaced by hand and filled with the Heat gradient. The dot of its i is a Molten droplet.
-- **App icon:** a forward-leaning F of two strokes with soft corners, and a small separate parallelogram at its foot. In dark appearance the F is filled with Heat, Ember at the lower left rising to Molten at the upper right, on a near-black tile. In light appearance the F is near-black on a near-white tile. The small parallelogram is solid Molten in both, the one accent, echoing the Molten droplet on the wordmark's i. The F and its parallelogram, in one colour, are the menu-bar and tray glyph. The agent draws it as vectors and builds every size and format: an `.icon` for macOS 26, with its light, dark and tinted appearances, and an `.ico` for Windows. A designer polishes it before 1.0.
+- **Fonts:** the interface uses only the system fonts, SF Pro and Segoe UI Variable. The wordmark is set in Inter Display Black (SIL Open Font Licence), turned into paths and filled with the Heat gradient: SF Pro's licence does not clearly allow its letter shapes in a logo. The dot of its i is a Molten droplet.
+- **App icon:** a forward-leaning F of two strokes with soft corners, and a small separate parallelogram at its foot. In dark appearance the F is filled with Heat, Ember at the lower left rising to Molten at the upper right, on a near-black tile. In light appearance the F is near-black on a near-white tile. The small parallelogram is solid Molten in both, the one accent, echoing the Molten droplet on the wordmark's i. The F and its parallelogram, in one colour, are the menu-bar and tray glyph. The agent draws it as vectors and builds every size and format: an `.icon` for macOS 26, with its light, dark and tinted appearances, and an `.ico` for Windows. A designer polishes it before 2.0.
 - **Setup** opens with a welcome page: the icon on glass, the wordmark, one sentence and Continue.
 
 ## Considered Options
