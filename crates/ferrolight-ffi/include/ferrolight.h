@@ -249,7 +249,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 18. Check it before making any other call. */
+/* The version of this boundary: 19. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -719,6 +719,70 @@ bool ferrolight_release_check_outcome(const FerrolightReleaseCheck *check, Ferro
 void ferrolight_release_check_free(FerrolightReleaseCheck *check);
 
 /*
+ * The Preview (ADR 0012): what the panel shows beside the Results of the
+ * selected app, file or folder. The core decides what is shown and reads the
+ * text; the interface asks the operating system for pictures and icons, and
+ * draws. The interface keeps none of it once the panel hides.
+ */
+
+/* What ferrolight_preview_contents reports: its icon. The operating system must not be asked for a picture, as that could download the file or follow a link. */
+#define FERROLIGHT_PREVIEW_ICON 0u
+/* The first lines of the file, as written. */
+#define FERROLIGHT_PREVIEW_TEXT 1u
+/* The picture the operating system makes of it, or its icon if it has none. */
+#define FERROLIGHT_PREVIEW_PICTURE 2u
+
+/* What the Preview of one app, file or folder shows, owning its text; freed by ferrolight_preview_free. */
+typedef struct FerrolightPreview FerrolightPreview;
+
+/*
+ * What a Preview shows, written by ferrolight_preview_contents. The text stays
+ * valid until its Preview is freed.
+ */
+typedef struct FerrolightPreviewContents {
+    /* The first lines of a file that shows its text; null with length 0 otherwise. */
+    const uint8_t *text;
+    size_t text_len;
+    /* The file's size in bytes; 0 without one. */
+    uint64_t size;
+    /* When it last changed, in seconds since 1970; 0 when not known. */
+    int64_t modified;
+    /* A FERROLIGHT_PREVIEW_ code. */
+    uint32_t shows;
+    /* Whether it has a size: a folder, and a package shown as one file, have none. */
+    bool has_size;
+    /* Whether `modified` is known. */
+    bool has_modified;
+} FerrolightPreviewContents;
+
+/*
+ * Reads what the Preview of the app, file or folder at the `path_len` bytes of
+ * UTF-8 at `path` shows. At most 16 KB of a file are read, a link is not
+ * followed, and a file that is not downloaded is never opened. A path that is
+ * missing or not UTF-8 gets an icon and no details. Reads the disk, which can
+ * take long on a slow one, so call it off the main thread; needs no core.
+ * Returns null only if the core failed.
+ */
+FerrolightPreview *ferrolight_read_preview(const uint8_t *path, size_t path_len);
+
+/* Writes what `preview` shows to `out`. Returns false, writing nothing, if either is null. */
+bool ferrolight_preview_contents(const FerrolightPreview *preview, FerrolightPreviewContents *out);
+
+/* Frees a Preview; does nothing for null. */
+void ferrolight_preview_free(FerrolightPreview *preview);
+
+/* Whether the Preview is on, as it was last left; off at first, and false for a null `core`. */
+bool ferrolight_core_show_preview(const FerrolightCore *core);
+
+/*
+ * Turns the Preview on or off and saves it as general.show_preview. If the
+ * settings file cannot be written, the choice holds until `core` is freed, and
+ * no refusal is recorded. Writes one small file. Returns false only for a null
+ * `core`.
+ */
+bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
+
+/*
  * The calculation history: each calculation whose answer the person copied,
  * newest first, at most 100. A Query of `=` alone (spaces around it ignored)
  * recalls it: ferrolight_core_search then returns the history, newest first, as
@@ -1015,6 +1079,9 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *                                    with +, such as "Option+Space"
  *   general.theme                    text: "system", "light" or "dark"
  *   general.start_at_login           true or false
+ *   general.show_preview             true or false; read and changed with
+ *                                    ferrolight_core_show_preview and
+ *                                    ferrolight_core_set_show_preview
  *   files.indexed_folders            list of folders, each "~", "~/..." or a
  *                                    full path
  *   files.excluded_folders           list of folders, as above

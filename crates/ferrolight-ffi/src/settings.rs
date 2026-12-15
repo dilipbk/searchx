@@ -38,6 +38,9 @@ pub(crate) struct Settings {
     /// Why the last change asked for was refused; none once one is saved, and
     /// after a reload or a reset.
     refusal: Mutex<Option<String>>,
+    /// Whether the Preview is on, when that could not be saved: it then lasts
+    /// until the app quits.
+    unsaved_preview: Mutex<Option<bool>>,
 }
 
 impl Settings {
@@ -93,6 +96,21 @@ impl Settings {
         }
     }
 
+    /// Whether the Preview is on.
+    pub(crate) fn show_preview(&self) -> bool {
+        let unsaved = *lock(&self.unsaved_preview);
+        unsaved.unwrap_or_else(|| self.values().show_preview)
+    }
+
+    /// Turns the Preview on or off and saves it. If it cannot be saved it still
+    /// holds until the app quits, so nothing is refused.
+    pub(crate) fn set_show_preview(&self, on: bool) {
+        let saved = lock(&self.file)
+            .as_mut()
+            .is_some_and(|file| file.set("general.show_preview", Value::Bool(on)).is_ok());
+        *lock(&self.unsaved_preview) = (!saved).then_some(on);
+    }
+
     /// Reads the file again; false with no data directory set.
     pub(crate) fn reload(&self) -> bool {
         *lock(&self.refusal) = None;
@@ -124,9 +142,13 @@ impl Settings {
     /// false with no data directory set or if it could not be written.
     pub(crate) fn reset(&self) -> bool {
         *lock(&self.refusal) = None;
-        lock(&self.file)
+        let reset = lock(&self.file)
             .as_mut()
-            .is_some_and(|file| file.reset().is_ok())
+            .is_some_and(|file| file.reset().is_ok());
+        if reset {
+            *lock(&self.unsaved_preview) = None;
+        }
+        reset
     }
 }
 
