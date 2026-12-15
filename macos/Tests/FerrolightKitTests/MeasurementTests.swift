@@ -378,6 +378,8 @@ final class PerformanceReportTests: XCTestCase {
         "app.preview_keystroke_frame_ms.p95": "7.500",
         "app.preview_keystroke_frame_ms.worst": "9.500",
         "app.preview_keystroke_frame_ms.count": "180",
+        "app.preview_draw_ms.median": "2.000", "app.preview_draw_ms.p95": "5.000",
+        "app.preview_draw_ms.worst": "8.000", "app.preview_draw_ms.count": "120",
         "app.index_files": "500000", "app.index_folders": "50000", "app.index_seconds": "21.4",
         "app.memory_footprint_mb": "92.4", "app.memory_resident_mb": "110.0",
         "app.idle_seconds": "180", "app.idle_processor_ms": "7.0", "app.idle_wakeups": "36",
@@ -425,6 +427,11 @@ final class PerformanceReportTests: XCTestCase {
         let line =
             "- The Preview's cost, 95th percentile of keystrokes: 7.5 ms with it on, 6.0 ms with it off, in the same run."
         XCTAssertTrue(PerformanceReport(values: full).markdown().contains(line))
+        // A keystroke's frame is ready before the file is read, so drawing what
+        // it holds is said on its own.
+        XCTAssertTrue(
+            PerformanceReport(values: full).markdown().contains(
+                "- Drawing what the Preview loaded, after the keystroke's own frame: median 2.0 ms, 95% 5.0 ms, worst 8.0 ms (120 texts and pictures)."))
         var values = full
         values["app.preview_keystroke_frame_ms.p95"] = "16.500"
         XCTAssertEqual(try row(PerformanceReport.keystrokeWithPreview, in: values).met, .no)

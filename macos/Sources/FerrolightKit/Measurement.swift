@@ -807,6 +807,16 @@ public struct PerformanceReport {
                     format: "The Preview's cost, 95th percentile of keystrokes: %.1f ms with it on, %.1f ms with it off, in the same run.",
                     on, off))
         }
+        if let median = number("app.preview_draw_ms.median"),
+            let p95 = number("app.preview_draw_ms.p95"),
+            let worst = number("app.preview_draw_ms.worst"),
+            let count = number("app.preview_draw_ms.count")
+        {
+            lines.append(
+                String(
+                    format: "Drawing what the Preview loaded, after the keystroke's own frame: median %.1f ms, 95%% %.1f ms, worst %.1f ms (%.0f texts and pictures).",
+                    median, p95, worst, count))
+        }
         for (key, when) in [
             ("app.idle_threads", "while hidden"),
             ("app.idle_clipboard_threads", "while hidden with clipboard history on"),

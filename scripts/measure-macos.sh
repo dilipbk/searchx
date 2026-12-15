@@ -9,8 +9,8 @@
 # It builds the core and the app in release mode, runs the search core's speed
 # gate and crawl measurement, writes a tree of 500,000 empty files in a new
 # folder under the temporary folder, and runs the app with --measure over it:
-# the app indexes the tree (never your home folder), shows its panel 30 times
-# and types a Query into it each time, types for 20 s more while macOS's
+# the app indexes the tree (never your home folder), shows its panel 60 times,
+# half of them with the Preview on, and types a Query into it each time, types for 20 s more while macOS's
 # sample tool records where the app's time goes, then sits hidden for two
 # readings of three minutes. It takes about 15 minutes; leave the Mac alone
 # meanwhile. It keeps the Mac awake, and if the app hangs it records where in a

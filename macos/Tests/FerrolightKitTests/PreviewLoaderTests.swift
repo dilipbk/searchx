@@ -296,13 +296,17 @@ final class PreviewLoaderTests: XCTestCase {
     // Otherwise every file the arrow keys pass would leave a task waiting.
     func testACancelledPictureStillEnds() async throws {
         let folder = try TempFolder("quick-look-cancelled")
-        try pngImage(width: 3000, height: 3000).write(
-            to: URL(fileURLWithPath: folder.at("large.png")))
+        let large = try pngImage(width: 8000, height: 8000)
         for delay in [0, 1, 4] {
+            // A file of its own: Quick Look keeps the pictures it has made.
+            let path = folder.at("large \(delay).png")
+            try large.write(to: URL(fileURLWithPath: path))
             let ended = expectation(description: "ended after \(delay) ms")
             let making = Task.detached {
-                _ = await PreviewLoader.quickLookPicture(
-                    folder.at("large.png"), CGSize(width: 300, height: 300), 2)
+                let made = await PreviewLoader.quickLookPicture(
+                    path, CGSize(width: 300, height: 300), 2)
+                // Not made to the end, which takes far longer than the delay.
+                XCTAssertNil(made, "cancelled after \(delay) ms")
                 ended.fulfill()
             }
             try await Task.sleep(for: .milliseconds(delay))

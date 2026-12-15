@@ -70,8 +70,12 @@ struct PreviewStep {
     var selecting: String? = nil
     let shows: Shows
 
-    func isMet(by content: PreviewLoader.Content?) -> Bool {
-        switch (shows, content) {
+    func isMet(by loaded: PreviewLoader.Loaded?) -> Bool {
+        // The icon can be shown before a file's details are read.
+        if let loaded, [.app, .file, .folder].contains(loaded.result.kind), loaded.details == nil {
+            return false
+        }
+        switch (shows, loaded?.content) {
         case (.picture, .picture?), (.text, .text?), (.icon, .icon?), (.nothing, nil): return true
         default: return false
         }
@@ -331,7 +335,7 @@ func previewCore(home: String) throws -> Core {
 func waitForPreview(_ loader: PreviewLoader, _ step: PreviewStep) throws {
     loader.begin()
     let deadline = Date().addingTimeInterval(10)
-    while !step.isMet(by: loader.loaded?.content) {
+    while !step.isMet(by: loader.loaded) {
         guard Date() < deadline else {
             throw SnapshotError.render(
                 "the Preview should show \(step.shows): \(String(describing: loader.loaded))")
@@ -628,15 +632,16 @@ struct SampleCores {
 }
 
 @MainActor
-func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
+func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
     let model = SearchModel(
         core: cores.core(for: state.sample), open: { _ in }, copy: { _ in }, run: { _ in },
         appsToOpen: { _ in sampleOpenWithApps })
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
-    if let name = state.preview?.selecting,
-        let index = model.results.firstIndex(where: { $0.name == name })
-    {
+    if let name = state.preview?.selecting {
+        guard let index = model.results.firstIndex(where: { $0.name == name }) else {
+            throw SnapshotError.render("\(state.query) does not find \(name)")
+        }
         model.select(at: index)
     }
     for _ in 0..<state.returnPresses { model.openSelection() }
@@ -847,7 +852,7 @@ func run() throws {
                 // Placeholder icons, but a copied image's real thumbnail.
                 let icons = IconProvider.placeholder(
                     clipboardEntries: cores.core(for: state.sample))
-                let model = model(for: state, cores: cores)
+                let model = try model(for: state, cores: cores)
                 let preview = PreviewLoader(model: model, read: readForPreview)
                 if let step = state.preview { try waitForPreview(preview, step) }
                 let homes: [Sample: String] = [.learned: learnedHome, .preview: previewHome]

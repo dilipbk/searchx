@@ -793,4 +793,85 @@ extension SearchPanelTests {
         if let table = view as? NSTableView { return table }
         return view.subviews.lazy.compactMap { table(in: $0) }.first
     }
+
+    private static func lists(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { lists(in: $0) }
+    }
+
+    /// Lays the panel out and checks that every list in it with any height is
+    /// wholly inside it.
+    private func checkListsFit(
+        _ panel: SearchPanel, _ what: String, line: UInt = #line
+    ) throws {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let content = try XCTUnwrap(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        let lists = Self.lists(in: content).map { $0.convert($0.bounds, to: content) }
+            .filter { $0.height > 0 }
+        XCTAssertFalse(lists.isEmpty, what, line: line)
+        for list in lists {
+            XCTAssertTrue(
+                content.bounds.insetBy(dx: -0.5, dy: -0.5).contains(list),
+                "\(what): \(list) is not inside \(content.bounds)", line: line)
+        }
+    }
+
+    func testOnANarrowScreenTheListUnderACorrectionFitsThePanel() throws {
+        let (panel, model) = try makePanel(apps: (1...10).map { "Safari \($0)" })
+        model.widestPanel = 800
+        model.togglePreview()
+        model.query = "safrai"
+        XCTAssertFalse(model.correction.isEmpty)
+        XCTAssertEqual(model.results.count, 10)
+
+        try checkListsFit(panel, "the Results")
+
+        XCTAssertEqual(panel.frame.width, 800)
+        let table = try XCTUnwrap(Self.table(in: try XCTUnwrap(panel.contentView)))
+        XCTAssertEqual(table.tableColumns.first?.width, 580)
+    }
+
+    func testALongOpenWithListFitsThePanelBesideThePreview() throws {
+        let tree = try TempFolder("panel-open-with")
+        _ = try tree.file("Documents/report.pdf")
+        let core = try XCTUnwrap(Core())
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+        let apps = (1...12).map {
+            OpenWithApp(name: "App \($0)", path: "/no/App \($0).app", isDefault: $0 == 1)
+        }
+        let model = SearchModel(
+            core: core, open: { _ in }, copy: { _ in }, appsToOpen: { _ in apps })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.togglePreview()
+        model.query = "report"
+
+        XCTAssertTrue(model.perform(.openWith))
+
+        try checkListsFit(panel, "Open With")
+    }
+
+    func testShowingThePanelTakesTheWidthOfItsScreen() throws {
+        let (panel, model) = try makePanel()
+        XCTAssertEqual(model.widestPanel, .infinity)
+
+        panel.show()
+        defer { panel.hide() }
+
+        XCTAssertTrue(NSScreen.screens.map(\.visibleFrame.width).contains(model.widestPanel))
+    }
+
+    func testHoldingCommandYTurnsThePreviewOnOnce() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(kVK_ANSI_Y, "y", .command)))
+        let held = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "y", charactersIgnoringModifiers: "y",
+                isARepeat: true, keyCode: UInt16(kVK_ANSI_Y)))
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: held))
+
+        XCTAssertTrue(model.showsPreview)
+    }
 }

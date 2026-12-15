@@ -309,7 +309,8 @@ public final class SearchPanel: NSPanel {
         case .list?:
             if model.toggleActions() { return true }
         case .preview?:
-            model.togglePreview()
+            // Once for each press: held down, it would flicker and save each time.
+            if !event.isARepeat { model.togglePreview() }
             return true
         case .action(let action)?:
             if model.perform(action) { return true }
