@@ -18,7 +18,7 @@ public struct SearchView: View {
     /// about, above its entries.
     static let listHeadingHeight: CGFloat = 30
     static let separatorHeight: CGFloat = 1
-    static let cornerRadius: CGFloat = 14
+    static let cornerRadius: CGFloat = 26
     /// The space at both ends of the field's row, the magnifying glass's width
     /// and the space between the glass and the field.
     static let fieldPadding: CGFloat = 18
@@ -141,7 +141,7 @@ public struct SearchView: View {
     /// What the empty search field says: what can be searched, which a Scope's
     /// chip narrows ("Search files").
     static func placeholder(chip: ChosenScope?) -> String {
-        guard let chip else { return "Search apps and files" }
+        guard let chip else { return "Apps, files, answers…" }
         return "Search " + chip.label.lowercased()
     }
 
@@ -311,12 +311,8 @@ public struct SearchView: View {
                 actionList: model.actionList),
             alignment: .top
         )
-        .background(Color(nsColor: .windowBackgroundColor))
+        // The panel's glass draws the background and the edge (ADR 0010).
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-        )
     }
 
     private var separator: some View {
@@ -431,20 +427,23 @@ public struct SearchView: View {
 }
 
 /// A Scope the Query is narrowed to, drawn before the search field: what it
-/// lists, in the accent colour on a tinted capsule. Backspace at the start of
-/// the field removes it.
+/// lists, on a capsule tinted and edged in Heat, which is never used for text.
+/// Backspace at the start of the field removes it.
 private struct ScopeChip: View {
     let label: String
 
     var body: some View {
         Text(label)
             .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(.primary)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.accentColor.opacity(0.16)))
+            .background(
+                Capsule()
+                    .fill(Color(nsColor: Heat.color).opacity(0.16))
+                    .strokeBorder(Color(nsColor: Heat.color), lineWidth: 1))
     }
 }
 

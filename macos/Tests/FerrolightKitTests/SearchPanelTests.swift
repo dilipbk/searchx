@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 import XCTest
 
 @testable import FerrolightKit
@@ -49,6 +50,37 @@ final class SearchPanelTests: XCTestCase {
         let (panel, _) = try makePanel()
         XCTAssertEqual(panel.frame.width, SearchView.width)
         XCTAssertGreaterThan(panel.frame.height, 0)
+    }
+
+    // The look (ADR 0010).
+
+    func testIsRegularUntintedGlassWithRoundCornersHoldingTheSearchView() throws {
+        let (panel, _) = try makePanel()
+        let glass = try XCTUnwrap(panel.contentView as? NSGlassEffectView)
+        XCTAssertEqual(glass.style, .regular)
+        XCTAssertNil(glass.tintColor)
+        XCTAssertEqual(glass.cornerRadius, 26)
+        XCTAssertTrue(glass.contentView is NSHostingView<SearchView>)
+    }
+
+    func testTheCaretIsHeat() throws {
+        let (panel, model) = try makePanel()
+        let editor = try editQuery("saf", in: panel, model: model)
+        XCTAssertEqual(editor.insertionPointColor, Heat.color)
+    }
+
+    func testEveryKeyTypedAsThePanelIsSummonedLandsInTheField() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        defer { panel.hide() }
+
+        panel.show()
+        // Typed at once, with no pass of the run loop between the summon and the keys.
+        for character in "safari" {
+            panel.sendEvent(try keyDown(String(character), []))
+        }
+
+        XCTAssertEqual(model.fieldText, "safari")
+        XCTAssertEqual(panel.frame.width, SearchView.width)
     }
 
     func testGrowsWithItsRows() throws {

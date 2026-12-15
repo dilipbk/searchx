@@ -1,6 +1,6 @@
 // Renders each screen state of the search window and the settings window to PNG
-// files, offscreen, in light and dark appearance, so they can be looked at
-// without a Mac.
+// files, offscreen, in light and dark appearance, each also with Increase
+// Contrast, so they can be looked at without a Mac.
 //
 // Usage: FerrolightSnapshots <output-directory>
 
@@ -511,9 +511,13 @@ func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
     return model
 }
 
-let appearances: [(name: String, appearance: NSAppearance.Name)] = [
-    ("light", .aqua),
-    ("dark", .darkAqua),
+/// Each appearance a screen is drawn in: light and dark, each also with
+/// Increase Contrast, under which Heat gives way to the system accent.
+let appearances: [(name: String, appearance: NSAppearance.Name, increasesContrast: Bool)] = [
+    ("light", .aqua, false),
+    ("dark", .darkAqua, false),
+    ("light-contrast", .aqua, true),
+    ("dark-contrast", .darkAqua, true),
 ]
 
 enum SnapshotError: Error, CustomStringConvertible {
@@ -535,7 +539,7 @@ enum SnapshotError: Error, CustomStringConvertible {
 @MainActor
 func render<Content: View>(
     _ view: Content, appearance: NSAppearance.Name, editsQuery: Bool = true,
-    editing: FieldEditing = .caretAtEnd
+    editing: FieldEditing = .caretAtEnd, inGlass: Bool = false
 ) throws -> NSBitmapImageRep {
     guard let nsAppearance = NSAppearance(named: appearance) else {
         throw SnapshotError.render("no appearance named \(appearance.rawValue)")
@@ -547,6 +551,9 @@ func render<Content: View>(
         throw SnapshotError.render("view has no size")
     }
     hosting.frame = NSRect(origin: .zero, size: size)
+    // The search window is drawn in the panel's glass, as in the app.
+    let drawn: NSView = inGlass ? SearchPanel.glass(holding: hosting) : hosting
+    drawn.frame = hosting.frame
 
     // An offscreen window gives the view an appearance and a backing to lay out in;
     // it is never ordered onto the screen.
@@ -555,8 +562,8 @@ func render<Content: View>(
     window.appearance = nsAppearance
     window.isOpaque = false
     window.backgroundColor = .clear
-    window.contentView = hosting
-    hosting.layoutSubtreeIfNeeded()
+    window.contentView = drawn
+    drawn.layoutSubtreeIfNeeded()
     // Let SwiftUI finish its first update before drawing.
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     if editsQuery { editQuery(in: hosting, window: window, editing: editing) }
@@ -580,7 +587,7 @@ func render<Content: View>(
     }
     bitmap.size = size
     nsAppearance.performAsCurrentDrawingAppearance {
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+        drawn.cacheDisplay(in: drawn.bounds, to: bitmap)
     }
     try checkNotBlank(bitmap)
     return bitmap
@@ -680,6 +687,7 @@ func run() throws {
     var failures = renderUpdateCheck(to: directory)
     for state in states {
         for appearance in appearances {
+            Heat.increasesContrast = { appearance.increasesContrast }
             let file = directory.appendingPathComponent(
                 "search-\(state.name)-\(appearance.name).png")
             do {
@@ -690,7 +698,8 @@ func run() throws {
                     model: model(for: state, cores: cores), icons: icons,
                     home: state.sample == .learned ? learnedHome : home)
                 let bitmap = try render(
-                    view, appearance: appearance.appearance, editing: state.editing)
+                    view, appearance: appearance.appearance, editing: state.editing,
+                    inGlass: true)
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw SnapshotError.render("could not encode PNG")
                 }
@@ -755,6 +764,7 @@ func renderSettings(to directory: URL, scratch: URL) -> Int {
     var failures = 0
     for state in settingsStates {
         for appearance in appearances {
+            Heat.increasesContrast = { appearance.increasesContrast }
             let file = directory.appendingPathComponent(
                 "settings-\(state.name)-\(appearance.name).png")
             do {
@@ -884,6 +894,7 @@ func renderSetup(to directory: URL, scratch: URL) -> Int {
     var failures = 0
     for state in setupStates {
         for appearance in appearances {
+            Heat.increasesContrast = { appearance.increasesContrast }
             let file = directory.appendingPathComponent(
                 "setup-\(state.name)-\(appearance.name).png")
             do {
