@@ -568,6 +568,9 @@ extension SearchPanelTests {
             (kVK_ANSI_KeypadEnter, "\u{3}", [.command, .numericPad], .action(.revealInFinder)),
             (kVK_ANSI_C, "c", [.command, .option], .action(.copyPath)),
             (kVK_ANSI_C, "C", [.command, .shift], .action(.copyName)),
+            (kVK_ANSI_Y, "y", .command, .preview),
+            (kVK_ANSI_Y, "y", [], nil),
+            (kVK_ANSI_Y, "Y", [.command, .shift], nil),
             (kVK_ANSI_C, "c", .command, nil),
             (kVK_ANSI_K, "k", [], nil),
             (kVK_ANSI_K, "k", [.command, .shift], nil),
@@ -589,13 +592,26 @@ extension SearchPanelTests {
         let commandK = try key(kVK_ANSI_K, "k", .command)
 
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
-        XCTAssertEqual(model.actionList?.actions.count, 4)
-        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 4))
+        XCTAssertEqual(model.actionList?.actions.count, 5)
+        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 5))
         XCTAssertGreaterThan(panel.frame.height, withResults)
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
 
         XCTAssertNil(model.actionList)
         XCTAssertEqual(panel.frame.height, withResults)
+    }
+
+    // Whatever is selected, and with nothing typed: it stays on until changed.
+    func testCommandYTurnsThePreviewOnAndOffWhateverIsSelected() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        let commandY = try key(kVK_ANSI_Y, "y", .command)
+        for query in ["", "saf", "120 + 15%", "="] {
+            model.query = query
+            XCTAssertTrue(panel.performKeyEquivalent(with: commandY), query)
+            XCTAssertTrue(model.showsPreview, query)
+            XCTAssertTrue(panel.performKeyEquivalent(with: commandY), query)
+            XCTAssertFalse(model.showsPreview, query)
+        }
     }
 
     func testCommandReturnRevealsTheSelectedResultInFinder() throws {
@@ -720,5 +736,142 @@ extension SearchPanelTests {
         editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
 
         XCTAssertEqual(model.query, "terminal")
+    }
+}
+
+// The room the Preview takes (ADR 0012): while it is on the panel is always
+// wider, so that it never changes width while someone types.
+extension SearchPanelTests {
+    func testTurningThePreviewOnWidensThePanelAboutItsMiddleAndOffNarrowsIt() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        model.query = "saf"
+        panel.setFrameOrigin(NSPoint(x: 400, y: 300))
+        let before = panel.frame
+
+        model.togglePreview()
+
+        XCTAssertEqual(panel.frame.width, 1020)
+        XCTAssertEqual(panel.frame.midX, before.midX)
+        XCTAssertEqual(panel.frame.maxY, before.maxY)
+        XCTAssertEqual(
+            panel.frame.height,
+            SearchView.height(resultCount: SearchView.visibleRows, showsNoMatches: false))
+        model.togglePreview()
+        XCTAssertEqual(panel.frame, before)
+    }
+
+    func testThePanelKeepsItsWidthWhileTypingWithThePreviewOn() throws {
+        let (panel, model) = try makePanel(apps: ["Safari", "Safari Technology Preview"])
+        model.togglePreview()
+        XCTAssertEqual(panel.frame.size, NSSize(width: 1020, height: SearchView.fieldHeight))
+
+        for query in ["s", "saf", "safari t", "/app zqxw", "120 + 15%", ""] {
+            model.query = query
+            XCTAssertEqual(panel.frame.width, 1020, query)
+        }
+        XCTAssertEqual(panel.frame.height, SearchView.fieldHeight)
+    }
+
+    func testTheResultsKeepTheirWidthBesideThePreview() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        model.query = "saf"
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let fieldAlone = try XCTUnwrap(panel.queryField).frame.width
+        model.togglePreview()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        panel.contentView?.layoutSubtreeIfNeeded()
+
+        let content = try XCTUnwrap(panel.contentView)
+        let table = try XCTUnwrap(Self.table(in: content))
+        XCTAssertEqual(table.convert(table.bounds, to: content).minX, 0)
+        XCTAssertEqual(table.tableColumns.first?.width, SearchView.width)
+        let field = try XCTUnwrap(panel.queryField)
+        XCTAssertEqual(field.frame.width, fieldAlone + SearchView.previewWidth)
+    }
+
+    private static func table(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        return view.subviews.lazy.compactMap { table(in: $0) }.first
+    }
+
+    private static func lists(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { lists(in: $0) }
+    }
+
+    /// Lays the panel out and checks that every list in it with any height is
+    /// wholly inside it.
+    private func checkListsFit(
+        _ panel: SearchPanel, _ what: String, line: UInt = #line
+    ) throws {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let content = try XCTUnwrap(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        let lists = Self.lists(in: content).map { $0.convert($0.bounds, to: content) }
+            .filter { $0.height > 0 }
+        XCTAssertFalse(lists.isEmpty, what, line: line)
+        for list in lists {
+            XCTAssertTrue(
+                content.bounds.insetBy(dx: -0.5, dy: -0.5).contains(list),
+                "\(what): \(list) is not inside \(content.bounds)", line: line)
+        }
+    }
+
+    func testOnANarrowScreenTheListUnderACorrectionFitsThePanel() throws {
+        let (panel, model) = try makePanel(apps: (1...10).map { "Safari \($0)" })
+        model.widestPanel = 800
+        model.togglePreview()
+        model.query = "safrai"
+        XCTAssertFalse(model.correction.isEmpty)
+        XCTAssertEqual(model.results.count, 10)
+
+        try checkListsFit(panel, "the Results")
+
+        XCTAssertEqual(panel.frame.width, 800)
+        let table = try XCTUnwrap(Self.table(in: try XCTUnwrap(panel.contentView)))
+        XCTAssertEqual(table.tableColumns.first?.width, 580)
+    }
+
+    func testALongOpenWithListFitsThePanelBesideThePreview() throws {
+        let tree = try TempFolder("panel-open-with")
+        _ = try tree.file("Documents/report.pdf")
+        let core = try XCTUnwrap(Core())
+        XCTAssertEqual(core.indexFolder(tree.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+        let apps = (1...12).map {
+            OpenWithApp(name: "App \($0)", path: "/no/App \($0).app", isDefault: $0 == 1)
+        }
+        let model = SearchModel(
+            core: core, open: { _ in }, copy: { _ in }, appsToOpen: { _ in apps })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.togglePreview()
+        model.query = "report"
+
+        XCTAssertTrue(model.perform(.openWith))
+
+        try checkListsFit(panel, "Open With")
+    }
+
+    func testShowingThePanelTakesTheWidthOfItsScreen() throws {
+        let (panel, model) = try makePanel()
+        XCTAssertEqual(model.widestPanel, .infinity)
+
+        panel.show()
+        defer { panel.hide() }
+
+        XCTAssertTrue(NSScreen.screens.map(\.visibleFrame.width).contains(model.widestPanel))
+    }
+
+    func testHoldingCommandYTurnsThePreviewOnOnce() throws {
+        let (panel, model) = try makePanel(apps: ["Safari"])
+        XCTAssertTrue(panel.performKeyEquivalent(with: try key(kVK_ANSI_Y, "y", .command)))
+        let held = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "y", charactersIgnoringModifiers: "y",
+                isARepeat: true, keyCode: UInt16(kVK_ANSI_Y)))
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: held))
+
+        XCTAssertTrue(model.showsPreview)
     }
 }

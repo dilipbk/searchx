@@ -12,8 +12,11 @@ import SwiftUI
 @MainActor
 public final class SearchPanel: NSPanel {
     private let model: SearchModel
+    /// Loads what the Preview shows, while the panel is showing.
+    let preview: PreviewLoader
     private var resultChanges: AnyCancellable?
     private var actionListChanges: AnyCancellable?
+    private var previewChanges: AnyCancellable?
     /// Whether a click began on the answer drawn in the search field.
     private var isPressingInlineAnswer = false
 
@@ -24,7 +27,7 @@ public final class SearchPanel: NSPanel {
     public var onShow: () -> Void = {}
     /// Called each time the panel is hidden.
     public var onHide: () -> Void = {}
-    /// Runs each change to the panel's height. `--measure` replaces it to time
+    /// Runs each change to the panel's size. `--measure` replaces it to time
     /// them; otherwise it just runs the change.
     var resizing: (_ resize: () -> Void) -> Void = { $0() }
 
@@ -32,8 +35,9 @@ public final class SearchPanel: NSPanel {
     /// inside `home` written from `~`.
     public init(model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory()) {
         self.model = model
+        preview = PreviewLoader(model: model)
         let hosting = NSHostingView(
-            rootView: SearchView(model: model, icons: icons, home: home))
+            rootView: SearchView(model: model, icons: icons, home: home, preview: preview))
         // The panel sets its own size from the number of rows, keeping its top edge
         // where it is; the hosting view must not resize the window from below.
         hosting.sizingOptions = []
@@ -61,25 +65,14 @@ public final class SearchPanel: NSPanel {
         contentView = Self.roundCut(holding: Self.glass(holding: hosting))
 
         // Each is published before the change lands; the Query is already set.
-        resultChanges = model.$results.sink { [weak self] results in
-            guard let self else { return }
-            self.fitHeight(
-                SearchView.height(
-                    results: results, query: self.model.query,
-                    correction: self.model.correction, actionList: self.model.actionList))
-        }
+        resultChanges = model.$results.sink { [weak self] in self?.fit(results: $0) }
         // Each search closes the list Command-K opened, before its Results land;
         // closing a list that was not open changes nothing, and taking it as a
         // change would size the panel for the old Results and the new Query.
         actionListChanges = model.$actionList
             .removeDuplicates(by: { $0 == nil && $1 == nil })
-            .sink { [weak self] list in
-                guard let self else { return }
-                self.fitHeight(
-                    SearchView.height(
-                        results: self.model.results, query: self.model.query,
-                        correction: self.model.correction, actionList: list))
-            }
+            .sink { [weak self] in self?.fit(actionList: .some($0)) }
+        previewChanges = model.$showsPreview.sink { [weak self] in self?.fit(showsPreview: $0) }
     }
 
     /// The Liquid Glass the panel is made of (ADR 0010), holding `content`:
@@ -141,15 +134,18 @@ public final class SearchPanel: NSPanel {
         placeOnPointerScreen()
         makeKeyAndOrderFront(nil)
         focusQueryField(selectingQuery: selectingQuery)
+        preview.begin()
         onShow()
     }
 
     /// Hides the panel. A Command asking before it runs stops asking, so it
     /// is not still asking when the panel is shown again, the list Command-K
-    /// opened closes, and the rows stop showing their shortcuts.
+    /// opened closes, the rows stop showing their shortcuts, and what was read
+    /// for the Preview is forgotten.
     public func hide() {
         let wasVisible = isVisible
         orderOut(nil)
+        preview.forget()
         model.cancelConfirmation()
         model.closeActions()
         model.showsRowShortcuts = false
@@ -255,12 +251,15 @@ public final class SearchPanel: NSPanel {
     enum ActionKey: Equatable {
         /// Command-K: opens the list of what can be done with it, or closes it.
         case list
+        /// Command-Y: shows the Preview or hides it, whatever is selected.
+        case preview
         /// A key that does one of those at once.
         case action(ResultAction)
     }
 
     /// What a key equivalent does with the selected Result: Command-K opens
-    /// the list of actions, Command-Return reveals it in Finder,
+    /// the list of actions, Command-Y shows or hides the Preview of it,
+    /// Command-Return reveals it in Finder,
     /// Option-Command-C copies its path and Shift-Command-C its name. Nil for
     /// any other key.
     static func actionKey(for event: NSEvent) -> ActionKey? {
@@ -272,7 +271,11 @@ public final class SearchPanel: NSPanel {
             if code == kVK_Return || code == kVK_ANSI_KeypadEnter {
                 return .action(.revealInFinder)
             }
-            return key == "k" ? .list : nil
+            switch key {
+            case "k": return .list
+            case "y": return .preview
+            default: return nil
+            }
         }
         if modifiers == [.command, .option] {
             return key == "c" ? .action(.copyPath) : nil
@@ -291,7 +294,8 @@ public final class SearchPanel: NSPanel {
     // start, as in any text field. Shift-Command-Delete forgets what was
     // learned that put the selected Result where it is. Command-1 to Command-9
     // open the Result on that row, as a click on it does, while the Results are
-    // shown. Command-K lists what can be done with the selected Result, and
+    // shown. Command-Y shows or hides the Preview. Command-K lists what can be
+    // done with the selected Result, and
     // Command-Return, Option-Command-C and Shift-Command-C do some of it at once.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
         if model.actionList == nil, let row = Self.rowNumber(for: event),
@@ -304,6 +308,10 @@ public final class SearchPanel: NSPanel {
         switch Self.actionKey(for: event) {
         case .list?:
             if model.toggleActions() { return true }
+        case .preview?:
+            // Once for each press: held down, it would flicker and save each time.
+            if !event.isARepeat { model.togglePreview() }
+            return true
         case .action(let action)?:
             if model.perform(action) { return true }
         case nil:
@@ -393,12 +401,25 @@ public final class SearchPanel: NSPanel {
         }
     }
 
-    private func fitHeight(_ height: CGFloat) {
-        guard frame.height != height else { return }
+    /// Sizes the panel to what the model shows, with what is about to change
+    /// given, keeping its top edge and its middle where they are.
+    private func fit(
+        results: [SearchResult]? = nil, actionList: ActionList?? = nil, showsPreview: Bool? = nil
+    ) {
+        let showsPreview = showsPreview ?? model.showsPreview
+        let widths = SearchView.widths(showsPreview: showsPreview, widest: model.widestPanel)
+        let size = NSSize(
+            width: widths.results + widths.preview,
+            height: SearchView.height(
+                results: results ?? model.results, query: model.query,
+                correction: model.correction, actionList: actionList ?? model.actionList,
+                showsPreview: showsPreview))
+        guard frame.size != size else { return }
         resizing {
-            let top = frame.maxY
+            let left = frame.minX + ((frame.width - size.width) / 2).rounded()
             setFrame(
-                NSRect(x: frame.minX, y: top - height, width: SearchView.width, height: height),
+                NSRect(
+                    x: left, y: frame.maxY - size.height, width: size.width, height: size.height),
                 display: isVisible)
         }
         // The resize lays the contents out there and then, while the change
@@ -415,6 +436,10 @@ public final class SearchPanel: NSPanel {
                 ?? NSScreen.main ?? NSScreen.screens.first
         else { return }
         let visible = screen.visibleFrame
+        if model.widestPanel != visible.width {
+            model.widestPanel = visible.width
+            fit()
+        }
         let top = visible.maxY - (visible.height * 0.2).rounded()
         setFrameTopLeftPoint(NSPoint(x: (visible.midX - frame.width / 2).rounded(), y: top))
     }

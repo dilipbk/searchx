@@ -374,6 +374,12 @@ final class PerformanceReportTests: XCTestCase {
         "app.keystroke_frame_ms.worst": "9.000", "app.keystroke_frame_ms.count": "180",
         "app.keystroke_screen_ms.median": "11.000", "app.keystroke_screen_ms.p95": "17.000",
         "app.keystroke_screen_ms.worst": "20.000", "app.keystroke_screen_ms.count": "180",
+        "app.preview_keystroke_frame_ms.median": "4.000",
+        "app.preview_keystroke_frame_ms.p95": "7.500",
+        "app.preview_keystroke_frame_ms.worst": "9.500",
+        "app.preview_keystroke_frame_ms.count": "180",
+        "app.preview_draw_ms.median": "2.000", "app.preview_draw_ms.p95": "5.000",
+        "app.preview_draw_ms.worst": "8.000", "app.preview_draw_ms.count": "120",
         "app.index_files": "500000", "app.index_folders": "50000", "app.index_seconds": "21.4",
         "app.memory_footprint_mb": "92.4", "app.memory_resident_mb": "110.0",
         "app.idle_seconds": "180", "app.idle_processor_ms": "7.0", "app.idle_wakeups": "36",
@@ -412,6 +418,52 @@ final class PerformanceReportTests: XCTestCase {
         values = full
         values["app.keystroke_frame_ms.p95"] = "16.500"
         XCTAssertEqual(try row(PerformanceReport.keystroke, in: values).met, .no)
+    }
+
+    func testThePreviewIsJudgedByTheSameTargetAndComparedWithItOff() throws {
+        XCTAssertEqual(
+            try row(PerformanceReport.keystrokeWithPreview, in: full).result,
+            "median 4.0 ms, 95% 7.5 ms, worst 9.5 ms (180 times)")
+        let line =
+            "- The Preview's cost, 95th percentile of keystrokes: 7.5 ms with it on, 6.0 ms with it off, in the same run."
+        XCTAssertTrue(PerformanceReport(values: full).markdown().contains(line))
+        // A keystroke's frame is ready before the file is read, so drawing what
+        // it holds is said on its own.
+        XCTAssertTrue(
+            PerformanceReport(values: full).markdown().contains(
+                "- Drawing what the Preview loaded, after the keystroke's own frame: median 2.0 ms, 95% 5.0 ms, worst 8.0 ms (120 texts and pictures)."))
+        var values = full
+        values["app.preview_keystroke_frame_ms.p95"] = "16.500"
+        XCTAssertEqual(try row(PerformanceReport.keystrokeWithPreview, in: values).met, .no)
+        values["app.preview_keystroke_frame_ms.p95"] = nil
+        XCTAssertFalse(PerformanceReport(values: values).markdown().contains("The Preview's cost"))
+    }
+
+    func testEachQueryIsTypedWithThePreviewOffAndOnEachFirstAsOften() {
+        let shows = PerformanceMeasurement.shows(runs: 16)
+
+        XCTAssertEqual(shows.count, 32)
+        for pair in 0..<16 {
+            let (first, second) = (shows[2 * pair], shows[2 * pair + 1])
+            XCTAssertEqual(first.query, second.query)
+            XCTAssertNotEqual(first.showsPreview, second.showsPreview)
+        }
+        // For each Query: once with the Preview off first, once with it on first.
+        for query in PerformanceMeasurement.queries {
+            let firsts = (0..<16).map { shows[2 * $0] }.filter { $0.query == query }
+            XCTAssertEqual(Set(firsts.map(\.showsPreview)), [false, true], query)
+        }
+    }
+
+    func testTheFilesPreviewedHoldWhatTheirNamesSay() throws {
+        for type in ["txt", "md", "csv", "swift"] {
+            let text = try XCTUnwrap(SyntheticTree.contents(ofType: type))
+            XCTAssertGreaterThan(text.count, 16_384)
+            XCTAssertNotNil(String(data: text, encoding: .utf8))
+        }
+        let image = try XCTUnwrap(SyntheticTree.contents(ofType: "png"))
+        XCTAssertNotNil(NSBitmapImageRep(data: image))
+        XCTAssertNil(SyntheticTree.contents(ofType: "zip"))
     }
 
     func testTheSearchCoreIsJudgedAsTheSpeedGateJudgesIt() throws {

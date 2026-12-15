@@ -62,6 +62,12 @@ public final class SearchModel: ObservableObject {
     /// Return and Esc work in it while it is open.
     @Published public private(set) var actionList: ActionList?
 
+    /// Whether the Preview is on: the core keeps it, also after a restart.
+    @Published public private(set) var showsPreview: Bool
+
+    /// How wide the panel may be on the screen it is on; the panel says.
+    @Published public internal(set) var widestPanel: CGFloat = .infinity
+
     /// The Completion of the Query: the text the core says would finish it as
     /// the first Result's name, drawn in grey after it; Tab types it. Empty
     /// when there is none.
@@ -129,6 +135,7 @@ public final class SearchModel: ObservableObject {
         openWith: @escaping (SearchResult, OpenWithApp) -> Void = { _, _ in }
     ) {
         self.core = core
+        showsPreview = core.showsPreview
         self.open = open
         self.copy = copy
         self.paste = paste
@@ -140,6 +147,24 @@ public final class SearchModel: ObservableObject {
 
     public var selectedResult: SearchResult? {
         selectedIndex.flatMap { results.indices.contains($0) ? results[$0] : nil }
+    }
+
+    /// The Result the Preview shows: the selected one, or the one the list
+    /// Command-K opened is about. Nil while the Preview is off, and while no
+    /// Result is listed as a row, when there is no room for it (ADR 0012).
+    public var previewedResult: SearchResult? {
+        guard showsPreview, !SearchView.listedRows(results, query: query).isEmpty else {
+            return nil
+        }
+        return actionList?.result ?? selectedResult
+    }
+
+    /// Command-Y, or its entry in the list Command-K opens: shows the Preview,
+    /// or hides it, and has the core keep that. Closes the list.
+    public func togglePreview() {
+        actionList = nil
+        core.setShowsPreview(!showsPreview)
+        showsPreview = core.showsPreview
     }
 
     /// Asks the core again for the current Query, as after the apps change or
@@ -189,8 +214,10 @@ public final class SearchModel: ObservableObject {
     /// The panel is about to be shown at `time`. Within `keepsQueryFor` of
     /// being hidden, the Query is kept, its Scope written out so that the whole
     /// Query can be selected and replaced by typing; later, it is cleared, so
-    /// the panel opens on what is opened most.
+    /// the panel opens on what is opened most. Whether the Preview is on is read
+    /// again: the settings file may have changed.
     public func panelShowing(at time: Date = Date()) {
+        if showsPreview != core.showsPreview { showsPreview = core.showsPreview }
         defer { hiddenAt = nil }
         guard let hiddenAt else { return }
         if time.timeIntervalSince(hiddenAt) > Self.keepsQueryFor {
@@ -541,6 +568,8 @@ public final class SearchModel: ObservableObject {
             togglePinOfSelection()
         case .delete:
             deleteSelection()
+        case .togglePreview:
+            togglePreview()
         }
     }
 

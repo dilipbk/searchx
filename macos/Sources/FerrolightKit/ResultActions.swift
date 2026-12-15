@@ -21,19 +21,22 @@ public enum ResultAction: Hashable, Sendable {
     case togglePin
     /// Deletes a clipboard entry.
     case delete
+    /// Shows the Preview beside the Results, or hides it.
+    case togglePreview
 
     /// What can be done with `result`, what Return does first: for an app,
-    /// also revealing it and copying its path or name; for a file or folder,
-    /// opening it with another app too; for a clipboard entry, pasting formatted
-    /// text with its formatting, pinning and deleting. Every other Result lists
+    /// also revealing it, copying its path or name, and showing or hiding the
+    /// Preview; for a file or folder, opening it with another app too; for a
+    /// clipboard entry, pasting formatted text with its formatting, pinning and
+    /// deleting. Every other Result lists
     /// only what Return does, and a notice that cannot be chosen lists nothing.
     public static func actions(for result: SearchResult) -> [ResultAction] {
         guard result.isChoosable else { return [] }
         switch result.kind {
         case .app:
-            return [.choose, .revealInFinder, .copyPath, .copyName]
+            return [.choose, .revealInFinder, .copyPath, .copyName, .togglePreview]
         case .file, .folder:
-            return [.choose, .revealInFinder, .copyPath, .copyName, .openWith]
+            return [.choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview]
         case .clipboard:
             var actions: [ResultAction] = [.choose]
             if result.clipboard?.content == .richText { actions.append(.pasteWithFormatting) }
@@ -44,8 +47,9 @@ public enum ResultAction: Hashable, Sendable {
         }
     }
 
-    /// How the action is worded in the list for `result`.
-    public func title(for result: SearchResult) -> String {
+    /// How the action is worded in the list for `result`, while the Preview is
+    /// on if `showsPreview`.
+    public func title(for result: SearchResult, showsPreview: Bool) -> String {
         switch self {
         case .choose: return Self.chooseTitle(for: result)
         case .revealInFinder: return "Reveal in Finder"
@@ -55,6 +59,7 @@ public enum ResultAction: Hashable, Sendable {
         case .pasteWithFormatting: return "Paste with Formatting"
         case .togglePin: return result.clipboard?.isPinned == true ? "Unpin" : "Pin"
         case .delete: return "Delete"
+        case .togglePreview: return showsPreview ? "Hide Preview" : "Show Preview"
         }
     }
 
@@ -96,6 +101,7 @@ public enum ResultAction: Hashable, Sendable {
         case .pasteWithFormatting: return "⌥↩"
         case .togglePin: return "⌘P"
         case .delete: return "⌘⌫"
+        case .togglePreview: return "⌘Y"
         }
     }
 
@@ -110,6 +116,7 @@ public enum ResultAction: Hashable, Sendable {
         case .pasteWithFormatting: return "doc.richtext"
         case .togglePin: return "pin"
         case .delete: return "trash"
+        case .togglePreview: return "sidebar.right"
         }
     }
 }

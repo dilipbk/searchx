@@ -49,7 +49,8 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 /// history holding a copy of each kind, one pinned; or with an empty one; or
 /// the sample apps and files after a few of them were chosen (see
 /// `learnedChoices`), so the core has learned from them; or the sample apps
-/// and the Commands the app hands the core.
+/// and the Commands the app hands the core; or the sample apps, the Commands and
+/// a few files that hold something, with the Preview on.
 enum Sample {
     case apps
     case files
@@ -58,6 +59,27 @@ enum Sample {
     case emptyClipboard
     case learned
     case commands
+    case preview
+}
+
+/// What the Preview is drawn showing: the name of the Result selected first, if
+/// not the first one, and what must have been loaded for it.
+struct PreviewStep {
+    enum Shows { case picture, text, icon, nothing }
+
+    var selecting: String? = nil
+    let shows: Shows
+
+    func isMet(by loaded: PreviewLoader.Loaded?) -> Bool {
+        // The icon can be shown before a file's details are read.
+        if let loaded, [.app, .file, .folder].contains(loaded.result.kind), loaded.details == nil {
+            return false
+        }
+        switch (shows, loaded?.content) {
+        case (.picture, .picture?), (.text, .text?), (.icon, .icon?), (.nothing, nil): return true
+        default: return false
+        }
+    }
 }
 
 /// The list Command-K opens, as a screen state shows it: what can be done with
@@ -82,7 +104,8 @@ enum FieldEditing {
 /// it, what is searched, how many times Return is pressed then (a Command that
 /// asks before it runs asks after one press; it is never run here), whether
 /// Command is held, so the rows show their shortcuts, the list Command-K
-/// opens, if it is open, and where the caret is in the field.
+/// opens, if it is open, where the caret is in the field, and what the Preview
+/// shows, if it is on.
 struct SnapshotState {
     let name: String
     let query: String
@@ -92,11 +115,12 @@ struct SnapshotState {
     let holdsCommand: Bool
     let actionList: ActionListStep?
     let editing: FieldEditing
+    let preview: PreviewStep?
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
         returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil,
-        editing: FieldEditing = .caretAtEnd
+        editing: FieldEditing = .caretAtEnd, preview: PreviewStep? = nil
     ) {
         self.name = name
         self.query = query
@@ -106,6 +130,7 @@ struct SnapshotState {
         self.holdsCommand = holdsCommand
         self.actionList = actionList
         self.editing = editing
+        self.preview = preview
     }
 }
 
@@ -205,7 +230,119 @@ let states: [SnapshotState] = [
     SnapshotState(
         "actions-clipboard-rich-text", "/clipboard ", 3, .clipboard, actionList: .actions(down: 0)),
     SnapshotState("actions-command", "restart", 0, .commands, actionList: .actions(down: 0)),
+    // The Preview: Quick Look's picture of an image, the first lines of a text,
+    // a folder's icon, the icon of a file not downloaded, and a Command's
+    // symbol; the list Command-K opens beside it, and Open With's; under a
+    // Correction, both still as tall as eight rows; and with no Result listed as
+    // a row, only the wider field.
+    SnapshotState(
+        "preview-picture", "trip", 0, .preview,
+        preview: PreviewStep(selecting: "Trip photo.png", shows: .picture)),
+    SnapshotState(
+        "preview-text", "trip", 0, .preview,
+        preview: PreviewStep(selecting: "Trip plan.md", shows: .text)),
+    SnapshotState(
+        "preview-folder", "trip", 0, .preview,
+        preview: PreviewStep(selecting: "Trip", shows: .icon)),
+    SnapshotState(
+        "preview-not-downloaded", "trip", 0, .preview,
+        preview: PreviewStep(selecting: "Trip video.mov", shows: .icon)),
+    SnapshotState("preview-command", "restart", 0, .preview, preview: PreviewStep(shows: .icon)),
+    SnapshotState(
+        "preview-actions", "trip", 0, .preview, actionList: .actions(down: 5),
+        preview: PreviewStep(selecting: "Trip photo.png", shows: .picture)),
+    SnapshotState(
+        "preview-open-with", "trip", 0, .preview, actionList: .openWith(down: 0),
+        preview: PreviewStep(selecting: "Trip plan.md", shows: .text)),
+    SnapshotState("preview-correction", "safrai", 0, .preview, preview: PreviewStep(shows: .icon)),
+    SnapshotState("preview-bare-field", "", 0, .preview, preview: PreviewStep(shows: .nothing)),
+    SnapshotState(
+        "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
+    SnapshotState(
+        "preview-no-matches", "/app zqxw", 0, .preview, preview: PreviewStep(shows: .nothing)),
 ]
+
+/// The text the Preview shows: prose on long lines, a list and a table.
+let samplePlan = """
+    # Trip plan
+
+    Two weeks in the hills, first by bus and then on foot. Book the guest house in \
+    Bandipur early, as it fills up before the festival.
+
+    ## Packing
+
+    - Rain jacket
+    - Headlamp and spare batteries
+    - नक्सा (map)
+
+    | Day | Where    | Km |
+    | --- | -------- | -- |
+    | 1   | Bandipur |  0 |
+    | 2   | Ramkot   | 11 |
+    | 3   | Bandipur | 11 |
+
+    ## Money
+
+    Cash for the first three days, since the nearest machine is in Dumre.
+
+    """ + String(repeating: "More notes below what fits.\n", count: 40)
+
+/// A core holding the sample apps, the Commands and, indexed from `home`, a
+/// folder and three files that hold something.
+@MainActor
+func previewCore(home: String) throws -> Core {
+    let files = FileManager.default
+    try files.createDirectory(atPath: home + "/Trip", withIntermediateDirectories: true)
+    let contents = [
+        "Trip photo.png": try sampleImage(), "Trip plan.md": Data(samplePlan.utf8),
+        "Trip video.mov": Data(),
+    ]
+    for (name, data) in contents {
+        try data.write(to: URL(fileURLWithPath: home + "/" + name))
+    }
+    for name in contents.keys + ["Trip"] {
+        try files.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-3 * 86_400)],
+            ofItemAtPath: home + "/" + name)
+    }
+    let core = try commandsCore()
+    guard core.indexFolder(home, dataDirectory: nil) == .started else {
+        throw SnapshotError.render("indexing the Preview's files did not start")
+    }
+    let deadline = Date().addingTimeInterval(30)
+    while core.indexStatus().state != .watching {
+        guard Date() < deadline else {
+            throw SnapshotError.render("the Preview's files were not indexed after 30 s")
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+    core.setShowsPreview(true)
+    return core
+}
+
+/// What is read for the Preview: the real file, but for the video, which stands
+/// in for one not downloaded, as only a cloud folder can make such a file.
+@Sendable func readForPreview(_ path: String) -> PreviewLoader.Read {
+    let read = PreviewLoader.readFromDisk(path)
+    guard path.hasSuffix(".mov") else { return read }
+    return PreviewLoader.Read(
+        preview: Core.Preview(shows: .icon, size: 184_300_000, modified: read.preview.modified),
+        type: read.type)
+}
+
+/// Waits until `loader` has loaded what `step` says the Preview shows.
+@MainActor
+func waitForPreview(_ loader: PreviewLoader, _ step: PreviewStep) throws {
+    loader.begin()
+    let deadline = Date().addingTimeInterval(10)
+    while !step.isMet(by: loader.loaded) {
+        guard Date() < deadline else {
+            throw SnapshotError.render(
+                "the Preview should show \(step.shows): \(String(describing: loader.loaded))")
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+}
 
 /// The apps Open With lists for every sample file and folder, the first the
 /// default; their icons are the placeholder's.
@@ -478,6 +615,7 @@ struct SampleCores {
     let emptyClipboard: Core
     let learned: Core
     let commands: Core
+    let preview: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
@@ -488,17 +626,24 @@ struct SampleCores {
         case .emptyClipboard: return emptyClipboard
         case .learned: return learned
         case .commands: return commands
+        case .preview: return preview
         }
     }
 }
 
 @MainActor
-func model(for state: SnapshotState, cores: SampleCores) -> SearchModel {
+func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
     let model = SearchModel(
         core: cores.core(for: state.sample), open: { _ in }, copy: { _ in }, run: { _ in },
         appsToOpen: { _ in sampleOpenWithApps })
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
+    if let name = state.preview?.selecting {
+        guard let index = model.results.firstIndex(where: { $0.name == name }) else {
+            throw SnapshotError.render("\(state.query) does not find \(name)")
+        }
+        model.select(at: index)
+    }
     for _ in 0..<state.returnPresses { model.openSelection() }
     model.showsRowShortcuts = state.holdsCommand
     switch state.actionList {
@@ -689,11 +834,13 @@ func run() throws {
     // rows as the files sample's is in theirs.
     let learnedHome = scratch.appendingPathComponent("learned/home", isDirectory: true).path
     let learnedData = scratch.appendingPathComponent("learned/data", isDirectory: true).path
+    let previewHome = scratch.appendingPathComponent("preview/home", isDirectory: true).path
     let cores = try SampleCores(
         apps: appsCore(), files: filesCore(home: home, data: data),
         oldRates: oldRatesCore(data: oldRatesData), clipboard: clipboardCore(data: clipboardData),
         emptyClipboard: emptyClipboardCore(data: emptyClipboardData),
-        learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore())
+        learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
+        preview: previewCore(home: previewHome))
 
     var failures = renderUpdateCheck(to: directory)
     for state in states {
@@ -705,9 +852,13 @@ func run() throws {
                 // Placeholder icons, but a copied image's real thumbnail.
                 let icons = IconProvider.placeholder(
                     clipboardEntries: cores.core(for: state.sample))
+                let model = try model(for: state, cores: cores)
+                let preview = PreviewLoader(model: model, read: readForPreview)
+                if let step = state.preview { try waitForPreview(preview, step) }
+                let homes: [Sample: String] = [.learned: learnedHome, .preview: previewHome]
                 let view = SearchView(
-                    model: model(for: state, cores: cores), icons: icons,
-                    home: state.sample == .learned ? learnedHome : home)
+                    model: model, icons: icons, home: homes[state.sample] ?? home,
+                    preview: preview)
                 // Drawn offscreen, glass hides what it holds, so the window
                 // background stands in for the panel's glass.
                 let bitmap = try render(
