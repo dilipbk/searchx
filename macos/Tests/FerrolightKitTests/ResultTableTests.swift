@@ -410,11 +410,16 @@ final class ResultTableTests: XCTestCase {
             // or Molten: more red than blue, where the background is grey.
             let selected = colour(bitmap, at: point(row: 1, x: 12), in: content)
             XCTAssertGreaterThan(selected.r, selected.b + 12, "\(name.rawValue): \(selected)")
-            XCTAssertLessThan(selected.r, 250, "\(name.rawValue): the drop is not faint")
 
             // The unselected first row: its background, a title drawn on it,
             // and nothing at its right, where its Kind's tag was.
             let background = colour(bitmap, at: point(row: 0, x: 12), in: content)
+            // Faint: no channel is far from the background it tints.
+            let apart = [
+                abs(selected.r - background.r), abs(selected.g - background.g),
+                abs(selected.b - background.b),
+            ].max() ?? 0
+            XCTAssertLessThan(apart, 80, "\(name.rawValue): the drop is not faint: \(selected)")
             XCTAssertLessThan(abs(background.r - background.b), 6, "\(name.rawValue): \(background)")
             backgrounds.append(background.r)
             let titleLeft = ResultCellView.listInset + ResultCellView.contentInset
@@ -465,9 +470,11 @@ final class ResultTableTests: XCTestCase {
             expected = NSColor.selectedContentBackgroundColor.usingColorSpace(.sRGB)
         }
         let wanted = try XCTUnwrap(expected)
-        XCTAssertEqual(fill.r, Int(wanted.redComponent * 255), accuracy: 6, "\(fill)")
-        XCTAssertEqual(fill.g, Int(wanted.greenComponent * 255), accuracy: 6, "\(fill)")
-        XCTAssertEqual(fill.b, Int(wanted.blueComponent * 255), accuracy: 6, "\(fill)")
+        // The bitmap is drawn in the screen's colour space, not sRGB, which
+        // moves a saturated colour by up to about 15 in a channel.
+        XCTAssertEqual(fill.r, Int(wanted.redComponent * 255), accuracy: 20, "\(fill)")
+        XCTAssertEqual(fill.g, Int(wanted.greenComponent * 255), accuracy: 20, "\(fill)")
+        XCTAssertEqual(fill.b, Int(wanted.blueComponent * 255), accuracy: 20, "\(fill)")
 
         // Its title is white on the fill.
         let titleLeft = ResultCellView.listInset + ResultCellView.contentInset
