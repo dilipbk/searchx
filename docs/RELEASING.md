@@ -4,9 +4,9 @@ Releases are built and published by GitHub Actions (`.github/workflows/release.y
 
 ## Versions
 
-- Previews are `0.x.y`, starting at 0.1.0. On the Mac they are ad hoc signed, not signed or notarised by Apple, so macOS warns the first time each one is opened. On Windows they are not code-signed, so SmartScreen warns the first time each one runs, and Smart App Control blocks them outright (ADR 0007). The release notes explain both.
+- Every release before 2.0.0 is a preview; they started at 0.1.0. On the Mac they are ad hoc signed, not signed or notarised by Apple, so macOS warns the first time each one is opened. On Windows they are not code-signed, so SmartScreen warns the first time each one runs, and Smart App Control blocks them outright (ADR 0007). The release notes explain both.
 - One release holds every platform's build, with one version number: `Ferrolight-0.1.0-macOS.zip`, `Ferrolight-0.1.0-Windows-x64.zip` and `Ferrolight-0.1.0-Windows-arm64.zip`, each with a `.sha256` checksum file.
-- 1.0.0 will be the first release signed with a Developer ID and notarised ([#39](https://github.com/dilipbk/searchx/issues/39)).
+- 2.0.0 will be the first release signed with a Developer ID and notarised ([#39](https://github.com/dilipbk/searchx/issues/39)). It cannot be 1.0.0: previews are already past it, and "Check for updates" offers only a higher version.
 - A tag is `v` and three numbers: `v0.1.0`, `v0.1.1`, `v0.2.0`.
 - Previews are published as ordinary releases, not marked as pre-releases, so GitHub's "latest release" is always the newest one. "Check for updates" relies on that. The title says "(preview)".
 - The Mac app's `CFBundleShortVersionString` and `CFBundleVersion` are the tag's three numbers. A local build of `scripts/bundle-macos-app.sh` is 0.0.0 unless `FERROLIGHT_VERSION` is set (`FERROLIGHT_VERSION=0.1.0 scripts/bundle-macos-app.sh`).
