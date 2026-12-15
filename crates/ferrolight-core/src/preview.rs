@@ -114,6 +114,9 @@ fn shows(path: &Path, metadata: &Metadata) -> Shows {
         Ok(bytes) => match text(&bytes, metadata.len() > MOST_READ) {
             Some(text) if text.trim().is_empty() => Shows::Icon,
             Some(text) => Shows::Text(text),
+            // A file of a type not known here could, like a shortcut, name an
+            // icon on another computer.
+            None if cfg!(windows) => Shows::Icon,
             None => Shows::Picture,
         },
         Err(_) => Shows::Icon,

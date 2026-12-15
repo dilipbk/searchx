@@ -16,6 +16,14 @@ fn of(name: &str, bytes: &[u8]) -> Preview {
     preview(&path)
 }
 
+/// What a file that is not text, and not of a type known to have a picture,
+/// shows: on Windows some such types can name an icon on another computer.
+const UNKNOWN: Shows = if cfg!(windows) {
+    Shows::Icon
+} else {
+    Shows::Picture
+};
+
 fn text(text: &str) -> Shows {
     Shows::Text(text.to_string())
 }
@@ -46,13 +54,15 @@ fn an_svg_and_an_rtf_get_a_picture_although_they_hold_text() {
 }
 
 #[test]
-fn a_file_with_a_zero_byte_gets_a_picture() {
-    assert_eq!(of("a.bin", b"one\0two").shows, Shows::Picture);
+fn a_file_with_a_zero_byte_is_not_text() {
+    for name in ["a.bin", "a.scf", "a.library-ms"] {
+        assert_eq!(of(name, b"one\0two").shows, UNKNOWN, "{name}");
+    }
 }
 
 #[test]
-fn bytes_that_are_not_utf_8_get_a_picture() {
-    assert_eq!(of("a.log", &[0x63, 0xE9, 0x20]).shows, Shows::Picture);
+fn bytes_that_are_not_utf_8_are_not_text() {
+    assert_eq!(of("a.log", &[0x63, 0xE9, 0x20]).shows, UNKNOWN);
 }
 
 #[test]
@@ -88,7 +98,7 @@ fn a_character_cut_at_16_kb_is_left_out() {
 
     let mut broken = b"one ".to_vec();
     broken.push("é".as_bytes()[0]);
-    assert_eq!(of("a.txt", &broken).shows, Shows::Picture);
+    assert_eq!(of("a.txt", &broken).shows, UNKNOWN);
 }
 
 #[test]
