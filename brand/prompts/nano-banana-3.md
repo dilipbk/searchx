@@ -1,6 +1,6 @@
 # Image-model brief for Ferrolight's brand marks
 
-This is a brief for the image model Nano Banana 3. It says what Ferrolight is, what sets it apart and what it needs. It does not say how to draw anything: the design is left to the model. The owner picks from the results, and the finished marks are drawn as vectors in this folder (issue #153).
+This is a brief for the image model Nano Banana 3. It says what Ferrolight is, what sets it apart and which assets it needs. It says nothing about how they should look: the design is left to the model. The owner picks from the results, and the finished marks are drawn as vectors in this folder (issue #153).
 
 To use it, paste the brief, then one of the requests below it, in a new conversation for each request. Use the highest resolution the tool offers.
 
@@ -9,7 +9,7 @@ To use it, paste the brief, then one of the requests below it, in a new conversa
 ## The brief (paste first, every time)
 
 ```
-Ferrolight needs a brand. Here is what it is, what makes it different, and what we want from you. How it looks is up to you.
+Ferrolight needs a brand. Here is what it is, what makes it different, and which assets we want from you. How they look is up to you.
 
 WHAT FERROLIGHT IS
 Ferrolight is a keyboard-first launcher for the computer: macOS first, then Windows, then Linux. You press a hotkey, start typing, and it instantly finds the app, file or folder you mean, or simply answers: calculations, percentages, unit conversions, currencies, time zones and dates, right as you type. Then it gets out of the way. It also keeps clipboard history and runs everyday system commands.
@@ -24,15 +24,12 @@ WHAT MAKES IT DIFFERENT
 
 In one line: the fastest way from a thought to the thing, and it never gets it wrong or tells anyone.
 
-THE BRAND IDEA
-Ferrofluid and hot iron. Ferrofluid is a black magnetic liquid that leaps into sharp spikes the instant a magnet comes near. It responds immediately and precisely to an invisible force, the way Ferrolight responds to a keystroke. Hot iron gives it heat: the glow of something dense, strong and alive. The name joins both: "Ferro" (iron) and "light".
-The character we want: precise, instant, dense, calm, quietly powerful, trustworthy. It should never feel loud, playful, cute or gimmicky.
-
-OUR COLOURS
-Heat is our colour: a range from Ember #D9481F (deep red-orange, hot iron) to Molten #F5A524 (golden amber, molten metal). Near-black is our ground.
-
-WHAT WE WANT OVERALL
-A mark that is ours alone: recognisable at a glance and impossible to confuse with Spotlight, Raycast, Alfred or any other launcher or search tool. The usual search symbols (magnifying glasses, search bars, cursors) say "another search box", and Ferrolight is more than that.
+WHAT WE WANT
+A brand for Ferrolight, made of these assets:
+1. An app icon.
+2. A menu-bar glyph, the small icon that sits in the macOS menu bar (and later the Windows tray).
+3. A wordmark: the name "Ferrolight" set as a logo.
+They must belong together as one brand, be original to Ferrolight, and look at home on macOS 26. The design is yours. Each asset is requested below.
 ```
 
 ---
