@@ -56,11 +56,42 @@ final class SearchPanelTests: XCTestCase {
 
     func testIsRegularUntintedGlassWithRoundCornersHoldingTheSearchView() throws {
         let (panel, _) = try makePanel()
-        let glass = try XCTUnwrap(panel.contentView as? NSGlassEffectView)
+        let glass = try XCTUnwrap(panel.glass)
         XCTAssertEqual(glass.style, .regular)
         XCTAssertNil(glass.tintColor)
         XCTAssertEqual(glass.cornerRadius, 26)
         XCTAssertTrue(glass.contentView is NSHostingView<SearchView>)
+    }
+
+    // Bare glass as a borderless window's content view leaves the window
+    // square: macOS shades the corners outside the glass and shadows the
+    // square outline. A view clipped to the glass's shape holds it instead,
+    // so the window is transparent outside the round corners.
+    func testTheWindowIsCutToTheGlassShapeSoItsCornersAreClear() throws {
+        let (panel, _) = try makePanel()
+        let content = try XCTUnwrap(panel.contentView)
+        XCTAssertFalse(content is NSGlassEffectView)
+        let layer = try XCTUnwrap(content.layer)
+        XCTAssertTrue(layer.masksToBounds)
+        XCTAssertEqual(layer.cornerRadius, SearchView.cornerRadius)
+        XCTAssertEqual(layer.cornerCurve, .continuous)
+        let glass = try XCTUnwrap(panel.glass)
+        XCTAssertTrue(glass.superview === content)
+        XCTAssertFalse(panel.isOpaque)
+        XCTAssertEqual(panel.backgroundColor, .clear)
+        XCTAssertTrue(panel.hasShadow)
+    }
+
+    func testTheGlassFillsTheWindowAsItsHeightChanges() throws {
+        let (panel, model) = try makePanel(apps: ["Safari", "Safari Technology Preview"])
+        let content = try XCTUnwrap(panel.contentView)
+        let glass = try XCTUnwrap(panel.glass)
+        XCTAssertEqual(glass.frame, content.bounds)
+
+        model.query = "saf"
+
+        XCTAssertGreaterThan(content.bounds.height, SearchView.height(resultCount: 0, showsNoMatches: false))
+        XCTAssertEqual(glass.frame, content.bounds)
     }
 
     func testTheCaretIsHeat() throws {
