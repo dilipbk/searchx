@@ -45,7 +45,7 @@ The first Next feature, designed in [ADR 0009](adr/0009-correction-replaces-the-
 
 ## Build order for the redesign
 
-The look designed in [ADR 0010](adr/0010-native-materials-with-a-few-signature-moments.md), on macOS 26 and later ([ADR 0011](adr/0011-macos-26-is-the-mac-minimum.md)). It is built before the File preview design session: macOS first, then Windows. Every piece is checked with screenshots rendered on GitHub Actions.
+The look designed in [ADR 0010](adr/0010-native-materials-with-a-few-signature-moments.md), on macOS 26 and later ([ADR 0011](adr/0011-macos-26-is-the-mac-minimum.md)). It is built macOS first, then Windows. The File preview was designed while pieces 5 to 8 were still open. Every piece is checked with screenshots rendered on GitHub Actions.
 
 1. macOS 26 is the Mac minimum ([#158](https://github.com/dilipbk/searchx/issues/158)).
 2. The macOS **Panel** in Liquid Glass, with Heat ([#151](https://github.com/dilipbk/searchx/issues/151)).
@@ -55,6 +55,14 @@ The look designed in [ADR 0010](adr/0010-native-materials-with-a-few-signature-m
 6. The Windows **Panel**: Heat, the drop, **Key Hints** and shorter paths ([#155](https://github.com/dilipbk/searchx/issues/155)).
 7. The Windows app icon and tray glyph ([#156](https://github.com/dilipbk/searchx/issues/156)).
 8. The Windows Setup welcome page, and Mica for Setup, Settings and the update window ([#157](https://github.com/dilipbk/searchx/issues/157)).
+
+## Build order for File preview
+
+The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or-the-first-lines.md). Each piece gets its Issue once the design is approved.
+
+1. The core says what a **Preview** shows, reads its text, and keeps whether it is on.
+2. The macOS **Preview**. It does not wait for the rest of the redesign.
+3. The Windows **Preview**, after the Windows **Panel** of the redesign ([#155](https://github.com/dilipbk/searchx/issues/155)), which changes the same window.
 
 ## v1: instant and exact
 
@@ -161,7 +169,7 @@ The look designed in [ADR 0010](adr/0010-native-materials-with-a-few-signature-m
 
 ## Next
 
-- **File preview** before opening: images, PDF, text and code, Markdown, audio and video, toggled from the keyboard.
+- **File preview** before opening (ADR 0012): beside the **Results**, a still picture of an image, PDF, video, audio or Office file, or the first lines of text, code and Markdown. Turned on and off with `⌘Y` on macOS and `Alt+P` on Windows. Nothing plays or scrolls in it, and a cloud file is never downloaded for it.
 - **AI Answers** for open questions such as "How can I maintain weight", shown with sources, using your own API key or a local model; follow-up questions. *(follow-ups added)*
   - Ferrolight decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
   - If nothing local matches strongly, the **AI Answer** starts by itself after about half a second without typing. If a strong local match exists, it stays first and the **AI Answer** waits below until selected.

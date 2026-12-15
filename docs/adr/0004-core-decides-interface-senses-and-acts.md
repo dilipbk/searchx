@@ -3,7 +3,7 @@
 Because every operating system has its own interface (ADR 0003), anything that lives outside the Rust core is written once per operating system. We drew the line by role: the core owns everything that decides what the user sees, and each interface owns only what touches the screen, the keyboard and the operating system's own services. The core is a library loaded inside the app and called through a small, fixed set of C-compatible functions, so Swift and C# use the same boundary and nothing extra has to be started or kept alive.
 
 - **Rust core:** the file index and keeping it current, Tiers and ranking, Picks, Frecency, Affinity, Query History, Completion, Scopes, Instant Answers, and the stored clipboard history.
-- **Native interface:** the window, the hotkey, reading the clipboard and pasting, listing installed apps with their icons and localised names, opening Items, file preview, and permission prompts.
+- **Native interface:** the window, the hotkey, reading the clipboard and pasting, listing installed apps with their icons and localised names, opening Items, drawing the **Preview** and asking the system for its pictures (ADR 0012), and permission prompts.
 
 ## Considered Options
 
