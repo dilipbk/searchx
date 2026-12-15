@@ -37,4 +37,4 @@ The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance
 
 ## Consequences
 
-The macOS look needs Liquid Glass, so the Mac minimum rises to macOS 26 (ADR 0011). Heat, the drop and the **Key Hints** are drawn by each interface, but what a **Key Hint** offers comes from the core's actions for the **Result** (ADR 0004). Each interface's screenshots now cover light, dark and high-contrast appearances. The redesign is built before the File preview design session, macOS first and then Windows, in the order in `docs/FEATURES.md`.
+The macOS look needs Liquid Glass, so the Mac minimum rises to macOS 26 (ADR 0011). Heat, the drop and the **Key Hints** are drawn by each interface, but what a **Key Hint** offers comes from the core's actions for the **Result** (ADR 0004). Each interface's screenshots now cover light, dark and high-contrast appearances. The redesign is built macOS first and then Windows, in the order in `docs/FEATURES.md`.

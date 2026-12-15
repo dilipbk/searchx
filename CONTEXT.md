@@ -34,6 +34,10 @@ _Avoid_: Highlight, focus, selection
 The keys shown at the right of the **Selected Result** for what they would do to it, such as `↵ Open · ⌘K Actions`.
 _Avoid_: Shortcut label, footer, legend
 
+**Preview**:
+The part of the **Panel** beside the **Results** that shows what the **Selected Result** holds: a still picture, the first lines of its text, or its icon.
+_Avoid_: Quick Look, thumbnail, preview pane
+
 **Tier**:
 The class of how well an **Item**'s name matches a **Query**, from exact name down to loose match; a better **Tier** always ranks above a worse one.
 _Avoid_: Score, relevance, match quality, rank
