@@ -11,6 +11,7 @@ mod fold;
 mod indexer;
 mod learned;
 mod names;
+mod preview;
 mod queries;
 mod query;
 mod rank;
@@ -45,6 +46,8 @@ use crate::names::{
 use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
+
+pub use crate::preview::{preview, Preview, Shows};
 
 /// The category an Item belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

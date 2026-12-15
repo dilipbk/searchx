@@ -64,7 +64,7 @@ const DOCUMENT_EXTENSIONS: &[&str] = &[
 
 /// The class a folded name's extension gives a file: the part after its last
 /// dot, when that dot is not its first character.
-fn class_of(folded: &[u8]) -> u8 {
+pub(crate) fn class_of(folded: &[u8]) -> u8 {
     let Some(dot) = folded.iter().rposition(|&byte| byte == b'.') else {
         return OTHER;
     };

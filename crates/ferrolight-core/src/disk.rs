@@ -93,13 +93,18 @@ pub(crate) const WINDOWS_FOLDERS: &[&str] =
 ///
 /// The Windows app has its own rule for which files it may read for an icon
 /// (`NotAllHere` in `windows/src/Ferrolight.Win32/IconFiles.cs`). Reading a
-/// file is more than listing a folder, so that rule also counts
-/// `FILE_ATTRIBUTE_OFFLINE` (0x1000), which this one need not: the core
-/// never reads a file (#92, #103).
+/// file is more than listing a folder, so that rule also counts [`OFFLINE`],
+/// which the index need not: it never reads a file (#92, #103). A Preview does
+/// read one, so it counts it too (ADR 0012).
+///
+/// [`OFFLINE`]: attributes::OFFLINE
 pub(crate) mod attributes {
     pub const HIDDEN: u32 = 0x2;
     pub const SYSTEM: u32 = 0x4;
     pub const DIRECTORY: u32 = 0x10;
+    /// A file whose contents are kept elsewhere: reading it fetches them.
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // macOS has its own mark.
+    pub const OFFLINE: u32 = 0x1000;
     /// A cloud item with no copy on the computer: opening it fetches it.
     pub const RECALL_ON_OPEN: u32 = 0x4_0000;
     /// A cloud item not all on the computer: reading a file, or listing a
@@ -407,38 +412,69 @@ pub(crate) fn is_package(name: &str) -> bool {
 
 /// The Windows attributes of a listed entry, as the listing gave them; 0 elsewhere.
 #[cfg(windows)]
-fn file_attributes(metadata: &fs::Metadata) -> u32 {
+pub(crate) fn file_attributes(metadata: &fs::Metadata) -> u32 {
     use std::os::windows::fs::MetadataExt;
     metadata.file_attributes()
 }
 
 #[cfg(not(windows))]
-fn file_attributes(_metadata: &fs::Metadata) -> u32 {
+pub(crate) fn file_attributes(_metadata: &fs::Metadata) -> u32 {
     0
 }
 
 /// Lets this thread see cloud placeholders as they are, with their attributes,
 /// as Windows may otherwise disguise them as ordinary files from an app that is
-/// not their sync app. Affects this thread only.
+/// not their sync app. Affects this thread only. Returns how the thread saw
+/// them before, for [`restore_placeholders`].
 #[cfg(windows)]
-fn expose_placeholders() {
+pub(crate) fn expose_placeholders() -> i8 {
     use windows_sys::Wdk::Storage::FileSystem::RtlSetThreadPlaceholderCompatibilityMode;
     /// `PHCM_EXPOSE_PLACEHOLDERS` in ntifs.h.
     const EXPOSE_PLACEHOLDERS: i8 = 2;
     // SAFETY: sets a field of this thread's own state; takes and returns plain values.
+    unsafe { RtlSetThreadPlaceholderCompatibilityMode(EXPOSE_PLACEHOLDERS) }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn expose_placeholders() -> i8 {
+    0
+}
+
+/// Lets this thread see cloud placeholders as it did before
+/// [`expose_placeholders`] returned `mode`, for a thread that is not the core's.
+#[cfg(windows)]
+pub(crate) fn restore_placeholders(mode: i8) {
+    use windows_sys::Wdk::Storage::FileSystem::RtlSetThreadPlaceholderCompatibilityMode;
+    // SAFETY: as in `expose_placeholders`. A negative `mode` is an error, which
+    // Windows refuses, changing nothing.
     unsafe {
-        RtlSetThreadPlaceholderCompatibilityMode(EXPOSE_PLACEHOLDERS);
+        RtlSetThreadPlaceholderCompatibilityMode(mode);
     }
 }
 
 #[cfg(not(windows))]
-fn expose_placeholders() {}
+pub(crate) fn restore_placeholders(_mode: i8) {}
 
-/// The Windows attributes of the entry at `path`, as its parent's listing
-/// gives them: the listing is asked for this one name, so nothing is opened.
-/// `None` if it cannot be listed.
+/// The Windows attributes of the entry at `path`, as [`listed`] gives them.
 #[cfg(windows)]
 fn own_attributes(path: &Path) -> Option<u32> {
+    listed(path).map(|listed| listed.attributes)
+}
+
+/// What a folder's listing says of one entry in it.
+pub(crate) struct Listed {
+    /// Its Windows file attributes.
+    pub attributes: u32,
+    pub size: u64,
+    /// When it last changed, in seconds since 1970.
+    pub modified: i64,
+}
+
+/// What the listing of its parent says of the entry at `path`: the listing is
+/// asked for this one name, so nothing is opened. `None` if it cannot be
+/// listed, and elsewhere than on Windows.
+#[cfg(windows)]
+pub(crate) fn listed(path: &Path) -> Option<Listed> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -466,7 +502,20 @@ fn own_attributes(path: &Path) -> Option<u32> {
         }
         FindClose(handle);
     }
-    Some(data.dwFileAttributes)
+    let pair = |high: u32, low: u32| u64::from(high) << 32 | u64::from(low);
+    let written = data.ftLastWriteTime;
+    Some(Listed {
+        attributes: data.dwFileAttributes,
+        size: pair(data.nFileSizeHigh, data.nFileSizeLow),
+        // Windows counts tenths of a microsecond from 1601.
+        modified: (pair(written.dwHighDateTime, written.dwLowDateTime) / 10_000_000) as i64
+            - 11_644_473_600,
+    })
+}
+
+#[cfg(not(windows))]
+pub(crate) fn listed(_path: &Path) -> Option<Listed> {
+    None
 }
 
 /// `path` as Windows reads it past 260 characters: a long path gets the
