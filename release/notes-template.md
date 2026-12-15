@@ -2,7 +2,7 @@ Ferrolight is a keyboard-first launcher for macOS and Windows. Press Option+Spac
 
 ## This is a preview
 
-Ferrolight {{VERSION}} is a preview. It is **not yet signed**: not signed or notarised by Apple on the Mac, and not code-signed on Windows. So both warn you the first time you open it, as described below. The first signed release will be 1.0 ([#39](https://github.com/dilipbk/searchx/issues/39)).
+Ferrolight {{VERSION}} is a preview. It is **not yet signed**: not signed or notarised by Apple on the Mac, and not code-signed on Windows. So both warn you the first time you open it, as described below. The first signed release will be 2.0 ([#39](https://github.com/dilipbk/searchx/issues/39)).
 
 | Download | For |
 |---|---|
@@ -55,7 +55,7 @@ Because previews are not signed by Apple, every build has a different signature,
 
 ### Requirements
 
-- macOS {{MIN_MACOS}} or later. 0.3.0 is the last release for macOS 14 and 15.
+- macOS {{MIN_MACOS}} or later. 0.2.0 is the last release for macOS 14 and 15.
 - Apple silicon or Intel: this is one universal app for both.
 
 ## Windows

@@ -69,7 +69,7 @@ expect_contains "$notes" "tested on GitHub's ARM64 runners only" "ARM64 being te
 expect_contains "$notes" "shasum -a 256 -c Ferrolight-0.2.0-macOS.zip.sha256" "the Mac zip can be checked with shasum"
 expect_contains "$notes" "Get-FileHash" "the Windows zips can be checked with Get-FileHash"
 expect_contains "$notes" "macOS 26.0 or later" "the minimum macOS is given"
-expect_contains "$notes" "0.3.0 is the last release for macOS 14 and 15" "the notes say where macOS 14 and 15 stop"
+expect_contains "$notes" "0.2.0 is the last release for macOS 14 and 15" "the notes say where macOS 14 and 15 stop"
 min_build="$(sed -n 's|.*<TargetPlatformMinVersion>10\.0\.\([0-9]*\)\.0</TargetPlatformMinVersion>.*|\1|p' "$root/windows/src/Ferrolight.App/Ferrolight.App.csproj")"
 [[ "$min_build" =~ ^[0-9]+$ ]] || fail "the app's minimum Windows build could not be read from its project"
 expect_contains "$notes" "build $min_build" "the minimum Windows build is the app project's ($min_build)"
