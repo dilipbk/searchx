@@ -48,8 +48,8 @@ public sealed unsafe class Icons : IDisposable
     /// Held while an icon is fetched. A type's icon is fetched in two steps, its
     /// place in the process's lists of icons from <c>SHGetFileInfo</c>, then the
     /// image at that place, and those lists are shared by every thread of the
-    /// process: while another thread adds a type to them, the image at a place
-    /// can be another than the one the place was given for (#164). Reentrant, as
+    /// process: while another thread adds to them, a type was drawn with no icon
+    /// at all (#164). Reentrant, as
     /// a shortcut's icon is fetched as the icon it names.
     /// </summary>
     private static readonly Lock s_shell = new();
