@@ -162,8 +162,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_eighteen() {
-    assert_eq!(ferrolight_abi_version(), 18);
+fn reports_abi_version_nineteen() {
+    assert_eq!(ferrolight_abi_version(), 19);
 }
 
 #[test]
@@ -852,6 +852,14 @@ fn header_declares_every_exported_function_and_code() {
         "FerrolightReleaseCheck *ferrolight_read_latest_release(uint32_t status, const uint8_t *response, size_t response_len, const uint8_t *current, size_t current_len);",
         "bool ferrolight_release_check_outcome(const FerrolightReleaseCheck *check, FerrolightReleaseOutcome *out);",
         "void ferrolight_release_check_free(FerrolightReleaseCheck *check);",
+        "FerrolightPreview *ferrolight_read_preview(const uint8_t *path, size_t path_len);",
+        "bool ferrolight_preview_contents(const FerrolightPreview *preview, FerrolightPreviewContents *out);",
+        "void ferrolight_preview_free(FerrolightPreview *preview);",
+        "bool ferrolight_core_show_preview(const FerrolightCore *core);",
+        "bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);",
+        "#define FERROLIGHT_PREVIEW_ICON 0u",
+        "#define FERROLIGHT_PREVIEW_TEXT 1u",
+        "#define FERROLIGHT_PREVIEW_PICTURE 2u",
         "#define FERROLIGHT_RELEASE_UP_TO_DATE 0u",
         "#define FERROLIGHT_RELEASE_NEWER 1u",
         "#define FERROLIGHT_RELEASE_NO_RELEASE_YET 2u",
@@ -956,7 +964,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 68, "every exported function was checked");
+    assert_eq!(exported, 73, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

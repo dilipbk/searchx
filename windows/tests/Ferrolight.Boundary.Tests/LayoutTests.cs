@@ -64,6 +64,17 @@ public unsafe class LayoutTests
     }
 
     [Fact]
+    public void PreviewContents()
+    {
+        Assert.Equal(40, sizeof(FerrolightPreviewContents));
+        var p = new FerrolightPreviewContents();
+        Assert.Equal(16, Offset(ref p, ref Unsafe.As<ulong, byte>(ref p.size)));
+        Assert.Equal(32, Offset(ref p, ref Unsafe.As<uint, byte>(ref p.shows)));
+        Assert.Equal(36, Offset(ref p, ref Unsafe.As<bool, byte>(ref p.has_size)));
+        Assert.Equal(37, Offset(ref p, ref Unsafe.As<bool, byte>(ref p.has_modified)));
+    }
+
+    [Fact]
     public void SettingsProblem()
     {
         Assert.Equal(40, sizeof(FerrolightSettingsProblem));

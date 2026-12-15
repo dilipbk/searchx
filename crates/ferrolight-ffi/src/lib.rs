@@ -18,6 +18,7 @@ mod answers;
 mod clipboard;
 mod folders;
 mod history;
+mod preview;
 mod scope;
 mod settings;
 mod updates;
@@ -41,12 +42,13 @@ use zeroize::Zeroize;
 use crate::answers::{AnswerRow, Answers};
 use crate::clipboard::{Clipboard, ClipboardRow, NotRecorded, Opening};
 use crate::folders::Folders;
+pub use crate::preview::FerrolightPreview;
 use crate::scope::{Chosen, Scope};
 use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALID};
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 18;
+pub const ABI_VERSION: u32 = 19;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -2181,6 +2183,135 @@ pub unsafe extern "C" fn ferrolight_release_check_free(check: *mut FerrolightRel
             // is freed only once.
             drop(unsafe { Box::from_raw(check) });
         }
+    })
+}
+
+/// What a Preview shows, read by [`ferrolight_preview_contents`]. The text
+/// stays valid until its Preview is freed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightPreviewContents {
+    /// The first lines of a file that shows its text; null otherwise.
+    pub text: *const u8,
+    pub text_len: usize,
+    /// The file's size in bytes; 0 without one.
+    pub size: u64,
+    /// When it last changed, in seconds since 1970; 0 when not known.
+    pub modified: i64,
+    /// What is shown, as a `FERROLIGHT_PREVIEW_` code.
+    pub shows: u32,
+    /// Whether it has a size: a folder and a package have none.
+    pub has_size: bool,
+    /// Whether `modified` is known.
+    pub has_modified: bool,
+}
+
+/// Reads what the Preview of the app, file or folder at `path` shows. Reads the
+/// disk, so it is called off the main thread; needs no Core. Read it with
+/// [`ferrolight_preview_contents`] and free it with [`ferrolight_preview_free`];
+/// null only if the core failed.
+///
+/// # Safety
+///
+/// `path` is null or valid for reads of `path_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_read_preview(
+    path: *const u8,
+    path_len: usize,
+) -> *mut FerrolightPreview {
+    guard(ptr::null_mut(), || {
+        // SAFETY: by this function's contract, `path` is null or valid for
+        // reads of `path_len` bytes.
+        let path = unsafe { path_text(path, path_len) };
+        Box::into_raw(Box::new(FerrolightPreview::read(path.as_deref())))
+    })
+}
+
+/// Writes what `preview` shows to `out`. False, writing nothing, if either is
+/// null.
+///
+/// # Safety
+///
+/// `preview` is null or a live Preview, and `out` is null or valid for writing
+/// one [`FerrolightPreviewContents`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_preview_contents(
+    preview: *const FerrolightPreview,
+    out: *mut FerrolightPreviewContents,
+) -> bool {
+    guard(false, || {
+        if preview.is_null() || out.is_null() {
+            return false;
+        }
+        // SAFETY: `preview` is not null and, by this function's contract, live.
+        let preview = unsafe { &*preview };
+        let (shows, text) = preview.shows();
+        let contents = FerrolightPreviewContents {
+            text: start_or_null(text.as_bytes()),
+            text_len: text.len(),
+            size: preview.size().unwrap_or(0),
+            modified: preview.modified().unwrap_or(0),
+            shows,
+            has_size: preview.size().is_some(),
+            has_modified: preview.modified().is_some(),
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one FerrolightPreviewContents.
+        unsafe { out.write(contents) };
+        true
+    })
+}
+
+/// Frees a Preview; does nothing for null.
+///
+/// # Safety
+///
+/// `preview` is null or came from [`ferrolight_read_preview`] and was not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_preview_free(preview: *mut FerrolightPreview) {
+    guard((), || {
+        if !preview.is_null() {
+            // SAFETY: `preview` came from Box::into_raw in
+            // ferrolight_read_preview and, by this function's contract, is freed
+            // only once.
+            drop(unsafe { Box::from_raw(preview) });
+        }
+    })
+}
+
+/// Whether the Preview is on; false for a null `core`.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_show_preview(core: *const FerrolightCore) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or a live Core that
+        // is not being freed; its settings synchronise every other call.
+        unsafe { core.as_ref() }.is_some_and(|core| core.settings.show_preview())
+    })
+}
+
+/// Turns the Preview on or off and saves it in the settings file. If it cannot
+/// be saved it holds until `core` is freed. False only for a null `core`.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_show_preview(
+    core: *mut FerrolightCore,
+    on: bool,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or a live Core that
+        // is not being freed; its settings synchronise every other call.
+        let Some(core) = (unsafe { core.as_ref() }) else {
+            return false;
+        };
+        core.settings.set_show_preview(on);
+        true
     })
 }
 

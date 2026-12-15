@@ -148,6 +148,34 @@ public unsafe partial struct FerrolightReleaseOutcome
     public uint outcome;
 }
 
+public partial struct FerrolightPreview
+{
+}
+
+public unsafe partial struct FerrolightPreviewContents
+{
+    [NativeTypeName("const uint8_t *")]
+    public byte* text;
+
+    [NativeTypeName("size_t")]
+    public nuint text_len;
+
+    [NativeTypeName("uint64_t")]
+    public ulong size;
+
+    [NativeTypeName("int64_t")]
+    public long modified;
+
+    [NativeTypeName("uint32_t")]
+    public uint shows;
+
+    [NativeTypeName("_Bool")]
+    public bool has_size;
+
+    [NativeTypeName("_Bool")]
+    public bool has_modified;
+}
+
 public unsafe partial struct FerrolightText
 {
     [NativeTypeName("const uint8_t *")]
@@ -368,6 +396,24 @@ public static unsafe partial class Native
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ferrolight_release_check_free(FerrolightReleaseCheck* check);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern FerrolightPreview* ferrolight_read_preview([NativeTypeName("const uint8_t *")] byte* path, [NativeTypeName("size_t")] nuint path_len);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_preview_contents([NativeTypeName("const FerrolightPreview *")] FerrolightPreview* preview, FerrolightPreviewContents* @out);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ferrolight_preview_free(FerrolightPreview* preview);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_show_preview([NativeTypeName("const FerrolightCore *")] FerrolightCore* core);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_set_show_preview(FerrolightCore* core, [NativeTypeName("_Bool")] bool on);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
@@ -602,6 +648,15 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_RELEASE_UNREADABLE 6u")]
     public const uint FERROLIGHT_RELEASE_UNREADABLE = 6U;
+
+    [NativeTypeName("#define FERROLIGHT_PREVIEW_ICON 0u")]
+    public const uint FERROLIGHT_PREVIEW_ICON = 0U;
+
+    [NativeTypeName("#define FERROLIGHT_PREVIEW_TEXT 1u")]
+    public const uint FERROLIGHT_PREVIEW_TEXT = 1U;
+
+    [NativeTypeName("#define FERROLIGHT_PREVIEW_PICTURE 2u")]
+    public const uint FERROLIGHT_PREVIEW_PICTURE = 2U;
 
     [NativeTypeName("#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u")]
     public const uint FERROLIGHT_OPEN_CLIPBOARD_OPENED = 0U;

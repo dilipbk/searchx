@@ -27,6 +27,7 @@ fn the_defaults_are_what_the_app_did_before_it_had_settings() {
     assert_eq!(settings.hotkey, format!("{}+Space", option()));
     assert_eq!(settings.theme, Theme::System);
     assert!(!settings.start_at_login);
+    assert!(!settings.show_preview);
     assert_eq!(settings.indexed_folders, vec!["~".to_string()]);
     assert!(settings.excluded_folders.is_empty());
     assert_eq!(settings.keep_clipboard_history, None);
@@ -67,6 +68,7 @@ fn every_setting_is_read_from_the_file() {
 hotkey = "{}+Shift+K"
 theme = "dark"
 start_at_login = true
+show_preview = true
 
 [files]
 indexed_folders = ["~/Documents", "/Volumes/Work"]
@@ -93,6 +95,7 @@ download_exchange_rates = false
     assert_eq!(settings.hotkey, written(&["Shift", command()], "K"));
     assert_eq!(settings.theme, Theme::Dark);
     assert!(settings.start_at_login);
+    assert!(settings.show_preview);
     assert_eq!(settings.indexed_folders, ["~/Documents", "/Volumes/Work"]);
     assert_eq!(settings.excluded_folders, ["~/Documents/Archive"]);
     assert_eq!(settings.keep_clipboard_history, Some(false));
