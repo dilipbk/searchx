@@ -111,6 +111,38 @@ fn an_empty_file_gets_an_icon() {
 }
 
 #[test]
+fn a_file_of_only_blank_lines_gets_an_icon() {
+    assert_eq!(of("a.txt", b" \n\t\r\n").shows, Shows::Icon);
+}
+
+/// Making a picture of one, Windows could reach the computer it names.
+#[test]
+fn a_shortcut_gets_an_icon() {
+    for name in ["a.lnk", "a.URL"] {
+        assert_eq!(of(name, b"L\0").shows, Shows::Icon, "{name}");
+        assert_eq!(of(name, b"[InternetShortcut]").shows, Shows::Icon, "{name}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_on_another_computer_gets_an_icon_and_is_not_asked_for() {
+    // This computer's own share: were it asked for, the file would be found.
+    let folder = TempFolder::new("preview-share");
+    let path = folder.file("a.txt");
+    fs::write(&path, b"one").unwrap();
+    let local = path.to_str().unwrap();
+    let share = format!(r"\\localhost\{}${}", &local[..1], &local[2..]);
+
+    let shown = preview(std::path::Path::new(&share));
+
+    assert_eq!(
+        (shown.shows, shown.size, shown.modified),
+        (Shows::Icon, None, None)
+    );
+}
+
+#[test]
 fn a_missing_file_gets_an_icon_and_no_details() {
     let folder = TempFolder::new("preview-missing");
 
@@ -143,7 +175,13 @@ fn another_package_gets_a_picture_and_no_size() {
 
     let shown = preview(&folder.folder("A.pages"));
 
-    assert_eq!((shown.shows, shown.size), (Shows::Picture, None));
+    // Windows knows no packages: it is a folder there, like any other.
+    let shows = if cfg!(windows) {
+        Shows::Icon
+    } else {
+        Shows::Picture
+    };
+    assert_eq!((shown.shows, shown.size), (shows, None));
 }
 
 /// Following a link could reach another computer, and on Windows sign in to it,

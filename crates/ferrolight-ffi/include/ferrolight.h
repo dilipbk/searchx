@@ -725,7 +725,7 @@ void ferrolight_release_check_free(FerrolightReleaseCheck *check);
  * draws. The interface keeps none of it once the panel hides.
  */
 
-/* What ferrolight_preview_contents reports: its icon. The operating system must not be asked for a picture, as that could download the file or follow a link. */
+/* What ferrolight_preview_contents reports: its icon. The operating system must not be asked for a picture, as that could download the file or reach another computer. */
 #define FERROLIGHT_PREVIEW_ICON 0u
 /* The first lines of the file, as written. */
 #define FERROLIGHT_PREVIEW_TEXT 1u
@@ -758,9 +758,10 @@ typedef struct FerrolightPreviewContents {
 /*
  * Reads what the Preview of the app, file or folder at the `path_len` bytes of
  * UTF-8 at `path` shows. At most 16 KB of a file are read, a link is not
- * followed, and a file that is not downloaded is never opened. A path that is
- * missing or not UTF-8 gets an icon and no details. Reads the disk, which can
- * take long on a slow one, so call it off the main thread; needs no core.
+ * followed, a file that is not downloaded is never opened, and on Windows no
+ * other computer is reached. A path that is missing or not UTF-8 gets an icon
+ * and no details. Reads the disk, which can take long on a slow one, so call it
+ * off the main thread; needs no core.
  * Returns null only if the core failed.
  */
 FerrolightPreview *ferrolight_read_preview(const uint8_t *path, size_t path_len);

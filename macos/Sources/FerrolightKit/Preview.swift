@@ -11,7 +11,7 @@ extension Core {
             /// The picture macOS makes of it, or its icon if it has none.
             case picture
             /// Its icon. macOS must not be asked for a picture, as that could
-            /// download the file or follow a link.
+            /// download the file or reach another computer.
             case icon
         }
 

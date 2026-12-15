@@ -17,6 +17,10 @@ const MOST_READ: u64 = 16 * 1024;
 /// every image, video and sound, gets a picture even if it holds text.
 const TEXT_DOCUMENTS: &[&str] = &["csv", "markdown", "md", "tsv", "txt"];
 
+/// Shortcuts, which can name a file or an icon on another computer: making a
+/// picture of one, Windows could sign in to that computer.
+const SHORTCUTS: &[&str] = &["lnk", "url"];
+
 /// What the Preview shows in its large part.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shows {
@@ -41,7 +45,8 @@ pub struct Preview {
 
 /// What the Preview of the app, file or folder at `path` shows. Reads the disk,
 /// so it can take long on a slow one. A link is not followed, a file that is not
-/// downloaded is never opened, and nothing read is kept.
+/// downloaded is never opened, on Windows no other computer is reached, and
+/// nothing read is kept.
 pub fn preview(path: &Path) -> Preview {
     // The thread is the interface's, so it is left as it was.
     let mode = disk::expose_placeholders();
@@ -51,6 +56,14 @@ pub fn preview(path: &Path) -> Preview {
 }
 
 fn look(path: &Path) -> Preview {
+    let nothing = Preview {
+        shows: Shows::Icon,
+        size: None,
+        modified: None,
+    };
+    if !disk::is_on_this_computer(path) {
+        return nothing;
+    }
     // On Windows even asking a file for its size opens it, so its folder's
     // listing is asked first.
     if let Some(listed) = disk::listed(path).filter(|listed| not_downloaded(listed.attributes)) {
@@ -64,11 +77,7 @@ fn look(path: &Path) -> Preview {
     // Of a link itself, never of what it leads to: following it could reach
     // another computer, and on Windows sign in to it, with nothing opened.
     let Ok(metadata) = fs::symlink_metadata(path) else {
-        return Preview {
-            shows: Shows::Icon,
-            size: None,
-            modified: None,
-        };
+        return nothing;
     };
     Preview {
         shows: shows(path, &metadata),
@@ -85,7 +94,8 @@ fn shows(path: &Path, metadata: &Metadata) -> Shows {
     let name = name.to_lowercase();
     let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
     if metadata.is_dir() {
-        return if disk::is_package(&name) && extension != "app" {
+        // Windows knows no packages, and a folder there can name an icon anywhere.
+        return if cfg!(not(windows)) && disk::is_package(&name) && extension != "app" {
             Shows::Picture
         } else {
             Shows::Icon
@@ -93,7 +103,7 @@ fn shows(path: &Path, metadata: &Metadata) -> Shows {
     }
     // A link is not followed, and opening a pipe would wait until something
     // writes to it.
-    if !metadata.is_file() || metadata.len() == 0 {
+    if !metadata.is_file() || metadata.len() == 0 || SHORTCUTS.contains(&extension) {
         return Shows::Icon;
     }
     let has_picture = matches!(class_of(name.as_bytes()), IMAGE | VIDEO | AUDIO | DOCUMENT);
@@ -102,7 +112,7 @@ fn shows(path: &Path, metadata: &Metadata) -> Shows {
     }
     match start(path) {
         Ok(bytes) => match text(&bytes, metadata.len() > MOST_READ) {
-            Some(text) if text.is_empty() => Shows::Icon,
+            Some(text) if text.trim().is_empty() => Shows::Icon,
             Some(text) => Shows::Text(text),
             None => Shows::Picture,
         },

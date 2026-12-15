@@ -461,6 +461,32 @@ fn own_attributes(path: &Path) -> Option<u32> {
     listed(path).map(|listed| listed.attributes)
 }
 
+/// Whether `path` is on a drive of this computer, and not on a share or a drive
+/// connected to one: Windows sends the person's credentials to the computer
+/// whose file is read (#75). Told from the drive alone, so nothing is reached.
+/// Always true elsewhere than on Windows, which alone does so.
+#[cfg(windows)]
+pub(crate) fn is_on_this_computer(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    /// Windows' `DRIVE_` codes for removable, fixed, CD and RAM drives.
+    const HERE: [u32; 4] = [2, 3, 5, 6];
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        return false;
+    };
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: `root` is NUL-terminated.
+    HERE.contains(&unsafe { GetDriveTypeW(root.as_ptr()) })
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_on_this_computer(_path: &Path) -> bool {
+    true
+}
+
 /// What a folder's listing says of one entry in it.
 pub(crate) struct Listed {
     /// Its Windows file attributes.

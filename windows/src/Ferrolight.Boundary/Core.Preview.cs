@@ -6,7 +6,7 @@ namespace Ferrolight.Boundary;
 /// <summary>What a Preview shows: a FERROLIGHT_PREVIEW_ code.</summary>
 public enum PreviewShows : uint
 {
-    /// <summary>Its icon. Windows must not be asked for a picture, as that could download the file or follow a link.</summary>
+    /// <summary>Its icon. Windows must not be asked for a picture, as that could download the file or reach another computer.</summary>
     Icon = Native.FERROLIGHT_PREVIEW_ICON,
 
     /// <summary>The first lines of the file, as written.</summary>
@@ -26,6 +26,10 @@ public sealed record Preview(PreviewShows Shows, string Text, ulong? Size, DateT
 /// <summary>The Preview: what it shows of a path, and whether it is on.</summary>
 public sealed unsafe partial class Core
 {
+    // A file can be dated past the year 9999, where .NET's dates end.
+    private static readonly long s_firstDate = DateTimeOffset.MinValue.ToUnixTimeSeconds();
+    private static readonly long s_lastDate = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+
     /// <summary>
     /// What the Preview of the app, file or folder at <paramref name="path"/>
     /// shows. Reads the disk, so it belongs off the UI thread; safe on any.
@@ -52,7 +56,7 @@ public sealed unsafe partial class Core
                 throw new InvalidOperationException("The core gave no contents for the Preview.");
             }
             return new Preview((PreviewShows)read.shows, Utf8.Read(read.text, read.text_len), read.has_size ? read.size : null,
-                read.has_modified ? DateTimeOffset.FromUnixTimeSeconds(read.modified) : null);
+                read.has_modified && read.modified >= s_firstDate && read.modified <= s_lastDate ? DateTimeOffset.FromUnixTimeSeconds(read.modified) : null);
         }
         finally
         {

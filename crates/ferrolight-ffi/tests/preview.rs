@@ -138,8 +138,8 @@ fn it_is_off_at_first_and_stays_as_it_was_left() {
 fn with_a_damaged_settings_file_it_lasts_until_the_app_quits() {
     let folder = TempFolder::new("preview-damaged");
     let file = folder.at("settings.toml");
-    fs::write(&file, "[general\n").unwrap();
     let core = core_in(&folder);
+    fs::write(&file, "[general\n").unwrap();
 
     assert!(turn(core, true));
 
