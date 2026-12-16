@@ -167,7 +167,8 @@ final class AppCatalogueTests: XCTestCase {
         try makeApp("Applications/Utilities/Terminal.app", info: ["CFBundleName": "Terminal"])
 
         let listed = AppCatalogue(
-            folders: [folder("Applications"), folder("Applications/Utilities")], languages: ["en"]
+            folders: [folder("Applications"), folder("Applications/Utilities")], bundles: [],
+            languages: ["en"]
         ).apps()
 
         XCTAssertEqual(listed.map(\.name), ["Terminal"])
@@ -179,7 +180,7 @@ final class AppCatalogueTests: XCTestCase {
             at: folder("Linked"), withDestinationURL: folder("Applications"))
 
         let listed = AppCatalogue(
-            folders: [folder("Applications"), folder("Linked")], languages: ["en"]
+            folders: [folder("Applications"), folder("Linked")], bundles: [], languages: ["en"]
         ).apps()
 
         XCTAssertEqual(listed.map(\.path), [path("Applications/Notes.app")])
