@@ -41,6 +41,8 @@
                     <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="#99D9481F" />
                     <Thickness x:Key="HeatEdgeThickness">1</Thickness>
                     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFD9481F" />
+                    <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
+                    <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="HeatBrush" Color="#FFF5A524" />
@@ -52,6 +54,8 @@
                     <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="#99F5A524" />
                     <Thickness x:Key="HeatEdgeThickness">1</Thickness>
                     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFF5A524" />
+                    <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
+                    <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -59,6 +63,13 @@
                     <SolidColorBrush x:Key="HeatDropTintBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <Thickness x:Key="HeatEdgeThickness">2</Thickness>
+                    <!--
+                      What is drawn in the field but not typed: in the theme's grey text, as Windows
+                      draws such text there. Its own text colours are all the window's text colour,
+                      which would make it look typed.
+                    -->
+                    <SolidColorBrush x:Key="FieldAnswerBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+                    <SolidColorBrush x:Key="FieldCompletionBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <Style x:Key="RowStyle" TargetType="Grid">
@@ -121,7 +132,7 @@
             </Style>
             <!-- The answer drawn in the field after the Query: grey, as what is not typed. -->
             <Style x:Key="InlineAnswerStyle" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource FieldAnswerBrush}" />
             </Style>
             <!--
               Selected, as Enter copies it: in the accent colour, and underlined, so
@@ -133,7 +144,7 @@
             </Style>
             <!-- The Completion drawn right after the text: fainter than an answer, as on the Mac. -->
             <Style x:Key="CompletionStyle" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource FieldCompletionBrush}" />
             </Style>
             </ResourceDictionary>
         </Grid.Resources>
