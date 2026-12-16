@@ -60,7 +60,8 @@ internal static partial class Snapshots
         ("preview-nothing-typed", model => model.Edit(""), new(true, null)),
         // The answer drawn in the field, selected, with no row: only the wider field.
         ("preview-answer-in-field", model => model.Edit("120 + 15%"), new(false, null)),
-        ("preview-no-matches", model => model.Edit("zzqqxx"), new(false, null)),
+        // Scoped to apps, as on the Mac, so no "Search the web" row is offered and nothing is listed.
+        ("preview-no-matches", model => model.Edit("/app zqxw"), new(false, null)),
     ];
 
     private static void Pick(SearchModel model, string query, string name)
