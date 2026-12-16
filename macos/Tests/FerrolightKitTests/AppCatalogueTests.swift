@@ -48,8 +48,10 @@ final class AppCatalogueTests: XCTestCase {
         folder(relativePath).path
     }
 
-    private func apps(in folders: [URL], languages: [String] = ["en"]) -> Set<InstalledApp> {
-        Set(AppCatalogue(folders: folders, languages: languages).apps())
+    private func apps(
+        in folders: [URL], bundles: [URL] = [], languages: [String] = ["en"]
+    ) -> Set<InstalledApp> {
+        Set(AppCatalogue(folders: folders, bundles: bundles, languages: languages).apps())
     }
 
     func testListsEachAppAtTheTopOfAFolderWithItsPath() throws {
@@ -165,7 +167,8 @@ final class AppCatalogueTests: XCTestCase {
         try makeApp("Applications/Utilities/Terminal.app", info: ["CFBundleName": "Terminal"])
 
         let listed = AppCatalogue(
-            folders: [folder("Applications"), folder("Applications/Utilities")], languages: ["en"]
+            folders: [folder("Applications"), folder("Applications/Utilities")], bundles: [],
+            languages: ["en"]
         ).apps()
 
         XCTAssertEqual(listed.map(\.name), ["Terminal"])
@@ -177,7 +180,7 @@ final class AppCatalogueTests: XCTestCase {
             at: folder("Linked"), withDestinationURL: folder("Applications"))
 
         let listed = AppCatalogue(
-            folders: [folder("Applications"), folder("Linked")], languages: ["en"]
+            folders: [folder("Applications"), folder("Linked")], bundles: [], languages: ["en"]
         ).apps()
 
         XCTAssertEqual(listed.map(\.path), [path("Applications/Notes.app")])
@@ -192,7 +195,65 @@ final class AppCatalogueTests: XCTestCase {
                 "/System/Applications",
                 "/System/Applications/Utilities",
                 "/System/Library/CoreServices/Applications",
+                "/System/Library/CoreServices/Finder.app/Contents/Applications",
                 "\(home)/Applications",
             ])
+    }
+
+    func testListsAnAppGivenByItsOwnPath() throws {
+        // As Finder, which sits among background programs no one opens.
+        try makeApp("CoreServices/Finder.app", info: ["CFBundleName": "Finder"])
+        try makeApp("CoreServices/Dock.app", info: ["CFBundleName": "Dock"])
+
+        XCTAssertEqual(
+            apps(in: [], bundles: [folder("CoreServices/Finder.app")]),
+            [InstalledApp(name: "Finder", path: path("CoreServices/Finder.app"))])
+    }
+
+    func testAnAppGivenByAPathThatIsNotAnAppIsSkipped() throws {
+        try FileManager.default.createDirectory(
+            at: folder("CoreServices/Plain"), withIntermediateDirectories: true)
+        try makeApp("CoreServices/Finder.app", info: ["CFBundleName": "Finder"])
+
+        XCTAssertEqual(
+            apps(
+                in: [],
+                bundles: [
+                    folder("CoreServices/Gone.app"), folder("CoreServices/Plain"),
+                    folder("CoreServices/Finder.app"),
+                ]
+            ).map(\.name), ["Finder"])
+    }
+
+    func testAnAppGivenByItsPathAndFoundInAFolderIsListedOnce() throws {
+        try makeApp("Applications/Notes.app", info: ["CFBundleName": "Notes"])
+
+        let listed = AppCatalogue(
+            folders: [folder("Applications")], bundles: [folder("Applications/Notes.app")],
+            languages: ["en"]
+        ).apps()
+
+        XCTAssertEqual(listed.map(\.path), [path("Applications/Notes.app")])
+    }
+
+    func testTheDefaultBundlesAreTheAppsMacOSKeepsOutsideItsAppFolders() {
+        XCTAssertEqual(
+            AppCatalogue.defaultBundles.map(\.path), ["/System/Library/CoreServices/Finder.app"])
+    }
+
+    /// On the Mac the tests run on, as a person searching "finder" or
+    /// "airdrop" would see them.
+    func testListsFinderAndTheWindowsItOpensOnThisMac() {
+        let listed = AppCatalogue(languages: ["en"]).apps()
+        let finder = "/System/Library/CoreServices/Finder.app"
+
+        for app in [
+            InstalledApp(name: "Finder", path: finder),
+            InstalledApp(name: "AirDrop", path: finder + "/Contents/Applications/AirDrop.app"),
+            InstalledApp(name: "Recents", path: finder + "/Contents/Applications/Recents.app"),
+        ] {
+            XCTAssertTrue(
+                listed.contains(app), "\(app.name) is not among the \(listed.count) apps listed")
+        }
     }
 }
