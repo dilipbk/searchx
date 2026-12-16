@@ -48,8 +48,10 @@ final class AppCatalogueTests: XCTestCase {
         folder(relativePath).path
     }
 
-    private func apps(in folders: [URL], languages: [String] = ["en"]) -> Set<InstalledApp> {
-        Set(AppCatalogue(folders: folders, languages: languages).apps())
+    private func apps(
+        in folders: [URL], bundles: [URL] = [], languages: [String] = ["en"]
+    ) -> Set<InstalledApp> {
+        Set(AppCatalogue(folders: folders, bundles: bundles, languages: languages).apps())
     }
 
     func testListsEachAppAtTheTopOfAFolderWithItsPath() throws {
@@ -194,5 +196,56 @@ final class AppCatalogueTests: XCTestCase {
                 "/System/Library/CoreServices/Applications",
                 "\(home)/Applications",
             ])
+    }
+
+    func testListsAnAppGivenByItsOwnPath() throws {
+        // As Finder, which sits among background programs no one opens.
+        try makeApp("CoreServices/Finder.app", info: ["CFBundleName": "Finder"])
+        try makeApp("CoreServices/Dock.app", info: ["CFBundleName": "Dock"])
+
+        XCTAssertEqual(
+            apps(in: [], bundles: [folder("CoreServices/Finder.app")]),
+            [InstalledApp(name: "Finder", path: path("CoreServices/Finder.app"))])
+    }
+
+    func testAnAppGivenByAPathThatIsNotAnAppIsSkipped() throws {
+        try FileManager.default.createDirectory(
+            at: folder("CoreServices/Plain"), withIntermediateDirectories: true)
+        try makeApp("CoreServices/Finder.app", info: ["CFBundleName": "Finder"])
+
+        XCTAssertEqual(
+            apps(
+                in: [],
+                bundles: [
+                    folder("CoreServices/Gone.app"), folder("CoreServices/Plain"),
+                    folder("CoreServices/Finder.app"),
+                ]
+            ).map(\.name), ["Finder"])
+    }
+
+    func testAnAppGivenByItsPathAndFoundInAFolderIsListedOnce() throws {
+        try makeApp("Applications/Notes.app", info: ["CFBundleName": "Notes"])
+
+        let listed = AppCatalogue(
+            folders: [folder("Applications")], bundles: [folder("Applications/Notes.app")],
+            languages: ["en"]
+        ).apps()
+
+        XCTAssertEqual(listed.map(\.path), [path("Applications/Notes.app")])
+    }
+
+    func testTheDefaultBundlesAreTheAppsMacOSKeepsOutsideItsAppFolders() {
+        XCTAssertEqual(
+            AppCatalogue.defaultBundles.map(\.path), ["/System/Library/CoreServices/Finder.app"])
+    }
+
+    /// On the Mac the tests run on, as a person searching "finder" would see it.
+    func testListsFinderOnThisMac() {
+        let listed = AppCatalogue(languages: ["en"]).apps()
+
+        XCTAssertTrue(
+            listed.contains(
+                InstalledApp(name: "Finder", path: "/System/Library/CoreServices/Finder.app")),
+            "Finder is not among the \(listed.count) apps listed")
     }
 }

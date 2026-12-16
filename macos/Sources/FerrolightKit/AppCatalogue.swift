@@ -29,15 +29,22 @@ public struct AppCatalogue: Sendable {
         ]
     }
 
+    /// Apps macOS keeps on their own, outside the folders; none yet.
+    public static var defaultBundles: [URL] { [] }
+
     public let folders: [URL]
+    /// App bundles listed by their own path, beside those found in `folders`.
+    public let bundles: [URL]
     /// The languages to show names in, most preferred first, such as "de-DE".
     public let languages: [String]
 
     public init(
         folders: [URL] = AppCatalogue.defaultFolders,
+        bundles: [URL] = AppCatalogue.defaultBundles,
         languages: [String] = Locale.preferredLanguages
     ) {
         self.folders = folders
+        self.bundles = bundles
         self.languages = languages
     }
 

@@ -349,6 +349,43 @@ jobs:
           sw_vers
           xcodebuild -version
           swift --version
+      # TEMPORARY, removed before merge: which apps on this Mac the app list misses.
+      - name: Survey the apps on this Mac
+        continue-on-error: true
+        run: |
+          set +e
+          info() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null; }
+          covered() {
+            parent="$(dirname "$1")"; grand="$(dirname "$parent")"
+            for f in /Applications /System/Applications /System/Applications/Utilities /System/Library/CoreServices/Applications "$HOME/Applications"; do
+              [ "$parent" = "$f" ] && return 0
+              case "$parent" in *.app|*.bundle|*.framework) ;; *) [ "$grand" = "$f" ] && return 0 ;; esac
+            done
+            return 1
+          }
+          show() {
+            app="$1"
+            printf '%s | name=%s | display=%s | id=%s | uielement=%s | background=%s\n' "$app" \
+              "$(info "$app" CFBundleName)" "$(info "$app" CFBundleDisplayName)" "$(info "$app" CFBundleIdentifier)" \
+              "$(info "$app" LSUIElement)" "$(info "$app" LSBackgroundOnly)"
+          }
+          echo "== Missed: bundles not inside another bundle, under /System, /Library, /Applications =="
+          find /System /Library /Applications -type d -name '*.app' -prune 2>/dev/null | sort > all.txt
+          echo "found $(wc -l < all.txt) bundles"
+          while read -r app; do
+            covered "$app" && continue
+            ui="$(info "$app" LSUIElement)"; bg="$(info "$app" LSBackgroundOnly)"
+            case "$ui$bg" in *true*|*1*) echo "agent: $app" >> agents.txt; continue ;; esac
+            show "$app"
+          done < all.txt
+          echo "== $(wc -l < agents.txt) agents (LSUIElement or LSBackgroundOnly) skipped; those in CoreServices: =="
+          grep '^agent: /System/Library/CoreServices/[^/]*\.app$' agents.txt
+          echo "== Inside Finder =="
+          for app in /System/Library/CoreServices/Finder.app/Contents/Applications/*.app; do show "$app"; done
+          echo "== Inside Xcode =="
+          for app in /Applications/Xcode*.app/Contents/Developer/Applications/*.app /Applications/Xcode*.app/Contents/Applications/*.app; do show "$app"; done | sort -u | head -40
+          echo "== Inside apps in /System/Applications and /Applications (Contents/Applications) =="
+          ls -d /System/Applications/*.app/Contents/Applications/*.app /System/Applications/Utilities/*.app/Contents/Applications/*.app /System/Library/CoreServices/Applications/*.app/Contents/Applications/*.app 2>/dev/null
       - name: Build the core as an xcframework
         run: scripts/build-core-xcframework.sh
       - name: Build
