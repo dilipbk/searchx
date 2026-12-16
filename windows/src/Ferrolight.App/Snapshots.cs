@@ -57,7 +57,7 @@ internal static class Snapshots
         ("many-results", model => model.Edit("e")),
         ("many-results-ninth-selected", model => { model.Edit("e"); for (var i = 0; i < 8; i++) { model.SelectNext(); } }),
         ("settings-pages", model => model.Edit("bluetooth")),
-        ("empty-query-second-selected", model => { model.Edit(""); model.SelectNext(); }),
+        ("empty-query-first-selected", model => { model.Edit(""); model.SelectNext(); }),
         ("query-network-picked", model => model.Edit("network")),
         ("query-network-forgotten", model => { model.Edit("network"); model.ForgetSelection(); }),
         ("long-name-picked", model => model.Edit("player")),
@@ -241,8 +241,11 @@ internal static class Snapshots
     /// </summary>
     private static readonly Dictionary<string, (Func<PanelWindow, SearchModel, bool> Holds, string What)> Expected = new()
     {
-        ["empty-query"] = ((panel, _) => panel.ChipText.Length == 0 && panel.PlaceholderShown == SearchField.DefaultPlaceholder,
-            $"the empty field says \"{SearchField.DefaultPlaceholder}\", with no chip"),
+        ["empty-query"] = ((panel, model) => panel.ChipText.Length == 0 && panel.PlaceholderShown == SearchField.DefaultPlaceholder
+                && model.Results.Count > 0 && model.SelectedIndex is null,
+            $"the empty field says \"{SearchField.DefaultPlaceholder}\", with no chip, over what was opened before, none of it selected"),
+        ["empty-query-first-selected"] = ((_, model) => model.SelectedIndex == 0 && model.Selected!.Forgettable,
+            "the down arrow selects the first of what was opened before, which can be forgotten"),
         ["answer-in-field-up-returns"] = ((panel, model) => panel.ShowsAnswerInField && model.SelectedIndex == 0,
             "Up from the first row selects the answer drawn in the field again"),
         ["answer-in-field-with-note"] = ((panel, _) => panel.ShowsAnswerInField && panel.AnswerInField.Note.Length > 0,

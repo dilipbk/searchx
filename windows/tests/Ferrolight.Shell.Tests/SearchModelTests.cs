@@ -436,7 +436,7 @@ public sealed class SearchModelTests : IDisposable
 
         Assert.Equal("", model.Query);
         Assert.Equal("Paint", model.Results[0].Name);
-        Assert.Equal(0, model.SelectedIndex);
+        Assert.Null(model.SelectedIndex);
     }
 
     [Fact]

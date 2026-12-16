@@ -328,10 +328,22 @@ public struct SearchView: View {
             }
             HStack(alignment: .top, spacing: 0) {
                 list(rows)
-                    .frame(width: model.previewedResult == nil ? nil : widths.results)
-                if let previewed = model.previewedResult {
-                    PreviewView(result: previewed, loader: preview, icons: icons)
-                        .frame(width: widths.preview)
+                    .frame(width: model.hasPreviewPane ? widths.results : nil)
+                if model.hasPreviewPane {
+                    // Empty while nothing is selected, as with nothing typed.
+                    if let previewed = model.previewedResult {
+                        PreviewView(result: previewed, loader: preview, icons: icons)
+                            .frame(width: widths.preview)
+                    } else {
+                        Color.clear
+                            .frame(width: widths.preview)
+                            .overlay(alignment: .leading) {
+                                Rectangle()
+                                    .fill(Color(nsColor: .separatorColor))
+                                    .frame(width: Self.separatorHeight)
+                            }
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         }
@@ -409,7 +421,7 @@ public struct SearchView: View {
                 ? 0
                 : Self.listHeight(
                     resultCount: shown.count, underHeading: !model.correction.isEmpty,
-                    showsPreview: model.previewedResult != nil))
+                    showsPreview: model.hasPreviewPane))
     }
 
     /// The line above the Results of a Correction, naming it in bold. It is
@@ -460,7 +472,7 @@ public struct SearchView: View {
                 .frame(
                     height: Self.listHeight(
                         resultCount: list.count, underHeading: true,
-                        showsPreview: model.previewedResult != nil))
+                        showsPreview: model.hasPreviewPane))
                 .onChange(of: list.selectedIndex) { _, selected in
                     proxy.scrollTo(selected)
                 }

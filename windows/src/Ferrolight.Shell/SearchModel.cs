@@ -135,7 +135,7 @@ public sealed class SearchModel(
         }
     }
 
-    /// <summary>The Query became <paramref name="query"/>, Scope and all: asks the core and selects the first Result.</summary>
+    /// <summary>The Query became <paramref name="query"/>, Scope and all: asks the core and selects the first Result; with nothing typed, none.</summary>
     public void Edit(string query)
     {
         Query = query;
@@ -144,7 +144,7 @@ public sealed class SearchModel(
         Confirming = null;
         ActionList = null;
         Take(core.Find(Query, ResultLimit));
-        SelectedIndex = Results.Count > 0 ? 0 : null;
+        SelectedIndex = FirstSelected();
         Changed?.Invoke();
     }
 
@@ -191,7 +191,7 @@ public sealed class SearchModel(
     /// </summary>
     public void Refresh() => AskAgain(otherwise: 0);
 
-    /// <summary>The down arrow: selects the next Result, staying on the last; or, while the list Ctrl+K opened is shown, its next entry.</summary>
+    /// <summary>The down arrow: selects the next Result, staying on the last, or the first while none is selected; or, while the list Ctrl+K opened is shown, its next entry.</summary>
     public void SelectNext()
     {
         if (ActionList is { } list)
@@ -203,9 +203,13 @@ public sealed class SearchModel(
         {
             SetSelection(Math.Min(index + 1, Results.Count - 1));
         }
+        else if (Results.Count > 0)
+        {
+            SetSelection(0);
+        }
     }
 
-    /// <summary>The up arrow: selects the previous Result, staying on the first; or, while the list Ctrl+K opened is shown, its previous entry.</summary>
+    /// <summary>The up arrow: selects the previous Result, staying on the first, and selecting none while none is selected; or, while the list Ctrl+K opened is shown, its previous entry.</summary>
     public void SelectPrevious()
     {
         if (ActionList is { } list)
@@ -726,14 +730,17 @@ public sealed class SearchModel(
     /// <summary>
     /// Asks the core again for the same Query, keeping the selected Result selected
     /// wherever it now ranks; if it is gone, the one at <paramref name="otherwise"/>
-    /// is selected, or the last if the list is now shorter.
+    /// is selected, or the last if the list is now shorter. When none was
+    /// selected, the first is, or none with nothing typed.
     /// </summary>
     private void AskAgain(int otherwise)
     {
         var selected = Selected;
         Take(core.Find(Query, ResultLimit));
         var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
-        SelectedIndex = kept >= 0 ? kept : Results.Count > 0 ? Math.Min(otherwise, Results.Count - 1) : null;
+        SelectedIndex = kept >= 0 ? kept
+            : selected is null ? FirstSelected()
+            : Results.Count > 0 ? Math.Min(otherwise, Results.Count - 1) : null;
         KeepConfirmationOnlyWhileSelected();
         Changed?.Invoke();
     }
@@ -763,6 +770,12 @@ public sealed class SearchModel(
             NotSaved?.Invoke();
         }
     }
+
+    /// <summary>
+    /// What is selected when nothing was: the first Result, or none with nothing
+    /// typed, so a panel opened only to look has nothing chosen.
+    /// </summary>
+    private int? FirstSelected() => Results.Count > 0 && Query.Length > 0 ? 0 : null;
 
     private void SetSelection(int index)
     {

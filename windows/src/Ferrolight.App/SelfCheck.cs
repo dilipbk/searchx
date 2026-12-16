@@ -814,7 +814,9 @@ internal static partial class SelfCheck
         report.Check(at >= 0 && model.Results[at].Forgettable,
             $"with nothing typed, {picked.Name}, opened before, is listed and can be forgotten (listed: {shown})");
         report.Check(opened >= 2, $"with nothing typed, more than one thing opened before is listed, so holding the key down could forget more than one ({opened})");
-        for (var i = 0; i < at; i++)
+        report.Check(model.SelectedIndex is null, $"with nothing typed, nothing is selected until the down arrow selects the first ({(model.Selected is { } selected ? $"{selected.Name} selected" : "none selected")})");
+        // The first press selects the first row.
+        for (var i = 0; i <= at; i++)
         {
             Keyboard.Press(Key.DownArrow);
         }
