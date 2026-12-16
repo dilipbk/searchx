@@ -128,4 +128,65 @@ public class PanelLayoutTests
         Assert.Equal(600, PanelLayout.AnswerRoomEnd(fieldRight: 600, clearButtonWidth: 0, clearButtonLeft: null));
         Assert.Equal(600, PanelLayout.AnswerRoomEnd(fieldRight: 600, clearButtonWidth: double.NaN, clearButtonLeft: null));
     }
+
+    [Fact]
+    public void With_the_preview_on_the_panel_is_1020_wide_the_results_680_and_the_preview_340() =>
+        Assert.Equal((680.0, 340.0), PanelLayout.Widths(showsPreview: true, available: 1920));
+
+    [Fact]
+    public void With_the_preview_off_the_results_take_the_panel_s_680_and_the_preview_nothing() =>
+        Assert.Equal((680.0, 0.0), PanelLayout.Widths(showsPreview: false, available: 1920));
+
+    [Fact]
+    public void On_a_narrow_screen_the_preview_shrinks_first_down_to_220_then_the_results()
+    {
+        Assert.Equal((680.0, 300.0), PanelLayout.Widths(showsPreview: true, available: 980));
+        Assert.Equal((680.0, 220.0), PanelLayout.Widths(showsPreview: true, available: 900));
+        Assert.Equal((580.0, 220.0), PanelLayout.Widths(showsPreview: true, available: 800));
+        Assert.Equal((600.0, 0.0), PanelLayout.Widths(showsPreview: false, available: 600));
+    }
+
+    [Fact]
+    public void With_the_preview_on_and_any_row_listed_the_panel_is_as_tall_as_eight_rows()
+    {
+        var workArea = new PixelRect(0, 0, 1920, 1040);
+        var rect = PanelLayout.Place(workArea, scale: 1.0, resultCount: 2, showsPreview: true);
+        Assert.Equal(new PixelRect((1920 - 1020) / 2, 208, 1020, (int)PanelLayout.Height(8)), rect);
+        Assert.Equal((int)Math.Round(PanelLayout.Height(8, textScale: 1.5) * 1.5),
+            PanelLayout.Place(new PixelRect(0, 0, 3840, 2100), scale: 1.5, resultCount: 1, textScale: 1.5, showsPreview: true).Height);
+    }
+
+    [Fact]
+    public void With_the_preview_on_and_no_row_listed_the_panel_is_the_field_alone_but_keeps_its_width()
+    {
+        var workArea = new PixelRect(0, 0, 1920, 1040);
+        Assert.Equal(new PixelRect((1920 - 1020) / 2, 208, 1020, 56), PanelLayout.Place(workArea, scale: 1.0, resultCount: 0, showsPreview: true));
+    }
+
+    [Fact]
+    public void Turned_on_or_off_the_panel_widens_or_narrows_about_its_middle()
+    {
+        var workArea = new PixelRect(-1600, 40, 1600, 900);
+        var off = PanelLayout.Place(workArea, scale: 1.25, resultCount: 3);
+        var on = PanelLayout.Place(workArea, scale: 1.25, resultCount: 3, showsPreview: true);
+        Assert.Equal(off.X + off.Width / 2, on.X + on.Width / 2, tolerance: 1);
+        Assert.Equal(off.Y, on.Y);
+        Assert.Equal((int)Math.Round(1020 * 1.25), on.Width);
+    }
+
+    [Fact]
+    public void On_a_screen_narrower_than_the_preview_needs_the_panel_takes_the_whole_width()
+    {
+        // 1024 pixels at 125% is 819 device-independent pixels.
+        var rect = PanelLayout.Place(new PixelRect(0, 0, 1024, 728), scale: 1.25, resultCount: 3, showsPreview: true);
+        Assert.Equal(1024, rect.Width);
+        Assert.Equal(0, rect.X);
+    }
+
+    [Fact]
+    public void The_picture_is_asked_for_at_the_size_it_is_drawn_on_the_monitor()
+    {
+        Assert.Equal((308, 264), PanelLayout.PicturePixels(1.0));
+        Assert.Equal((616, 528), PanelLayout.PicturePixels(2.0));
+    }
 }

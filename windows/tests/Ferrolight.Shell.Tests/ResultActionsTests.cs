@@ -18,7 +18,7 @@ public sealed class ResultActionsTests
     public void A_desktop_app_can_be_revealed_its_program_path_copied_and_run_as_administrator()
     {
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.TogglePreview],
             ResultActions.For(App(Cmd), Cmd, powerShellCommand: null));
         Assert.Equal(@"C:\Windows\System32\cmd.exe", ResultActions.PathOf(App(Cmd), Cmd));
     }
@@ -26,9 +26,9 @@ public sealed class ResultActionsTests
     [Fact]
     public void A_store_app_or_one_that_starts_no_program_can_only_be_opened_and_its_name_copied()
     {
-        Assert.Equal([ResultAction.Choose, ResultAction.CopyName], ResultActions.For(App(Calculator), Calculator, null));
-        Assert.Equal([ResultAction.Choose, ResultAction.CopyName], ResultActions.For(App(Steam), Steam, null));
-        Assert.Equal([ResultAction.Choose, ResultAction.CopyName], ResultActions.For(App(Cmd), app: null, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview], ResultActions.For(App(Calculator), Calculator, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview], ResultActions.For(App(Steam), Steam, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview], ResultActions.For(App(Cmd), app: null, null));
         Assert.Null(ResultActions.PathOf(App(Calculator), Calculator));
     }
 
@@ -36,10 +36,10 @@ public sealed class ResultActionsTests
     public void A_file_and_a_folder_can_be_revealed_copied_and_opened_with_another_app()
     {
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview],
             ResultActions.For(File(@"C:\Users\me\notes.txt"), null, null));
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview],
             ResultActions.For(new Result("Tools", @"C:\Users\me\Tools", Kind.Folder, Tier.ExactName), null, null));
         Assert.Equal(@"C:\Users\me\notes.txt", ResultActions.PathOf(File(@"C:\Users\me\notes.txt"), null));
     }
@@ -145,6 +145,20 @@ public sealed class ResultActionsTests
     }
 
     [Fact]
+    public void An_app_a_file_and_a_folder_list_showing_or_hiding_the_preview_last()
+    {
+        var file = File(@"C:\Users\me\setup.exe");
+        var folder = new Result("Tools", @"C:\Users\me\Tools", Kind.Folder, Tier.ExactName);
+        Assert.Equal(ResultAction.TogglePreview, ResultActions.For(file, null, null)[^1]);
+        Assert.Equal(ResultAction.TogglePreview, ResultActions.For(folder, null, null)[^1]);
+        Assert.Equal(ResultAction.TogglePreview, ResultActions.For(App(Calculator), Calculator, null)[^1]);
+        Assert.Equal("Show Preview", ResultAction.TogglePreview.Title(file));
+        Assert.Equal("Show Preview", ResultAction.TogglePreview.Title(file, showsPreview: false));
+        Assert.Equal("Hide Preview", ResultAction.TogglePreview.Title(file, showsPreview: true));
+        Assert.Equal("Alt+P", ResultAction.TogglePreview.Shortcut());
+    }
+
+    [Fact]
     public void A_notice_lists_nothing()
     {
         Assert.Empty(ResultActions.For(new Result("No calculations yet", "=", Kind.Answer, Tier.None, IsChoosable: false), null, null));
@@ -155,7 +169,7 @@ public sealed class ResultActionsTests
     {
         var file = File(@"C:\Users\me\notes.txt");
         Assert.Equal(
-            [("Open", "Enter"), ("Reveal in File Explorer", "Ctrl+Enter"), ("Copy path", "Ctrl+Shift+C"), ("Copy name", null), ("Open with…", null)],
+            [("Open", "Enter"), ("Reveal in File Explorer", "Ctrl+Enter"), ("Copy path", "Ctrl+Shift+C"), ("Copy name", null), ("Open with…", null), ("Show Preview", "Alt+P")],
             ResultActions.For(file, null, null).Select(action => (action.Title(file), action.Shortcut())));
         Assert.Equal("Ctrl+Shift+Enter", ResultAction.RunAsAdministrator.Shortcut());
         Assert.Equal("Run as administrator", ResultAction.RunAsAdministrator.Title(file));

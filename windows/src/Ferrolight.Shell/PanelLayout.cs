@@ -12,6 +12,9 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 /// centred on the monitor the pointer is on with its top a fifth of the way down.
 /// The field and the rows grow with Windows' Text size setting, and on a monitor
 /// too short for every row the panel lists fewer, so it ends inside the monitor.
+/// With the Preview on, the panel is 1,020 wide, the Results keeping their 680
+/// and the Preview taking 340 at their right, and as tall as eight rows whenever
+/// a row is listed (ADR 0012).
 /// </summary>
 public static class PanelLayout
 {
@@ -21,6 +24,18 @@ public static class PanelLayout
     public const int VisibleRows = 8;
     public const double ListPadding = 6;
     public const double SeparatorHeight = 1;
+
+    /// <summary>The Preview's width beside the Results, while it is on.</summary>
+    public const double PreviewWidth = 340;
+
+    /// <summary>The narrowest the Preview gets on a narrow screen before the Results shrink.</summary>
+    public const double PreviewMinWidth = 220;
+
+    /// <summary>The space around what the Preview holds.</summary>
+    public const double PreviewPadding = 16;
+
+    /// <summary>The room for the Preview's picture, in device-independent pixels: its width less its padding, and what its words below leave.</summary>
+    public const double PictureWidth = 308, PictureHeight = 264;
 
     /// <summary>The height of the line naming a Correction above the rows, as on the Mac.</summary>
     public const double CorrectionHeight = 30;
@@ -48,14 +63,17 @@ public static class PanelLayout
     /// text at <paramref name="textScale"/> times its usual size, under the line
     /// naming a Correction when <paramref name="correcting"/>. Rows that would
     /// run past the work area's bottom are left to scroll, keeping at least one.
+    /// With the Preview on (<paramref name="showsPreview"/>) it is wider, and with
+    /// any row as tall as eight; it stays centred, so turned on or off it widens
+    /// or narrows about its middle.
     /// </summary>
-    public static PixelRect Place(PixelRect workArea, double scale, int resultCount, double textScale = 1.0, bool correcting = false)
+    public static PixelRect Place(PixelRect workArea, double scale, int resultCount, double textScale = 1.0, bool correcting = false, bool showsPreview = false)
     {
         var line = correcting && resultCount > 0 ? CorrectionHeightAt(textScale) : 0;
-        var width = Math.Min((int)Math.Round(Width * scale), workArea.Width);
+        var width = Math.Min((int)Math.Round((showsPreview ? Width + PreviewWidth : Width) * scale), workArea.Width);
         var x = workArea.X + (workArea.Width - width) / 2;
         var y = workArea.Y + (int)Math.Round(workArea.Height * TopFraction);
-        var rows = Math.Min(resultCount, VisibleRows);
+        var rows = showsPreview && resultCount > 0 ? VisibleRows : Math.Min(resultCount, VisibleRows);
         while (rows > 1 && y + Pixels(HeightWithRows(rows, textScale) + line, scale) > workArea.Bottom)
         {
             rows--;
@@ -77,6 +95,26 @@ public static class PanelLayout
         var reserved = double.IsFinite(clearButtonWidth) && clearButtonWidth > 0 ? fieldRight - clearButtonWidth : fieldRight;
         return clearButtonLeft is double left ? Math.Min(left, reserved) : reserved;
     }
+
+    /// <summary>
+    /// How wide the Results and the Preview are in a panel <paramref name="available"/>
+    /// device-independent pixels wide at most: 680 and 340, or 680 and nothing
+    /// with the Preview off. On a narrower screen the Preview shrinks first, down
+    /// to 220, then the Results.
+    /// </summary>
+    public static (double Results, double Preview) Widths(bool showsPreview, double available)
+    {
+        if (!showsPreview)
+        {
+            return (Math.Min(Width, available), 0);
+        }
+        var preview = Math.Clamp(available - Width, PreviewMinWidth, PreviewWidth);
+        return (Math.Min(Width, available - preview), preview);
+    }
+
+    /// <summary>The picture's size in pixels on a monitor at <paramref name="scale"/>: what is asked of Windows, so it is never drawn larger than made.</summary>
+    public static (int Width, int Height) PicturePixels(double scale) =>
+        ((int)Math.Round(PictureWidth * scale), (int)Math.Round(PictureHeight * scale));
 
     private static double HeightWithRows(int rows, double textScale) =>
         rows > 0

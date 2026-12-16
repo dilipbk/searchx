@@ -276,10 +276,10 @@ public static class ResultText
     public static string SpokenAsking(CommandConfirmation asking) => $"{asking.Question}, {asking.Hint}";
 
     /// <summary>What Narrator reads when <paramref name="action"/>, at <paramref name="index"/> of <paramref name="count"/> in the list Ctrl+K opened, is selected: its words, its keys, and where it is.</summary>
-    public static string SpokenAction(ResultAction action, Result result, int index, int count)
+    public static string SpokenAction(ResultAction action, Result result, int index, int count, bool showsPreview = false)
     {
         var keys = action.Shortcut() is string shortcut ? $", {shortcut}" : "";
-        return $"{action.Title(result)}{keys}, {index + 1} of {count}";
+        return $"{action.Title(result, showsPreview)}{keys}, {index + 1} of {count}";
     }
 
     /// <summary>What Narrator reads when <paramref name="app"/>, at <paramref name="index"/> of <paramref name="count"/> apps Open with lists, is selected.</summary>

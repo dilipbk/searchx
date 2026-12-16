@@ -27,6 +27,16 @@ public sealed class ActionKeysTests
     }
 
     [Fact]
+    public void Alt_p_alone_shows_or_hides_the_preview_as_file_explorer_s_preview_pane()
+    {
+        Assert.True(ActionKeys.TogglesPreview(0x50, Modifiers.Alt));
+        Assert.False(ActionKeys.TogglesPreview(0x50, Modifiers.Control));
+        Assert.False(ActionKeys.TogglesPreview(0x50, Modifiers.Alt | Modifiers.Shift));
+        Assert.False(ActionKeys.TogglesPreview(0x50, Modifiers.None));
+        Assert.False(ActionKeys.TogglesPreview(0x59, Modifiers.Control));
+    }
+
+    [Fact]
     public void Ctrl_k_alone_opens_the_list()
     {
         Assert.True(ActionKeys.OpensList(K, Modifiers.Control));
@@ -79,6 +89,7 @@ public sealed class ActionResultTextTests
         var file = new Result("notes.txt", @"C:\Users\me\notes.txt", Kind.File, Tier.ExactName);
         Assert.Equal("Reveal in File Explorer, Ctrl+Enter, 2 of 5", ResultText.SpokenAction(ResultAction.RevealInExplorer, file, 1, 5));
         Assert.Equal("Copy name, 4 of 5", ResultText.SpokenAction(ResultAction.CopyName, file, 3, 5));
+        Assert.Equal("Hide Preview, Alt+P, 6 of 6", ResultText.SpokenAction(ResultAction.TogglePreview, file, 5, 6, showsPreview: true));
         Assert.Equal("Notepad, default, 1 of 2", ResultText.SpokenApp(new OpenWithApp("Notepad", "n", true), 0, 2));
         Assert.Equal("WordPad, 2 of 2", ResultText.SpokenApp(new OpenWithApp("WordPad", "w", false), 1, 2));
     }

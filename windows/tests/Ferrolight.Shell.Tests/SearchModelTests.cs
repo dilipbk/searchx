@@ -679,4 +679,97 @@ public sealed class SearchModelTests : IDisposable
 
         Assert.Equal(0, reported);
     }
+
+    [Fact]
+    public void The_preview_is_off_at_first_and_shows_nothing()
+    {
+        _model.Edit("calc");
+
+        Assert.False(_model.ShowsPreview);
+        Assert.Null(_model.PreviewedResult);
+    }
+
+    [Fact]
+    public void Turned_on_the_preview_is_about_the_selected_result_and_the_core_keeps_it()
+    {
+        _model.Edit("calc");
+        var changes = 0;
+        _model.Changed += () => changes++;
+
+        _model.TogglePreview();
+
+        Assert.True(_model.ShowsPreview);
+        Assert.True(_core.ShowsPreview);
+        Assert.Equal(1, changes);
+        Assert.Equal("Calculator", _model.PreviewedResult?.Name);
+        _model.SelectNext();
+        Assert.Same(_model.Selected, _model.PreviewedResult);
+
+        _model.TogglePreview();
+        Assert.False(_core.ShowsPreview);
+        Assert.Null(_model.PreviewedResult);
+    }
+
+    [Fact]
+    public void With_nothing_selected_the_preview_is_about_nothing()
+    {
+        _core.ShowsPreview = true;
+        var model = new SearchModel(_core, _opened.Add, () => _dismissed++, Copy);
+
+        Assert.True(model.ShowsPreview);
+        model.Edit("");
+        Assert.Null(model.Selected);
+        Assert.Null(model.PreviewedResult);
+    }
+
+    [Fact]
+    public void While_the_list_ctrl_k_opened_is_shown_the_preview_stays_on_the_result_it_is_about()
+    {
+        _model.Edit("calc");
+        _model.TogglePreview();
+        var calculator = _model.Selected;
+        _model.ToggleActions();
+
+        Assert.Same(calculator, _model.PreviewedResult);
+        Assert.Equal(ResultAction.TogglePreview, _model.ActionList!.Actions[^1]);
+    }
+
+    [Fact]
+    public void Hide_preview_in_the_list_ctrl_k_opened_hides_it_and_closes_the_list()
+    {
+        _model.Edit("calc");
+        _model.TogglePreview();
+        _model.ToggleActions();
+        var list = _model.ActionList!;
+
+        _model.ChooseEntry(list.Count - 1);
+
+        Assert.False(_model.ShowsPreview);
+        Assert.Null(_model.ActionList);
+        Assert.Empty(_opened);
+        Assert.Equal(0, _dismissed);
+    }
+
+    [Fact]
+    public void Alt_p_turns_the_preview_on_with_the_list_open_and_closes_it()
+    {
+        _model.Edit("calc");
+        _model.ToggleActions();
+
+        _model.TogglePreview();
+
+        Assert.True(_model.ShowsPreview);
+        Assert.Null(_model.ActionList);
+    }
+
+    [Fact]
+    public void Shown_again_the_panel_follows_a_preview_turned_on_elsewhere()
+    {
+        _model.Edit("calc");
+        _core.ShowsPreview = true;
+
+        _model.PanelShowing(DateTimeOffset.Now);
+
+        Assert.True(_model.ShowsPreview);
+    }
 }
