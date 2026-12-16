@@ -3,7 +3,7 @@ import AppKit
 /// Moves Ferrolight to Applications when it is opened from anywhere else, so an
 /// update replaces the old copy instead of sitting beside it. If any step
 /// fails, the copy already in Applications is still there.
-struct MoveToApplications {
+public struct MoveToApplications {
     enum Failure: LocalizedError {
         case anotherApp(URL)
 
@@ -50,7 +50,7 @@ struct MoveToApplications {
     /// build (always 0.0.0), or an app kept in one of `folders` already. It
     /// goes where a Ferrolight already is, or else to the first of `folders`
     /// that can be changed.
-    init?(running: URL, keptAt: URL?, version: String, folders: [URL]) {
+    public init?(running: URL, keptAt: URL?, version: String, folders: [URL]) {
         guard running.pathExtension == "app", version != "0.0.0", let last = folders.last else {
             return nil
         }
@@ -163,7 +163,7 @@ extension MoveToApplications {
     }
 
     @MainActor
-    var offerAlert: NSAlert {
+    public var offerAlert: NSAlert {
         let alert = NSAlert()
         alert.messageText = "Move Ferrolight to Applications?"
         alert.informativeText = offerText
@@ -190,7 +190,7 @@ extension MoveToApplications {
     }
 
     @MainActor
-    static func failureAlert(_ error: Error) -> NSAlert {
+    public static func failureAlert(_ error: Error) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Ferrolight could not be moved"

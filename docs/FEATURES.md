@@ -68,6 +68,8 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 
 ### Summoning
 - Ferrolight lives in the menu bar with no Dock icon; on Windows, in the notification area, with no taskbar button and no Alt+Tab entry. First run asks whether to start at login.
+- Only one Ferrolight runs at a time. On macOS the copy just opened asks the other to quit and takes over, as after an update it is the new one; on Windows the one already running shows its **Panel** ([#186](https://github.com/dilipbk/searchx/issues/186)).
+- Opened from outside Applications on macOS, such as from Downloads, it offers to move itself there, putting an older copy in the Trash, so an update never leaves two copies. "Not Now" is remembered until the next version.
 - With nothing typed, it shows your top **Items** by **Frecency**, none of them selected, so a **Panel** opened only to look has nothing chosen: Enter does nothing until the down arrow selects the first row, or the pointer the row it moves onto. While the **Preview** is on, its place stays empty until then ([#184](https://github.com/dilipbk/searchx/issues/184)). Reopened within a minute, the last **Query** is still there, selected so that typing replaces it.
 - Global hotkey opens Ferrolight on the screen you are working on; Esc or clicking away hides it.
 - Default hotkey is Option+Space on macOS and Alt+Space on Windows. First run detects a clash with another app and asks you to choose, and offers a guided step for taking over Cmd+Space from Spotlight.
