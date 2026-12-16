@@ -29,10 +29,8 @@ enum LoginItem {
     /// one the person turned off or on in System Settings is left as it is.
     static func step(wanted: Bool, status: SMAppService.Status, atLaunch: Bool) -> Step {
         switch (wanted, status) {
-        case (_, .notFound):
-            // Not an app bundle, as when run from the command line.
-            return .nothing
-        case (true, .notRegistered):
+        case (true, .notRegistered), (true, .notFound):
+            // `notFound` is what macOS says of an app that never registered.
             return .register
         case (true, .requiresApproval):
             return atLaunch ? .nothing : .openSystemSettings
@@ -43,9 +41,26 @@ enum LoginItem {
         }
     }
 
+    /// Removes the login item before the app moves, if it is on. False if it
+    /// was not on, as when the person turned it off in System Settings.
+    @MainActor
+    static func turnOffToMove() -> Bool {
+        let service = SMAppService.mainApp
+        guard service.status == .enabled else { return false }
+        do {
+            try service.unregister()
+            return true
+        } catch {
+            NSLog("Ferrolight could not turn off starting at login: %@", error.localizedDescription)
+            return false
+        }
+    }
+
     /// Sets up or removes the app's login item as `wanted`.
     @MainActor
     static func apply(wanted: Bool, atLaunch: Bool) {
+        // Run from the command line, there is no app to start at login.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         let service = SMAppService.mainApp
         do {
             switch step(wanted: wanted, status: service.status, atLaunch: atLaunch) {

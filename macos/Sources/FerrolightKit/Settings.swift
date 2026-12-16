@@ -294,6 +294,27 @@ extension Core {
     public func finishSetup() -> Bool {
         ferrolight_core_finish_setup(handle)
     }
+
+    /// Whether `version` of the app may offer to move itself to Applications:
+    /// true until the offer was turned down for that same version. False
+    /// without a data directory.
+    public func moveOfferDue(version: String) -> Bool {
+        var version = version
+        return version.withUTF8 {
+            ferrolight_core_move_offer_due(handle, $0.baseAddress, $0.count)
+        }
+    }
+
+    /// Records that the offer to move was turned down for `version`. False
+    /// without a data directory, or if the record could not be written. Writes
+    /// one small file.
+    @discardableResult
+    public func declineMoveOffer(version: String) -> Bool {
+        var version = version
+        return version.withUTF8 {
+            ferrolight_core_decline_move_offer(handle, $0.baseAddress, $0.count)
+        }
+    }
 }
 
 /// Moves the values the app kept in UserDefaults before settings.toml into

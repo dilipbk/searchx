@@ -48,7 +48,7 @@ use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALI
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 19;
+pub const ABI_VERSION: u32 = 20;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -1948,6 +1948,64 @@ pub unsafe extern "C" fn ferrolight_core_finish_setup(core: *mut FerrolightCore)
         // that is not being freed; its settings synchronise every other call.
         let core = unsafe { &*core };
         core.settings.finish_setup()
+    })
+}
+
+/// Whether the app, at `version`, may offer to move itself to the computer's
+/// applications folder: true until [`ferrolight_core_decline_move_offer`] has
+/// recorded that the offer was turned down for that same version. False if
+/// `core` is null or has no data directory.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `version` is null or
+/// valid for reads of `version_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_move_offer_due(
+    core: *const FerrolightCore,
+    version: *const u8,
+    version_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `version` is null or valid for
+        // reads of `version_len` bytes.
+        let version = unsafe { text(version, version_len) };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its settings synchronise every other call.
+        let core = unsafe { &*core };
+        core.settings.move_offer_due(&version)
+    })
+}
+
+/// Records in the data directory that the offer to move was turned down for
+/// `version`, so [`ferrolight_core_move_offer_due`] is false for it from now
+/// on. False if `core` is null, has no data directory, or the record could not
+/// be written.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `version` is null or
+/// valid for reads of `version_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_decline_move_offer(
+    core: *mut FerrolightCore,
+    version: *const u8,
+    version_len: usize,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `version` is null or valid for
+        // reads of `version_len` bytes.
+        let version = unsafe { text(version, version_len) };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its settings synchronise every other call.
+        let core = unsafe { &*core };
+        core.settings.decline_move_offer(&version)
     })
 }
 

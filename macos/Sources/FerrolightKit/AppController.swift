@@ -203,6 +203,9 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// While the core says first-run setup is due, setup's window is shown
     /// instead, and indexing waits for its files page, so that macOS asks for
     /// Desktop, Documents and Downloads only once setup has said why.
+    ///
+    /// Opened from outside Applications, it first offers to move there; once
+    /// moved, nothing more is started, as the moved copy takes over.
     public func start() {
         loadApps()
         loadSettingsPagesInBackground()
@@ -210,6 +213,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             NSLog("Ferrolight could not use %@ for its data", Self.dataDirectory.path)
         }
         SettingsMigration.migrate(from: .standard, to: core)
+        if movedToApplications() { return }
         let setupDue = core.setupDue()
         if setupDue { makeSetup() }
         followRegion()
@@ -225,6 +229,54 @@ public final class AppController: NSObject, NSMenuDelegate {
             indexHomeFolder()
         }
         exchangeRates.start()
+    }
+
+    /// Offers to move the app to Applications if it is kept elsewhere and the
+    /// core says this version may ask. True once it has moved: the moved copy
+    /// is being opened, and this one quits.
+    private func movedToApplications() -> Bool {
+        guard let move = MoveToApplications.ofThisApp(),
+            core.moveOfferDue(version: move.version)
+        else { return false }
+        NSApp.activate()
+        guard move.offerAlert.runModal() == .alertFirstButtonReturn else {
+            if !core.declineMoveOffer(version: move.version) {
+                NSLog("Ferrolight could not record that it should stay where it is")
+            }
+            return false
+        }
+        // macOS keeps the login item for the place the app was in; the moved
+        // copy sets up its own as it starts.
+        let startedAtLogin = core.settings()?.startsAtLogin == true && LoginItem.turnOffToMove()
+        do {
+            try move.move()
+        } catch {
+            if startedAtLogin { LoginItem.apply(wanted: true, atLaunch: true) }
+            NSLog("Ferrolight could not move to %@: %@", move.destination.path, "\(error)")
+            MoveToApplications.failureAlert(error).runModal()
+            return false
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        // This copy has the same identifier, and would be brought forward instead.
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: move.destination, configuration: configuration) {
+            _, error in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let error { Self.alertNotReopened(error) }
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+        return true
+    }
+
+    private static func alertNotReopened(_ error: Error) {
+        NSLog("Ferrolight moved but could not be opened: %@", "\(error)")
+        let alert = NSAlert()
+        alert.messageText = "Ferrolight is now in Applications"
+        alert.informativeText = "It could not be opened again by itself. Open it from there."
+        alert.runModal()
     }
 
     /// Makes first-run setup's window, over the settings the core keeps, with

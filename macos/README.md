@@ -44,6 +44,14 @@ or point at it and click. Esc, or clicking anywhere else, hides the panel. The
 usual text shortcuts work in the search field: Command-A, C, X, V, Z and
 Shift-Command-Z. Quit from the menu-bar item.
 
+Only one Ferrolight runs at a time: the copy just opened asks one opened before it to
+quit, waits up to 10 seconds for it to end, and takes over. This goes for local builds
+too, so opening one quits the installed app. Runs with `--self-check` or `--measure`
+neither quit another copy nor are stopped by one. A release opened from outside
+`/Applications` and `~/Applications` offers to move itself there, once per version
+("Not Now" is kept in the data folder as `move-declined`). Local builds, whose version is
+0.0.0, never offer.
+
 Apps are found at once. The first time, files and folders are found as the
 home folder is read, folder by folder; on a large home folder the whole reading
 can take a few minutes, and the menu-bar item counts the files found so far.
@@ -400,6 +408,10 @@ GitHub Actions builds, tests, self-checks and screenshots the app, but cannot
 press a global hotkey or watch a window come and go. A person checks that:
 
 - Option+Space shows the panel, and pressing it again hides it.
+- With an older version running from Applications, opening a newer one from Downloads
+  quits the older one and offers to move. Move to Applications leaves one copy there, the
+  older one and the download in the Trash, and Ferrolight running from Applications.
+- After "Not Now", opening the same version again does not ask.
 - Typing filters the list as each character is typed; the field shows the Query.
 - The up and down arrows move the selection, and the list scrolls to keep it in view.
 - The drop slides to the next row with a slight spring and stretch, and no row

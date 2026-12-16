@@ -163,7 +163,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_abi_version_nineteen() {
-    assert_eq!(ferrolight_abi_version(), 19);
+    assert_eq!(ferrolight_abi_version(), 20);
 }
 
 #[test]
@@ -921,6 +921,8 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_core_reset_settings(FerrolightCore *core);",
         "bool ferrolight_core_setup_due(const FerrolightCore *core);",
         "bool ferrolight_core_finish_setup(FerrolightCore *core);",
+        "bool ferrolight_core_move_offer_due(const FerrolightCore *core, const uint8_t *version, size_t version_len);",
+        "bool ferrolight_core_decline_move_offer(FerrolightCore *core, const uint8_t *version, size_t version_len);",
         "#define FERROLIGHT_SET_SETTING_SAVED 0u",
         "#define FERROLIGHT_SET_SETTING_UNKNOWN_KEY 1u",
         "#define FERROLIGHT_SET_SETTING_WRONG_TYPE 2u",
@@ -964,7 +966,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 73, "every exported function was checked");
+    assert_eq!(exported, 75, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

@@ -15,7 +15,7 @@ Ferrolight {{VERSION}} is a preview. It is **not yet signed**: not signed or not
 ### Install
 
 1. Download `{{MACOS_ZIP}}` below and double-click it to unzip it.
-2. Drag `Ferrolight.app` into your Applications folder.
+2. Drag `Ferrolight.app` into your Applications folder. If you open it from somewhere else, it offers to move itself there.
 3. Open it the first time as described next. After that it opens normally.
 
 ### Opening it the first time
@@ -49,7 +49,7 @@ It prints `{{MACOS_ZIP}}: OK` when the download is intact. The SHA-256 checksum 
 
 ### Updating from an earlier preview
 
-Quit Ferrolight from its menu-bar icon, then replace `Ferrolight.app` in Applications with the new one and open it as described above. Your settings, history and everything Ferrolight has learned are kept.
+Unzip the new version and open it as described above. It takes over from the Ferrolight that is running, then offers to move to Applications, where it replaces the old version and puts it in the Trash. Choose **Move to Applications**, so you do not keep two copies. Your settings, history and everything Ferrolight has learned are kept.
 
 Because previews are not signed by Apple, every build has a different signature, and macOS may treat the update as a new app: it may ask again for access to your Desktop, Documents and Downloads folders, and ask whether Ferrolight may use its "Ferrolight clipboard history" key in your keychain. Allow both (choose **Always Allow** for the keychain) and your clipboard history stays readable. Signed releases from 2.0 on keep these permissions across updates.
 

@@ -934,6 +934,7 @@ func run() throws {
     }
     failures += renderSettings(to: directory, scratch: scratch)
     failures += renderSetup(to: directory, scratch: scratch)
+    failures += renderLaunchAlerts(to: directory, scratch: scratch)
     if failures > 0 { throw SnapshotError.render("\(failures) snapshots failed") }
 }
 

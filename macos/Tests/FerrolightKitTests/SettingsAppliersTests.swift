@@ -42,9 +42,14 @@ final class SettingsAppliersTests: XCTestCase {
         XCTAssertEqual(LoginItem.step(wanted: false, status: .enabled, atLaunch: true), .nothing)
     }
 
-    func testOutsideAnAppBundleThereIsNoLoginItem() {
-        XCTAssertEqual(LoginItem.step(wanted: true, status: .notFound, atLaunch: false), .nothing)
-        XCTAssertEqual(
-            LoginItem.step(wanted: false, status: .notFound, atLaunch: false), .nothing)
+    /// macOS says `notFound`, not `notRegistered`, for an app that never set up
+    /// its login item.
+    func testAnAppThatNeverSetUpItsLoginItemSetsItUpWhenWanted() {
+        for atLaunch in [true, false] {
+            XCTAssertEqual(
+                LoginItem.step(wanted: true, status: .notFound, atLaunch: atLaunch), .register)
+            XCTAssertEqual(
+                LoginItem.step(wanted: false, status: .notFound, atLaunch: atLaunch), .nothing)
+        }
     }
 }

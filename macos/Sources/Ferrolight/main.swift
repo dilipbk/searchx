@@ -881,6 +881,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
+            // Before anything opens the data folder or takes the hotkey.
+            guard OtherCopies.takeOver() else {
+                NSApp.activate()
+                OtherCopies.stillRunningAlert().runModal()
+                NSApp.terminate(nil)
+                return
+            }
             guard let controller = AppController() else {
                 FileHandle.standardError.write(Data("Ferrolight: could not create the core\n".utf8))
                 NSApp.terminate(nil)

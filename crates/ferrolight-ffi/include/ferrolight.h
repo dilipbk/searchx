@@ -249,7 +249,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 19. Check it before making any other call. */
+/* The version of this boundary: 20. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -1252,6 +1252,24 @@ bool ferrolight_core_setup_due(const FerrolightCore *core);
  * one small file.
  */
 bool ferrolight_core_finish_setup(FerrolightCore *core);
+
+/*
+ * Whether the app, at `version` (such as "1.4.0"), may offer to move itself to
+ * the computer's applications folder: true until
+ * ferrolight_core_decline_move_offer has recorded that the offer was turned
+ * down for that same version, so each version asks at most once. The record is
+ * kept beside settings.toml, never in it. False if `core` is null or no data
+ * directory is set. Reads one small file.
+ */
+bool ferrolight_core_move_offer_due(const FerrolightCore *core, const uint8_t *version, size_t version_len);
+
+/*
+ * Records in the data directory that the offer to move was turned down for
+ * `version`, so ferrolight_core_move_offer_due is false for it from now on.
+ * Returns false if `core` is null, no data directory is set, or the record
+ * could not be written. Writes one small file.
+ */
+bool ferrolight_core_decline_move_offer(FerrolightCore *core, const uint8_t *version, size_t version_len);
 
 #ifdef __cplusplus
 }
