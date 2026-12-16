@@ -81,6 +81,7 @@ func renderOnGlass(to directory: URL) -> Int {
         return 1
     }
 
+    print("Reduce Transparency: \(Legibility.reducesTransparency() ? "on, so the glass is solid" : "off")")
     guard let screen = NSScreen.main ?? NSScreen.screens.first else {
         print("FAILED glass: no screen")
         return 1

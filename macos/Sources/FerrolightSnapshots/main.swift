@@ -850,6 +850,9 @@ func run() throws {
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
         preview: previewCore(home: previewHome))
 
+    // The stand-in for clear glass is of a Mac that lets the wallpaper
+    // through, whatever the runner's own Reduce Transparency says.
+    Legibility.reducesTransparency = { false }
     var failures = renderUpdateCheck(to: directory)
     for state in states {
         for appearance in appearances {

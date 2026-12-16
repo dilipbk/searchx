@@ -18,6 +18,21 @@ final class LegibilityTests: XCTestCase {
 
     private static let appearances: [NSAppearance.Name] = [.aqua, .darkAqua]
 
+    private var savedReducesTransparency: (() -> Bool)!
+
+    // The glass lets the wallpaper through, as it does unless Reduce
+    // Transparency is on, as it is on the runners.
+    override func setUp() {
+        super.setUp()
+        savedReducesTransparency = Legibility.reducesTransparency
+        Legibility.reducesTransparency = { false }
+    }
+
+    override func tearDown() {
+        Legibility.reducesTransparency = savedReducesTransparency
+        super.tearDown()
+    }
+
     /// The lowest contrast `text` has with what is behind it, over every grey
     /// the glass can let through in `appearance`, with the veil between.
     private func worstContrast(_ text: NSColor, in name: NSAppearance.Name) throws -> Double {
@@ -109,8 +124,6 @@ final class LegibilityTests: XCTestCase {
 
     // Under Reduce Transparency the glass is already solid, so no veil is laid.
     func testNoVeilUnderReduceTransparency() throws {
-        let saved = Legibility.reducesTransparency
-        defer { Legibility.reducesTransparency = saved }
         Legibility.reducesTransparency = { true }
         for name in Self.appearances {
             XCTAssertNil(Legibility.veilColor(for: try XCTUnwrap(NSAppearance(named: name))))
