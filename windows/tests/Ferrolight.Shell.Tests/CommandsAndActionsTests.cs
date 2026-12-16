@@ -94,6 +94,19 @@ public sealed class CommandsAndActionsTests : IDisposable
     // Commands.
 
     [Fact]
+    public void A_rows_key_hint_follows_the_actions_ctrl_k_lists_for_it()
+    {
+        // A desktop app, by what its Start entry starts, lists more than Enter does; so does a Store app, which can copy its name.
+        _model.Edit("command prompt");
+        SelectNamed(Cmd.Name);
+        var cmd = _model.Selected!;
+        Assert.Contains(ResultAction.RunAsAdministrator, _model.ActionsFor(cmd));
+        Assert.Equal("Enter Open · Ctrl+K Actions", ResultText.KeyHint(cmd, _model.ActionsFor(cmd)));
+        _model.ToggleActions();
+        Assert.Equal(_model.ActionList!.Actions, _model.ActionsFor(cmd));
+    }
+
+    [Fact]
     public void Enter_on_a_command_that_runs_at_once_records_it_dismisses_then_runs_it()
     {
         _model.Edit("lock");
