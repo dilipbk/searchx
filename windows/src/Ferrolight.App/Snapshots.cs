@@ -530,7 +530,9 @@ internal static class Snapshots
             }
 
             // The real window over a bright and busy backdrop, as over a photo wallpaper: whether the rows'
-            // paths, the grey answer in the field and its note can still be read through the acrylic.
+            // paths, the grey answer in the field and its note can still be read through the acrylic. The
+            // runners have no GPU and draw the acrylic solid, even with transparency effects on, so there it
+            // shows only the fallback; on a PC it shows the acrylic.
             var backdrop = BackdropWindow.Cover(workArea, scale);
             try
             {

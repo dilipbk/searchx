@@ -315,10 +315,6 @@ jobs:
         # On ARM64 they are tried, but the runner cannot always bring a window to the front (#50).
         continue-on-error: ${{ matrix.arch == 'arm64' }}
         run: |
-          # Transparency effects on, so the real window's pictures show its acrylic over what is behind it.
-          $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-          if (-not (Test-Path $personalize)) { $null = New-Item -Path $personalize -Force }
-          Set-ItemProperty -Path $personalize -Name EnableTransparency -Value 1 -Type DWord
           $folder = "$env:RUNNER_TEMP/screenshots"
           $failed = $false
           foreach ($theme in 'light', 'dark') {
