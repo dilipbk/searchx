@@ -28,6 +28,8 @@ public enum ResultAction
     TogglePin,
     /// <summary>Deletes a clipboard entry.</summary>
     Delete,
+    /// <summary>Shows the Preview beside the Results, or hides it (Alt+P).</summary>
+    TogglePreview,
 }
 
 /// <summary>Which actions a Result has, how each is worded and its keys.</summary>
@@ -42,8 +44,9 @@ public static class ResultActions
     /// can run as administrator (see <see cref="RunAsAdministrator"/>) that too;
     /// <paramref name="powerShellCommand"/> is what Windows registers to run a
     /// PowerShell script. A clipboard entry lists pasting formatted text with
-    /// its formatting, pinning and deleting. Every other Result lists only what
-    /// Enter does, and a notice that cannot be chosen lists nothing.
+    /// its formatting, pinning and deleting. An app, file or folder lists showing
+    /// or hiding the Preview last. Every other Result lists only what Enter does,
+    /// and a notice that cannot be chosen lists nothing.
     /// </summary>
     public static IReadOnlyList<ResultAction> For(Result result, ShellApp? app, string? powerShellCommand)
     {
@@ -63,6 +66,7 @@ public static class ResultActions
                 {
                     actions.Add(ResultAction.CopyName);
                 }
+                actions.Add(ResultAction.TogglePreview);
                 break;
             case Kind.File or Kind.Folder:
                 actions.AddRange([ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith]);
@@ -70,6 +74,7 @@ public static class ResultActions
                 {
                     actions.Add(ResultAction.RunAsAdministrator);
                 }
+                actions.Add(ResultAction.TogglePreview);
                 break;
             case Kind.Clipboard when result.Entry is { } entry:
                 if (entry.Content == ContentKind.RichText)
@@ -93,8 +98,8 @@ public static class ResultActions
         _ => null,
     };
 
-    /// <summary>How <paramref name="action"/> is worded in the list for <paramref name="result"/>.</summary>
-    public static string Title(this ResultAction action, Result result) => action switch
+    /// <summary>How <paramref name="action"/> is worded in the list for <paramref name="result"/>, while the Preview is on if <paramref name="showsPreview"/>.</summary>
+    public static string Title(this ResultAction action, Result result, bool showsPreview = false) => action switch
     {
         ResultAction.Choose => ChooseTitle(result),
         ResultAction.RevealInExplorer => "Reveal in File Explorer",
@@ -105,6 +110,7 @@ public static class ResultActions
         ResultAction.PasteWithFormatting => "Paste with formatting",
         ResultAction.TogglePin => result.Entry?.Pinned == true ? "Unpin" : "Pin",
         ResultAction.Delete => "Delete",
+        ResultAction.TogglePreview => showsPreview ? "Hide Preview" : "Show Preview",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 
@@ -140,6 +146,7 @@ public static class ResultActions
         ResultAction.PasteWithFormatting => "Alt+Enter",
         ResultAction.TogglePin => "Ctrl+P",
         ResultAction.Delete => "Ctrl+Delete",
+        ResultAction.TogglePreview => "Alt+P",
         _ => null,
     };
 }

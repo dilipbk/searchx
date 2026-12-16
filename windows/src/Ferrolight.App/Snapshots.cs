@@ -27,7 +27,7 @@ namespace Ferrolight.App;
 /// what Ferrolight learned…" asks first. A picture that comes out blank or too
 /// small fails the run.
 /// </summary>
-internal static class Snapshots
+internal static partial class Snapshots
 {
     /// <summary>Sample apps, with locators as Start's app list gives them (AppUserModelIDs). Only data for the pictures.</summary>
     private static readonly Item[] SampleApps =
@@ -322,14 +322,14 @@ internal static class Snapshots
                 && panel.RowShortcutsShown == Math.Min(RowShortcuts.Count, model.Results.Count - 1),
             "the rows under the answer drawn in the field are numbered from Ctrl+1"),
         ["actions-app-desktop"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == list.Count
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator }),
-            "a desktop app lists Open, Reveal, Copy path, Copy name and Run as administrator"),
-        ["actions-app-store"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 2
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName }),
-            "a Store app lists Open and Copy name only"),
-        ["actions-file"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 5
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith }),
-            "a text file lists Open, Reveal, Copy path, Copy name and Open with, and not Run as administrator"),
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.TogglePreview }),
+            "a desktop app lists Open, Reveal, Copy path, Copy name, Run as administrator and Show Preview"),
+        ["actions-app-store"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 3
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview }),
+            "a Store app lists Open, Copy name and Show Preview only"),
+        ["actions-file"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 6
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview }),
+            "a text file lists Open, Reveal, Copy path, Copy name, Open with and Show Preview, and not Run as administrator"),
         ["actions-file-reveal-selected"] = ((_, model) => model.ActionList is { SelectedIndex: 1 },
             "Down selects Reveal in File Explorer"),
         ["actions-open-with"] = ((panel, model) => model.ActionList is { IsOpenWith: true } && panel.EntriesShown == SampleOpenWithApps.Length,
@@ -577,6 +577,10 @@ internal static class Snapshots
 
             // The settings window, first-run setup and "Check for updates" (#57), over a core and data folder of their own.
             await PictureSettingsWindowsAsync(folder, themeName, scale, report);
+
+            // The Preview beside the Results (ADR 0012), over a core and sample folder of its own.
+            panel.HidePanel();
+            await PicturePreviewAsync(folder, themeName, workArea, scale, panelSize, report);
 
             // The real window, acrylic and corners, as Windows drew it on screen.
             model.Edit("cal");

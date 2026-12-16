@@ -188,7 +188,7 @@ public sealed class CommandsAndActionsTests : IDisposable
         var list = _model.ActionList!;
         Assert.Equal(_notes, list.Result.Locator);
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview],
             list.Actions);
         Assert.Equal(["Notepad", "WordPad"], list.Apps.Select(app => app.Name));
         Assert.Equal(0, list.SelectedIndex);
@@ -209,7 +209,7 @@ public sealed class CommandsAndActionsTests : IDisposable
         {
             _model.SelectNext();
         }
-        Assert.Equal(4, _model.ActionList!.SelectedIndex);
+        Assert.Equal(5, _model.ActionList!.SelectedIndex);
         Assert.Equal(0, _model.SelectedIndex);
     }
 
@@ -342,7 +342,7 @@ public sealed class CommandsAndActionsTests : IDisposable
         _model.Edit("command prompt");
         _model.ToggleActions();
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.TogglePreview],
             _model.ActionList!.Actions);
 
         _model.Perform(ResultAction.RunAsAdministrator);

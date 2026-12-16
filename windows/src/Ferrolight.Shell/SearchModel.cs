@@ -121,6 +121,30 @@ public sealed class SearchModel(
     /// </summary>
     public ActionList? ActionList { get; private set; }
 
+    /// <summary>Whether the Preview is on: the core keeps it, also after a restart (ADR 0012).</summary>
+    public bool ShowsPreview { get; private set; } = core.ShowsPreview;
+
+    /// <summary>
+    /// The Result the Preview is about while it is on: the one the list Ctrl+K
+    /// opened is about, or else the selected one; null while it is off, and
+    /// while nothing is selected, as with nothing typed: then its place stays
+    /// empty. Whether it has a place at all is the panel's, which knows whether
+    /// any Result is listed as a row.
+    /// </summary>
+    public Result? PreviewedResult => ShowsPreview ? ActionList?.Result ?? Selected : null;
+
+    /// <summary>
+    /// Alt+P, or its entry in the list Ctrl+K opens: shows the Preview or hides
+    /// it, and has the core keep that. Closes the list.
+    /// </summary>
+    public void TogglePreview()
+    {
+        ActionList = null;
+        core.ShowsPreview = !ShowsPreview;
+        ShowsPreview = core.ShowsPreview;
+        Changed?.Invoke();
+    }
+
     /// <summary>Whether the first nine rows show their shortcuts, Ctrl+1 to Ctrl+9: while Ctrl alone is held.</summary>
     public bool ShowsRowShortcuts
     {
@@ -689,6 +713,9 @@ public sealed class SearchModel(
             case ResultAction.Delete:
                 DeleteSelection();
                 break;
+            case ResultAction.TogglePreview:
+                TogglePreview();
+                break;
         }
     }
 
@@ -715,6 +742,8 @@ public sealed class SearchModel(
     /// </summary>
     public void PanelShowing(DateTimeOffset time)
     {
+        // Turned on or off in the settings file while hidden, it is drawn as it now is.
+        ShowsPreview = core.ShowsPreview;
         if (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor)
         {
             Edit("");

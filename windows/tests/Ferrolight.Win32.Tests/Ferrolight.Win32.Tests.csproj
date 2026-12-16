@@ -16,6 +16,10 @@
     <ProjectReference Include="../../src/Ferrolight.Win32/Ferrolight.Win32.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The core itself: the Preview of a cloud file is read by it, as the panel reads it. -->
+    <None Include="$(FerrolightNativeDir)*ferrolight_ffi.*" Exclude="$(FerrolightNativeDir)*.pdb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Helpers every test project shares. -->
     <Compile Include="../Shared/*.cs" LinkBase="Shared" />
     <Using Include="Ferrolight.Tests" />

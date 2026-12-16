@@ -10,7 +10,9 @@
   its note small at the field's right when there is room; selected, it is drawn
   in the accent colour and underlined. A Scope the Query is narrowed to shows as
   a chip before the field, and the Completion is drawn in grey right after the
-  text. Nothing in it opens a popup, so every
+  text. With the Preview on (ADR 0012), it is drawn at the Results' right, under
+  the field, behind one separator: what the Result it is about holds, its name
+  and details; no Heat and nothing moves in it. Nothing in it opens a popup, so every
   state can be rendered to a picture. The rows are built in code from the styles
   here, whose theme resources follow light, dark and contrast themes.
 -->
@@ -131,6 +133,12 @@
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Visibility" Value="Collapsed" />
             </Style>
+            <!-- The Preview's glyph for a Result with no icon of its own, large and quiet, as on the Mac. -->
+            <Style x:Key="PreviewGlyphStyle" TargetType="FontIcon">
+                <Setter Property="FontSize" Value="56" />
+                <Setter Property="IsTextScaleFactorEnabled" Value="False" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
             <!-- The answer drawn in the field after the Query: grey, as what is not typed. -->
             <Style x:Key="InlineAnswerStyle" TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{ThemeResource FieldAnswerBrush}" />
@@ -155,7 +163,12 @@
             <RowDefinition x:Name="CorrectionRow" Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid Grid.Row="0" Padding="18,0,12,0" ColumnSpacing="12">
+        <!-- The Results, and the Preview at their right while it has a place; its width is set in code. -->
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="PreviewColumn" Width="0" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" Padding="18,0,12,0" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -224,7 +237,7 @@
             </Grid>
             </Grid>
         </Grid>
-        <Rectangle x:Name="Separator" Grid.Row="1" Height="1" Visibility="Collapsed"
+        <Rectangle x:Name="Separator" Grid.Row="1" Grid.ColumnSpan="2" Height="1" Visibility="Collapsed"
                    Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
         <!--
           The Correction the core searched for in place of the Query, as on the Mac:
@@ -260,5 +273,40 @@
                 <StackPanel x:Name="Rows" AutomationProperties.Name="Results" />
             </Grid>
         </ScrollViewer>
+        <!--
+          The Preview (ADR 0012): the picture Windows made, the first lines of a text,
+          or a large icon or glyph; under it the name and, for an app, file or folder,
+          two lines of details, which keep their room while they are read so nothing
+          above them moves. It takes no clicks and never the keyboard. Narrator reads
+          it as one element, "Preview of" the name with the details, set in code.
+        -->
+        <Border x:Name="PreviewPane" Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" Visibility="Collapsed"
+                BorderThickness="1,0,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                Padding="16" IsHitTestVisible="False">
+            <Grid RowSpacing="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid x:Name="PreviewLarge" Margin="0,0,0,10" AutomationProperties.AccessibilityView="Raw">
+                    <Image x:Name="PreviewPicture" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Visibility="Collapsed" />
+                    <Border x:Name="PreviewIcon" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <TextBlock x:Name="PreviewWords" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                               TextWrapping="Wrap" TextTrimming="Clip" Visibility="Collapsed" />
+                </Grid>
+                <TextBlock x:Name="PreviewName" Grid.Row="1" FontSize="14" FontWeight="SemiBold" MaxLines="2"
+                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                           AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="PreviewDetails" Grid.Row="2" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="PreviewChanged" Grid.Row="3" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
+        </Border>
     </Grid>
 </Window>
