@@ -95,7 +95,7 @@ public sealed class PreviewPictureTests : IDisposable
 
             // The whole Preview, as the panel runs it, with Windows making the pictures.
             var loader = new PreviewLoader(
-                path => new PreviewRead(Core.ReadPreview(path), PreviewPictures.TypeName(path, isFolder: false)),
+                result => new PreviewRead(Core.ReadPreview(result.Locator), PreviewPictures.TypeName(result.Locator, result.Kind == Kind.Folder)),
                 (path, pixels) => Wait.OnSta(() => PreviewPictures.Make(path, pixels.Width, pixels.Height)),
                 new AtOnce());
             loader.Show(new Result("Trip photo.png", photo, Kind.File, Tier.ExactName));

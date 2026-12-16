@@ -1,0 +1,295 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Ferrolight.Boundary;
+using Ferrolight.Shell;
+using Ferrolight.Win32;
+using Microsoft.UI.Xaml.Media.Imaging;
+using CoreLibrary = Ferrolight.Boundary.Core;
+
+namespace Ferrolight.App;
+
+/// <summary>
+/// The Preview's pictures (ADR 0012, #174), the same states as on the Mac, over
+/// a core of their own holding the sample apps, the Commands and a folder of a
+/// few files that hold something; and, first, what #174 asks to be checked
+/// before the Preview is relied on: how fast Windows makes pictures, and whether
+/// other apps' picture makers run inside Ferrolight's process.
+/// </summary>
+internal static partial class Snapshots
+{
+    /// <summary>The text the Preview shows: prose on long lines, a list and a table, as on the Mac.</summary>
+    private static readonly string SamplePlan = string.Join("\r\n",
+        "# Trip plan",
+        "",
+        "Two weeks in the hills, first by bus and then on foot. Book the guest house in Bandipur early, as it fills up before the festival.",
+        "",
+        "## Packing",
+        "",
+        "- Rain jacket",
+        "- Headlamp and spare batteries",
+        "- नक्सा (map)",
+        "",
+        "| Day | Where    | Km |",
+        "| --- | -------- | -- |",
+        "| 1   | Bandipur |  0 |",
+        "| 2   | Ramkot   | 11 |",
+        "| 3   | Bandipur | 11 |",
+        "",
+        "## Money",
+        "",
+        "Cash for the first three days, since the nearest machine is in Dumre.",
+        "") + string.Concat(Enumerable.Repeat("More notes below what fits.\r\n", 40));
+
+    /// <summary>What the Preview is drawn showing in a state: whether it has a place, and what fills it; null for nothing.</summary>
+    private readonly record struct PreviewExpect(bool HasPlace, PreviewContent? Shows);
+
+    /// <summary>Each state of the Preview, named for its file, as on the Mac.</summary>
+    private static readonly (string Name, Action<SearchModel> Apply, PreviewExpect Expect)[] PreviewStates =
+    [
+        ("preview-picture", model => Pick(model, "trip", "Trip photo.png"), new(true, PreviewContent.Picture)),
+        ("preview-text", model => Pick(model, "trip", "Trip plan.md"), new(true, PreviewContent.Text)),
+        ("preview-folder", model => Pick(model, "trip", "Trip"), new(true, PreviewContent.Icon)),
+        // A file not downloaded from a cloud folder: its icon, as only a cloud folder can make one, the read stands in for it.
+        ("preview-not-downloaded", model => Pick(model, "trip", "Trip video.mp4"), new(true, PreviewContent.Icon)),
+        ("preview-command", model => model.Edit("restart"), new(true, PreviewContent.Icon)),
+        // The list Ctrl+K opens beside it, "Hide Preview" selected; and Open with's.
+        ("preview-actions", model => { Pick(model, "trip", "Trip photo.png"); model.ToggleActions(); for (var i = 0; i < 5; i++) model.SelectNext(); }, new(true, PreviewContent.Picture)),
+        ("preview-open-with", model => { Pick(model, "trip", "Trip plan.md"); model.Perform(ResultAction.OpenWith); }, new(true, PreviewContent.Text)),
+        ("preview-correction", model => model.Edit("calcualtor"), new(true, PreviewContent.Icon)),
+        // What was opened before, none of it selected: the Preview keeps its place, empty.
+        ("preview-nothing-typed", model => model.Edit(""), new(true, null)),
+        // The answer drawn in the field, selected, with no row: only the wider field.
+        ("preview-answer-in-field", model => model.Edit("120 + 15%"), new(false, null)),
+        ("preview-no-matches", model => model.Edit("zzqqxx"), new(false, null)),
+    ];
+
+    private static void Pick(SearchModel model, string query, string name)
+    {
+        model.Edit(query);
+        var index = model.Results.ToList().FindIndex(result => result.Name == name);
+        if (index >= 0)
+        {
+            model.Select(index);
+        }
+    }
+
+    /// <summary>A photo-sized PNG of colour bands with a sun, 1200 by 800, as a camera's picture would be.</summary>
+    private static byte[]? SamplePhoto()
+    {
+        const int Width = 1200, Height = 800;
+        var bgra = new byte[Width * Height * 4];
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                var at = (y * Width + x) * 4;
+                var sun = (x - 860) * (x - 860) + (y - 220) * (y - 220) < 110 * 110;
+                var ground = y > 560 + (int)(40 * Math.Sin(x / 90.0));
+                (byte b, byte g, byte r) = sun ? ((byte)0x40, (byte)0xC8, (byte)0xF8)
+                    : ground ? ((byte)0x30, (byte)(0x70 + y / 20), (byte)0x40)
+                    : ((byte)(0xF0 - y / 6), (byte)(0xB0 - y / 8), (byte)0x70);
+                bgra[at] = b;
+                bgra[at + 1] = g;
+                bgra[at + 2] = r;
+                bgra[at + 3] = 0xFF;
+            }
+        }
+        return ImageCodec.EncodePng(new DecodedImage(Width, Height, bgra));
+    }
+
+    /// <summary>Runs <paramref name="work"/> on a thread of its own in a single-threaded apartment, as the Preview's pictures are made.</summary>
+    private static Task<T> OnSta<T>(Func<T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                done.SetResult(work());
+            }
+            catch (Exception exception)
+            {
+                done.SetException(exception);
+            }
+        })
+        { IsBackground = true, Name = "Ferrolight snapshot pictures" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
+    }
+
+    private static HashSet<string> LoadedModules()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.Modules.Cast<ProcessModule>().Select(module => module.ModuleName ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static HashSet<int> Surrogates() =>
+        Process.GetProcessesByName("dllhost").Select(process => process.Id).ToHashSet();
+
+    /// <summary>
+    /// What #174 asks to be checked first: how long Windows takes to make the
+    /// pictures of the sample photo and of images and sounds Windows ships, and
+    /// which picture makers run inside Ferrolight's process, by the modules it
+    /// loads while making them, or in a COM surrogate (dllhost) of their own.
+    /// </summary>
+    private static async Task CheckPicturesAsync(string photo, CheckReport report)
+    {
+        var (width, height) = PanelLayout.PicturePixels(1.0);
+        var files = new List<string> { photo };
+        foreach (var pattern in new[] { (@"Web\Wallpaper\Windows", "*.jpg"), (@"Web\Screen", "*.jpg"), (@"Web\Screen", "*.png"), ("Media", "*.wav") })
+        {
+            var where = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), pattern.Item1);
+            if (Directory.Exists(where) && Directory.EnumerateFiles(where, pattern.Item2).FirstOrDefault() is string found)
+            {
+                files.Add(found);
+            }
+        }
+        var modulesBefore = LoadedModules();
+        var surrogatesBefore = Surrogates();
+        foreach (var file in files)
+        {
+            // Made twice: the first time, as when a file is first selected; the second from Windows' cache of pictures.
+            var timer = Stopwatch.StartNew();
+            var first = await OnSta(() => PreviewPictures.Make(file, width, height));
+            var firstTime = timer.ElapsedMilliseconds;
+            timer.Restart();
+            await OnSta(() => PreviewPictures.Make(file, width, height));
+            var again = timer.ElapsedMilliseconds;
+            var made = first is BgraImage picture ? $"{picture.Width}×{picture.Height}" : "no picture";
+            report.Note($"preview picture of {Path.GetFileName(file)}: {made} in {firstTime} ms, then {again} ms from Windows' cache");
+            report.Check(firstTime < PreviewLoader.GiveUpAfter.TotalMilliseconds,
+                $"Windows made the Preview's picture of {Path.GetFileName(file)} within the two seconds it is waited for ({firstTime} ms)");
+        }
+        report.Check(await OnSta(() => PreviewPictures.Make(photo, width, height)) is not null, "Windows made a picture of the sample photo");
+        var newModules = LoadedModules().Except(modulesBefore).Order().ToArray();
+        var newSurrogates = Surrogates().Except(surrogatesBefore).Count();
+        report.Note($"preview pictures: modules loaded into Ferrolight's process while making them: {(newModules.Length > 0 ? string.Join(", ", newModules) : "none")}; "
+            + $"COM surrogate (dllhost) processes started meanwhile: {newSurrogates}");
+    }
+
+    /// <summary>The Preview's states, each rendered to a picture and checked, in the run's theme.</summary>
+    private static async Task PicturePreviewAsync(string folder, string themeName, PixelRect workArea, double scale,
+        (int Width, int Height) panelSize, CheckReport report)
+    {
+        var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", $"Ferrolight preview {themeName} {Environment.ProcessId}");
+        Remove(home);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(home, "Trip"));
+            var photo = Path.Combine(home, "Trip photo.png");
+            File.WriteAllBytes(photo, await OnSta(SamplePhoto) ?? []);
+            File.WriteAllText(Path.Combine(home, "Trip plan.md"), SamplePlan);
+            File.WriteAllBytes(Path.Combine(home, "Trip video.mp4"), []);
+            var threeDaysAgo = DateTime.Now.AddDays(-3);
+            foreach (var name in new[] { "Trip photo.png", "Trip plan.md", "Trip video.mp4" })
+            {
+                File.SetLastWriteTime(Path.Combine(home, name), threeDaysAgo);
+            }
+            Directory.SetLastWriteTime(Path.Combine(home, "Trip"), threeDaysAgo);
+
+            await CheckPicturesAsync(photo, report);
+
+            using var core = new CoreLibrary();
+            core.ReplaceItems(Kind.App, SampleApps);
+            core.ReplaceItems(Kind.Settings, SettingsPages.Items);
+            core.ReplaceItems(Kind.Command, SystemCommands.Items);
+            core.IndexFolders(home, "");
+            report.Check(await IndexedAsync(core), $"the Preview's sample folder was indexed ({core.IndexStatus().Files} files)");
+            // Two of its files opened with nothing typed, so they are listed with nothing typed.
+            foreach (var name in new[] { "Trip plan.md", "Trip photo.png" })
+            {
+                if (core.Search(name, 50).FirstOrDefault(result => result.Name == name) is { } item)
+                {
+                    core.RecordPick("", item);
+                }
+            }
+            core.ShowsPreview = true;
+            var actions = new SystemActions
+            {
+                AppsToOpen = _ => SampleOpenWithApps,
+                AppFor = aumid => SampleEntries.FirstOrDefault(entry => entry.Aumid == aumid),
+            };
+            var model = new SearchModel(core, _ => { }, () => { }, _ => true, actions: actions);
+            report.Check(model.ShowsPreview, "the Preview's pictures' model has the Preview on, as the core keeps it");
+            var panel = new PanelWindow(model) { HidesWhenDeactivated = false, UserFolder = KnownFolders.Profile };
+            var real = panel.ReadForPreview;
+            panel.ReadForPreview = result => result.Locator.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+                ? new PreviewRead(new Preview(PreviewShows.Icon, "", 184_300_000, real(result).Preview.Modified), PreviewPictures.TypeName(result.Locator, false))
+                : real(result);
+            panel.UseSolidBackground();
+            panel.ShowAt(workArea, scale);
+            try
+            {
+                var wide = Math.Min((int)Math.Round((PanelLayout.Width + PanelLayout.PreviewWidth) * scale), workArea.Width);
+                foreach (var (name, apply, expect) in PreviewStates)
+                {
+                    apply(model);
+                    // Until what the state shows is loaded: a file's details, then its picture or text.
+                    var loaded = false;
+                    for (var waited = 0; waited < 100 && !loaded; waited++)
+                    {
+                        await Task.Delay(100);
+                        var shown = panel.PreviewNow;
+                        var hasDetails = shown is null || shown.Result.Kind is not (Kind.File or Kind.Folder) || shown.Details is not null;
+                        loaded = panel.PreviewPlace.HasPlace == expect.HasPlace && shown?.Content == expect.Shows && hasDetails;
+                    }
+                    await Task.Delay(300);
+                    var bitmap = new RenderTargetBitmap();
+                    await bitmap.RenderAsync(panel.Contents);
+                    var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
+                    await CheckAndSaveAsync(folder, $"search-{name}-{themeName}.png", image, scale, panelSize, report);
+                    var now = panel.PreviewNow;
+                    report.Check(loaded, $"search-{name}: the Preview {(expect.HasPlace ? $"shows {expect.Shows?.ToString().ToLowerInvariant() ?? "nothing"}" : "has no place")} (it {(panel.PreviewPlace.HasPlace ? $"shows {now?.Content.ToString().ToLowerInvariant() ?? "nothing"}" : "has no place")})");
+                    var placement = panel.Placement;
+                    report.Check(placement.Width == wide, $"search-{name}: the panel is 1,020 wide with the Preview on ({placement.Width} pixels, {wide} expected)");
+                    var tall = (int)Math.Round(PanelLayout.Height(expect.HasPlace ? PanelLayout.VisibleRows : 0, panel.TextScale) * scale);
+                    if (name != "preview-correction")
+                    {
+                        report.Check(placement.Height == tall, $"search-{name}: the panel is {(expect.HasPlace ? "as tall as eight rows" : "the field alone")} ({placement.Height} pixels, {tall} expected)");
+                    }
+                    if (expect.HasPlace)
+                    {
+                        report.Check(Math.Abs(panel.PreviewPlace.Width - PanelLayout.PreviewWidth) < 1, $"search-{name}: the Preview is 340 wide ({panel.PreviewPlace.Width:0.#})");
+                    }
+                    if (now is not null)
+                    {
+                        var spoken = panel.PreviewSpoken;
+                        report.Check(spoken.StartsWith($"Preview of {PreviewText.Name(now.Result)}", StringComparison.Ordinal),
+                            $"search-{name}: Narrator reads one element, \"{spoken}\"");
+                        report.Note($"search-{name}: the Preview draws {now.Content.ToString().ToLowerInvariant()}{(now.Picture is BgraImage made ? $" ({made.Width}×{made.Height})" : "")}, under it \"{string.Join("\" / \"", panel.PreviewWordsShown)}\"");
+                    }
+                    if (model.ActionList is { } list)
+                    {
+                        report.Note($"search-{name}: the list beside it holds {list.Count} entries, entry {list.SelectedIndex + 1} selected"
+                            + (list.IsOpenWith ? "" : $" (\"{list.Actions[list.SelectedIndex].Title(list.Result, model.ShowsPreview)}\")"));
+                    }
+                }
+                // Hidden, it forgets what it read; turned off, the panel is as narrow as before.
+                model.Edit("trip");
+                panel.HidePanel();
+                report.Check(panel.PreviewNow is null, "hidden, the Preview forgets what it read");
+                panel.ShowAt(workArea, scale);
+                model.TogglePreview();
+                await Task.Delay(300);
+                report.Check(!core.ShowsPreview && !panel.PreviewPlace.HasPlace && panel.Placement.Width == Math.Min((int)Math.Round(PanelLayout.Width * scale), workArea.Width),
+                    $"Alt+P's action hides the Preview and the panel is 680 wide again ({panel.Placement.Width} pixels)");
+            }
+            finally
+            {
+                panel.HidePanel();
+            }
+        }
+        catch (Exception exception)
+        {
+            report.Fail($"the Preview's pictures stopped: {exception}");
+        }
+        finally
+        {
+            if (!Remove(home))
+            {
+                report.Note($"{home} could not be removed; it is left for the runner to clean up");
+            }
+        }
+    }
+}

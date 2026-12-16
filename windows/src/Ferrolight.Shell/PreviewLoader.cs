@@ -48,10 +48,10 @@ public interface IPreviewWork
 /// after two seconds, is discarded. Everything is forgotten when the panel hides.
 /// Called on the interface's thread, which <see cref="Changed"/> is raised on.
 /// </summary>
-/// <param name="read">Reads an app, file or folder at a path for its Preview; may throw.</param>
+/// <param name="read">Reads a file or folder Result for its Preview, at its path; may throw.</param>
 /// <param name="picture">Makes Windows' picture of the file at a path, fitting a size in pixels; null if it has none. May throw.</param>
 /// <param name="work">Where the reads, pictures and timers run.</param>
-public sealed class PreviewLoader(Func<string, PreviewRead> read, Func<string, (int Width, int Height), BgraImage?> picture, IPreviewWork work)
+public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (int Width, int Height), BgraImage?> picture, IPreviewWork work)
 {
     /// <summary>How long a file's picture place stays empty before its icon shows.</summary>
     public static readonly TimeSpan IconAfter = TimeSpan.FromMilliseconds(100);
@@ -115,7 +115,7 @@ public sealed class PreviewLoader(Func<string, PreviewRead> read, Func<string, (
                     PreviewRead? found;
                     try
                     {
-                        found = read(path);
+                        found = read(result);
                     }
                     catch (Exception)
                     {

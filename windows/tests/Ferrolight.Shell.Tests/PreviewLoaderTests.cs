@@ -33,8 +33,9 @@ public sealed class PreviewLoaderTests
         _loader.Changed += () => _changes++;
     }
 
-    private PreviewRead Read(string path)
+    private PreviewRead Read(Result result)
     {
+        var path = result.Locator;
         _readPaths.Add(path);
         return _files.TryGetValue(path, out var preview) ? new PreviewRead(preview, "PNG File") : throw new FileNotFoundException(path);
     }

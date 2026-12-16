@@ -212,6 +212,23 @@ internal static partial class SelfCheck
             await Task.Delay(Settle);
             report.Check(panel.IsShown && model.ActionList is null, "Esc closes the list and keeps the panel");
 
+            // Alt+P, pressed as a person does: the text file's first lines beside the rows, the panel wider; again, as before (ADR 0012).
+            var narrow = panel.ClientArea.Width;
+            Keyboard.Hold(Key.Alt);
+            Keyboard.Press(Key.P);
+            Keyboard.Release(Key.Alt);
+            var previewed = await Until(() => panel.PreviewNow is { Content: PreviewContent.Text, Details: not null }, TimeSpan.FromSeconds(5));
+            await Task.Delay(Settle);
+            var wide = panel.ClientArea.Width;
+            report.Check(model.ShowsPreview && previewed && wide > narrow && panel.PreviewSpoken.StartsWith("Preview of " + Path.GetFileName(text), StringComparison.Ordinal),
+                $"Alt+P shows the text file's first lines in the Preview, and the panel widens ({narrow} to {wide} pixels; \"{panel.PreviewSpoken}\"; {panel.LastActionKey})");
+            Keyboard.Hold(Key.Alt);
+            Keyboard.Press(Key.P);
+            Keyboard.Release(Key.Alt);
+            await Task.Delay(Settle);
+            report.Check(!model.ShowsPreview && !app.Core.ShowsPreview && panel.PreviewNow is null && panel.ClientArea.Width == narrow,
+                $"Alt+P again hides the Preview, and the panel is as narrow as before ({panel.ClientArea.Width} pixels)");
+
             await PressWithControlAsync(Key.C, shift: true);
             report.Check(!panel.IsShown && Clipboard.ReadText(panel.Handle) == text,
                 $"Ctrl+Shift+C copies the file's path and hides the panel (\"{Clipboard.ReadText(panel.Handle)}\"; {panel.LastActionKey})");
@@ -329,8 +346,8 @@ internal static partial class SelfCheck
                 {
                     await PressWithControlAsync(Key.K);
                     var actions = model.ActionList?.Actions ?? Array.Empty<ResultAction>();
-                    report.Check(actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName }),
-                        $"Ctrl+K on {store.Name}, a Store app, lists only Open and Copy name ({string.Join(", ", actions)})");
+                    report.Check(actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview }),
+                        $"Ctrl+K on {store.Name}, a Store app, lists only Open, Copy name and Show Preview ({string.Join(", ", actions)})");
                 }
             }
             else

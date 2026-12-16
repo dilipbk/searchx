@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Boundary;
@@ -35,7 +36,9 @@ namespace Ferrolight.App;
 /// grey after the text while the caret ends it (<see cref="InlineCompletion"/>).
 /// The Selected Result sits on the drop, which slides between rows and is the
 /// only thing that moves (ADR 0010, <see cref="SelectionDrop"/>), and shows its
-/// Key Hint at its right.
+/// Key Hint at its right. With the Preview on, the panel is wider and shows
+/// what the Result it is about holds at the Results' right (ADR 0012), loaded
+/// off its thread by a <see cref="PreviewLoader"/>.
 /// </summary>
 public sealed partial class PanelWindow : Window
 {
@@ -45,7 +48,7 @@ public sealed partial class PanelWindow : Window
     private readonly List<RowView> _rows = [];
     private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
     private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowSubtitleStyle, _keyHintStyle;
-    private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle;
+    private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle, _previewGlyphStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
     private IReadOnlyList<Result>? _listed;
@@ -101,6 +104,19 @@ public sealed partial class PanelWindow : Window
     private readonly FieldSync _field;
     private Icons? _icons;
 
+    /// <summary>The Preview's reads and pictures, each on a thread of its own, made once for every panel.</summary>
+    private static readonly Lazy<StaWorker> s_previewReads = new(() => new StaWorker("Ferrolight preview reads"));
+    private static readonly Lazy<StaWorker> s_previewPictures = new(() => new StaWorker("Ferrolight preview pictures"));
+    /// <summary>The side of an app's, file's or folder's icon in the Preview, as on the Mac.</summary>
+    private const double PreviewIconSide = 112;
+    private readonly PreviewLoader _preview;
+    /// <summary>Whether the window was last sized and placed with the Preview on.</summary>
+    private bool _placedWithPreview;
+    /// <summary>What the Preview drew last, so a change elsewhere in the panel draws it again only when it changed.</summary>
+    private PreviewShown? _drawnPreview;
+    /// <summary>The icon the Preview draws large, so it fills in once fetched.</summary>
+    private IconRequest? _previewIconRequest;
+
     /// <summary>The pictures made from icons, ready to draw, by icon and pixel size.</summary>
     private readonly LruCache<IconRequest, ImageSource> _images = new(Icons.Capacity);
 
@@ -135,12 +151,26 @@ public sealed partial class PanelWindow : Window
     /// <summary>The panel was shown, or hidden. Raised on the interface's thread.</summary>
     public event Action? Shown, Hidden;
 
+    /// <summary>
+    /// Reads a file or folder for its Preview: what the core decides, and the type
+    /// as File Explorer names it. Called on a thread of its own; the snapshot
+    /// mode stands in for a file not downloaded with it.
+    /// </summary>
+    public Func<Result, PreviewRead> ReadForPreview { get; set; } = result =>
+        new PreviewRead(Core.ReadPreview(result.Locator), PreviewPictures.TypeName(result.Locator, result.Kind == Kind.Folder));
+
+    /// <summary>Makes Windows' picture of a file for the Preview, fitting a size in pixels; called on a thread of its own in a single-threaded apartment.</summary>
+    public Func<string, (int Width, int Height), BgraImage?> PictureForPreview { get; set; } = (path, pixels) =>
+        PreviewPictures.Make(path, pixels.Width, pixels.Height);
+
     public PanelWindow(SearchModel model)
     {
         InitializeComponent();
         _model = model;
         _field = new FieldSync(model);
         _model.Changed += Render;
+        _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), new PreviewWork(DispatcherQueue));
+        _preview.Changed += DrawPreview;
         // What the empty field says, and its name to Narrator, until a chip changes them.
         ShowPlaceholder(null);
         Handle = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
@@ -157,6 +187,7 @@ public sealed partial class PanelWindow : Window
         // Their theme resources follow the theme as it changes, so they are looked up once.
         _inlineAnswerStyle = Resource<Style>(styles, "InlineAnswerStyle");
         _inlineAnswerSelectedStyle = Resource<Style>(styles, "InlineAnswerSelectedStyle");
+        _previewGlyphStyle = Resource<Style>(styles, "PreviewGlyphStyle");
 
         AppWindow.Title = "Ferrolight";
         var presenter = OverlappedPresenter.Create();
@@ -305,6 +336,7 @@ public sealed partial class PanelWindow : Window
         _workArea = workArea;
         _scale = scale;
         var place = Place();
+        _placedWithPreview = _model.ShowsPreview;
         // The layout is the panel as seen: its client area, which the window's
         // invisible resize borders surround. It goes onto the monitor first, as
         // Windows rescales a window arriving on a monitor at another scale; it
@@ -364,6 +396,8 @@ public sealed partial class PanelWindow : Window
         AppWindow.Hide();
         _hiddenByClickingAwayAt = clickedAway ? now : null;
         _model.PanelHidden(now);
+        // What was read for the Preview is forgotten.
+        _preview.Show(null);
         Hidden?.Invoke();
     }
 
@@ -377,7 +411,7 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>The panel's place for the rows it lists now, on the monitor it was last shown on.</summary>
     private PixelRect Place() =>
-        PanelLayout.Place(_workArea, _scale, _rows.Count, TextScale, correcting: CorrectionShown.Length > 0);
+        PanelLayout.Place(_workArea, _scale, _rows.Count, TextScale, correcting: CorrectionShown.Length > 0, showsPreview: _model.ShowsPreview);
 
     /// <summary>Where the panel is placed for the rows it lists now, as seen; for the self-check to compare with where Windows put it.</summary>
     internal PixelRect Placement => Place();
@@ -514,6 +548,7 @@ public sealed partial class PanelWindow : Window
             }
             DrawCompletion();
             ShowEntrySelection(list);
+            PlacePreview();
             return;
         }
         if (_listedActions is not null || !ReferenceEquals(_listed, _model.Results) || inField != _answerInField
@@ -524,6 +559,169 @@ public sealed partial class PanelWindow : Window
         DrawCompletion();
         ShowRowShortcuts();
         ShowSelection();
+        PlacePreview();
+    }
+
+    /// <summary>
+    /// Gives the Preview its place at the Results' right while it is on and a row
+    /// is listed, and tells the loader what it is about; turned on or off while
+    /// the panel shows, the panel widens or narrows about its middle (ADR 0012).
+    /// </summary>
+    private void PlacePreview()
+    {
+        var shows = _model.ShowsPreview;
+        if (shows != _placedWithPreview)
+        {
+            _placedWithPreview = shows;
+            if (IsShown)
+            {
+                var place = Place();
+                Resizing(() =>
+                {
+                    SetClientSize(place.Width, place.Height);
+                    MoveClientTo(place.X, place.Y);
+                });
+            }
+        }
+        var hasPlace = shows && _rows.Count > 0;
+        // Before it is first placed, as when rendered to a picture, it has its full width.
+        var width = PanelLayout.Widths(shows, _workArea.Width > 0 ? Place().Width / _scale : double.PositiveInfinity).Preview;
+        PreviewColumn.Width = new GridLength(hasPlace ? width : 0);
+        PreviewPane.Visibility = hasPlace ? Visibility.Visible : Visibility.Collapsed;
+        _preview.PicturePixels = PanelLayout.PicturePixels(_scale);
+        _preview.Show(hasPlace ? _model.PreviewedResult : null);
+        DrawPreview();
+    }
+
+    /// <summary>
+    /// Draws what the Preview shows: the picture, the text, or the icon or glyph
+    /// large; the name; and an app's, file's or folder's details, which keep their
+    /// lines while they are read. Narrator reads it as one element.
+    /// </summary>
+    private void DrawPreview()
+    {
+        var shown = PreviewPane.Visibility == Visibility.Visible ? _preview.Shown : null;
+        if (ReferenceEquals(shown, _drawnPreview) && (shown is not null || PreviewName.Text.Length == 0))
+        {
+            return;
+        }
+        _drawnPreview = shown;
+        PreviewPicture.Visibility = Visibility.Collapsed;
+        PreviewPicture.Source = null;
+        PreviewIcon.Visibility = Visibility.Collapsed;
+        PreviewIcon.Child = null;
+        PreviewWords.Visibility = Visibility.Collapsed;
+        PreviewWords.Text = "";
+        _previewIconRequest = null;
+        if (shown is null)
+        {
+            PreviewName.Text = "";
+            PreviewDetails.Text = PreviewChanged.Text = "";
+            AutomationProperties.SetName(PreviewPane, "");
+            return;
+        }
+        var result = shown.Result;
+        var details = shown.Details is { } read ? PreviewText.Details(read, result, CultureInfo.CurrentCulture, TimeZoneInfo.Local) : Array.Empty<string>();
+        var isFile = result.Kind is Kind.App or Kind.File or Kind.Folder;
+        PreviewName.Text = PreviewText.Name(result);
+        // A line read later keeps its room meanwhile, so the name above it does not move.
+        PreviewDetails.Text = details.Count > 0 ? details[0] : " ";
+        PreviewChanged.Text = details.Count > 1 ? details[1] : " ";
+        PreviewDetails.Visibility = PreviewChanged.Visibility = isFile ? Visibility.Visible : Visibility.Collapsed;
+        switch (shown.Content)
+        {
+            case PreviewContent.Icon:
+                PreviewIcon.Child = LargeIcon(result);
+                PreviewIcon.Visibility = Visibility.Visible;
+                break;
+            case PreviewContent.Picture when shown.Picture is BgraImage picture:
+                var bitmap = SoftwareBitmap.CreateCopyFromBuffer(picture.Pixels.AsBuffer(), BitmapPixelFormat.Bgra8, picture.Width, picture.Height, BitmapAlphaMode.Premultiplied);
+                var source = new SoftwareBitmapSource();
+                _ = source.SetBitmapAsync(bitmap);
+                PreviewPicture.Source = source;
+                // Never drawn larger than it was made.
+                PreviewPicture.MaxWidth = picture.Width / _scale;
+                PreviewPicture.MaxHeight = picture.Height / _scale;
+                PreviewPicture.Visibility = Visibility.Visible;
+                break;
+            case PreviewContent.Text:
+                PreviewWords.Text = shown.Text;
+                PreviewWords.Visibility = Visibility.Visible;
+                break;
+        }
+        AutomationProperties.SetName(PreviewPane, PreviewText.Spoken(PreviewName.Text, details));
+    }
+
+    /// <summary>The Result's icon large, as its row draws it, asking for it at this size if not fetched; its glyph until then and for anything with no icon.</summary>
+    private UIElement LargeIcon(Result result)
+    {
+        if (_icons is not null && IconKey.For(result, FoldersWithOwnIcons) is IconKey key)
+        {
+            var request = new IconRequest(key, (int)Math.Round(PreviewIconSide * _scale));
+            _previewIconRequest = request;
+            if (_icons.TryGet(key, request.Size, out var fetched))
+            {
+                if (fetched is not null)
+                {
+                    return PreviewIconImage(request, fetched);
+                }
+            }
+            else
+            {
+                _icons.Request(key, request.Size);
+            }
+        }
+        return new FontIcon { Style = _previewGlyphStyle, Glyph = Glyphs.For(result) };
+    }
+
+    private Image PreviewIconImage(IconRequest request, IconImage icon)
+    {
+        var image = Picture(request, icon);
+        image.Width = image.Height = PreviewIconSide;
+        return image;
+    }
+
+    /// <summary>What the Preview shows now, for the screenshots' and the self-check's checks; null while it has no place or shows nothing.</summary>
+    internal PreviewShown? PreviewNow => PreviewPane.Visibility == Visibility.Visible ? _preview.Shown : null;
+
+    /// <summary>Whether the Preview has its place now, and how wide it is drawn.</summary>
+    internal (bool HasPlace, double Width) PreviewPlace => (PreviewPane.Visibility == Visibility.Visible, PreviewPane.ActualWidth);
+
+    /// <summary>What Narrator reads of the Preview; empty while it shows nothing.</summary>
+    internal string PreviewSpoken => AutomationProperties.GetName(PreviewPane);
+
+    /// <summary>The words the Preview draws under its picture: the name, then each line of details drawn.</summary>
+    internal IReadOnlyList<string> PreviewWordsShown =>
+        new[] { PreviewName.Text, PreviewDetails.Visibility == Visibility.Visible ? PreviewDetails.Text : "", PreviewChanged.Visibility == Visibility.Visible ? PreviewChanged.Text : "" }
+            .Where(text => text.Trim().Length > 0).ToArray();
+
+    /// <summary>The Preview's reads, pictures and timers: two threads of their own, and the panel's thread.</summary>
+    private sealed class PreviewWork(Microsoft.UI.Dispatching.DispatcherQueue queue) : IPreviewWork
+    {
+        public void Read(Action work) => s_previewReads.Value.Run(work);
+
+        public void MakePicture(Action work) => s_previewPictures.Value.Run(work);
+
+        public void OnInterface(Action act) => queue.TryEnqueue(() => act());
+
+        public IDisposable After(TimeSpan delay, Action act)
+        {
+            var timer = queue.CreateTimer();
+            timer.Interval = delay;
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                act();
+            };
+            timer.Start();
+            return new Stopper(timer);
+        }
+
+        private sealed class Stopper(Microsoft.UI.Dispatching.DispatcherQueueTimer timer) : IDisposable
+        {
+            public void Dispose() => timer.Stop();
+        }
     }
 
     /// <summary>
@@ -943,7 +1141,7 @@ public sealed partial class PanelWindow : Window
         PlaceDrop(_selectedEntry is int entry && entry < _rows.Count ? entry : null);
         var spoken = list.IsOpenWith
             ? ResultText.SpokenApp(list.Apps[list.SelectedIndex], list.SelectedIndex, list.Count)
-            : ResultText.SpokenAction(list.Actions[list.SelectedIndex], list.Result, list.SelectedIndex, list.Count);
+            : ResultText.SpokenAction(list.Actions[list.SelectedIndex], list.Result, list.SelectedIndex, list.Count, _model.ShowsPreview);
         if (IsShown && spoken != _announcedEntry)
         {
             _announcedEntry = spoken;
@@ -1247,8 +1445,8 @@ public sealed partial class PanelWindow : Window
         else
         {
             var action = list.Actions[index];
-            (glyph, title, keys) = (Glyphs.For(action, list.Result), action.Title(list.Result), action.Shortcut() ?? "");
-            spoken = ResultText.SpokenAction(action, list.Result, index, list.Count);
+            (glyph, title, keys) = (Glyphs.For(action, list.Result), action.Title(list.Result, _model.ShowsPreview), action.Shortcut() ?? "");
+            spoken = ResultText.SpokenAction(action, list.Result, index, list.Count, _model.ShowsPreview);
         }
         var icon = new Border { Width = 28, Height = 28, Child = new FontIcon { Style = _rowIconStyle, Glyph = glyph } };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
@@ -1394,6 +1592,10 @@ public sealed partial class PanelWindow : Window
                     host.Child = Picture(request, icon);
                 }
             }
+            if (request == _previewIconRequest && PreviewIcon.Visibility == Visibility.Visible)
+            {
+                PreviewIcon.Child = PreviewIconImage(request, icon);
+            }
         });
     }
 
@@ -1495,6 +1697,14 @@ public sealed partial class PanelWindow : Window
                 if (!e.KeyStatus.WasKeyDown)
                 {
                     _model.ActivateRow(number, _answerInField);
+                }
+                break;
+            case VirtualKey.P when ActionKeys.TogglesPreview((int)e.Key, HeldModifiers()):
+                // Alt+P shows or hides the Preview, once however long it is held, whatever is selected.
+                LastActionKey = $"Preview with {HeldModifiers()} held";
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    _model.TogglePreview();
                 }
                 break;
             case VirtualKey.K when ActionKeys.OpensList((int)e.Key, HeldModifiers()):

@@ -59,6 +59,8 @@ internal static class Glyphs
         ResultAction.PasteWithFormatting => "\uE8D2",
         ResultAction.TogglePin => result.Entry?.Pinned == true ? "\uE77A" : "\uE718",
         ResultAction.Delete => "\uE74D",
+        // OpenPane: a pane opening at the side, as the Preview does.
+        ResultAction.TogglePreview => "\uE8A0",
         _ => For(result),
     };
 
