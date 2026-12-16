@@ -28,6 +28,11 @@ public class LaunchOptionsTests
         Assert.Equal("pictures", options.SnapshotsFolder);
         Assert.Equal(PanelTheme.Dark, options.Theme);
         Assert.Equal(PanelTheme.Light, LaunchOptions.Parse(["Ferrolight.exe", "--theme", "light"]).Theme);
+        // Pictured under a contrast theme that CI turns on in Windows: the system's colours, not Heat (ADR 0010).
+        Assert.Equal(PanelTheme.Contrast, LaunchOptions.Parse(["Ferrolight.exe", "--theme", "contrast"]).Theme);
+        Assert.Equal("contrast", PanelTheme.Contrast.FileName());
+        Assert.Equal("dark", PanelTheme.Dark.FileName());
+        Assert.Equal("light", PanelTheme.Light.FileName());
     }
 
     [Fact]

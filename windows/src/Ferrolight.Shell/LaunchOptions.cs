@@ -5,12 +5,26 @@ public enum PanelTheme
 {
     Light,
     Dark,
+
+    /// <summary>A contrast theme, which only Windows can turn on: CI turns one on before it asks for these pictures.</summary>
+    Contrast,
+}
+
+/// <summary>How a theme is written on the command line and in the pictures' file names.</summary>
+public static class PanelThemes
+{
+    public static string FileName(this PanelTheme theme) => theme switch
+    {
+        PanelTheme.Dark => "dark",
+        PanelTheme.Contrast => "contrast",
+        _ => "light",
+    };
 }
 
 /// <summary>
 /// What the app was started to do: run normally, check itself and write a
 /// report (<c>--self-check report.txt</c>), or render each screen state to a
-/// picture (<c>--snapshots folder</c>), in one theme (<c>--theme light|dark</c>),
+/// picture (<c>--snapshots folder</c>), in one theme (<c>--theme light|dark|contrast</c>),
 /// or measure its speed, memory and idle numbers (<c>--measure</c>, followed by
 /// <see cref="MeasureOptions"/>' own arguments, as scripts/measure-windows.ps1 runs it).
 /// </summary>
@@ -55,8 +69,8 @@ public sealed record LaunchOptions(string? SelfCheckReport, string? SnapshotsFol
                     folder = value;
                     i++;
                     break;
-                case "--theme" when value is "light" or "dark":
-                    theme = value == "dark" ? PanelTheme.Dark : PanelTheme.Light;
+                case "--theme" when value is "light" or "dark" or "contrast":
+                    theme = value switch { "dark" => PanelTheme.Dark, "contrast" => PanelTheme.Contrast, _ => PanelTheme.Light };
                     i++;
                     break;
             }

@@ -54,6 +54,7 @@ public partial class App : Application
             : _options.SelfCheckReport is null ? KnownFolders.DataFolder
             : Path.Combine(Path.GetTempPath(), $"ferrolight-self-check-{Guid.NewGuid():N}");
         // Set before the first window, which is the only time it can be.
+        // A contrast theme is Windows' own, turned on by CI: under it the app's light or dark theme is not used.
         if (_options.Theme is PanelTheme theme)
         {
             RequestedTheme = theme == PanelTheme.Dark ? ApplicationTheme.Dark : ApplicationTheme.Light;
@@ -129,7 +130,7 @@ public partial class App : Application
         if (_options.SnapshotsFolder is string folder)
         {
             // Its own core and window, beside any Ferrolight already running.
-            _ = Snapshots.RunAsync(folder, RequestedTheme == ApplicationTheme.Dark ? PanelTheme.Dark : PanelTheme.Light);
+            _ = Snapshots.RunAsync(folder, _options.Theme ?? (RequestedTheme == ApplicationTheme.Dark ? PanelTheme.Dark : PanelTheme.Light));
             return;
         }
 

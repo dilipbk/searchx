@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The panel: the search field, and the Results below it, one row each with an
-  icon, the name, the key that forgets what was learned (on the selected row
-  that learning put where it is), and the Kind's label. An Instant Answer that
+  The panel (ADR 0010): the search field, and the Results below it, one row each
+  with an icon and the name, and on the Selected Result its Key Hint. The Kind is
+  read to Narrator but not drawn: the icon shows it. The Selected Result sits on
+  the drop, a capsule tinted and edged in Heat that slides between rows; Heat
+  also edges the Scope chip and keyboard focus, and is never used for text. Under
+  a contrast theme the system colours are used instead. An Instant Answer that
   fits is drawn in the field after the Query instead of as a row, in grey, with
   its note small at the field's right when there is room; selected, it is drawn
   in the accent colour and underlined. A Scope the Query is narrowed to shows as
@@ -17,27 +20,60 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid x:Name="Root">
         <Grid.Resources>
+            <ResourceDictionary>
             <!--
-              A row. The selected one shows Windows' own list selection: a subtle
-              fill and an accent pill, which stands out against the panel.
+              Heat (ADR 0010): Ember in light theme, Molten in dark, each at least 3:1
+              against the panel for what is not text. The drop is tinted with it, more
+              at its top than at its bottom, and edged with it, as on the Mac; the
+              Scope chip is tinted faintly and edged in full. Under a contrast theme
+              there is no tint, and the system's highlight colour draws the edges,
+              twice as wide, so the row's text keeps the theme's own colours; keyboard
+              focus is drawn as Windows draws it there.
             -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="HeatBrush" Color="#FFD9481F" />
+                    <SolidColorBrush x:Key="HeatChipFillBrush" Color="#29D9481F" />
+                    <LinearGradientBrush x:Key="HeatDropTintBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#2ED9481F" />
+                        <GradientStop Offset="1" Color="#1AD9481F" />
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="#99D9481F" />
+                    <Thickness x:Key="HeatEdgeThickness">1</Thickness>
+                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFD9481F" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="HeatBrush" Color="#FFF5A524" />
+                    <SolidColorBrush x:Key="HeatChipFillBrush" Color="#29F5A524" />
+                    <LinearGradientBrush x:Key="HeatDropTintBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#2EF5A524" />
+                        <GradientStop Offset="1" Color="#1AF5A524" />
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="#99F5A524" />
+                    <Thickness x:Key="HeatEdgeThickness">1</Thickness>
+                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFF5A524" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="HeatChipFillBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="HeatDropTintBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <Thickness x:Key="HeatEdgeThickness">2</Thickness>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
             <Style x:Key="RowStyle" TargetType="Grid">
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Background" Value="Transparent" />
             </Style>
-            <Style x:Key="SelectionFillStyle" TargetType="Border">
+            <!--
+              The drop behind the Selected Result: a capsule of 6 pixels' radius,
+              the row's size, under the rows so their text keeps its colour.
+            -->
+            <Style x:Key="DropStyle" TargetType="Border">
                 <Setter Property="CornerRadius" Value="6" />
-                <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
-            </Style>
-            <Style x:Key="SelectionPillStyle" TargetType="Rectangle">
-                <Setter Property="Width" Value="3" />
-                <Setter Property="Height" Value="16" />
-                <Setter Property="RadiusX" Value="1.5" />
-                <Setter Property="RadiusY" Value="1.5" />
-                <Setter Property="Margin" Value="3,0,0,0" />
-                <Setter Property="HorizontalAlignment" Value="Left" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource HeatDropTintBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource HeatDropEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="{ThemeResource HeatEdgeThickness}" />
             </Style>
             <Style x:Key="RowContentStyle" TargetType="Grid">
                 <Setter Property="Padding" Value="10,0,10,0" />
@@ -73,22 +109,15 @@
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
-            <!-- On the selected row that learning put where it is: the key that forgets that. -->
-            <Style x:Key="ForgetHintStyle" TargetType="TextBlock">
+            <!--
+              On the Selected Result: its Key Hint ("Enter Open · Ctrl+K Actions"). Also
+              the rows' shortcuts while Ctrl is held, and the keys in the list Ctrl+K opens.
+            -->
+            <Style x:Key="KeyHintStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Visibility" Value="Collapsed" />
-            </Style>
-            <Style x:Key="KindLabelStyle" TargetType="Border">
-                <Setter Property="CornerRadius" Value="10" />
-                <Setter Property="Padding" Value="8,2,8,2" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
-            </Style>
-            <Style x:Key="KindLabelTextStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
             <!-- The answer drawn in the field after the Query: grey, as what is not typed. -->
             <Style x:Key="InlineAnswerStyle" TargetType="TextBlock">
@@ -106,6 +135,7 @@
             <Style x:Key="CompletionStyle" TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
             </Style>
+            </ResourceDictionary>
         </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition x:Name="FieldRow" Height="56" />
@@ -123,7 +153,8 @@
                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <!--
               The Scope the Query is narrowed to, as a chip before the field, as on
-              the Mac: the accent faintly behind its label in the accent colour.
+              the Mac: Heat faintly behind its label and around it; the label keeps
+              the text's own colour, as Heat is never used for text.
               Narrator is told when it is made or removed, and the field's own name
               says what is searched ("Search files"), so it is not read itself. The
               field's own padding is the gap after it, about the Mac's 8 pixels.
@@ -135,11 +166,11 @@
             </Grid.ColumnDefinitions>
             <Grid x:Name="ScopeChip" Grid.Column="0" Visibility="Collapsed" VerticalAlignment="Center"
                   AutomationProperties.AccessibilityView="Raw">
-                <Border CornerRadius="13" Opacity="0.16" Background="{ThemeResource AccentFillColorDefaultBrush}" />
-                <Border CornerRadius="13" BorderThickness="1" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.3" />
+                <Border CornerRadius="13" Background="{ThemeResource HeatChipFillBrush}"
+                        BorderThickness="{ThemeResource HeatEdgeThickness}" BorderBrush="{ThemeResource HeatBrush}" />
                 <TextBlock x:Name="ScopeChipText" FontSize="15" FontWeight="SemiBold" Margin="10,3,10,4"
                            TextWrapping="NoWrap" VerticalAlignment="Center"
-                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
             </Grid>
             <Grid x:Name="FieldArea" Grid.Column="1" VerticalAlignment="Center">
             <TextBox x:Name="SearchBox" VerticalAlignment="Center" FontSize="20"
@@ -203,7 +234,18 @@
         </Border>
         <ScrollViewer x:Name="Scroller" Grid.Row="3" Visibility="Collapsed"
                       VerticalScrollBarVisibility="Auto" Padding="6">
-            <StackPanel x:Name="Rows" AutomationProperties.Name="Results" />
+            <!--
+              The drop rests by layout behind the Selected Result's row, so a picture
+              rendered off screen shows it; it slides there by a Translation that
+              springs back to nothing. Narrator does not see it: the row's selection
+              is read out instead.
+            -->
+            <Grid>
+                <Border x:Name="Drop" Style="{StaticResource DropStyle}" VerticalAlignment="Top"
+                        Visibility="Collapsed" IsHitTestVisible="False"
+                        AutomationProperties.AccessibilityView="Raw" />
+                <StackPanel x:Name="Rows" AutomationProperties.Name="Results" />
+            </Grid>
         </ScrollViewer>
     </Grid>
 </Window>
