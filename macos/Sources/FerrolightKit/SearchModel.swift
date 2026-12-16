@@ -159,6 +159,10 @@ public final class SearchModel: ObservableObject {
         return actionList?.result ?? selectedResult
     }
 
+    /// Whether the Preview has its place beside the Results; not yet apart from
+    /// what it shows.
+    public var hasPreviewPane: Bool { previewedResult != nil }
+
     /// Command-Y, or its entry in the list Command-K opens: shows the Preview,
     /// or hides it, and has the core keep that. Closes the list.
     public func togglePreview() {
