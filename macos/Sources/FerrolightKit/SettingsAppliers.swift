@@ -43,6 +43,21 @@ enum LoginItem {
         }
     }
 
+    /// Removes the login item before the app moves, if it is on. False if it
+    /// was not on, as when the person turned it off in System Settings.
+    @MainActor
+    static func turnOffToMove() -> Bool {
+        let service = SMAppService.mainApp
+        guard service.status == .enabled else { return false }
+        do {
+            try service.unregister()
+            return true
+        } catch {
+            NSLog("Ferrolight could not turn off starting at login: %@", error.localizedDescription)
+            return false
+        }
+    }
+
     /// Sets up or removes the app's login item as `wanted`.
     @MainActor
     static func apply(wanted: Bool, atLaunch: Bool) {
