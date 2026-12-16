@@ -32,16 +32,33 @@ public class MeasureReadingsTests
     public void Counts_processor_time_spent()
     {
         OnWindows();
+        // Spun until this thread has used 0.3 s, as Windows counts it for the thread alone:
+        // the tests share the runner's processors, so 0.3 s on the clock can get far less.
         var before = ProcessUsage.Current()!;
+        var spent = ThisThreadsProcessorSeconds();
         var clock = Stopwatch.StartNew();
         ulong spin = 0;
-        while (clock.Elapsed < TimeSpan.FromSeconds(0.3))
+        while (ThisThreadsProcessorSeconds() - spent < 0.3 && clock.Elapsed < TimeSpan.FromSeconds(30))
         {
-            spin++;
+            var slice = Stopwatch.StartNew();
+            while (slice.Elapsed < TimeSpan.FromMilliseconds(20))
+            {
+                spin++;
+            }
         }
-        Assert.True(spin > 0);
+        var used = ThisThreadsProcessorSeconds() - spent;
         var after = ProcessUsage.Current()!;
-        Assert.True(after.ProcessorSeconds - before.ProcessorSeconds > 0.15, $"{after.ProcessorSeconds - before.ProcessorSeconds} s");
+        GC.KeepAlive(spin);
+        Assert.True(used >= 0.3, $"{used} s used in {clock.Elapsed.TotalSeconds} s");
+        // The process's time holds this thread's, and the other tests' too.
+        Assert.True(after.ProcessorSeconds - before.ProcessorSeconds > 0.25, $"{after.ProcessorSeconds - before.ProcessorSeconds} s");
+    }
+
+    private static double ThisThreadsProcessorSeconds()
+    {
+        var id = (int)Foreground.CurrentThreadId;
+        using var process = Process.GetCurrentProcess();
+        return process.Threads.Cast<ProcessThread>().Single(thread => thread.Id == id).TotalProcessorTime.TotalSeconds;
     }
 
     [Fact]
