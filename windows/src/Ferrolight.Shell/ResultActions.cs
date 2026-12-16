@@ -108,6 +108,17 @@ public static class ResultActions
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 
+    /// <summary>What Enter does to <paramref name="result"/>, in one word, as its Key Hint says it ("Enter Open"), as on the Mac.</summary>
+    public static string EnterWord(Result result) => result.Kind switch
+    {
+        Kind.Command => "Run",
+        Kind.Answer => "Copy",
+        Kind.Clipboard => "Paste",
+        Kind.Suggestion => "Use",
+        Kind.WebSearch => "Search",
+        _ => "Open",
+    };
+
     private static string ChooseTitle(Result result) => result.Kind switch
     {
         Kind.Settings => "Open in Settings",

@@ -593,6 +593,14 @@ public sealed class SearchModel(
         return true;
     }
 
+    /// <summary>
+    /// What can be done with <paramref name="result"/>, what Enter does first, as
+    /// Ctrl+K lists it, for an app by what its entry in Start starts; what its
+    /// Key Hint offers follows from it.
+    /// </summary>
+    public IReadOnlyList<ResultAction> ActionsFor(Result result) =>
+        ResultActions.For(result, result.Kind == Kind.App ? Actions.AppFor(result.Locator) : null, Actions.PowerShellCommand);
+
     /// <summary>The list of what can be done with the selected Result, with the apps that can open it if any; null when nothing that can be chosen is selected.</summary>
     private ActionList? MakeActionList()
     {
@@ -600,8 +608,7 @@ public sealed class SearchModel(
         {
             return null;
         }
-        var app = result.Kind == Kind.App ? Actions.AppFor(result.Locator) : null;
-        var listed = ResultActions.For(result, app, Actions.PowerShellCommand);
+        var listed = ActionsFor(result);
         if (listed.Count == 0)
         {
             return null;
