@@ -361,8 +361,9 @@ internal static class Snapshots
             "the drop is behind the first row, whose Key Hint offers to forget it"),
         ["query-cal"] = ((panel, _) => panel.DropRow == 0 && panel.KeyHintShown.StartsWith("Enter Open · Ctrl+K Actions", StringComparison.Ordinal),
             "the drop is behind the first row, whose Key Hint is \"Enter Open · Ctrl+K Actions\""),
-        ["query-cal-second-selected"] = ((panel, _) => panel.DropRow == 1 && panel.KeyHintShown.StartsWith("Enter Open", StringComparison.Ordinal),
-            "the drop has moved to the second row, and the Key Hint with it"),
+        ["query-cal-second-selected"] = ((panel, model) => panel.DropRow == 1 && model.Selected is { } selected
+                && panel.KeyHintShown == ResultText.KeyHint(selected, model.ActionsFor(selected)),
+            "the drop has moved to the second row, and the Key Hint with it: the second row's own"),
         ["many-results-ninth-selected"] = ((panel, _) => panel.DropRow == 8,
             "the drop is behind the ninth row"),
         ["settings-pages"] = ((panel, model) => model.Selected is { Kind: Kind.Settings } && panel.KeyHintShown == "Enter Open",
