@@ -75,14 +75,15 @@ public final class SearchPanel: NSPanel {
         previewChanges = model.$showsPreview.sink { [weak self] in self?.fit(showsPreview: $0) }
     }
 
-    /// The Liquid Glass the panel is made of (ADR 0010), holding `content`:
+    /// The Liquid Glass the panel is made of (ADR 0010), holding `content`
+    /// over a veil that keeps its text readable over a bright wallpaper:
     /// regular and untinted, so the person's own choice of clear or tinted
     /// glass applies.
     static func glass(holding content: NSView) -> NSGlassEffectView {
         let glass = NSGlassEffectView()
         glass.style = .regular
         glass.cornerRadius = SearchView.cornerRadius
-        glass.contentView = content
+        glass.contentView = LegibilityVeil(holding: content)
         return glass
     }
 

@@ -879,6 +879,21 @@ func run() throws {
                 }
                 try png.write(to: file)
                 print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
+
+                // Over clear glass, as a Mac with a GPU draws it over a bright and busy wallpaper.
+                guard clearGlassStates.contains(state.name), !appearance.increasesContrast,
+                    let nsAppearance = NSAppearance(named: appearance.appearance)
+                else { continue }
+                let glassFile = directory.appendingPathComponent(
+                    "clear-glass-\(state.name)-\(appearance.name).png")
+                let onGlass = try render(
+                    view.background(ClearGlassStandIn(appearance: nsAppearance)),
+                    appearance: appearance.appearance, editing: state.editing)
+                guard let glassPNG = onGlass.representation(using: .png, properties: [:]) else {
+                    throw SnapshotError.render("could not encode PNG")
+                }
+                try glassPNG.write(to: glassFile)
+                print("wrote \(glassFile.path) (\(onGlass.pixelsWide)x\(onGlass.pixelsHigh))")
             } catch {
                 failures += 1
                 print("FAILED \(file.lastPathComponent): \(error)")

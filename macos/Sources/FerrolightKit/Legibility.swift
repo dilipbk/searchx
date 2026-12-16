@@ -1,0 +1,106 @@
+import AppKit
+import SwiftUI
+
+/// What keeps the Panel's text readable over whatever wallpaper is behind its
+/// glass.
+///
+/// Liquid Glass lets a bright wallpaper through at most of its brightness, and
+/// the system's secondary and tertiary greys, drawn straight onto it, nearly
+/// disappear over a bright sky. So a veil is laid inside the glass, under the
+/// contents: dark in dark appearance and light in light appearance, enough
+/// that the Panel's greys keep their contrast over any wallpaper, while the
+/// glass still shows what is behind it. The text is drawn in greys a little
+/// stronger than the system's, measured against the veil (LegibilityTests).
+public enum Legibility {
+    /// Whether Reduce Transparency is on, which makes the glass solid. The
+    /// tests set it.
+    public static var reducesTransparency: () -> Bool = {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    }
+
+    /// The veil laid inside the glass for `appearance`; nil under Reduce
+    /// Transparency, where the glass is already solid.
+    public static func veilColor(for appearance: NSAppearance) -> NSColor? {
+        if reducesTransparency() { return nil }
+        return isDark(appearance)
+            ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.55)
+            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.6)
+    }
+
+    /// Names, titles and what was typed: the system's own label colour.
+    static let primaryText = NSColor.labelColor
+
+    /// Paths, Key Hints, the shortcut column, the grey symbols and headings.
+    static let secondaryText = grey(named: "LegibleSecondaryText", alpha: 0.75)
+
+    /// `secondaryText` for SwiftUI views.
+    static let secondary = Color(nsColor: secondaryText)
+
+    /// What is fainter on purpose, so it does not read as typed: the
+    /// placeholder, the Completion, an answer's note.
+    static let faintText = grey(named: "LegibleFaintText", alpha: 0.55)
+
+    /// White in dark appearance and black in light, at `alpha`; under Increase
+    /// Contrast, solid, as the system's own greys grow stronger there.
+    private static func grey(named name: String, alpha: CGFloat) -> NSColor {
+        NSColor(name: NSColor.Name(name)) { appearance in
+            let level: CGFloat = isDark(appearance) ? 1 : 0
+            let strength = isHighContrast(appearance) ? 1 : alpha
+            return NSColor(srgbRed: level, green: level, blue: level, alpha: strength)
+        }
+    }
+
+    private static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+        ]).map { $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua } ?? false
+    }
+
+    private static func isHighContrast(_ appearance: NSAppearance) -> Bool {
+        if Heat.increasesContrast() { return true }
+        let match = appearance.bestMatch(from: [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+        ])
+        return match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua
+    }
+}
+
+/// The veil inside the Panel's glass, under its contents: it fills itself with
+/// the veil for the appearance it is drawn in, and none under Reduce
+/// Transparency, following either as it changes.
+final class LegibilityVeil: NSView {
+    /// The view the veil lies under.
+    let content: NSView
+
+    init(holding content: NSView) {
+        self.content = content
+        super.init(frame: content.frame)
+        wantsLayer = true
+        content.frame = bounds
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("LegibilityVeil is not loaded from a nib")
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Legibility.veilColor(for: effectiveAppearance)?.cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    @objc private func displayOptionsChanged() {
+        needsDisplay = true
+    }
+}

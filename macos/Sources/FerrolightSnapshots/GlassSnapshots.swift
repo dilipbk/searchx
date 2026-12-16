@@ -1,5 +1,6 @@
 import AppKit
 import FerrolightKit
+import SwiftUI
 
 // Screenshots of the real panel on screen, its Liquid Glass and all, over a
 // bright and busy backdrop: what a person sees over a photo wallpaper. The
@@ -137,4 +138,36 @@ func renderOnGlass(to directory: URL) -> Int {
     }
     backdrop.orderOut(nil)
     return failures
+}
+
+/// The screen states also drawn over `ClearGlassStandIn`.
+let clearGlassStates: Set<String> = [
+    "empty-query", "files-query-notes", "answer-percentage", "answer-recall",
+]
+
+/// What clear glass over the backdrop looks like on a Mac that draws it: the
+/// stripes blurred, a fifth darker in dark appearance, as measured on a
+/// person's screenshot of the panel over a bright photo, with the veil inside
+/// the glass over them. The runners' glass comes out almost solid, so it
+/// cannot show this itself.
+struct ClearGlassStandIn: View {
+    let appearance: NSAppearance
+
+    var body: some View {
+        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        ZStack {
+            HStack(spacing: 0) {
+                ForEach(0..<16, id: \.self) { index in
+                    Rectangle()
+                        .fill(Color(nsColor: backdropStripes[index % backdropStripes.count]))
+                        .frame(width: backdropStripeWidth)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .blur(radius: 10, opaque: true)
+            if isDark { Color.black.opacity(0.2) }
+            if let veil = Legibility.veilColor(for: appearance) { Color(nsColor: veil) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: SearchView.cornerRadius, style: .continuous))
+    }
 }
