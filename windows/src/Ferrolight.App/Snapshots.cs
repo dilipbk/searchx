@@ -5,6 +5,7 @@ using Ferrolight.Win32;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+using Windows.UI.ViewManagement;
 using CoreLibrary = Ferrolight.Boundary.Core;
 
 namespace Ferrolight.App;
@@ -347,6 +348,54 @@ internal static class Snapshots
     };
 
     /// <summary>
+    /// What the redesign (ADR 0010, #155) draws in each state, checked beside
+    /// <see cref="Expected"/>: the drop behind the Selected Result's row, or none,
+    /// and the Key Hint on it alone.
+    /// </summary>
+    private static readonly Dictionary<string, (Func<PanelWindow, SearchModel, bool> Holds, string What)> RedesignExpected = new()
+    {
+        ["empty-query"] = ((panel, _) => panel.DropRow is null && panel.KeyHintShown.Length == 0,
+            "with nothing selected there is no drop and no Key Hint"),
+        ["empty-query-first-selected"] = ((panel, _) => panel.DropRow == 0
+                && panel.KeyHintShown.EndsWith(" · " + ResultText.ForgetHint, StringComparison.Ordinal),
+            "the drop is behind the first row, whose Key Hint offers to forget it"),
+        ["query-cal"] = ((panel, _) => panel.DropRow == 0 && panel.KeyHintShown.StartsWith("Enter Open · Ctrl+K Actions", StringComparison.Ordinal),
+            "the drop is behind the first row, whose Key Hint is \"Enter Open · Ctrl+K Actions\""),
+        ["query-cal-second-selected"] = ((panel, model) => panel.DropRow == 1 && model.Selected is { } selected
+                && panel.KeyHintShown == ResultText.KeyHint(selected, model.ActionsFor(selected)),
+            "the drop has moved to the second row, and the Key Hint with it: the second row's own"),
+        ["many-results-ninth-selected"] = ((panel, _) => panel.DropRow == 8,
+            "the drop is behind the ninth row"),
+        ["settings-pages"] = ((panel, model) => model.Selected is { Kind: Kind.Settings } && panel.KeyHintShown == "Enter Open",
+            "a settings page's Key Hint is \"Enter Open\" alone: Ctrl+K lists nothing more"),
+        ["query-network-picked"] = ((panel, _) => panel.KeyHintShown.EndsWith(" · " + ResultText.ForgetHint, StringComparison.Ordinal),
+            "the Pick's Key Hint ends with the key that forgets it"),
+        ["answer-in-field"] = ((panel, _) => panel.DropRow is null && panel.KeyHintShown.Length == 0,
+            "the answer drawn in the field is selected: no row has the drop"),
+        ["answer-in-field-row-selected"] = ((panel, _) => panel.DropRow == 0,
+            "Down puts the drop on the first row under the field"),
+        ["answer-too-long"] = ((panel, _) => panel.DropRow == 0 && panel.KeyHintShown == "Enter Copy",
+            "an answer in a row says \"Enter Copy\""),
+        ["files"] = ((panel, model) => model.Selected is { Kind: Kind.File or Kind.Folder } selected
+                && ResultText.Subtitle(selected, userFolder: panel.UserFolder) is string line
+                && panel.UserFolder is not null && !line.StartsWith(panel.UserFolder, StringComparison.OrdinalIgnoreCase)
+                && line.StartsWith(@"AppData\", StringComparison.OrdinalIgnoreCase),
+            "the sample folder, inside the user folder, is shown from there (\"AppData\\Local\\Temp\\…\")"),
+        ["commands-lock"] = ((panel, _) => panel.KeyHintShown.StartsWith("Enter Run", StringComparison.Ordinal),
+            "a Command's Key Hint is \"Enter Run\""),
+        ["commands-restart-asking"] = ((panel, _) => panel.KeyHintShown.Length == 0,
+            "a Command asking before it runs shows no Key Hint: its row says what Enter and Esc do"),
+        ["row-shortcuts"] = ((panel, _) => panel.KeyHintShown.Length == 0,
+            "while Ctrl is held the shortcuts show, and no Key Hint"),
+        ["web-search"] = ((panel, _) => panel.KeyHintShown == "Enter Search",
+            "the web search row's Key Hint is \"Enter Search\""),
+        ["actions-file"] = ((panel, _) => panel.DropRow == 0,
+            "the drop is behind Open, the first entry of the list Ctrl+K opened"),
+        ["actions-file-reveal-selected"] = ((panel, _) => panel.DropRow == 1,
+            "the drop has moved to Reveal in File Explorer"),
+    };
+
+    /// <summary>
     /// Exchange rates for the pictures, as the source writes them: each against the
     /// euro, the Nepalese rupee's a week older than the rest. Only data for the pictures.
     /// </summary>
@@ -403,13 +452,22 @@ internal static class Snapshots
 
     public static async Task RunAsync(string folder, PanelTheme theme)
     {
-        var themeName = theme == PanelTheme.Dark ? "dark" : "light";
+        var themeName = theme.FileName();
         var report = new CheckReport(Path.Combine(folder, $"snapshots-{themeName}.txt"));
+        if (theme == PanelTheme.Contrast && !new AccessibilitySettings().HighContrast)
+        {
+            // Pictures said to be in a contrast theme must be: CI turns one on in Windows first.
+            report.Fail("Windows is not in a contrast theme, so the contrast pictures were not taken");
+            report.WriteAndExit();
+            return;
+        }
         // A data folder of its own, for the exchange rates and the calculations copied in the pictures,
         // and a sample folder of files to index: both emptied first, so nothing from an earlier run is
         // pictured, and removed at the end.
         var data = Path.Combine(Path.GetTempPath(), $"Ferrolight snapshot data {themeName} {Environment.ProcessId}");
-        var sample = Path.Combine(Path.GetTempPath(), $"Ferrolight sample {themeName} {Environment.ProcessId}");
+        // The sample folder by its long name, inside the user folder as a person's files are: the runners' TEMP is
+        // written in 8.3 form (C:\Users\RUNNER~1\…), which is not seen as inside C:\Users\runneradmin.
+        var sample = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", $"Ferrolight sample {themeName} {Environment.ProcessId}");
         CoreLibrary? core = null;
         try
         {
@@ -450,7 +508,13 @@ internal static class Snapshots
                 AppFor = aumid => SampleEntries.FirstOrDefault(entry => entry.Aumid == aumid),
             };
             var model = new SearchModel(core, _ => { }, () => { }, _ => true, actions: actions);
-            var panel = new PanelWindow(model) { HidesWhenDeactivated = false };
+            // Paths inside the user folder are written from there, as for a person (ADR 0010); the sample folder is in it, under the temporary folder.
+            var panel = new PanelWindow(model) { HidesWhenDeactivated = false, UserFolder = KnownFolders.Profile };
+            report.Note($"the panel's text is set in {panel.FontShown}");
+            if (theme == PanelTheme.Contrast)
+            {
+                report.Note($"Windows' contrast theme is {new AccessibilitySettings().HighContrastScheme}");
+            }
             panel.UseSolidBackground();
             var (workArea, scale) = Monitors.UnderPointer();
             panel.ShowAt(workArea, scale);
@@ -472,6 +536,12 @@ internal static class Snapshots
                 {
                     report.Check(expected.Holds(panel, model), $"search-{name}: {expected.What}");
                 }
+                if (RedesignExpected.TryGetValue(name, out var redesign))
+                {
+                    report.Check(redesign.Holds(panel, model), $"search-{name}: {redesign.What}");
+                }
+                report.Note($"search-{name}: {(panel.DropRow is int dropRow ? $"the drop is behind row {dropRow + 1}" : "no drop")}"
+                    + (panel.KeyHintShown.Length > 0 ? $", Key Hint \"{panel.KeyHintShown}\"" : ", no Key Hint"));
                 if (panel.ShowsAnswerInField)
                 {
                     report.Check(panel.AnswerGap > 0, $"search-{name}: a gap is left between the Query and the answer drawn after it");
@@ -557,7 +627,7 @@ internal static class Snapshots
                 profileCore.IndexFolders(profile, "");
                 report.Check(await IndexedAsync(profileCore), $"the user folder was indexed for its folders' icons ({profileCore.IndexStatus().Folders} folders)");
                 var profileModel = new SearchModel(profileCore, _ => { }, () => { }, _ => true);
-                var profilePanel = new PanelWindow(profileModel) { HidesWhenDeactivated = false, FoldersWithOwnIcons = KnownFolders.WithOwnIcons() };
+                var profilePanel = new PanelWindow(profileModel) { HidesWhenDeactivated = false, FoldersWithOwnIcons = KnownFolders.WithOwnIcons(), UserFolder = profile };
                 using var icons = new Icons();
                 profilePanel.Icons = icons;
                 panel.HidePanel();

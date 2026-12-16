@@ -24,8 +24,8 @@ public enum FieldDraw
 /// </summary>
 public static class SearchField
 {
-    /// <summary>What the empty field says with no chip before it.</summary>
-    public const string DefaultPlaceholder = "Search apps and settings";
+    /// <summary>What the empty field says with no chip before it (ADR 0010).</summary>
+    public const string DefaultPlaceholder = "Apps, files, answers…";
 
     /// <summary>What Narrator is told when Backspace removes the chip.</summary>
     public const string ChipRemovedAnnouncement = "No longer narrowed";

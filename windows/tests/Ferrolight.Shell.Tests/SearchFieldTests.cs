@@ -40,6 +40,8 @@ public class SearchFieldTests
     [Fact]
     public void The_empty_field_says_what_is_searched()
     {
+        // ADR 0010: the brand shows in the empty Panel only in the Heat caret and these words.
+        Assert.Equal("Apps, files, answers…", SearchField.DefaultPlaceholder);
         Assert.Equal(SearchField.DefaultPlaceholder, SearchField.Placeholder(null));
     }
 

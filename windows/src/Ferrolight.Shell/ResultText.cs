@@ -5,25 +5,46 @@ namespace Ferrolight.Shell;
 /// <summary>
 /// What a Result says beyond its name, and what Narrator reads out for it. As on
 /// the Mac, the line under the name is the note of an answer, a Suggestion or
-/// the web search (its search engine), and the folder a file or folder is in,
-/// as its full path (Windows people do not read the Mac's `~`); for a
+/// the web search (its search engine), and the folder a file or folder is in:
+/// inside the user folder from there, as <c>Documents\Taxes</c>, and elsewhere
+/// as its full path (ADR 0010; Windows people do not read the Mac's `~`); for a
 /// clipboard entry, the app it was copied from and how long ago ("Notepad · 5
-/// min ago"), after "Pinned" if it is; apps and settings pages have none.
+/// min ago"), after "Pinned" if it is; apps and settings pages have none. The
+/// Kind is read to Narrator but no longer drawn: the icon shows it.
 /// </summary>
 public static class ResultText
 {
     /// <summary>
     /// The line under <paramref name="result"/>'s name, or null when it has none;
     /// a clipboard entry's says how long before <paramref name="now"/> (by default
-    /// the time now) it was copied.
+    /// the time now) it was copied, and a file's or folder's is written from
+    /// inside <paramref name="userFolder"/> when it is in a folder of it.
     /// </summary>
-    public static string? Subtitle(Result result, DateTimeOffset? now = null) => result switch
+    public static string? Subtitle(Result result, DateTimeOffset? now = null, string? userFolder = null) => result switch
     {
         { Kind: Kind.Clipboard, Entry: { } entry } => ClipboardSubtitle(entry, now ?? DateTimeOffset.Now),
         { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Clipboard, Note.Length: > 0 } => result.Note,
-        { Kind: Kind.File or Kind.Folder } => FolderOf(result.Locator),
+        { Kind: Kind.File or Kind.Folder } => ShownFolder(result.Locator, userFolder),
         _ => null,
     };
+
+    /// <summary>
+    /// The folder that holds what is at <paramref name="path"/>, as the line under
+    /// its name shows it: inside a folder of <paramref name="userFolder"/>, from
+    /// there, as <c>Documents\Taxes</c>; anywhere else, the user folder itself
+    /// included, whole, as <c>D:\Work</c>. Null where <see cref="FolderOf"/> is.
+    /// </summary>
+    public static string? ShownFolder(string path, string? userFolder)
+    {
+        if (FolderOf(path) is not string folder)
+        {
+            return null;
+        }
+        var home = userFolder?.TrimEnd('\\');
+        return !string.IsNullOrEmpty(home) && folder.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase)
+            ? folder[(home.Length + 1)..]
+            : folder;
+    }
 
     /// <summary>
     /// The line under a clipboard entry: "Pinned" if it is, the app it was copied
@@ -80,9 +101,9 @@ public static class ResultText
     /// at a drive's root, and for any other line, the tail is empty. Null when
     /// <see cref="Subtitle"/> is.
     /// </summary>
-    public static (string Head, string Tail)? SubtitleParts(Result result, DateTimeOffset? now = null)
+    public static (string Head, string Tail)? SubtitleParts(Result result, DateTimeOffset? now = null, string? userFolder = null)
     {
-        if (Subtitle(result, now) is not string line)
+        if (Subtitle(result, now, userFolder) is not string line)
         {
             return null;
         }
@@ -158,12 +179,41 @@ public static class ResultText
     public const string ForgetHint = "Ctrl+Shift+Delete Forget";
 
     /// <summary>
-    /// Whether the row of <paramref name="result"/> shows <see cref="ForgetHint"/>:
-    /// only while it is <paramref name="selected"/>, and only where the core marked
-    /// it forgettable (a Pick for this Query, an Item listed with nothing typed, or
-    /// a past Query offered as a Suggestion).
+    /// The Key Hint for <paramref name="result"/>, whose <paramref name="actions"/>
+    /// are what Ctrl+K lists for it (ADR 0004: they follow from the core's Kind),
+    /// as on the Mac: what Enter does ("Enter Open"); "Ctrl+K Actions" when the
+    /// list holds more than that; and, where the core marked it forgettable (a
+    /// Pick for this Query, an Item listed with nothing typed, or a past Query
+    /// offered as a Suggestion), <see cref="ForgetHint"/>; joined by " · ". Null
+    /// for a notice that cannot be chosen.
     /// </summary>
-    public static bool ShowsForgetHint(Result result, bool selected) => selected && result.Forgettable;
+    public static string? KeyHint(Result result, IReadOnlyList<ResultAction> actions)
+    {
+        if (actions is not [ResultAction.Choose, ..])
+        {
+            return null;
+        }
+        List<string> keys = [$"Enter {ResultActions.EnterWord(result)}"];
+        if (actions.Count > 1)
+        {
+            keys.Add("Ctrl+K Actions");
+        }
+        if (result.Forgettable)
+        {
+            keys.Add(ForgetHint);
+        }
+        return string.Join(" · ", keys);
+    }
+
+    /// <summary>
+    /// The Key Hint the row of <paramref name="result"/> shows: only while it is
+    /// <paramref name="selected"/>; not while Ctrl is held and the rows show
+    /// their shortcuts in its place (<paramref name="shortcutsShown"/>), nor while
+    /// a Command asks before it runs (<paramref name="asking"/>) and says what
+    /// Enter does under its question. Null otherwise.
+    /// </summary>
+    public static string? RowKeyHint(Result result, IReadOnlyList<ResultAction> actions, bool selected, bool shortcutsShown, bool asking) =>
+        selected && !shortcutsShown && !asking ? KeyHint(result, actions) : null;
 
     /// <summary>
     /// Where the Result at <paramref name="index"/> of the Results is among the rows,

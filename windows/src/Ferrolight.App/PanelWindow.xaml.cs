@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Boundary;
 using Ferrolight.Shell;
@@ -9,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -31,6 +33,9 @@ namespace Ferrolight.App;
 /// first, and has no row. A Scope the core names shows as a chip before the
 /// field, which holds only the words after it, and the Completion is drawn in
 /// grey after the text while the caret ends it (<see cref="InlineCompletion"/>).
+/// The Selected Result sits on the drop, which slides between rows and is the
+/// only thing that moves (ADR 0010, <see cref="SelectionDrop"/>), and shows its
+/// Key Hint at its right.
 /// </summary>
 public sealed partial class PanelWindow : Window
 {
@@ -38,8 +43,8 @@ public sealed partial class PanelWindow : Window
     private readonly UISettings _uiSettings = new();
     /// <summary>The rows, in the order of their Results: one for each Result listed, but the answer drawn in the field.</summary>
     private readonly List<RowView> _rows = [];
-    private readonly Style _rowStyle, _selectionFillStyle, _selectionPillStyle, _rowContentStyle, _rowIconStyle;
-    private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowSubtitleStyle, _forgetHintStyle, _kindLabelStyle, _kindLabelTextStyle;
+    private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
+    private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowSubtitleStyle, _keyHintStyle;
     private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
@@ -71,6 +76,10 @@ public sealed partial class PanelWindow : Window
     private ScrollViewer? _textHolder;
     private FrameworkElement? _clearButton;
     private int? _selectedRow;
+    /// <summary>The row the drop rests behind, of the rows made in listing <see cref="_dropListing"/>; null for none.</summary>
+    private int? _dropRow;
+    private int _listing, _dropListing = -1;
+    private Microsoft.UI.Composition.CompositionAnimation? _dropSpring, _dropStretch;
     private Result? _announced;
     /// <summary>The Command asking before it runs when the rows were made, whose row says so.</summary>
     private Result? _listedConfirming;
@@ -138,17 +147,13 @@ public sealed partial class PanelWindow : Window
 
         var styles = Root.Resources;
         _rowStyle = Resource<Style>(styles, "RowStyle");
-        _selectionFillStyle = Resource<Style>(styles, "SelectionFillStyle");
-        _selectionPillStyle = Resource<Style>(styles, "SelectionPillStyle");
         _rowContentStyle = Resource<Style>(styles, "RowContentStyle");
         _rowIconStyle = Resource<Style>(styles, "RowIconStyle");
         _rowLeadStyle = Resource<Style>(styles, "RowLeadStyle");
         _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
         _rowEmphasisNameStyle = Resource<Style>(styles, "RowEmphasisNameStyle");
         _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
-        _forgetHintStyle = Resource<Style>(styles, "ForgetHintStyle");
-        _kindLabelStyle = Resource<Style>(styles, "KindLabelStyle");
-        _kindLabelTextStyle = Resource<Style>(styles, "KindLabelTextStyle");
+        _keyHintStyle = Resource<Style>(styles, "KeyHintStyle");
         // Their theme resources follow the theme as it changes, so they are looked up once.
         _inlineAnswerStyle = Resource<Style>(styles, "InlineAnswerStyle");
         _inlineAnswerSelectedStyle = Resource<Style>(styles, "InlineAnswerSelectedStyle");
@@ -852,6 +857,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>Takes away the rows drawn, and what draws into them.</summary>
     private void ClearRows()
     {
+        // Rows made anew, as while a Query is typed: the drop is put in place, never slid (ADR 0010).
+        _listing++;
+        HideDrop();
         _rows.Clear();
         _iconHosts.Clear();
         _thumbnailHosts.Clear();
@@ -926,17 +934,13 @@ public sealed partial class PanelWindow : Window
         {
             return;
         }
-        if (_selectedEntry is int previous && previous < _rows.Count)
-        {
-            _rows[previous].Select(false);
-        }
         _selectedEntry = list.SelectedIndex;
         if (_selectedEntry is int selected && selected < _rows.Count)
         {
-            _rows[selected].Select(true);
             Scroller.UpdateLayout();
             _rows[selected].Root.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         }
+        PlaceDrop(_selectedEntry is int entry && entry < _rows.Count ? entry : null);
         var spoken = list.IsOpenWith
             ? ResultText.SpokenApp(list.Apps[list.SelectedIndex], list.SelectedIndex, list.Count)
             : ResultText.SpokenAction(list.Actions[list.SelectedIndex], list.Result, list.SelectedIndex, list.Count);
@@ -958,6 +962,11 @@ public sealed partial class PanelWindow : Window
         foreach (var label in _shortcutLabels)
         {
             label.Visibility = _shortcutsShown ? Visibility.Visible : Visibility.Collapsed;
+        }
+        // The shortcuts take the Key Hint's place on the Selected Result while Ctrl is held.
+        if (_selectedRow is int selected)
+        {
+            RowOf(selected)?.Select(true);
         }
     }
 
@@ -987,6 +996,7 @@ public sealed partial class PanelWindow : Window
             RowOf(selected)?.Select(true);
             BringSelectedIntoView();
         }
+        PlaceDrop(_selectedRow is int row && ResultText.RowPosition(row, _answerInField) is var at && at >= 0 && at < _rows.Count ? at : null);
         // The answer in the field, selected, is drawn in the accent colour and underlined: Enter copies it.
         var answerSelected = _answerInField && _selectedRow == 0;
         if (answerSelected != _answerDrawnSelected)
@@ -996,6 +1006,92 @@ public sealed partial class PanelWindow : Window
         }
         Announce();
     }
+
+    /// <summary>
+    /// Puts the drop behind row <paramref name="row"/> of those drawn, or hides it
+    /// for none. It rests there by layout; when <see cref="SelectionDrop.Motion"/>
+    /// says it slides, it sets off from the row it rested behind, by a Translation
+    /// that springs back to nothing while it stretches slightly and settles.
+    /// </summary>
+    private void PlaceDrop(int? row)
+    {
+        var motion = SelectionDrop.Motion(_dropRow, row, sameList: _dropListing == _listing, animationsOn: _uiSettings.AnimationsEnabled);
+        var (wasShown, fromTop) = (Drop.Visibility == Visibility.Visible, Drop.Margin.Top);
+        (_dropRow, _dropListing) = (row, _listing);
+        if (motion == DropMotion.Hidden || row is not int at)
+        {
+            HideDrop();
+            return;
+        }
+        // Every row is given its height when it is made, and they are stacked with no space between them, so
+        // where one is needs no layout: a row just made has none yet, nor has one while the panel is hidden.
+        var top = _rows.Take(at).Sum(made => made.Root.Height);
+        var height = _rows[at].Root.Height;
+        StopDrop();
+        Drop.Margin = new Thickness(0, top, 0, 0);
+        Drop.Height = height;
+        Drop.Visibility = Visibility.Visible;
+        if (motion == DropMotion.Slide && wasShown && fromTop != top)
+        {
+            Slide(fromTop - top, height);
+        }
+    }
+
+    /// <summary>Starts the drop's slide from <paramref name="offset"/> pixels away, a spring as on the Mac, and its stretch on the way.</summary>
+    private void Slide(double offset, double height)
+    {
+        // The compositor of the panel's root, which uses no Translation or Scale of its own.
+        var compositor = ElementCompositionPreview.GetElementVisual(Root).Compositor;
+        var spring = compositor.CreateSpringVector3Animation();
+        spring.Target = "Translation";
+        spring.InitialValue = new Vector3(0, (float)offset, 0);
+        spring.FinalValue = Vector3.Zero;
+        spring.Period = SelectionDrop.Period;
+        spring.DampingRatio = SelectionDrop.DampingRatio;
+        var stretch = compositor.CreateVector3KeyFrameAnimation();
+        stretch.Target = "Scale";
+        stretch.InsertKeyFrame(0f, Vector3.One);
+        stretch.InsertKeyFrame(0.35f, new Vector3(1, SelectionDrop.StretchAt(height), 1));
+        stretch.InsertKeyFrame(1f, Vector3.One);
+        stretch.Duration = SelectionDrop.Period;
+        Drop.CenterPoint = new Vector3(0, (float)height / 2, 0);
+        (_dropSpring, _dropStretch) = (spring, stretch);
+        Drop.StartAnimation(spring);
+        Drop.StartAnimation(stretch);
+    }
+
+    /// <summary>Stops the drop where it is meant to rest: no slide or stretch left.</summary>
+    private void StopDrop()
+    {
+        if (_dropSpring is not null)
+        {
+            Drop.StopAnimation(_dropSpring);
+        }
+        if (_dropStretch is not null)
+        {
+            Drop.StopAnimation(_dropStretch);
+        }
+        (_dropSpring, _dropStretch) = (null, null);
+        Drop.Translation = Vector3.Zero;
+        Drop.Scale = Vector3.One;
+    }
+
+    /// <summary>Hides the drop, with nothing selected or the rows made anew.</summary>
+    private void HideDrop()
+    {
+        StopDrop();
+        Drop.Visibility = Visibility.Collapsed;
+        _dropRow = null;
+    }
+
+    /// <summary>Whether the drop is drawn, and behind which of the rows drawn; for the pictures' checks.</summary>
+    internal int? DropRow => Drop.Visibility == Visibility.Visible ? _dropRow : null;
+
+    /// <summary>The Key Hint the rows show now, the Selected Result's, or "" for none; for the pictures' checks.</summary>
+    internal string KeyHintShown => _rows.Select(row => row.HintShown).FirstOrDefault(hint => hint.Length > 0) ?? "";
+
+    /// <summary>The font the field and the rows are set in; for the pictures' report.</summary>
+    internal string FontShown => SearchBox.FontFamily.Source;
 
     /// <summary>The row of the Result at <paramref name="index"/>; null for the answer drawn in the field.</summary>
     private RowView? RowOf(int index) =>
@@ -1042,14 +1138,11 @@ public sealed partial class PanelWindow : Window
     /// <summary>
     /// One row, for the Result at <paramref name="index"/>, row <paramref name="position"/>
     /// of <paramref name="count"/>: its icon, its name (after its lead, if it has
-    /// one) with the line under it, the key that forgets what was learned, shown
-    /// while it is selected if learning put it there, and its Kind's label.
+    /// one) with the line under it, and its Key Hint while it is the Selected
+    /// Result. Its Kind is read to Narrator but not drawn (ADR 0010).
     /// </summary>
     private RowView Row(Result result, int index, int position, int count)
     {
-        var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
-        var pill = new Rectangle { Style = _selectionPillStyle, Visibility = Visibility.Collapsed };
-
         var icon = new Border { Width = 28, Height = 28, Child = Icon(result) };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         if (IconKey.For(result, FoldersWithOwnIcons) is IconKey key)
@@ -1080,7 +1173,7 @@ public sealed partial class PanelWindow : Window
         {
             text.Children.Add(RowTitle(result));
         }
-        if (asking is null && ResultText.SubtitleParts(result) is var (head, tail))
+        if (asking is null && ResultText.SubtitleParts(result, userFolder: UserFolder) is var (head, tail))
         {
             // Cut in its middle when too long, so a file's last folder stays in sight; Narrator reads the row's name, which holds it whole.
             text.Children.Add(new HeadTailLine
@@ -1092,19 +1185,14 @@ public sealed partial class PanelWindow : Window
                 },
             });
         }
-        // Narrator reads the key with the row's name, so the hint itself is not read again.
-        var hint = new TextBlock { Style = _forgetHintStyle, Text = ResultText.ForgetHint };
+        // Narrator reads the row's keys with its name, so the Key Hint itself is not read again.
+        var hint = new TextBlock { Style = _keyHintStyle, Margin = new Thickness(8, 0, 0, 0) };
         AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
-        var label = new Border
-        {
-            Style = _kindLabelStyle,
-            Child = new TextBlock { Style = _kindLabelTextStyle, Text = KindLabel.For(result.Kind) },
-        };
         // Its shortcut, Ctrl+1 to Ctrl+9, shown while Ctrl alone is held, at the far right as a menu holds its keys:
-        // a column of its own, at least as wide as the widest, so the shortcuts line up and so do the Kind tags beside them.
+        // a column of its own, at least as wide as the widest, so the shortcuts line up.
         var shortcut = new TextBlock
         {
-            Style = _forgetHintStyle,
+            Style = _keyHintStyle,
             Text = RowShortcuts.Label(position) ?? "",
             Margin = new Thickness(8, 0, 0, 0),
             MinWidth = 44,
@@ -1121,25 +1209,25 @@ public sealed partial class PanelWindow : Window
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(text, 1);
         Grid.SetColumn(hint, 2);
-        Grid.SetColumn(label, 3);
-        Grid.SetColumn(shortcut, 4);
+        Grid.SetColumn(shortcut, 3);
         content.Children.Add(icon);
         content.Children.Add(text);
         content.Children.Add(hint);
-        content.Children.Add(label);
         content.Children.Add(shortcut);
 
         var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
-        root.Children.Add(fill);
-        root.Children.Add(pill);
         root.Children.Add(content);
-        AutomationProperties.SetName(root, asking is not null ? ResultText.SpokenAsking(asking) : ResultText.Spoken(result, position, count));
+        AutomationProperties.SetName(root, asking is not null
+            ? ResultText.SpokenAsking(asking)
+            : ResultText.Spoken(result, position, count, userFolder: UserFolder));
         root.PointerEntered += (_, _) => _model.Select(index);
         root.Tapped += (_, _) => _model.Activate(index);
-        return new RowView(root, fill, pill, hint, selected => ResultText.ShowsForgetHint(result, selected));
+        // What Ctrl+K lists for it is asked for only once it is selected, so typing makes no more work per row.
+        return new RowView(root, hint, selected => selected
+            ? ResultText.RowKeyHint(result, _model.ActionsFor(result), selected, _shortcutsShown, asking is not null)
+            : null);
     }
 
     /// <summary>
@@ -1149,8 +1237,6 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private RowView EntryRow(ActionList list, int index)
     {
-        var fill = new Border { Style = _selectionFillStyle, Visibility = Visibility.Collapsed };
-        var pill = new Rectangle { Style = _selectionPillStyle, Visibility = Visibility.Collapsed };
         string glyph, title, keys, spoken;
         if (list.IsOpenWith)
         {
@@ -1167,7 +1253,7 @@ public sealed partial class PanelWindow : Window
         var icon = new Border { Width = 28, Height = 28, Child = new FontIcon { Style = _rowIconStyle, Glyph = glyph } };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         var name = new TextBlock { Style = _rowNameStyle, Text = title, VerticalAlignment = VerticalAlignment.Center };
-        var hint = new TextBlock { Style = _forgetHintStyle, Text = keys, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Visible };
+        var hint = new TextBlock { Style = _keyHintStyle, Text = keys, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Visible };
         AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
         var content = new Grid { Style = _rowContentStyle };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1180,13 +1266,12 @@ public sealed partial class PanelWindow : Window
         content.Children.Add(hint);
 
         var root = new Grid { Style = _rowStyle, Height = PanelLayout.RowHeightAt(TextScale) };
-        root.Children.Add(fill);
-        root.Children.Add(pill);
         root.Children.Add(content);
         AutomationProperties.SetName(root, spoken);
         root.PointerEntered += (_, _) => _model.SelectEntry(index);
         root.Tapped += (_, _) => _model.ChooseEntry(index);
-        return new RowView(root, fill, pill, null, _ => true);
+        // Its keys are always shown; the drop shows which entry is selected.
+        return new RowView(root, null, _ => null);
     }
 
     /// <summary>
@@ -1569,20 +1654,26 @@ public sealed partial class PanelWindow : Window
     private readonly record struct AnswerMeasures(
         global::Windows.Foundation.Rect Text, double QueryEnd, double Gap, double Width, double Height, double Right, double FieldWidth, double NoteWidth);
 
-    /// <summary>A row as drawn, with the two parts that show it is selected, and a hint shown when <paramref name="hintShown"/> says, given whether it is selected.</summary>
-    private sealed class RowView(Grid root, Border fill, Rectangle pill, TextBlock? hint, Func<bool, bool> hintShown)
+    /// <summary>
+    /// A row as drawn, with its Key Hint: the words <paramref name="hintFor"/> gives
+    /// for it, selected or not, or none. The drop behind it shows it is selected.
+    /// </summary>
+    private sealed class RowView(Grid root, TextBlock? hint, Func<bool, string?> hintFor)
     {
         public Grid Root { get; } = root;
 
+        /// <summary>The Key Hint drawn now, or "" for none.</summary>
+        public string HintShown => hint is { Visibility: Visibility.Visible } shown ? shown.Text : "";
+
         public void Select(bool selected)
         {
-            var visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-            fill.Visibility = visibility;
-            pill.Visibility = visibility;
-            if (hint is not null)
+            if (hint is null)
             {
-                hint.Visibility = hintShown(selected) ? Visibility.Visible : Visibility.Collapsed;
+                return;
             }
+            var words = hintFor(selected);
+            hint.Text = words ?? "";
+            hint.Visibility = words is null ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 }

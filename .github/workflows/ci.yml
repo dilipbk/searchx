@@ -317,13 +317,19 @@ jobs:
         run: |
           $folder = "$env:RUNNER_TEMP/screenshots"
           $failed = $false
-          foreach ($theme in 'light', 'dark') {
-            $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--snapshots', $folder, '--theme', $theme -PassThru
-            $null = $process.Handle
-            if (-not $process.WaitForExit(180000)) { $process.Kill(); Write-Host "the $theme snapshots did not finish"; $failed = $true; continue }
-            $report = "$folder/snapshots-$theme.txt"
-            if (Test-Path $report) { Get-Content $report } else { Write-Host "no $theme report was written" }
-            if ($process.ExitCode -ne 0) { $failed = $true }
+          # Light, dark, and a contrast theme that Windows itself is put in, then taken out of (ADR 0010).
+          foreach ($theme in 'light', 'dark', 'contrast') {
+            if ($theme -eq 'contrast') { scripts/set-windows-contrast.ps1 -On }
+            try {
+              $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--snapshots', $folder, '--theme', $theme -PassThru
+              $null = $process.Handle
+              if (-not $process.WaitForExit(180000)) { $process.Kill(); Write-Host "the $theme snapshots did not finish"; $failed = $true; continue }
+              $report = "$folder/snapshots-$theme.txt"
+              if (Test-Path $report) { Get-Content $report } else { Write-Host "no $theme report was written" }
+              if ($process.ExitCode -ne 0) { $failed = $true }
+            } finally {
+              if ($theme -eq 'contrast') { scripts/set-windows-contrast.ps1 -Off }
+            }
           }
           if ($failed) { throw 'some screenshots failed' }
       - name: Upload screenshots

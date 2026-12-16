@@ -56,7 +56,7 @@ public class ResultTextTests
         // Narrator would read a path out as "C colon backslash Users backslash…" (#91).
         var report = new Result("Tax Report.pdf", @"C:\Users\dilip\Documents\Taxes\Tax Report.pdf", Kind.File, Tier.NamePrefix);
         Assert.Equal("Tax Report.pdf, in Documents, Taxes, File, 2 of 5", ResultText.Spoken(report, index: 1, count: 5, userFolder: UserFolder));
-        Assert.Equal(@"C:\Users\dilip\Documents\Taxes", ResultText.Subtitle(report));
+        Assert.Equal(@"Documents\Taxes", ResultText.Subtitle(report, userFolder: UserFolder));
     }
 
     [Fact]
@@ -129,23 +129,6 @@ public class ResultTextTests
     }
 
     [Fact]
-    public void Only_the_selected_row_learning_put_there_shows_how_to_forget_it()
-    {
-        var picked = Bluetooth with { Forgettable = true };
-        Assert.Equal("Ctrl+Shift+Delete Forget", ResultText.ForgetHint);
-        Assert.True(ResultText.ShowsForgetHint(picked, selected: true));
-        Assert.False(ResultText.ShowsForgetHint(picked, selected: false));
-        Assert.False(ResultText.ShowsForgetHint(Bluetooth, selected: true));
-    }
-
-    [Fact]
-    public void A_past_query_offered_again_shows_how_to_forget_it_too()
-    {
-        var past = new Result("calc", "calc", Kind.Suggestion, Tier.None, Forgettable: true);
-        Assert.True(ResultText.ShowsForgetHint(past, selected: true));
-    }
-
-    [Fact]
     public void A_row_learning_put_there_is_read_out_with_how_to_forget_it()
     {
         Assert.Equal("Bluetooth & devices, Settings, 1 of 3, Ctrl+Shift+Delete forgets it",
@@ -191,6 +174,75 @@ public class ResultTextTests
         {
             var (head, tail) = ResultText.SubtitleParts(result)!.Value;
             Assert.Equal(ResultText.Subtitle(result), head + tail);
+        }
+    }
+
+    [Fact]
+    public void Inside_the_user_folder_the_line_starts_after_it()
+    {
+        // ADR 0010: "Documents\Taxes", not "C:\Users\dilip\Documents\Taxes".
+        var report = new Result("Tax Report.pdf", @"C:\Users\dilip\Documents\Taxes\Tax Report.pdf", Kind.File, Tier.NamePrefix);
+        Assert.Equal(@"Documents\Taxes", ResultText.Subtitle(report, userFolder: UserFolder));
+        var taxes = new Result("Taxes", @"C:\Users\dilip\Documents\Taxes", Kind.Folder, Tier.NamePrefix);
+        Assert.Equal("Documents", ResultText.Subtitle(taxes, userFolder: UserFolder));
+    }
+
+    [Theory]
+    [InlineData(@"C:\USERS\DILIP\Documents\a.txt", "Documents")]
+    [InlineData(@"C:\Users\dilip\Documents\a.txt", "Documents")]
+    public void The_user_folder_is_matched_whatever_its_case_or_a_trailing_backslash(string path, string line)
+    {
+        Assert.Equal(line, ResultText.Subtitle(File(path), userFolder: UserFolder));
+        Assert.Equal(line, ResultText.Subtitle(File(path), userFolder: UserFolder + "\\"));
+    }
+
+    [Theory]
+    // Outside it: the whole folder line, a drive's root, another computer's share.
+    [InlineData(@"D:\Work\Projects\plan.txt", @"D:\Work\Projects")]
+    [InlineData(@"D:\notes.txt", @"D:\")]
+    [InlineData(@"\\server\share\Team\plan.txt", @"\\server\share\Team")]
+    // Another person's folder that only starts with the same letters is outside it.
+    [InlineData(@"C:\Users\dilipbk\Documents\a.txt", @"C:\Users\dilipbk\Documents")]
+    // What is at the top of the user folder is not inside a folder of it: the user folder is named whole.
+    [InlineData(@"C:\Users\dilip\notes.txt", @"C:\Users\dilip")]
+    [InlineData(@"C:\Users\dilip\Documents", @"C:\Users\dilip")]
+    public void Outside_the_user_folder_the_whole_path_is_shown(string path, string line)
+    {
+        Assert.Equal(line, ResultText.Subtitle(File(path), userFolder: UserFolder));
+    }
+
+    [Fact]
+    public void Without_a_user_folder_the_whole_path_is_shown()
+    {
+        Assert.Equal(@"C:\Users\dilip\Documents", ResultText.Subtitle(File(@"C:\Users\dilip\Documents\a.txt"), userFolder: null));
+        Assert.Equal(@"C:\Users\dilip\Documents", ResultText.Subtitle(File(@"C:\Users\dilip\Documents\a.txt"), userFolder: ""));
+    }
+
+    [Fact]
+    public void A_line_inside_the_user_folder_keeps_its_last_folder_apart_too()
+    {
+        Assert.Equal((@"Documents\Clients", @"\Signed"),
+            ResultText.SubtitleParts(File(@"C:\Users\dilip\Documents\Clients\Signed\contract.pdf"), userFolder: UserFolder));
+        Assert.Equal(("Documents", ""), ResultText.SubtitleParts(File(@"C:\Users\dilip\Documents\a.txt"), userFolder: UserFolder));
+    }
+
+    [Fact]
+    public void Narrator_reads_where_a_file_is_and_its_kind_though_neither_is_drawn_as_a_path_or_a_chip()
+    {
+        // The kind chip is no longer drawn (ADR 0010); Narrator still reads the Kind, and the folders, not the path.
+        var report = File(@"C:\Users\dilip\Documents\Taxes\report.pdf");
+        var spoken = ResultText.Spoken(report, index: 0, count: 1, userFolder: UserFolder);
+        Assert.Equal("report.pdf, in Documents, Taxes, File, 1 of 1", spoken);
+        Assert.DoesNotContain(@"\", spoken);
+    }
+
+    [Fact]
+    public void The_two_parts_together_are_the_whole_line_inside_the_user_folder_too()
+    {
+        foreach (var path in new[] { @"C:\Users\dilip\Documents\Taxes\report.pdf", @"C:\Users\dilip\a.txt", @"D:\x\y.txt" })
+        {
+            var (head, tail) = ResultText.SubtitleParts(File(path), userFolder: UserFolder)!.Value;
+            Assert.Equal(ResultText.Subtitle(File(path), userFolder: UserFolder), head + tail);
         }
     }
 }
