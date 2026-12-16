@@ -66,7 +66,8 @@
                     <!--
                       What is drawn in the field but not typed: in the theme's grey text, as Windows
                       draws such text there. Its own text colours are all the window's text colour,
-                      which would make it look typed.
+                      which would make it look typed; so is any text WinUI adjusts for contrast, so
+                      these two are not adjusted (HighContrastAdjustment="None").
                     -->
                     <SolidColorBrush x:Key="FieldAnswerBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
                     <SolidColorBrush x:Key="FieldCompletionBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
@@ -210,9 +211,10 @@
             -->
             <Canvas x:Name="AnswerLayer">
                 <TextBlock x:Name="InlineAnswerText" Style="{StaticResource InlineAnswerStyle}"
-                           FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" />
+                           FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" HighContrastAdjustment="None" />
                 <TextBlock x:Name="CompletionText" Style="{StaticResource CompletionStyle}"
                            FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" IsHitTestVisible="False"
+                           HighContrastAdjustment="None"
                            AutomationProperties.AccessibilityView="Raw" />
             </Canvas>
             <TextBlock x:Name="InlineNoteText" FontSize="11" TextWrapping="NoWrap" Visibility="Collapsed"
