@@ -194,6 +194,7 @@ final class AppCatalogueTests: XCTestCase {
                 "/System/Applications",
                 "/System/Applications/Utilities",
                 "/System/Library/CoreServices/Applications",
+                "/System/Library/CoreServices/Finder.app/Contents/Applications",
                 "\(home)/Applications",
             ])
     }
@@ -239,13 +240,19 @@ final class AppCatalogueTests: XCTestCase {
             AppCatalogue.defaultBundles.map(\.path), ["/System/Library/CoreServices/Finder.app"])
     }
 
-    /// On the Mac the tests run on, as a person searching "finder" would see it.
-    func testListsFinderOnThisMac() {
+    /// On the Mac the tests run on, as a person searching "finder" or
+    /// "airdrop" would see them.
+    func testListsFinderAndTheWindowsItOpensOnThisMac() {
         let listed = AppCatalogue(languages: ["en"]).apps()
+        let finder = "/System/Library/CoreServices/Finder.app"
 
-        XCTAssertTrue(
-            listed.contains(
-                InstalledApp(name: "Finder", path: "/System/Library/CoreServices/Finder.app")),
-            "Finder is not among the \(listed.count) apps listed")
+        for app in [
+            InstalledApp(name: "Finder", path: finder),
+            InstalledApp(name: "AirDrop", path: finder + "/Contents/Applications/AirDrop.app"),
+            InstalledApp(name: "Recents", path: finder + "/Contents/Applications/Recents.app"),
+        ] {
+            XCTAssertTrue(
+                listed.contains(app), "\(app.name) is not among the \(listed.count) apps listed")
+        }
     }
 }
