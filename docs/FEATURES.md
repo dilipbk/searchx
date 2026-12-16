@@ -68,7 +68,7 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 
 ### Summoning
 - Ferrolight lives in the menu bar with no Dock icon; on Windows, in the notification area, with no taskbar button and no Alt+Tab entry. First run asks whether to start at login.
-- With nothing typed, it shows your top **Items** by **Frecency**. Reopened within a minute, the last **Query** is still there, selected so that typing replaces it.
+- With nothing typed, it shows your top **Items** by **Frecency**, none of them selected, so a **Panel** opened only to look has nothing chosen: Enter does nothing until the down arrow selects the first row, or the pointer the row it moves onto. While the **Preview** is on, its place stays empty until then ([#184](https://github.com/dilipbk/searchx/issues/184)). Reopened within a minute, the last **Query** is still there, selected so that typing replaces it.
 - Global hotkey opens Ferrolight on the screen you are working on; Esc or clicking away hides it.
 - Default hotkey is Option+Space on macOS and Alt+Space on Windows. First run detects a clash with another app and asks you to choose, and offers a guided step for taking over Cmd+Space from Spotlight.
 - On Windows, Alt+Space is often already taken, by Copilot or PowerToys Run. First run then says so and offers Win+Alt+Space, or failing that Alt+Shift+Space, or keys you press. The hotkey is always registered with the operating system, never caught with a keyboard hook, so Ferrolight never takes keys another app holds, nor the Windows key ([ADR 0008](adr/0008-hotkey-registered-never-hooked.md)).

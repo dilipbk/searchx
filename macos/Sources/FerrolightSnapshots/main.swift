@@ -60,6 +60,8 @@ enum Sample {
     case learned
     case commands
     case preview
+    /// The Preview's sample, after its files were opened with nothing typed.
+    case previewOpened
 }
 
 /// What the Preview is drawn showing: the name of the Result selected first, if
@@ -175,11 +177,13 @@ let states: [SnapshotState] = [
     SnapshotState("clipboard-filtered", "/c invoice", 0, .clipboard),
     SnapshotState("clipboard-off", "/clipboard ", 0, .apps),
     SnapshotState("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
-    // After a few choices: with nothing typed, what was opened most, the
-    // selected row saying how to forget it; a file chosen for "notes" first
-    // for it, above the app named Notes, saying the same; and a row nothing
-    // learned put there, selected, without it.
+    // After a few choices: with nothing typed, what was opened most, none of
+    // it selected, then the first selected by the down arrow, saying how to
+    // forget it; a file chosen for "notes" first for it, above the app named
+    // Notes, saying the same; and a row nothing learned put there, selected,
+    // without it.
     SnapshotState("learned-nothing-typed", "", 0, .learned),
+    SnapshotState("learned-nothing-typed-first-selected", "", 1, .learned),
     SnapshotState("learned-picked", "notes", 0, .learned),
     SnapshotState("learned-unpicked-selected", "notes", 1, .learned),
     // Suggestions: the Scopes "/f" could mean; a past Query ("saf") right
@@ -256,6 +260,10 @@ let states: [SnapshotState] = [
         preview: PreviewStep(selecting: "Trip plan.md", shows: .text)),
     SnapshotState("preview-correction", "safrai", 0, .preview, preview: PreviewStep(shows: .icon)),
     SnapshotState("preview-bare-field", "", 0, .preview, preview: PreviewStep(shows: .nothing)),
+    // With nothing typed, what was opened before, none of it selected: the
+    // Preview keeps its place, empty, so the panel keeps its width.
+    SnapshotState(
+        "preview-nothing-typed", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -317,6 +325,19 @@ func previewCore(home: String) throws -> Core {
         Thread.sleep(forTimeInterval: 0.05)
     }
     core.setShowsPreview(true)
+    return core
+}
+
+/// The Preview's sample, indexed from `home`, after two of its files were
+/// opened with nothing typed, so they are listed with nothing typed.
+@MainActor
+func previewOpenedCore(home: String) throws -> Core {
+    let core = try previewCore(home: home)
+    for name in ["Trip plan.md", "Trip photo.png"] {
+        guard let item = core.search(name, limit: 50).first(where: { $0.name == name }),
+            core.recordPick(query: "", result: item)
+        else { throw SnapshotError.render("could not open \(name) with nothing typed") }
+    }
     return core
 }
 
@@ -616,6 +637,7 @@ struct SampleCores {
     let learned: Core
     let commands: Core
     let preview: Core
+    let previewOpened: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
@@ -627,6 +649,7 @@ struct SampleCores {
         case .learned: return learned
         case .commands: return commands
         case .preview: return preview
+        case .previewOpened: return previewOpened
         }
     }
 }
@@ -843,12 +866,16 @@ func run() throws {
     let learnedHome = scratch.appendingPathComponent("learned/home", isDirectory: true).path
     let learnedData = scratch.appendingPathComponent("learned/data", isDirectory: true).path
     let previewHome = scratch.appendingPathComponent("preview/home", isDirectory: true).path
+    let previewOpenedHome = scratch.appendingPathComponent(
+        "preview-opened/home", isDirectory: true
+    ).path
     let cores = try SampleCores(
         apps: appsCore(), files: filesCore(home: home, data: data),
         oldRates: oldRatesCore(data: oldRatesData), clipboard: clipboardCore(data: clipboardData),
         emptyClipboard: emptyClipboardCore(data: emptyClipboardData),
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
-        preview: previewCore(home: previewHome))
+        preview: previewCore(home: previewHome),
+        previewOpened: previewOpenedCore(home: previewOpenedHome))
 
     // The stand-in for clear glass is of a Mac that lets the wallpaper
     // through, whatever the runner's own Reduce Transparency says.
@@ -866,7 +893,9 @@ func run() throws {
                 let model = try model(for: state, cores: cores)
                 let preview = PreviewLoader(model: model, read: readForPreview)
                 if let step = state.preview { try waitForPreview(preview, step) }
-                let homes: [Sample: String] = [.learned: learnedHome, .preview: previewHome]
+                let homes: [Sample: String] = [
+                    .learned: learnedHome, .preview: previewHome, .previewOpened: previewOpenedHome,
+                ]
                 let view = SearchView(
                     model: model, icons: icons, home: homes[state.sample] ?? home,
                     preview: preview)

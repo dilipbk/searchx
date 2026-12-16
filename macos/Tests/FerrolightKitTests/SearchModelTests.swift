@@ -771,7 +771,7 @@ extension SearchModelTests {
         XCTAssertEqual(model.selectedResult?.name, "Notes Helper")
     }
 
-    func testWithNothingTypedTheAppsOpenedMostAreListedWithTheFirstSelected() throws {
+    func testWithNothingTypedTheAppsOpenedMostAreListedWithNoneSelected() throws {
         let model = try makeModel(apps: ["Safari", "Notes"])
         model.query = "saf"
         model.openSelection()
@@ -779,9 +779,98 @@ extension SearchModelTests {
         model.query = ""
 
         XCTAssertEqual(model.results.map(\.name), ["Safari"])
-        XCTAssertEqual(model.selectedIndex, 0)
+        XCTAssertNil(model.selectedIndex)
+        model.openSelection()
+        XCTAssertEqual(opened.map(\.name), ["Safari"])
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testWithNothingTypedTheDownArrowSelectsTheFirstAndEnterOpensIt() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+        model.query = ""
+
+        model.selectNext()
+
+        XCTAssertEqual(model.selectedResult?.name, "Safari")
         model.openSelection()
         XCTAssertEqual(opened.map(\.name), ["Safari", "Safari"])
+    }
+
+    func testWithNothingTypedTheUpArrowSelectsNothing() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+        model.query = ""
+
+        model.selectPrevious()
+
+        XCTAssertNil(model.selectedIndex)
+    }
+
+    func testWithNothingTypedNothingIsSelectedAfterTheListIsAskedForAgain() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+        model.query = ""
+
+        model.refresh()
+
+        XCTAssertNil(model.selectedIndex)
+        model.selectNext()
+        model.refresh()
+        XCTAssertEqual(model.selectedResult?.name, "Safari")
+    }
+
+    func testTypingAfterNothingTypedSelectsTheFirstResultAgain() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+        model.query = ""
+
+        model.query = "n"
+
+        XCTAssertEqual(model.selectedResult?.name, "Notes")
+    }
+
+    func testWithNothingTypedAndNothingSelectedThereIsNothingToActOnOrForget() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+        model.query = ""
+
+        XCTAssertFalse(model.toggleActions())
+        XCTAssertFalse(model.forgetSelection())
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+
+    func testShownAgainWithNothingTypedThePanelOpensWithNothingSelected() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+        model.query = ""
+        model.selectNext()
+        let hidden = Date()
+        model.panelHidden(at: hidden)
+
+        model.panelShowing(at: hidden.addingTimeInterval(10))
+
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+        XCTAssertNil(model.selectedIndex)
+    }
+
+    func testReopenedAfterAMinuteThePanelOpensWithNothingSelected() throws {
+        let model = try makeModel(apps: ["Safari", "Notes"])
+        model.query = "saf"
+        model.openSelection()
+        let hidden = Date()
+        model.panelHidden(at: hidden)
+
+        model.panelShowing(at: hidden.addingTimeInterval(SearchModel.keepsQueryFor + 1))
+
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+        XCTAssertNil(model.selectedIndex)
     }
 
     func testForgettingAPickedSelectionPutsItBackWhereItMatchesStillSelected() throws {
@@ -807,6 +896,7 @@ extension SearchModelTests {
         }
         model.query = ""
         XCTAssertEqual(model.results.map(\.name), ["Safari", "Notes", "Mail"])
+        model.selectNext()
         model.selectNext()
 
         XCTAssertTrue(model.forgetSelection())

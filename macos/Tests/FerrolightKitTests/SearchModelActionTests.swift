@@ -470,14 +470,32 @@ extension SearchModelActionTests {
         let model = try makeModel()
         model.togglePreview()
         XCTAssertNil(model.previewedResult)
+        XCTAssertFalse(model.hasPreviewPane)
         model.query = "/app zqxw"
         XCTAssertNil(model.previewedResult)
+        XCTAssertFalse(model.hasPreviewPane)
 
         // Drawn in the field, not as a row.
         model.query = "120 + 15%"
 
         XCTAssertEqual(model.selectedResult?.kind, .answer)
         XCTAssertNil(model.previewedResult)
+        XCTAssertFalse(model.hasPreviewPane)
+    }
+
+    // So the panel keeps its width (ADR 0012) until the down arrow selects one.
+    func testWithNothingTypedAndNothingSelectedThePreviewKeepsItsPlaceEmpty() throws {
+        let model = try makeModel()
+        model.query = "saf"
+        model.openSelection()
+        model.query = ""
+        model.togglePreview()
+
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+        XCTAssertTrue(model.hasPreviewPane)
+        XCTAssertNil(model.previewedResult)
+        model.selectNext()
+        XCTAssertEqual(model.previewedResult?.name, "Safari")
     }
 
     func testThePreviewStaysOnTheResultTheListIsAbout() throws {

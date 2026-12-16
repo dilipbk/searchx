@@ -34,7 +34,7 @@ public final class SearchModel: ObservableObject {
     public static let resultLimit = 50
 
     /// The Query typed so far, a Scope that narrows it included. Setting it
-    /// asks the core and selects the first Result.
+    /// asks the core and selects the first Result; with nothing typed, none.
     @Published public var query: String = "" {
         didSet {
             scopeIsWritten = false
@@ -44,7 +44,9 @@ public final class SearchModel: ObservableObject {
 
     @Published public private(set) var results: [SearchResult] = []
 
-    /// The position of the selected Result in `results`; nil when there are none.
+    /// The position of the selected Result in `results`; nil when there are
+    /// none, and with nothing typed until the down arrow or the pointer
+    /// selects one, so a panel opened only to look has nothing chosen.
     @Published public private(set) var selectedIndex: Int? {
         didSet { keepConfirmationOnlyWhileSelected() }
     }
@@ -150,13 +152,18 @@ public final class SearchModel: ObservableObject {
     }
 
     /// The Result the Preview shows: the selected one, or the one the list
-    /// Command-K opened is about. Nil while the Preview is off, and while no
-    /// Result is listed as a row, when there is no room for it (ADR 0012).
+    /// Command-K opened is about. Nil while the Preview has no place, and while
+    /// nothing is selected, as with nothing typed: then its place stays empty.
     public var previewedResult: SearchResult? {
-        guard showsPreview, !SearchView.listedRows(results, query: query).isEmpty else {
-            return nil
-        }
+        guard hasPreviewPane else { return nil }
         return actionList?.result ?? selectedResult
+    }
+
+    /// Whether the Preview has its place beside the Results: while it is on and
+    /// a Result is listed as a row (ADR 0012), whether or not one is selected,
+    /// so the panel keeps its width.
+    public var hasPreviewPane: Bool {
+        showsPreview && !SearchView.listedRows(results, query: query).isEmpty
     }
 
     /// Command-Y, or its entry in the list Command-K opens: shows the Preview,
@@ -169,7 +176,8 @@ public final class SearchModel: ObservableObject {
 
     /// Asks the core again for the current Query, as after the apps change or
     /// while the file index fills. The selected Result stays selected wherever
-    /// the core now ranks it; if it is gone, the first Result is selected.
+    /// the core now ranks it; if it is gone, the first Result is selected, or
+    /// none with nothing typed.
     public func refresh() {
         let selected = selectedResult
         let found = lookUp()
@@ -177,7 +185,7 @@ public final class SearchModel: ObservableObject {
             found.firstIndex { $0.isSame(as: selected) }
         }
         results = found
-        selectedIndex = kept ?? (found.isEmpty ? nil : 0)
+        selectedIndex = kept ?? firstSelected(in: found)
     }
 
     /// The search field's text was edited to `text`: the Query becomes the
@@ -214,32 +222,35 @@ public final class SearchModel: ObservableObject {
     /// The panel is about to be shown at `time`. Within `keepsQueryFor` of
     /// being hidden, the Query is kept, its Scope written out so that the whole
     /// Query can be selected and replaced by typing; later, it is cleared, so
-    /// the panel opens on what is opened most. Whether the Preview is on is read
+    /// the panel opens on what is opened most, with nothing selected, as it
+    /// also opens whenever nothing is typed. Whether the Preview is on is read
     /// again: the settings file may have changed.
     public func panelShowing(at time: Date = Date()) {
         if showsPreview != core.showsPreview { showsPreview = core.showsPreview }
         defer { hiddenAt = nil }
         guard let hiddenAt else { return }
-        if time.timeIntervalSince(hiddenAt) > Self.keepsQueryFor {
+        if query.isEmpty || time.timeIntervalSince(hiddenAt) > Self.keepsQueryFor {
             query = ""
         } else if scope != nil {
             scopeIsWritten = true
         }
     }
 
-    /// The down arrow: selects the next Result, staying on the last; or, while
-    /// the list Command-K opened is shown, its next entry.
+    /// The down arrow: selects the next Result, staying on the last, or the
+    /// first while none is selected; or, while the list Command-K opened is
+    /// shown, its next entry.
     public func selectNext() {
         if let list = actionList {
             selectEntry(at: list.selectedIndex + 1)
             return
         }
-        guard let index = selectedIndex else { return }
-        selectedIndex = min(index + 1, results.count - 1)
+        guard !results.isEmpty else { return }
+        selectedIndex = selectedIndex.map { min($0 + 1, results.count - 1) } ?? 0
     }
 
-    /// The up arrow: selects the previous Result, staying on the first; or,
-    /// while the list Command-K opened is shown, its previous entry.
+    /// The up arrow: selects the previous Result, staying on the first, and
+    /// selecting none while none is selected; or, while the list Command-K
+    /// opened is shown, its previous entry.
     public func selectPrevious() {
         if let list = actionList {
             selectEntry(at: list.selectedIndex - 1)
@@ -437,7 +448,13 @@ public final class SearchModel: ObservableObject {
         confirming = nil
         actionList = nil
         results = lookUp()
-        selectedIndex = results.isEmpty ? nil : 0
+        selectedIndex = firstSelected(in: results)
+    }
+
+    /// What is selected in `found` when nothing was: the first Result, or none
+    /// with nothing typed.
+    private func firstSelected(in found: [SearchResult]) -> Int? {
+        found.isEmpty || query.isEmpty ? nil : 0
     }
 
     /// Asks the core for the Query's Results, keeping its Completion,

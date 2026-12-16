@@ -436,7 +436,7 @@ public sealed class SearchModelTests : IDisposable
 
         Assert.Equal("", model.Query);
         Assert.Equal("Paint", model.Results[0].Name);
-        Assert.Equal(0, model.SelectedIndex);
+        Assert.Null(model.SelectedIndex);
     }
 
     [Fact]
@@ -467,6 +467,7 @@ public sealed class SearchModelTests : IDisposable
         _model.Edit("calc");
         _model.OpenSelection();
         _model.Edit("");
+        _model.SelectNext();
         var first = _model.Selected!;
         Assert.True(first.Forgettable);
 
@@ -474,6 +475,102 @@ public sealed class SearchModelTests : IDisposable
 
         Assert.DoesNotContain(_model.Results, r => r.IsSame(first));
         Assert.Equal(0, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void With_nothing_typed_the_apps_opened_most_are_listed_with_none_selected()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+
+        _model.Edit("");
+
+        Assert.Equal(["Paint"], _model.Results.Select(r => r.Name));
+        Assert.Null(_model.SelectedIndex);
+        _model.OpenSelection();
+        Assert.Equal(["Paint"], _opened.Select(r => r.Name));
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void With_nothing_typed_the_down_arrow_selects_the_first_and_enter_opens_it()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+        _model.Edit("");
+
+        _model.SelectNext();
+
+        Assert.Equal("Paint", _model.Selected!.Name);
+        _model.OpenSelection();
+        Assert.Equal(["Paint", "Paint"], _opened.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void With_nothing_typed_the_up_arrow_selects_nothing()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+        _model.Edit("");
+
+        _model.SelectPrevious();
+
+        Assert.Null(_model.SelectedIndex);
+    }
+
+    [Fact]
+    public void With_nothing_typed_nothing_is_selected_after_the_list_is_asked_for_again()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+        _model.Edit("");
+
+        _model.Refresh();
+
+        Assert.Null(_model.SelectedIndex);
+        _model.SelectNext();
+        _model.Refresh();
+        Assert.Equal("Paint", _model.Selected!.Name);
+    }
+
+    [Fact]
+    public void Typing_after_nothing_typed_selects_the_first_result_again()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+        _model.Edit("");
+
+        _model.Edit("cal");
+
+        Assert.Equal(0, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void With_nothing_typed_and_nothing_selected_there_is_nothing_to_act_on_or_forget()
+    {
+        _model.Edit("paint");
+        _model.OpenSelection();
+        _model.Edit("");
+
+        Assert.False(_model.ToggleActions());
+        Assert.False(_model.ForgetSelection());
+        Assert.Equal(["Paint"], _model.Results.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void Shown_again_with_nothing_typed_the_panel_opens_with_nothing_selected()
+    {
+        var hidden = new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+        _model.Edit("paint");
+        _model.OpenSelection();
+        _model.Edit("");
+        _model.SelectNext();
+        _model.PanelHidden(hidden);
+
+        _model.PanelShowing(hidden + TimeSpan.FromSeconds(10));
+
+        Assert.Equal(["Paint"], _model.Results.Select(r => r.Name));
+        Assert.Null(_model.SelectedIndex);
     }
 
     [Fact]
