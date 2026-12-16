@@ -363,6 +363,10 @@ jobs:
       - name: Render screenshots
         working-directory: macos
         run: '"$(swift build --show-bin-path)/FerrolightSnapshots" "$RUNNER_TEMP/screenshots"'
+      # The real panel on screen, glass and all, over a bright and busy backdrop.
+      - name: Render screenshots on glass
+        working-directory: macos
+        run: '"$(swift build --show-bin-path)/FerrolightSnapshots" --glass "$RUNNER_TEMP/screenshots"'
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

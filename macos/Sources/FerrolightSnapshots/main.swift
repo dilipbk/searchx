@@ -676,7 +676,8 @@ enum SnapshotError: Error, CustomStringConvertible {
         switch self {
         case .usage:
             return "usage: FerrolightSnapshots <output-directory>\n"
-                + "       FerrolightSnapshots --brand <Ferrolight.app> <output-directory> <light|dark>"
+                + "       FerrolightSnapshots --brand <Ferrolight.app> <output-directory> <light|dark>\n"
+                + "       FerrolightSnapshots --glass <output-directory>"
         case .render(let message): return message
         }
     }
@@ -811,6 +812,13 @@ func run() throws {
         let failures = renderBrand(
             app: URL(fileURLWithPath: arguments[2]), to: directory, iconAppearance: arguments[4])
         if failures > 0 { throw SnapshotError.render("\(failures) brand screenshots failed") }
+        return
+    }
+    if arguments.count == 3, arguments[1] == "--glass" {
+        let directory = URL(fileURLWithPath: arguments[2], isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let failures = renderOnGlass(to: directory)
+        if failures > 0 { throw SnapshotError.render("\(failures) glass screenshots failed") }
         return
     }
     guard arguments.count == 2 else { throw SnapshotError.usage }
