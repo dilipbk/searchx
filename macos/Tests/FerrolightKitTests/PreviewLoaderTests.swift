@@ -294,6 +294,9 @@ final class PreviewLoaderTests: XCTestCase {
     }
 
     // Otherwise every file the arrow keys pass would leave a task waiting.
+    // Cancelling while Quick Look works promises only that the request ends:
+    // Quick Look may finish the picture first, so whether one comes back is
+    // not checked here.
     func testACancelledPictureStillEnds() async throws {
         let folder = try TempFolder("quick-look-cancelled")
         let large = try pngImage(width: 8000, height: 8000)
@@ -303,16 +306,30 @@ final class PreviewLoaderTests: XCTestCase {
             try large.write(to: URL(fileURLWithPath: path))
             let ended = expectation(description: "ended after \(delay) ms")
             let making = Task.detached {
-                let made = await PreviewLoader.quickLookPicture(
-                    path, CGSize(width: 300, height: 300), 2)
-                // Not made to the end, which takes far longer than the delay.
-                XCTAssertNil(made, "cancelled after \(delay) ms")
+                _ = await PreviewLoader.quickLookPicture(path, CGSize(width: 300, height: 300), 2)
                 ended.fulfill()
             }
             try await Task.sleep(for: .milliseconds(delay))
             making.cancel()
             await fulfillment(of: [ended], timeout: 5)
         }
+    }
+
+    // What cancelling does promise a picture: none is asked for once the
+    // Result it was for is no longer shown.
+    func testAPictureCancelledBeforeItIsAskedForIsNeverMade() async throws {
+        let folder = try TempFolder("quick-look-cancelled-first")
+        let path = folder.at("wide.png")
+        // An image Quick Look pictures at once when it is asked.
+        try pngImage(width: 600, height: 300).write(to: URL(fileURLWithPath: path))
+
+        let isMade = await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await PreviewLoader.quickLookPicture(path, CGSize(width: 300, height: 300), 2)
+                != nil
+        }.value
+
+        XCTAssertFalse(isMade)
     }
 
     func testTheTypeIsNamedAsFinderNamesIt() throws {
