@@ -676,7 +676,8 @@ enum SnapshotError: Error, CustomStringConvertible {
         switch self {
         case .usage:
             return "usage: FerrolightSnapshots <output-directory>\n"
-                + "       FerrolightSnapshots --brand <Ferrolight.app> <output-directory> <light|dark>"
+                + "       FerrolightSnapshots --brand <Ferrolight.app> <output-directory> <light|dark>\n"
+                + "       FerrolightSnapshots --glass <output-directory>"
         case .render(let message): return message
         }
     }
@@ -813,6 +814,13 @@ func run() throws {
         if failures > 0 { throw SnapshotError.render("\(failures) brand screenshots failed") }
         return
     }
+    if arguments.count == 3, arguments[1] == "--glass" {
+        let directory = URL(fileURLWithPath: arguments[2], isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let failures = renderOnGlass(to: directory)
+        if failures > 0 { throw SnapshotError.render("\(failures) glass screenshots failed") }
+        return
+    }
     guard arguments.count == 2 else { throw SnapshotError.usage }
     let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -842,6 +850,9 @@ func run() throws {
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
         preview: previewCore(home: previewHome))
 
+    // The stand-in for clear glass is of a Mac that lets the wallpaper
+    // through, whatever the runner's own Reduce Transparency says.
+    Legibility.reducesTransparency = { false }
     var failures = renderUpdateCheck(to: directory)
     for state in states {
         for appearance in appearances {
@@ -871,6 +882,21 @@ func run() throws {
                 }
                 try png.write(to: file)
                 print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
+
+                // Over clear glass, as a Mac with a GPU draws it over a bright and busy wallpaper.
+                guard clearGlassStates.contains(state.name), !appearance.increasesContrast,
+                    let nsAppearance = NSAppearance(named: appearance.appearance)
+                else { continue }
+                let glassFile = directory.appendingPathComponent(
+                    "clear-glass-\(state.name)-\(appearance.name).png")
+                let onGlass = try render(
+                    view.background(ClearGlassStandIn(appearance: nsAppearance)),
+                    appearance: appearance.appearance, editing: state.editing)
+                guard let glassPNG = onGlass.representation(using: .png, properties: [:]) else {
+                    throw SnapshotError.render("could not encode PNG")
+                }
+                try glassPNG.write(to: glassFile)
+                print("wrote \(glassFile.path) (\(onGlass.pixelsWide)x\(onGlass.pixelsHigh))")
             } catch {
                 failures += 1
                 print("FAILED \(file.lastPathComponent): \(error)")

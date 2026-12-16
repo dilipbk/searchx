@@ -1,0 +1,147 @@
+import AppKit
+import SwiftUI
+import XCTest
+
+@testable import FerrolightKit
+
+/// The Panel's text must read over whatever wallpaper is behind its glass.
+///
+/// The glass is modelled as letting through anything behind it: in dark
+/// appearance up to 80% of a white wallpaper's brightness, as measured on a
+/// person's screenshot over a bright beach photo, and in light appearance
+/// anything from black to white. The veil inside the glass is laid over that,
+/// and the text over the veil, each blended as the screen blends them.
+@MainActor
+final class LegibilityTests: XCTestCase {
+    /// The brightest the glass lets a wallpaper through, from 0 to 255, in each appearance.
+    private static let brightestThrough: [NSAppearance.Name: Int] = [.aqua: 255, .darkAqua: 204]
+
+    private static let appearances: [NSAppearance.Name] = [.aqua, .darkAqua]
+
+    private var savedReducesTransparency: (() -> Bool)!
+
+    // The glass lets the wallpaper through, as it does unless Reduce
+    // Transparency is on, as it is on the runners.
+    override func setUp() {
+        super.setUp()
+        savedReducesTransparency = Legibility.reducesTransparency
+        Legibility.reducesTransparency = { false }
+    }
+
+    override func tearDown() {
+        Legibility.reducesTransparency = savedReducesTransparency
+        super.tearDown()
+    }
+
+    /// The lowest contrast `text` has with what is behind it, over every grey
+    /// the glass can let through in `appearance`, with the veil between.
+    private func worstContrast(_ text: NSColor, in name: NSAppearance.Name) throws -> Double {
+        let appearance = try XCTUnwrap(NSAppearance(named: name))
+        let veil = try XCTUnwrap(Legibility.veilColor(for: appearance))
+        let ink = try resolved(text, in: appearance)
+        let wash = try resolved(veil, in: appearance)
+        var worst = Double.infinity
+        for through in 0...(Self.brightestThrough[name] ?? 255) {
+            let wallpaper = Double(through) / 255
+            let behind = (0..<3).map { wash.rgb[$0] * wash.alpha + wallpaper * (1 - wash.alpha) }
+            let drawn = (0..<3).map { ink.rgb[$0] * ink.alpha + behind[$0] * (1 - ink.alpha) }
+            worst = min(worst, Self.contrast(drawn, behind))
+        }
+        return worst
+    }
+
+    private func resolved(_ colour: NSColor, in appearance: NSAppearance) throws
+        -> (rgb: [Double], alpha: Double)
+    {
+        var result: (rgb: [Double], alpha: Double)?
+        appearance.performAsCurrentDrawingAppearance {
+            if let srgb = colour.usingColorSpace(.sRGB) {
+                result = (
+                    [srgb.redComponent, srgb.greenComponent, srgb.blueComponent].map(Double.init),
+                    Double(srgb.alphaComponent)
+                )
+            }
+        }
+        return try XCTUnwrap(result, "\(colour) has no sRGB form")
+    }
+
+    /// WCAG's contrast ratio between two sRGB colours.
+    private static func contrast(_ a: [Double], _ b: [Double]) -> Double {
+        func luminance(_ rgb: [Double]) -> Double {
+            let linear = rgb.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        let (la, lb) = (luminance(a), luminance(b))
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    func testNamesReadOverAnyWallpaper() throws {
+        for name in Self.appearances {
+            XCTAssertGreaterThanOrEqual(
+                try worstContrast(Legibility.primaryText, in: name), 4.5, name.rawValue)
+        }
+    }
+
+    // Paths, Key Hints and the shortcut column are small: they need the
+    // contrast of body text.
+    func testPathsAndKeyHintsReadOverAnyWallpaper() throws {
+        for name in Self.appearances {
+            XCTAssertGreaterThanOrEqual(
+                try worstContrast(Legibility.secondaryText, in: name), 4.5, name.rawValue)
+        }
+    }
+
+    // The placeholder, the Completion and an answer's note are fainter on
+    // purpose, so they do not read as typed, but they must still be read.
+    func testFaintTextStillReadsOverAnyWallpaper() throws {
+        for name in Self.appearances {
+            XCTAssertGreaterThanOrEqual(
+                try worstContrast(Legibility.faintText, in: name), 3, name.rawValue)
+        }
+    }
+
+    // Without it, the system's own secondary grey nearly disappears over a
+    // bright wallpaper: what was found on a Mac.
+    func testTheSystemsGreyOnBareGlassDoesNot() throws {
+        let appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+        let grey = try resolved(.secondaryLabelColor, in: appearance)
+        let wallpaper = 204.0 / 255
+        let behind = [wallpaper, wallpaper, wallpaper]
+        let drawn = (0..<3).map { grey.rgb[$0] * grey.alpha + wallpaper * (1 - grey.alpha) }
+        XCTAssertLessThan(Self.contrast(drawn, behind), 2)
+    }
+
+    func testFaintTextIsFainterThanSecondaryTextWhichIsFainterThanNames() throws {
+        for name in Self.appearances {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            let primary = try resolved(Legibility.primaryText, in: appearance).alpha
+            let secondary = try resolved(Legibility.secondaryText, in: appearance).alpha
+            let faint = try resolved(Legibility.faintText, in: appearance).alpha
+            XCTAssertGreaterThan(primary, secondary, name.rawValue)
+            XCTAssertGreaterThan(secondary, faint, name.rawValue)
+        }
+    }
+
+    // Under Reduce Transparency the glass is already solid, so no veil is laid.
+    func testNoVeilUnderReduceTransparency() throws {
+        Legibility.reducesTransparency = { true }
+        for name in Self.appearances {
+            XCTAssertNil(Legibility.veilColor(for: try XCTUnwrap(NSAppearance(named: name))))
+        }
+    }
+
+    // The rows draw their paths, Key Hints and shortcuts in the secondary text
+    // colour, except on the solid selection under Increase Contrast.
+    func testRowsDrawTheirQuietTextInTheSecondaryTextColour() {
+        XCTAssertEqual(ResultCellView.quietColour(onFill: false), Legibility.secondaryText)
+        XCTAssertEqual(ResultCellView.strongColour(onFill: false), Legibility.primaryText)
+    }
+
+    // The field's placeholder, Completion and an answer's note are faint text.
+    func testTheFieldDrawsItsGreyTextInTheFaintTextColour() {
+        let placeholder = QueryField.placeholder("Apps, files, answers…")
+        XCTAssertEqual(
+            placeholder.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
+            Legibility.faintText)
+    }
+}

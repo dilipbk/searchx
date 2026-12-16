@@ -309,7 +309,7 @@ public struct SearchView: View {
             HStack(spacing: Self.glassSpacing) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Legibility.secondary)
                     .frame(width: Self.glassWidth)
                 HStack(spacing: Self.chipSpacing) {
                     if let chip = model.chip {
@@ -359,7 +359,7 @@ public struct SearchView: View {
             } else if Self.showsNoMatches(model) {
                 Text("No matches")
                     .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Legibility.secondary)
                     .padding(.leading, Self.fieldPadding + Self.glassWidth + Self.glassSpacing)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: Self.rowHeight)
@@ -418,7 +418,7 @@ public struct SearchView: View {
     private func correctionLine(_ correction: String) -> some View {
         Text("Showing results for \(Text(correction).bold().foregroundStyle(.primary))")
             .font(.system(size: 12))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Legibility.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
             .padding(.horizontal, Self.fieldPadding)
@@ -433,7 +433,7 @@ public struct SearchView: View {
         VStack(spacing: 0) {
             Text(Self.title(of: list))
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Legibility.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, Self.fieldPadding)
@@ -565,7 +565,7 @@ private struct ActionRowView: View {
                 .resizable()
                 .scaledToFit()
                 .padding(2)
-                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                .foregroundStyle(isSelected ? Color.white : Legibility.secondary)
         case .picture(let image):
             Image(nsImage: image)
                 .resizable()
@@ -574,7 +574,7 @@ private struct ActionRowView: View {
     }
 
     @ViewBuilder private var detailView: some View {
-        let quiet = isSelected ? Color.white.opacity(0.85) : Color.secondary
+        let quiet = isSelected ? Color.white.opacity(0.85) : Legibility.secondary
         switch detail {
         case .keys(let keys)?:
             Text(keys)
@@ -588,7 +588,7 @@ private struct ActionRowView: View {
         case .tag(let word)?:
             Text(word)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Legibility.secondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(
@@ -619,7 +619,7 @@ struct QueryField: NSViewRepresentable {
         NSAttributedString(
             string: text,
             attributes: [
-                .foregroundColor: NSColor.tertiaryLabelColor,
+                .foregroundColor: Legibility.faintText,
                 .font: SearchView.fieldFont,
             ])
     }
@@ -820,12 +820,12 @@ public final class QueryTextField: NSTextField {
             if drawsCompletion {
                 let shown = NSAttributedString(
                     string: completion,
-                    attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+                    attributes: [.font: font, .foregroundColor: Legibility.faintText])
                 drawLine(shown, from: end.x, baseline: end.baseline, font: font)
             }
             return
         }
-        let colour: NSColor = answer.isSelected ? .controlAccentColor : .secondaryLabelColor
+        let colour: NSColor = answer.isSelected ? .controlAccentColor : Legibility.secondaryText
         let shown = NSAttributedString(
             string: SearchView.answerSeparator + answer.text,
             attributes: [.font: font, .foregroundColor: colour])
@@ -835,7 +835,7 @@ public final class QueryTextField: NSTextField {
         let noteFont = SearchView.noteFont
         let noted = NSAttributedString(
             string: note,
-            attributes: [.font: noteFont, .foregroundColor: NSColor.tertiaryLabelColor])
+            attributes: [.font: noteFont, .foregroundColor: Legibility.faintText])
         let noteStart = bounds.maxX - noted.size().width
         // Its room was measured before the field laid out the Query; it is
         // drawn only if it is still clear of the answer.

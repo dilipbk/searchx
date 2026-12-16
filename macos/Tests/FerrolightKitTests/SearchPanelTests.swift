@@ -60,7 +60,21 @@ final class SearchPanelTests: XCTestCase {
         XCTAssertEqual(glass.style, .regular)
         XCTAssertNil(glass.tintColor)
         XCTAssertEqual(glass.cornerRadius, 26)
-        XCTAssertTrue(glass.contentView is NSHostingView<SearchView>)
+        let veil = try XCTUnwrap(glass.contentView as? LegibilityVeil)
+        XCTAssertTrue(veil.content is NSHostingView<SearchView>)
+    }
+
+    // The SearchView lies on a veil inside the glass, which keeps its text
+    // readable over a bright wallpaper, and fills it as the panel grows.
+    func testTheSearchViewLiesOnAVeilThatFillsTheGlass() throws {
+        let (panel, model) = try makePanel(apps: ["Safari", "Safari Technology Preview"])
+        let glass = try XCTUnwrap(panel.glass)
+        let veil = try XCTUnwrap(glass.contentView as? LegibilityVeil)
+        model.query = "saf"
+        panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(veil.frame, glass.bounds)
+        XCTAssertEqual(veil.content.frame, veil.bounds)
+        XCTAssertTrue(veil.wantsLayer)
     }
 
     // Bare glass as a borderless window's content view leaves the window

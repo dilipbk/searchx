@@ -19,7 +19,8 @@ namespace Ferrolight.App;
 /// see the icons drawn; files and folders, from a sample folder the run writes
 /// and indexes, are pictured the same way, with placeholder icons and then with
 /// the icons Windows has for their types, and the user folder's own folders
-/// with theirs; the clipboard history is pictured with sample copies in it;
+/// with theirs; two show the real window over bright and dark stripes, to see
+/// its grey text read through the acrylic; the clipboard history is pictured with sample copies in it;
 /// five show the notification-area menu, with the hotkey working and taken, the
 /// file index being read and the clipboard history off and paused, and one the question its "Forget
 /// what Ferrolight learned…" asks first. A picture that comes out blank or too
@@ -526,6 +527,24 @@ internal static class Snapshots
                 model.Edit("sample");
                 await ShowAndSaveAsync(panel, workArea, scale, 3000, folder, $"window-file-icons-{themeName}.png", panelSize, report);
                 panel.Icons = null;
+            }
+
+            // The real window over a bright and busy backdrop, as over a photo wallpaper: whether the rows'
+            // paths, the grey answer in the field and its note can still be read through the acrylic. The
+            // runners have no GPU and draw the acrylic solid, even with transparency effects on, so there it
+            // shows only the fallback; on a PC it shows the acrylic.
+            var backdrop = BackdropWindow.Cover(workArea, scale);
+            try
+            {
+                await Task.Delay(500);
+                model.Edit("sample");
+                await ShowAndSaveAsync(panel, workArea, scale, 1500, folder, $"window-on-backdrop-files-{themeName}.png", panelSize, report);
+                model.Edit("120 + 15%");
+                await ShowAndSaveAsync(panel, workArea, scale, 1500, folder, $"window-on-backdrop-answer-{themeName}.png", panelSize, report);
+            }
+            finally
+            {
+                backdrop.Close();
             }
 
             // The user folder's own folders, such as Documents and Downloads, drawn with their own icons.

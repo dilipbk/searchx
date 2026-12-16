@@ -452,13 +452,24 @@ final class ResultCellView: NSView {
         row.isSelected && Heat.increasesContrast()
     }
 
+    /// The colour of a row's name: on the solid selection under Increase
+    /// Contrast, the system's selected text colour.
+    static func strongColour(onFill: Bool) -> NSColor {
+        onFill ? .alternateSelectedControlTextColor : Legibility.primaryText
+    }
+
+    /// The colour of a row's path, Key Hint and shortcut, and of its grey
+    /// symbols: strong enough to read over a bright wallpaper behind the glass.
+    static func quietColour(onFill: Bool) -> NSColor {
+        onFill
+            ? .alternateSelectedControlTextColor.withAlphaComponent(0.85) : Legibility.secondaryText
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let row else { return }
         let onFill = Self.drawsOnSelectionFill(row)
-        let strong: NSColor = onFill ? .alternateSelectedControlTextColor : .labelColor
-        let quiet: NSColor =
-            onFill
-            ? .alternateSelectedControlTextColor.withAlphaComponent(0.85) : .secondaryLabelColor
+        let strong = Self.strongColour(onFill: onFill)
+        let quiet = Self.quietColour(onFill: onFill)
         let height = bounds.height
 
         let left = bounds.minX + Self.listInset + Self.contentInset
@@ -557,7 +568,7 @@ final class ResultCellView: NSView {
     }
 
     private func drawIcon(_ icon: ResultRow.Icon, onFill: Bool, in rect: NSRect) {
-        let grey: NSColor = onFill ? .alternateSelectedControlTextColor : .secondaryLabelColor
+        let grey: NSColor = onFill ? .alternateSelectedControlTextColor : Legibility.secondaryText
         switch icon {
         case .answerSymbol:
             drawSymbol(

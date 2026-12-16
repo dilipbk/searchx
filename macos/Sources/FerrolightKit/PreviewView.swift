@@ -61,7 +61,7 @@ struct PreviewView: View {
                 ForEach(0..<2, id: \.self) { line in
                     Text(line < details.count ? details[line] : " ")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Legibility.secondary)
                         .lineLimit(1)
                 }
             }
@@ -126,6 +126,6 @@ struct PreviewView: View {
             .resizable()
             .scaledToFit()
             .frame(width: Self.symbolSide, height: Self.symbolSide)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Legibility.secondary)
     }
 }

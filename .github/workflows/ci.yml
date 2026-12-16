@@ -363,6 +363,15 @@ jobs:
       - name: Render screenshots
         working-directory: macos
         run: '"$(swift build --show-bin-path)/FerrolightSnapshots" "$RUNNER_TEMP/screenshots"'
+      # The real panel on screen, glass and all, over a bright and busy backdrop.
+      # The runner reduces transparency, which makes the glass solid: it is
+      # turned off first if the runner allows it, and what was used is shown.
+      - name: Render screenshots on glass
+        working-directory: macos
+        run: |
+          defaults write com.apple.universalaccess reduceTransparency -bool false || echo "Reduce Transparency could not be turned off"
+          echo "reduceTransparency: $(defaults read com.apple.universalaccess reduceTransparency 2>&1)"
+          "$(swift build --show-bin-path)/FerrolightSnapshots" --glass "$RUNNER_TEMP/screenshots"
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
