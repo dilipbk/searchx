@@ -12,12 +12,13 @@ public class OwnIconCloudTests
 {
     private const string Root = "FERROLIGHT_CLOUD_ROOT";
     private const string Log = "FERROLIGHT_CLOUD_LOG";
+    private const string FileName = "FERROLIGHT_CLOUD_FILE";
 
     /// <summary>
     /// Run by <see cref="A_cloud_program_and_a_shortcut_to_it_are_drawn_without_fetching_it"/>
     /// as a process of its own, as the sync app: makes a sync root at the folder
-    /// <c>FERROLIGHT_CLOUD_ROOT</c> names, holding "Setup.exe", not on the computer
-    /// (the folder must not hold it already);
+    /// <c>FERROLIGHT_CLOUD_ROOT</c> names, holding "Setup.exe", not on the computer,
+    /// or the file <c>FERROLIGHT_CLOUD_FILE</c> names (the folder must not hold it already);
     /// writes "ready" (or why it could not) to the log <c>FERROLIGHT_CLOUD_LOG</c>
     /// names with ".ready" added; writes each fetch to the log; and ends once a
     /// file of that name with ".done" added appears.
@@ -36,7 +37,7 @@ public class OwnIconCloudTests
             Tell(ready, $"refused: {refused}");
             return;
         }
-        syncRoot.Placeholder("Setup.exe", 4_000_000);
+        syncRoot.Placeholder(Environment.GetEnvironmentVariable(FileName) ?? "Setup.exe", 4_000_000);
         Tell(ready, "ready");
         Wait.Until(() => File.Exists(log + ".done"), TimeSpan.FromMinutes(5));
     }
@@ -48,7 +49,51 @@ public class OwnIconCloudTests
         File.Move(path + ".writing", path);
     }
 
-    private static string[] Fetches(string log) => File.Exists(log) ? File.ReadAllLines(log) : [];
+    internal static string[] Fetches(string log) => File.Exists(log) ? File.ReadAllLines(log) : [];
+
+    /// <summary>
+    /// Starts <see cref="Cloud_sync_app"/> as a process of its own, keeping a file
+    /// named <paramref name="name"/> in <paramref name="root"/> off the computer
+    /// and writing each fetch to <paramref name="log"/>; skips the test if this
+    /// computer refuses a sync root, unless CI requires one. Write
+    /// <paramref name="log"/> with ".done" added to end it.
+    /// </summary>
+    internal static Process StartSyncApp(string root, string log, string name)
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            ArgumentList = { "-method", $"{typeof(OwnIconCloudTests).FullName}.{nameof(Cloud_sync_app)}", "-explicit", "only" },
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        start.Environment[Root] = root;
+        start.Environment[Log] = log;
+        start.Environment[FileName] = name;
+        var syncApp = Process.Start(start)!;
+        syncApp.OutputDataReceived += (_, _) => { };
+        syncApp.BeginOutputReadLine();
+        Assert.True(Wait.Until(() => File.Exists(log + ".ready"), TimeSpan.FromSeconds(60)), "The sync app did not start.");
+        var answer = File.ReadAllText(log + ".ready");
+        if (answer != "ready")
+        {
+            File.WriteAllText(log + ".done", "done");
+            // CI sets this, so the test cannot pass there without running.
+            Assert.Null(Environment.GetEnvironmentVariable("FERROLIGHT_REQUIRE_CLOUD_FILES"));
+            Assert.Skip($"This computer refused a cloud sync root ({answer}).");
+        }
+        return syncApp;
+    }
+
+    /// <summary>Ends the sync app <see cref="StartSyncApp"/> started.</summary>
+    internal static void EndSyncApp(Process syncApp, string log)
+    {
+        File.WriteAllText(log + ".done", "done");
+        if (!syncApp.WaitForExit(TimeSpan.FromSeconds(30)))
+        {
+            syncApp.Kill();
+        }
+        syncApp.Dispose();
+    }
 
     [Fact]
     public void A_cloud_program_and_a_shortcut_to_it_are_drawn_without_fetching_it()

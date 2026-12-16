@@ -337,7 +337,7 @@ public sealed unsafe class Icons : IDisposable
     }
 
     /// <summary>The bitmap's pixels as top-down, premultiplied BGRA.</summary>
-    private static IconImage? Pixels(DeleteObjectHBITMAPSafeHandle bitmap)
+    internal static IconImage? Pixels(DeleteObjectHBITMAPSafeHandle bitmap)
     {
         BITMAP description = default;
         if (PInvoke.GetObject(bitmap, MemoryMarshal.AsBytes(new Span<BITMAP>(ref description))) == 0 || description.bmWidth <= 0)
