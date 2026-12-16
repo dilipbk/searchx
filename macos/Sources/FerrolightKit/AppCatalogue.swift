@@ -11,11 +11,13 @@ public struct InstalledApp: Sendable, Hashable {
     }
 }
 
-/// Lists the installed apps in a set of folders.
+/// Lists the installed apps in a set of folders, and a few apps named by path.
 ///
 /// Each folder is searched for `.app` bundles at its top level and one folder
 /// level down (as in /Applications/Utilities), never inside a bundle. A folder
 /// that does not exist is skipped, and a bundle reached twice is listed once.
+/// An app named by path is listed if it is there: one that sits among
+/// programs no one opens by name, as Finder does.
 public struct AppCatalogue: Sendable {
     /// The folders macOS keeps apps in.
     public static var defaultFolders: [URL] {
@@ -24,13 +26,22 @@ public struct AppCatalogue: Sendable {
             URL(fileURLWithPath: "/System/Applications", isDirectory: true),
             URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
             URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true),
+            // AirDrop, Recents, Network, Computer and iCloud Drive: each opens a
+            // Finder window, and Spotlight finds them by name.
+            URL(
+                fileURLWithPath: "/System/Library/CoreServices/Finder.app/Contents/Applications",
+                isDirectory: true),
             FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Applications", isDirectory: true),
         ]
     }
 
-    /// Apps macOS keeps on their own, outside the folders; none yet.
-    public static var defaultBundles: [URL] { [] }
+    /// The apps macOS keeps outside its app folders. Finder is the only one
+    /// a person opens by name: the rest of CoreServices is background programs
+    /// such as the Dock, and assistants macOS opens itself, such as Installer.
+    public static var defaultBundles: [URL] {
+        [URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app", isDirectory: true)]
+    }
 
     public let folders: [URL]
     /// App bundles listed by their own path, beside those found in `folders`.
@@ -49,7 +60,7 @@ public struct AppCatalogue: Sendable {
     }
 
     /// Every app in the folders, in the order the folders are given and each
-    /// folder's entries by name.
+    /// folder's entries by name, then each app named by path.
     public func apps() -> [InstalledApp] {
         var seen = Set<String>()
         var found: [InstalledApp] = []
@@ -63,6 +74,9 @@ public struct AppCatalogue: Sendable {
                     }
                 }
             }
+        }
+        for bundle in bundles where isApp(bundle) {
+            add(bundle, to: &found, seen: &seen)
         }
         return found
     }
