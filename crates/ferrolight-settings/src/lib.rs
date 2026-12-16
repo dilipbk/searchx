@@ -14,6 +14,7 @@
 
 mod hotkey;
 mod keys;
+mod move_offer;
 mod setup;
 mod template;
 
@@ -26,6 +27,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Document, DocumentMut};
 
 pub use crate::keys::KEYS;
+pub use crate::move_offer::{decline_move_offer, move_offer_due};
 pub use crate::setup::{finish_setup, setup_due};
 
 /// The settings file's name in the data folder.

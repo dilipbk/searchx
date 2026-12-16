@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use ferrolight_settings::{
-    finish_setup, setup_due, Problem, SearchEngine, SetError, Settings as Values, SettingsFile,
-    Value, KEYS,
+    decline_move_offer, finish_setup, move_offer_due, setup_due, Problem, SearchEngine, SetError,
+    Settings as Values, SettingsFile, Value, KEYS,
 };
 
 /// What `ferrolight_core_set_setting_*` returns: the setting is changed and saved.
@@ -136,6 +136,25 @@ impl Settings {
             .as_ref()
             .and_then(|file| file.path().parent())
             .is_some_and(|directory| finish_setup(directory).is_ok())
+    }
+
+    /// Whether `version` of the app may offer to move to the applications
+    /// folder; false with no data directory set, since the answer could not be
+    /// remembered.
+    pub(crate) fn move_offer_due(&self, version: &str) -> bool {
+        lock(&self.file)
+            .as_ref()
+            .and_then(|file| file.path().parent())
+            .is_some_and(|directory| move_offer_due(directory, version))
+    }
+
+    /// Records in the data directory that the offer was turned down for
+    /// `version`; false with none set or if the record could not be written.
+    pub(crate) fn decline_move_offer(&self, version: &str) -> bool {
+        lock(&self.file)
+            .as_ref()
+            .and_then(|file| file.path().parent())
+            .is_some_and(|directory| decline_move_offer(directory, version).is_ok())
     }
 
     /// Replaces the file with the defaults, keeping the old one beside it;

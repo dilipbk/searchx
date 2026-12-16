@@ -559,6 +559,14 @@ public static unsafe partial class Native
     [return: NativeTypeName("_Bool")]
     public static extern bool ferrolight_core_finish_setup(FerrolightCore* core);
 
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_move_offer_due([NativeTypeName("const FerrolightCore *")] FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* version, [NativeTypeName("size_t")] nuint version_len);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_decline_move_offer(FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* version, [NativeTypeName("size_t")] nuint version_len);
+
     [NativeTypeName("#define FERROLIGHT_KIND_APP 0u")]
     public const uint FERROLIGHT_KIND_APP = 0U;
 
