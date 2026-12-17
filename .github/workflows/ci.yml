@@ -103,6 +103,33 @@ jobs:
             dotnet run --project "tests/$tests" -c Release
           done
 
+  # Flick, drawn once for both systems by brand/tools/flick.py (ADR 0013): its
+  # tests, and a check that the SVGs, Swift and C# it writes are current.
+  brand:
+    name: Brand (Linux)
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install fontTools and Inter
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-inter
+          python -m pip install fonttools==4.69.1
+      - name: Test
+        run: python -m unittest discover -s brand/tools -p "test_*.py" -v
+      - name: Check Flick's files are current
+        run: |
+          python brand/tools/flick.py
+          git status --porcelain -- brand/flick macos/Sources/FerrolightKit/FlickDrawing.swift windows/src/Ferrolight.Shell/FlickDrawing.cs
+          git diff --exit-code -- brand/flick macos/Sources/FerrolightKit/FlickDrawing.swift windows/src/Ferrolight.Shell/FlickDrawing.cs
+          test -z "$(git status --porcelain -- brand/flick)"
+
   # The Windows app and the core under it: the core as a DLL, called through C#
   # declarations generated from the C header; the tests, under the JIT and
   # compiled ahead of time; then the app published as it ships, checked by its
