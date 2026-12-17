@@ -46,6 +46,9 @@ final class TipViewTests: XCTestCase {
         XCTAssertEqual(view.title.frame.minY, 16 + 196 + 12)
         XCTAssertGreaterThan(view.text.frame.minY, view.title.frame.maxY)
         XCTAssertLessThanOrEqual(view.text.frame.maxY, 364, "the text fits in the Preview")
+        // As the Tip shows: the tint at the top of the Preview and the title under it.
+        XCTAssertEqual(view.convert(view.tintView.frame, from: view.stage).minY, 16)
+        XCTAssertEqual(view.convert(view.title.frame, from: view.stage).minY, 16 + 196 + 12)
         // The text is never in Heat (ADR 0010).
         XCTAssertNotEqual(view.title.textColor, Heat.color)
         XCTAssertNotEqual(view.text.textColor, Heat.color)
@@ -65,6 +68,7 @@ final class TipViewTests: XCTestCase {
         XCTAssertFalse(view.flick.isMoving)
         XCTAssertEqual(view.title.frame.minY, 16)
         XCTAssertEqual(view.title.frame.minX, 16)
+        XCTAssertEqual(view.convert(view.title.frame, from: view.stage).minY, 16, "the title is at the top")
         XCTAssertEqual(view.title.textColor, .labelColor)
         XCTAssertEqual(view.text.textColor, .secondaryLabelColor)
         withExtendedLifetime(window) {}
