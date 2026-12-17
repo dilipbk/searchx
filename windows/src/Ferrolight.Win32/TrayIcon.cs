@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using Ferrolight.Shell;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.Accessibility;
 using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -135,17 +137,16 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     /// <summary>Whether the icon is in the notification area.</summary>
     public bool IsAdded { get; private set; }
 
+    /// <summary>The taskbar's theme when the glyph shown was chosen: the dark glyph on a light taskbar, the white one on a dark one.</summary>
+    public TaskbarTheme Theme { get; private set; }
+
     /// <summary>Adds the icon, or adds it again after Explorer restarted. Returns whether Windows took it.</summary>
     public bool Add()
     {
         if (_icon.IsNull)
         {
-            // Windows' own search icon until Ferrolight has artwork of its own.
-            var stock = new SHSTOCKICONINFO { cbSize = (uint)sizeof(SHSTOCKICONINFO) };
-            if (PInvoke.SHGetStockIconInfo(SHSTOCKICONID.SIID_FIND, SHGSI_FLAGS.SHGSI_ICON | SHGSI_FLAGS.SHGSI_SMALLICON, ref stock).Succeeded)
-            {
-                _icon = stock.hIcon;
-            }
+            Theme = TaskbarNow();
+            _icon = Glyph(Theme, GlyphSize());
         }
         var data = IconIdentity();
         data.uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP | NOTIFY_ICON_DATA_FLAGS.NIF_SHOWTIP;
@@ -160,6 +161,77 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         }
         return IsAdded;
     }
+
+    /// <summary>
+    /// Shows the glyph for the taskbar's theme now, if that changed since it was
+    /// chosen: called whenever Windows says a setting changed, as it does when
+    /// its mode or contrast theme changes. Returns whether the glyph changed.
+    /// </summary>
+    public bool FollowTaskbar()
+    {
+        var theme = TaskbarNow();
+        if (theme == Theme && !_icon.IsNull)
+        {
+            return false;
+        }
+        var icon = Glyph(theme, GlyphSize());
+        if (icon.IsNull)
+        {
+            return false;
+        }
+        var old = _icon;
+        (_icon, Theme) = (icon, theme);
+        if (IsAdded)
+        {
+            var data = IconIdentity();
+            data.uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_ICON;
+            data.hIcon = icon;
+            PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in data);
+        }
+        if (!old.IsNull)
+        {
+            PInvoke.DestroyIcon(old);
+        }
+        return true;
+    }
+
+    /// <summary>The taskbar's theme as Windows is set now: its own mode, or a contrast theme's background (<see cref="TrayGlyph.For"/>).</summary>
+    public static TaskbarTheme TaskbarNow() =>
+        TrayGlyph.For(CommandRunner.SystemUsesLightTheme(), ContrastThemeOn(), ContrastBackground());
+
+    /// <summary>A contrast theme's background, which colours the taskbar while it is on, as GetSysColor gives it (0x00BBGGRR).</summary>
+    public static uint ContrastBackground() => PInvoke.GetSysColor(SYS_COLOR_INDEX.COLOR_WINDOW);
+
+    /// <summary>Whether Windows is in a contrast theme.</summary>
+    public static bool ContrastThemeOn()
+    {
+        var contrast = new HIGHCONTRASTW { cbSize = (uint)sizeof(HIGHCONTRASTW) };
+        return PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETHIGHCONTRAST, contrast.cbSize, &contrast, 0)
+            && contrast.dwFlags.HasFlag(HIGHCONTRASTW_FLAGS.HCF_HIGHCONTRASTON);
+    }
+
+    /// <summary>The glyph for <paramref name="theme"/> as Windows draws it at <paramref name="size"/> pixels, for the tests and pictures.</summary>
+    public static IconImage? GlyphPicture(TaskbarTheme theme, int size)
+    {
+        var icon = Glyph(theme, size);
+        if (icon.IsNull)
+        {
+            return null;
+        }
+        try
+        {
+            return Icons.Drawn(icon, size);
+        }
+        finally
+        {
+            PInvoke.DestroyIcon(icon);
+        }
+    }
+
+    private static HICON Glyph(TaskbarTheme theme, int size) => AppIcon.FromIco(AppIcon.Carried(TrayGlyph.ResourceName(theme)), size);
+
+    /// <summary>The notification area's icon size: a small icon, at the scale of the main monitor.</summary>
+    private static int GlyphSize() => PInvoke.GetSystemMetricsForDpi(SYSTEM_METRICS_INDEX.SM_CXSMICON, PInvoke.GetDpiForSystem());
 
     /// <summary>Reads the icon's callback message: what happened, and where (for the menu), in screen pixels.</summary>
     public static TrayEvent Read(nuint wParam, nint lParam, out int x, out int y)

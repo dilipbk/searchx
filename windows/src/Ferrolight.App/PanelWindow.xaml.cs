@@ -203,6 +203,8 @@ public sealed partial class PanelWindow : Window
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
         WindowStyle.MakeToolWindow(Handle);
+        // Not in the taskbar or Alt+Tab, but Task Manager and the like show it (#156).
+        AppIcon.SetOn(Handle);
         SystemBackdrop = new DesktopAcrylicBackdrop();
 
         // Settings, Accessibility, Text size: the words grow, so the field and rows grow with them.

@@ -14,6 +14,8 @@
     <AssemblyName>Ferrolight</AssemblyName>
     <RootNamespace>Ferrolight.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Ferrolight's icon, drawn by brand/tools/draw.py (#156): Explorer shows it, and its windows are given it. -->
+    <ApplicationIcon>../../../brand/icon/ferrolight.ico</ApplicationIcon>
     <UseWinUI>true</UseWinUI>
     <!-- Unpackaged, with the Windows App SDK and .NET in the app's folder: unzip and run (ADR 0007). -->
     <WindowsPackageType>None</WindowsPackageType>

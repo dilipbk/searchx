@@ -282,7 +282,7 @@ public sealed unsafe class Icons : IDisposable
     /// black and once on white, to tell how transparent each pixel is whatever kind
     /// of icon it is.
     /// </summary>
-    private static IconImage? Drawn(HICON icon, int size)
+    internal static IconImage? Drawn(HICON icon, int size)
     {
         var onBlack = DrawOn(icon, size, 0x00);
         var onWhite = DrawOn(icon, size, 0xFF);

@@ -73,7 +73,7 @@ internal static class Ui
     /// <paramref name="title"/>: not resizable, <paramref name="width"/> by
     /// <paramref name="height"/> at the scale of the monitor the pointer is on, in
     /// the middle of that monitor's work area. It is in the taskbar while open, as
-    /// a window the person works in.
+    /// a window the person works in, with Ferrolight's icon.
     /// </summary>
     public static void Place(Window window, string title, int width, int height)
     {
@@ -87,6 +87,11 @@ internal static class Ui
         var size = new SizeInt32((int)(width * scale), (int)(height * scale));
         window.AppWindow.Resize(size);
         window.AppWindow.Move(new PointInt32(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2));
+        // Ferrolight's icon in its title bar, the taskbar and Alt+Tab (#156).
+        if (!AppIcon.SetOn(Handle(window)))
+        {
+            Log.Error($"the {title} window could not be given Ferrolight's icon.");
+        }
     }
 
     /// <summary>The window's handle, as Windows' folder picker and message boxes take it.</summary>

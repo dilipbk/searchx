@@ -717,6 +717,11 @@ public partial class App : Application
         {
             _tray?.Add();
         }
+        // Windows' mode or a contrast theme changing recolours the taskbar, and the tray glyph with it (#156).
+        if (message == Messages.SettingChange)
+        {
+            _tray?.FollowTaskbar();
+        }
         if (Region.ChangedBy(message, lParam))
         {
             // Language & region changed: the region may have, and with it what a currency name means.
