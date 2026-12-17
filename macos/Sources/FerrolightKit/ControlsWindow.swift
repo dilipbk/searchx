@@ -1,0 +1,30 @@
+import AppKit
+import Carbon.HIToolbox
+
+/// The window of Setup, Settings or the update check. Command-W closes it, as
+/// the app has no menu bar of its own to do that, and Tab always finds a control.
+class ControlsWindow: NSWindow {
+    /// Whether Escape closes the window, as one that only tells something.
+    var closesOnEscape = false
+
+    /// A key no control took. With nothing focused, as after a click beside the
+    /// controls, AppKit's Tab reaches none of SwiftUI's, so it starts here.
+    override func keyDown(with event: NSEvent) {
+        if closesOnEscape, Int(event.keyCode) == kVK_Escape { return performClose(nil) }
+        let isTab = Int(event.keyCode) == kVK_Tab && firstResponder === self
+        let backwards = event.modifierFlags.contains(.shift)
+        let end = backwards ? contentView?.previousValidKeyView : contentView?.nextValidKeyView
+        guard isTab, let end, makeFirstResponder(end) else {
+            return super.keyDown(with: event)
+        }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        let held = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard held.subtracting(.capsLock) == .command, event.charactersIgnoringModifiers == "w"
+        else { return false }
+        performClose(nil)
+        return true
+    }
+}

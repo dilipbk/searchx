@@ -1,6 +1,7 @@
-// Renders each screen state of the search window and the settings window to PNG
-// files, offscreen, in light and dark appearance, each also with Increase
-// Contrast, so they can be looked at without a Mac.
+// Renders each screen state of the search window and the alerts to PNG files,
+// offscreen, in light and dark appearance, each also with Increase Contrast, so
+// they can be looked at without a Mac. Setup, Settings and the update window are
+// captured from the screen instead: see WindowSnapshots.swift.
 //
 // Usage: FerrolightSnapshots <output-directory>
 
@@ -700,7 +701,8 @@ enum SnapshotError: Error, CustomStringConvertible {
         case .usage:
             return "usage: FerrolightSnapshots <output-directory>\n"
                 + "       FerrolightSnapshots --brand <Ferrolight.app> <output-directory> <light|dark>\n"
-                + "       FerrolightSnapshots --glass <output-directory>"
+                + "       FerrolightSnapshots --glass <output-directory>\n"
+                + "       FerrolightSnapshots --windows <output-directory>"
         case .render(let message): return message
         }
     }
@@ -844,6 +846,13 @@ func run() throws {
         if failures > 0 { throw SnapshotError.render("\(failures) glass screenshots failed") }
         return
     }
+    if arguments.count == 3, arguments[1] == "--windows" {
+        let directory = URL(fileURLWithPath: arguments[2], isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let failures = renderWindows(to: directory)
+        if failures > 0 { throw SnapshotError.render("\(failures) window screenshots failed") }
+        return
+    }
     guard arguments.count == 2 else { throw SnapshotError.usage }
     let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -880,7 +889,7 @@ func run() throws {
     // The stand-in for clear glass is of a Mac that lets the wallpaper
     // through, whatever the runner's own Reduce Transparency says.
     Legibility.reducesTransparency = { false }
-    var failures = renderUpdateCheck(to: directory)
+    var failures = 0
     for state in states {
         for appearance in appearances {
             Heat.increasesContrast = { appearance.increasesContrast }
@@ -932,8 +941,6 @@ func run() throws {
             }
         }
     }
-    failures += renderSettings(to: directory, scratch: scratch)
-    failures += renderSetup(to: directory, scratch: scratch)
     failures += renderLaunchAlerts(to: directory, scratch: scratch)
     if failures > 0 { throw SnapshotError.render("\(failures) snapshots failed") }
 }
@@ -945,6 +952,8 @@ struct SettingsState {
     /// The settings file as a person left it; nil for none, so every default
     /// is written.
     var file: String? = nil
+    /// The tabs the state shows on; every tab unless it is one tab's own.
+    var pages = SettingsPage.allCases
     var act: @MainActor (SettingsModel) -> Void = { _ in }
 }
 
@@ -966,10 +975,10 @@ let settingsStates: [SettingsState] = [
         model.setSearchEngine("duckduckgo")
         model.setDownloadsExchangeRates(false)
     },
-    SettingsState(name: "recording-hotkey") { model in
+    SettingsState(name: "recording-hotkey", pages: [.general]) { model in
         model.startRecordingHotKey()
     },
-    SettingsState(name: "hotkey-refused") { model in
+    SettingsState(name: "hotkey-refused", pages: [.general]) { model in
         model.startRecordingHotKey()
         model.recordHotKey(keyCode: 40, modifiers: [])  // K alone
     },
@@ -978,35 +987,6 @@ let settingsStates: [SettingsState] = [
         file: "[general]\ntheme = \"purple\"\n\n[web]\nsearch_engine = \"altavista\"\n"),
     SettingsState(name: "damaged", file: "[general\nhotkey = \"Option+Space\"\n"),
 ]
-
-/// Renders each settings state, read through a real core in a folder of its
-/// own; returns how many failed.
-@MainActor
-func renderSettings(to directory: URL, scratch: URL) -> Int {
-    var failures = 0
-    for state in settingsStates {
-        for appearance in appearances {
-            Heat.increasesContrast = { appearance.increasesContrast }
-            let file = directory.appendingPathComponent(
-                "settings-\(state.name)-\(appearance.name).png")
-            do {
-                let model = try settingsModel(for: state, scratch: scratch)
-                let view = SettingsView(model: model, chooseFolder: { _ in }, openFile: {})
-                    .background(Color(nsColor: .windowBackgroundColor))
-                let bitmap = try render(view, appearance: appearance.appearance, editsQuery: false)
-                guard let png = bitmap.representation(using: .png, properties: [:]) else {
-                    throw SnapshotError.render("could not encode PNG")
-                }
-                try png.write(to: file)
-                print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
-            } catch {
-                failures += 1
-                print("FAILED \(file.lastPathComponent): \(error)")
-            }
-        }
-    }
-    return failures
-}
 
 /// A settings model over a real core whose settings file is the state's,
 /// with what the state does done.
@@ -1052,14 +1032,23 @@ struct SetupState {
 }
 
 let setupStates: [SetupState] = [
-    SetupState(name: "hotkey"),
+    SetupState(name: "welcome"),
+    SetupState(name: "hotkey") { setup in
+        setup.open(.hotkey)
+    },
+    SetupState(name: "hotkey-other", file: "[general]\nhotkey = \"Control+Option+K\"\n") { setup in
+        setup.open(.hotkey)
+    },
     SetupState(name: "hotkey-recording") { setup in
+        setup.open(.hotkey)
         setup.startRecordingHotKey()
     },
     SetupState(name: "hotkey-taken") { setup in
+        setup.open(.hotkey)
         setup.hotKeyApplied(.takenByAnotherApp)
     },
     SetupState(name: "hotkey-command-space") { setup in
+        setup.open(.hotkey)
         setup.chooseHotKey(.commandSpace)
         setup.hotKeyApplied(.registered)
     },
@@ -1109,49 +1098,28 @@ let setupStates: [SetupState] = [
     },
 ]
 
-/// Renders each setup state over a real core in a folder of its own; returns
-/// how many failed.
+/// A setup model over a real core in a folder of its own, with what the state
+/// does done.
 @MainActor
-func renderSetup(to directory: URL, scratch: URL) -> Int {
-    var failures = 0
-    for state in setupStates {
-        for appearance in appearances {
-            Heat.increasesContrast = { appearance.increasesContrast }
-            let file = directory.appendingPathComponent(
-                "setup-\(state.name)-\(appearance.name).png")
-            do {
-                let settings = try settingsModel(
-                    for: SettingsState(name: "setup-\(state.name)", file: state.file),
-                    scratch: scratch)
-                let folders = ["Desktop", "Documents", "Downloads"].map {
-                    SetupModel.ProtectedFolder(name: $0, path: "/Users/you/\($0)")
-                }
-                let allowed = state.allowed
-                let senses = SetupModel.Senses(
-                    spotlightHoldsCommandSpace: { state.spotlightOn },
-                    startIndexing: {},
-                    checkAccess: { path, done in
-                        let name = (path as NSString).lastPathComponent
-                        if let answer = allowed[name] { done(answer) }
-                    },
-                    openKeyboardSettings: {}, openPrivacySettings: {}, finish: { true })
-                let setup = SetupModel(settings: settings, folders: folders, senses: senses)
-                state.act(setup)
-                let view = SetupView(model: setup, close: {})
-                    .background(Color(nsColor: .windowBackgroundColor))
-                let bitmap = try render(view, appearance: appearance.appearance, editsQuery: false)
-                guard let png = bitmap.representation(using: .png, properties: [:]) else {
-                    throw SnapshotError.render("could not encode PNG")
-                }
-                try png.write(to: file)
-                print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
-            } catch {
-                failures += 1
-                print("FAILED \(file.lastPathComponent): \(error)")
-            }
-        }
+func setupModel(for state: SetupState, scratch: URL) throws -> SetupModel {
+    let settings = try settingsModel(
+        for: SettingsState(name: "setup-\(state.name)", file: state.file),
+        scratch: scratch)
+    let folders = ["Desktop", "Documents", "Downloads"].map {
+        SetupModel.ProtectedFolder(name: $0, path: "/Users/you/\($0)")
     }
-    return failures
+    let allowed = state.allowed
+    let senses = SetupModel.Senses(
+        spotlightHoldsCommandSpace: { state.spotlightOn },
+        startIndexing: {},
+        checkAccess: { path, done in
+            let name = (path as NSString).lastPathComponent
+            if let answer = allowed[name] { done(answer) }
+        },
+        openKeyboardSettings: {}, openPrivacySettings: {}, finish: { true })
+    let setup = SetupModel(settings: settings, folders: folders, senses: senses)
+    state.act(setup)
+    return setup
 }
 
 MainActor.assumeIsolated {

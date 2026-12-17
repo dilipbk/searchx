@@ -363,6 +363,16 @@ jobs:
       - name: Test
         working-directory: macos
         run: swift test
+      # Once more as on a Mac with "Keyboard navigation" on, where macOS lets Tab
+      # reach its own controls too: each must still be reached once.
+      - name: Test the keyboard with Keyboard navigation on
+        working-directory: macos
+        run: |
+          defaults write -g AppleKeyboardUIMode -int 2
+          status=0
+          swift test --skip-build --filter KeyboardTests || status=$?
+          defaults delete -g AppleKeyboardUIMode
+          exit "$status"
       - name: Self-check
         working-directory: macos
         run: "$(swift build --show-bin-path)/Ferrolight --self-check"
@@ -378,6 +388,11 @@ jobs:
           defaults write com.apple.universalaccess reduceTransparency -bool false || echo "Reduce Transparency could not be turned off"
           echo "reduceTransparency: $(defaults read com.apple.universalaccess reduceTransparency 2>&1)"
           "$(swift build --show-bin-path)/FerrolightSnapshots" --glass "$RUNNER_TEMP/screenshots"
+      # Setup, Settings and the update window as they are on screen: drawn
+      # offscreen, their glass buttons show no glass.
+      - name: Render screenshots of the windows
+        working-directory: macos
+        run: '"$(swift build --show-bin-path)/FerrolightSnapshots" --windows "$RUNNER_TEMP/screenshots"'
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

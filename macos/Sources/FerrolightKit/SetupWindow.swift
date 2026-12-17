@@ -12,9 +12,14 @@ public final class SetupWindow: NSObject, NSWindowDelegate {
     public var onClose: () -> Void = {}
     private var window: NSWindow?
     private var keyMonitor: Any?
+    private let icon: NSImage
 
-    public init(model: SetupModel) {
+    /// Setup over `model`, welcoming with `icon`, the app's own.
+    public init(
+        model: SetupModel, icon: NSImage = NSApplication.shared.applicationIconImage
+    ) {
         self.model = model
+        self.icon = icon
     }
 
     public var isVisible: Bool { window?.isVisible ?? false }
@@ -31,10 +36,18 @@ public final class SetupWindow: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let view = SetupView(model: model, close: { [weak self] in self?.close() })
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        let view = SetupView(model: model, icon: icon, close: { [weak self] in self?.close() })
+        let hosting = NSHostingController(rootView: view)
+        // Sized here: SwiftUI would sometimes add the title bar's height.
+        hosting.sizingOptions = []
+        let window = ControlsWindow(contentViewController: hosting)
         window.title = "Set Up Ferrolight"
-        window.styleMask = [.titled, .closable]
+        // The page runs to the top, under a title bar that only closes it.
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.setContentSize(SetupView.size)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()

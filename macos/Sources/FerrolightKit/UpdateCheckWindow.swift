@@ -42,10 +42,11 @@ public final class UpdateCheckWindow: NSObject, NSWindowDelegate {
             checker: checker,
             openPage: { [weak self] page in self?.open(page) },
             close: { [weak self] in self?.close() })
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        let window = ControlsWindow(contentViewController: NSHostingController(rootView: view))
         window.title = "Ferrolight Updates"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
+        window.closesOnEscape = true
         window.delegate = self
         window.center()
         self.window = window

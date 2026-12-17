@@ -112,16 +112,16 @@ public struct UpdateCheckView: View {
             HStack(spacing: 10) {
                 Spacer()
                 if let secondary = content.secondary {
-                    Button(secondary.title) { perform(secondary.action) }
+                    FooterButton(secondary.title) { perform(secondary.action) }
                         .keyboardShortcut(.cancelAction)
                 }
-                Button(content.primary.title) { perform(content.primary.action) }
-                    .keyboardShortcut(.defaultAction)
+                FooterButton(content.primary.title, isPrimary: true) {
+                    perform(content.primary.action)
+                }
             }
         }
         .padding(20)
         .frame(width: 440, alignment: .topLeading)
-        .onExitCommand(perform: close)
     }
 
     @ViewBuilder
