@@ -82,6 +82,7 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 ### Finding apps
 - Every installed app is findable by name, by initials ("vsc" for Visual Studio Code) and by well-known alternate names.
 - System settings pages are findable, and listed on their own with the `/settings` **Scope**. They rank, and are learned about, like apps.
+- On macOS, only the pages System Settings shows on this Mac are listed, under the name its sidebar gives them: no Trackpad page on a Mac without a trackpad, and Energy in place of Battery on a Mac without one. Each page says when it is hidden, by what the Mac has, and Ferrolight reads that. A page that cannot be opened by its link is left out.
 - On Windows, apps are the ones Start shows, desktop and Store apps alike, and settings pages are Windows Settings pages.
 
 ### Finding files and folders
