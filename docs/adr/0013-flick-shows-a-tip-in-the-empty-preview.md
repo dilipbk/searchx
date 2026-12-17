@@ -34,7 +34,7 @@ The core holds the **Tips**, their order, and the keys each names on each operat
 
 ## Flick
 
-- **Shape:** a teardrop flame with a curled tip, filled with Heat from Molten at the top to Ember at the bottom, with a pale highlight. White eyes with near-black pupils, soft cheeks, a small smile and two short arms. It has a soft shadow below it, and stands on a pale Heat tint that fills the top of the **Preview**, about 276 by 196 at its default size. The title and text are under it.
+- **Shape:** a teardrop flame with a curled tip, filled with Heat from Molten at the top to Ember at the bottom, with a pale highlight. White eyes with near-black pupils, soft cheeks, a small smile and two short arms. It has a soft shadow below it, and stands in a soft glow of Heat at the top of the **Preview**, about 276 by 196 at its default size: Molten at about a quarter strength behind Flick, fading to nothing with no edge, like light from the flame. There is no box behind it. The title and text are under it.
 - **Poses:** at rest, holding up a sign in its right hand, waving, beaming (eyes closed in a smile) and asleep (eyes closed, with drifting z's). The **Tips** use holding, sleeping and beaming.
 - **One drawing for both systems:** Flick's shapes and its signs are drawn once, as vector paths, by a script in `brand/tools/`, the way the icon and wordmark are. It writes them as SVG files under `brand/flick/`, as Swift for the Mac, and as path data for Windows, which XAML reads in the same notation as SVG. Each interface draws and animates them natively: Core Animation on the Mac, the Composition layer on Windows. Neither ships a player for animation files.
 
@@ -49,11 +49,11 @@ Each movement is slow and small, and none is needed to read the **Tip**:
 | Blink | Both eyes close for about 0.2 s, every 4.6 s |
 | Its sign's own motion | The clock's hand turns once every 6 s; the z's drift up and fade every 2.6 s |
 | Watching | While the pointer is over the **Panel**, the pupils turn up to 4 px towards it. Otherwise they look ahead. No pointer position is read while the pointer is elsewhere |
-| Changing **Tip** | The next one fades in over 0.6 s, rising 8 px. Every 7 s |
+| Changing **Tip** | Every 7 s, Flick lowers its arm and the old sign over 0.24 s, the sign fading as it drops. The title and text cross-fade. Flick raises its arm with the new sign over 0.38 s, overshooting a little. Flick itself never fades or slides, and keeps breathing. For the Commands **Tip** it lowers its arm and falls asleep; from that **Tip** it raises its arm at once |
 
 - Nothing moves while the **Panel** is hidden, so Ferrolight still uses no processor then.
 - **Reduce Motion** on macOS, or animations turned off in Windows: Flick is still, its eyes look ahead, and the **Tip** does not change while the **Panel** shows. The next one shows the next time the **Panel** opens, with no fade.
-- **Increase Contrast** on macOS, or a contrast theme on Windows: Flick and its tint are left out, and the **Tip** is text alone in the system's colours.
+- **Increase Contrast** on macOS, or a contrast theme on Windows: Flick and its glow are left out, and the **Tip** is text alone in the system's colours.
 
 ## Screen readers
 
@@ -64,6 +64,7 @@ Flick is decoration, hidden from VoiceOver and Narrator. The **Preview** reads a
 - **A different picture for each Tip,** in Heat with a small motion of its own (a search field, two clocks, three keys): tried in a prototype on 2026-12-17. The person found it impersonal; a character is more engaging.
 - **Ferro, a horseshoe magnet that pulls the right thing to the top,** and **Glim, a firefly whose lamp glows:** drawn beside Flick in the same prototype, with every **Tip** for each in light and dark. The person liked Glim and Flick, and chose Flick. It is made of Heat itself, so it belongs to the brand most.
 - **A plain line, "Select a Result to preview":** says what the space is for, and teaches nothing.
+- **A pale Heat tint behind Flick, and each Tip fading in, rising 8 px:** built first, in #196 and #197. Seen on the Mac on 2026-12-17, the person found the solid tint a muddy box on the glass, and the fade made the whole Tip look swapped out rather than shown by Flick. A prototype compared the tint, a soft glow and a drop shadow, with Flick lowering and raising its sign; the person chose the glow and the arm.
 - **An animation file played by a library,** such as Lottie or Rive: one file for both systems, with richer motion, but a player to ship and keep up to date in each app, and its licence to check. The motion here is a few simple movements that each system already does well.
 - **Tips in a random order:** some would repeat and others not show for a long while. A fixed order shows each in turn.
 - **A setting to turn Tips off:** not now. The **Preview** can be hidden with ⌘Y or Alt+P, which takes the **Tip** away with it. If people find the **Tips** in the way, a setting can be added.
