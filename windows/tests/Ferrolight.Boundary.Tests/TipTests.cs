@@ -1,0 +1,57 @@
+using Xunit;
+
+namespace Ferrolight.Boundary.Tests;
+
+/// <summary>The Tips through the wrapper. Their order and what is left out are specified in Rust; these prove they cross intact, worded for Windows.</summary>
+public sealed class TipTests : IDisposable
+{
+    private readonly TempFolder _folder = new("tips");
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void The_tips_come_in_turn_with_their_text_and_sign_in_windows_words()
+    {
+        using var core = new Core();
+
+        var tips = Enumerable.Range(0, 12).Select(_ => core.NextTip()).ToList();
+
+        Assert.Equal(
+            new Tip("Narrow with /", "Type / to see every Scope. /app, /file, /clip and the rest search one kind of thing.", TipSign.Slash),
+            tips[0]);
+        // Clipboard history is off until chosen.
+        Assert.Equal(
+            new[]
+            {
+                TipSign.Slash, TipSign.EqualsSign, TipSign.Percent, TipSign.Coin, TipSign.Clock, TipSign.Initials,
+                TipSign.Menu, TipSign.Number, TipSign.None, TipSign.Star, TipSign.Tab, TipSign.Eye,
+            },
+            tips.Select(tip => tip.Sign));
+        Assert.Equal("Ctrl+K lists what else you can do: reveal in File Explorer, copy the path, open with another app.", tips[6].Text);
+        Assert.Equal("Your PC on command", tips[8].Title);
+        Assert.Equal("Alt+P hides or shows the Preview, for a narrower Panel.", tips[11].Text);
+        Assert.Equal(TipSign.Slash, core.NextTip().Sign);
+    }
+
+    [Fact]
+    public void The_clipboard_tip_comes_once_clipboard_history_is_on()
+    {
+        using var core = new Core();
+        Assert.True(core.SetDataDirectory(_folder.Path));
+        Assert.Equal(SetSettingOutcome.Saved, core.SetSetting("clipboard.keep_history", true));
+        Assert.Equal(SetSettingOutcome.Saved, core.SetSetting("privacy.download_exchange_rates", false));
+
+        var tips = Enumerable.Range(0, 12).Select(_ => core.NextTip()).ToList();
+
+        Assert.DoesNotContain(tips, tip => tip.Sign == TipSign.Coin);
+        var clipboard = Assert.Single(tips, tip => tip.Sign == TipSign.Clipboard);
+        Assert.EndsWith("Alt+Enter keeps formatting.", clipboard.Text);
+    }
+
+    [Fact]
+    public void Every_sign_has_the_header_value()
+    {
+        Assert.Equal(0u, (uint)TipSign.None);
+        Assert.Equal(12u, (uint)TipSign.Eye);
+    }
+}

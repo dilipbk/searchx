@@ -249,7 +249,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 20. Check it before making any other call. */
+/* The version of this boundary: 21. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -782,6 +782,66 @@ bool ferrolight_core_show_preview(const FerrolightCore *core);
  * `core`.
  */
 bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
+
+/*
+ * The Tips (ADR 0013): one short line about something Ferrolight can do, shown
+ * in the Preview while no Result is selected, with Flick holding up a sign for
+ * it. The core holds the Tips, their order and the keys each names on the
+ * operating system it is built for (macOS', or Windows', which Linux shares);
+ * the interface draws Flick and its sign, runs the timer and asks for the next.
+ */
+
+/* What Flick holds up, written by ferrolight_core_next_tip: no sign, as Flick sleeps. */
+#define FERROLIGHT_TIP_SIGN_NONE 0u
+/* A `/`. */
+#define FERROLIGHT_TIP_SIGN_SLASH 1u
+/* A `=`. */
+#define FERROLIGHT_TIP_SIGN_EQUALS 2u
+/* A `%`. */
+#define FERROLIGHT_TIP_SIGN_PERCENT 3u
+/* A coin, `$`. */
+#define FERROLIGHT_TIP_SIGN_COIN 4u
+/* A clock. */
+#define FERROLIGHT_TIP_SIGN_CLOCK 5u
+/* The initials `vsc`. */
+#define FERROLIGHT_TIP_SIGN_INITIALS 6u
+/* A menu. */
+#define FERROLIGHT_TIP_SIGN_MENU 7u
+/* The number `1`. */
+#define FERROLIGHT_TIP_SIGN_NUMBER 8u
+/* A clipboard. */
+#define FERROLIGHT_TIP_SIGN_CLIPBOARD 9u
+/* A star, and Flick beams. */
+#define FERROLIGHT_TIP_SIGN_STAR 10u
+/* A `Tab` key. */
+#define FERROLIGHT_TIP_SIGN_TAB 11u
+/* An eye. */
+#define FERROLIGHT_TIP_SIGN_EYE 12u
+
+/*
+ * A Tip, written by ferrolight_core_next_tip. Its text is never freed: it lasts
+ * as long as the library is loaded.
+ */
+typedef struct FerrolightTip {
+    const uint8_t *title;
+    size_t title_len;
+    /* One or two sentences. */
+    const uint8_t *text;
+    size_t text_len;
+    /* A FERROLIGHT_TIP_SIGN_ code. */
+    uint32_t sign;
+} FerrolightTip;
+
+/*
+ * Writes the Tip after the last one this `core` gave to `out`, in a fixed order
+ * that wraps round; the first is the first of the order. Leaves out the
+ * clipboard Tip while clipboard.keep_history is not true, and the money Tip
+ * while privacy.download_exchange_rates is false, as the settings are at the
+ * call. Which was last is kept only until `core` is freed, never in the
+ * settings file. Quick, and reads no file. Returns false, writing nothing and
+ * moving nothing on, if either is null.
+ */
+bool ferrolight_core_next_tip(FerrolightCore *core, FerrolightTip *out);
 
 /*
  * The calculation history: each calculation whose answer the person copied,

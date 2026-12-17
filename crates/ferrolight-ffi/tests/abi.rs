@@ -163,7 +163,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_abi_version_nineteen() {
-    assert_eq!(ferrolight_abi_version(), 20);
+    assert_eq!(ferrolight_abi_version(), 21);
 }
 
 #[test]
@@ -857,6 +857,20 @@ fn header_declares_every_exported_function_and_code() {
         "void ferrolight_preview_free(FerrolightPreview *preview);",
         "bool ferrolight_core_show_preview(const FerrolightCore *core);",
         "bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);",
+        "bool ferrolight_core_next_tip(FerrolightCore *core, FerrolightTip *out);",
+        "#define FERROLIGHT_TIP_SIGN_NONE 0u",
+        "#define FERROLIGHT_TIP_SIGN_SLASH 1u",
+        "#define FERROLIGHT_TIP_SIGN_EQUALS 2u",
+        "#define FERROLIGHT_TIP_SIGN_PERCENT 3u",
+        "#define FERROLIGHT_TIP_SIGN_COIN 4u",
+        "#define FERROLIGHT_TIP_SIGN_CLOCK 5u",
+        "#define FERROLIGHT_TIP_SIGN_INITIALS 6u",
+        "#define FERROLIGHT_TIP_SIGN_MENU 7u",
+        "#define FERROLIGHT_TIP_SIGN_NUMBER 8u",
+        "#define FERROLIGHT_TIP_SIGN_CLIPBOARD 9u",
+        "#define FERROLIGHT_TIP_SIGN_STAR 10u",
+        "#define FERROLIGHT_TIP_SIGN_TAB 11u",
+        "#define FERROLIGHT_TIP_SIGN_EYE 12u",
         "#define FERROLIGHT_PREVIEW_ICON 0u",
         "#define FERROLIGHT_PREVIEW_TEXT 1u",
         "#define FERROLIGHT_PREVIEW_PICTURE 2u",
@@ -966,7 +980,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 75, "every exported function was checked");
+    assert_eq!(exported, 76, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -1014,6 +1028,22 @@ fn header_declares_the_release_outcome_fields_in_the_order_and_sizes_rust_lays_t
             "const uint8_t *reason;",
             "size_t reason_len;",
             "uint32_t outcome;",
+        ]
+    );
+}
+
+#[test]
+fn header_declares_the_tip_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightTip"),
+        [
+            "const uint8_t *title;",
+            "size_t title_len;",
+            "const uint8_t *text;",
+            "size_t text_len;",
+            "uint32_t sign;",
         ]
     );
 }
