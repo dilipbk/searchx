@@ -71,7 +71,7 @@ final class TipView: NSView {
     }
 
     /// Everything the Tip shows, which fades in together.
-    let stage = NSView()
+    let stage = TipStage()
     let tintView = TipTint()
     let flick = FlickView(frame: .zero)
     let title = NSTextField(wrappingLabelWithString: "")
@@ -245,6 +245,11 @@ final class TipView: NSView {
         ])
         return match == .darkAqua || match == .accessibilityHighContrastDarkAqua
     }
+}
+
+/// What the Tip shows, laid out from its top as the Tip is.
+final class TipStage: NSView {
+    override var isFlipped: Bool { true }
 }
 
 /// The pale Heat tint behind Flick, with round corners.
