@@ -186,9 +186,10 @@ let states: [SnapshotState] = [
     SnapshotState("learned-nothing-typed-first-selected", "", 1, .learned),
     SnapshotState("learned-picked", "notes", 0, .learned),
     SnapshotState("learned-unpicked-selected", "notes", 1, .learned),
-    // Suggestions: the Scopes "/f" could mean; a past Query ("saf") right
-    // after the first Result; and the settings pages a Scope lists while it is
-    // still being typed.
+    // Suggestions: every Scope for "/" alone; the Scopes "/f" could mean; a
+    // past Query ("saf") right after the first Result; and the settings pages
+    // a Scope lists while it is still being typed, its chip already shown.
+    SnapshotState("suggestions-every-scope", "/", 0, .learned),
     SnapshotState("suggestions-scopes", "/f", 0, .learned),
     SnapshotState("suggestions-past-query", "sa", 0, .learned),
     SnapshotState("settings-pages", "/settings", 0, .learned),
@@ -196,6 +197,8 @@ let states: [SnapshotState] = [
     // it, and with nothing after it, the field saying what it searches.
     SnapshotState("scope-chip", "/file notes", 0, .learned),
     SnapshotState("scope-chip-nothing-after", "/settings ", 0, .learned),
+    // Letters that choose one Scope make its chip before any space.
+    SnapshotState("scope-chip-while-typing", "/ap", 0, .learned),
     // Terminal was chosen for "term", so "ter" is completed in grey, after the
     // caret only: not with the caret moved back, with text selected, or while
     // an input method is still composing the last letter.

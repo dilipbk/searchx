@@ -971,25 +971,76 @@ extension SearchModelTests {
         XCTAssertEqual(model.results.map(\.name), ["Safari"])
     }
 
-    func testAScopeStillBeingTypedOrAPathIsNoChip() throws {
+    func testAPathOrSeveralScopesAreNoChip() throws {
         let model = try makeModel(apps: ["Safari"])
 
-        for query in ["/ap", "/app", "/usr/local", "/Applications/Safari.app"] {
+        for query in ["/usr/local", "/Applications/Safari.app", "/a", "/"] {
             model.query = query
             XCTAssertNil(model.chip, query)
             XCTAssertEqual(model.fieldText, query)
         }
     }
 
-    func testTypingASpaceAfterAScopeMakesItAChipAndEmptiesTheField() throws {
+    func testASlashAloneOffersEveryScope() throws {
+        let model = try makeModel(apps: ["Safari"])
+
+        model.edit(fieldText: "/")
+
+        XCTAssertEqual(
+            model.results.prefix(9).map(\.name),
+            [
+                "/app", "/file", "/folder", "/doc", "/image", "/video", "/audio", "/settings",
+                "/clipboard",
+            ])
+        XCTAssertTrue(model.results.prefix(9).allSatisfy { $0.kind == .suggestion })
+        XCTAssertEqual(model.selectedResult?.locator, "/app ")
+    }
+
+    func testLettersThatChooseAScopeMakeAChipBeforeAnySpace() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "/a")
+        XCTAssertNil(model.chip)
+
+        model.edit(fieldText: "/ap")
+
+        XCTAssertEqual(model.chip, ChosenScope(label: "Apps", prefix: "/ap"))
+        XCTAssertEqual(model.fieldText, "")
+        XCTAssertEqual(model.results.map(\.name), ["Safari"])
+    }
+
+    func testTypingASpaceAfterAScopeKeepsTheChipAndTheEmptyField() throws {
         let model = try makeModel(apps: ["Safari"])
         model.edit(fieldText: "/ap")
 
-        model.edit(fieldText: "/ap ")
+        model.edit(fieldText: " ")
 
         XCTAssertEqual(model.chip?.label, "Apps")
         XCTAssertEqual(model.fieldText, "")
         XCTAssertEqual(model.query, "/ap ")
+    }
+
+    func testALetterThatFitsNoScopeAfterAChipWritesTheQueryOut() throws {
+        let model = try makeModel(apps: ["Safari"])
+        // "/u" chooses Audio, but "/us" is the start of a path.
+        model.edit(fieldText: "/u")
+        XCTAssertEqual(model.chip?.label, "Audio")
+
+        model.edit(fieldText: "s")
+
+        XCTAssertNil(model.chip)
+        XCTAssertEqual(model.query, "/us")
+        XCTAssertEqual(model.fieldText, "/us")
+    }
+
+    func testBackspaceOnAChipNoSpaceEndedTakesBackItsLastLetter() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "/ap")
+
+        XCTAssertTrue(model.removeScope())
+
+        XCTAssertEqual(model.query, "/a")
+        XCTAssertNil(model.chip)
+        XCTAssertEqual(model.fieldText, "/a")
     }
 
     func testEditingTheFieldKeepsTheChip() throws {

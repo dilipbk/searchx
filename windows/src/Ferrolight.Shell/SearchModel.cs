@@ -79,7 +79,7 @@ public sealed class SearchModel(
     /// </summary>
     public string Correction { get; private set; } = "";
 
-    /// <summary>The Scope the core says the Query is narrowed to, once a space ends it; null while there is none.</summary>
+    /// <summary>The Scope the core says the Query is narrowed to, as soon as the letters after "/" choose it; null while there is none.</summary>
     public ChosenScope? Scope { get; private set; }
 
     /// <summary>
@@ -181,16 +181,19 @@ public sealed class SearchModel(
 
     /// <summary>
     /// Backspace at the start of the search field: removes the Scope shown as a
-    /// chip, keeping the words typed after it. False, doing nothing, when there
-    /// is no chip.
+    /// chip, keeping the words typed after it; or, while no space has ended the
+    /// letters that name it, takes back the last of them, as Backspace would in
+    /// the text ("/ap" becomes "/a"). False, doing nothing, when there is no chip.
     /// </summary>
     public bool RemoveScope()
     {
-        if (Chip is null)
+        if (Chip is not { } chip)
         {
             return false;
         }
-        Edit(FieldText);
+        Edit(chip.Prefix.Length > 0 && !char.IsWhiteSpace(chip.Prefix[^1])
+            ? chip.Prefix[..^1] + FieldText
+            : FieldText);
         return true;
     }
 

@@ -80,8 +80,8 @@ public final class SearchModel: ObservableObject {
     /// (ADR 0009). Empty when the Query was searched as typed.
     @Published public private(set) var correction: String = ""
 
-    /// The Scope the core says the Query is narrowed to, once a space ends it;
-    /// nil while there is none.
+    /// The Scope the core says the Query is narrowed to, as soon as the letters
+    /// after `/` choose it; nil while there is none.
     @Published public private(set) var scope: ChosenScope?
 
     /// Whether the Scope is written out in the search field as typed instead of
@@ -196,12 +196,18 @@ public final class SearchModel: ObservableObject {
     }
 
     /// Backspace at the start of the search field: removes the Scope shown as
-    /// a chip, keeping the words typed after it. Returns false, doing nothing,
+    /// a chip, keeping the words typed after it; or, while no space has ended
+    /// the letters that name it, takes back the last of them, as Backspace
+    /// would in the text ("/ap" becomes "/a"). Returns false, doing nothing,
     /// when there is no chip.
     @discardableResult
     public func removeScope() -> Bool {
-        guard chip != nil else { return false }
-        query = fieldText
+        guard let chip else { return false }
+        if let last = chip.prefix.last, !last.isWhitespace {
+            query = String(chip.prefix.dropLast()) + fieldText
+        } else {
+            query = fieldText
+        }
         return true
     }
 

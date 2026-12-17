@@ -124,6 +124,7 @@ pub(crate) enum Chosen<'q, S = Scope> {
 /// 2. they begin a Scope's name or alias, and no other Scope's;
 /// 3. they appear in order in a Scope's name, and in no other Scope's name.
 ///
+/// A `/` alone, with nothing but spaces around it, fits every Scope.
 /// When several Scopes fit at the first step any does, they are all returned.
 /// When none fits at any step, the Query is ordinary, so a path such as
 /// `/usr/local` is searched as typed.
@@ -140,7 +141,12 @@ fn choose_from<'q, S: Copy>(scopes: &[Named<S>], query: &'q str) -> Chosen<'q, S
         None => (rest, ""),
     };
     if typed.is_empty() {
-        return Chosen::None;
+        // A slash alone offers every Scope; a slash and then words is ordinary.
+        return if words.is_empty() {
+            Chosen::Several(scopes.iter().map(|named| named.scope).collect())
+        } else {
+            Chosen::None
+        };
     }
     let typed = typed.to_lowercase();
     for step in [Step::Exactly, Step::Beginning, Step::InOrder] {
@@ -260,6 +266,13 @@ mod tests {
     }
 
     #[test]
+    fn a_slash_alone_offers_every_scope() {
+        let every = Chosen::Several(vec!["file", "folder", "doc", "docker"]);
+        assert_eq!(chosen("/"), every);
+        assert_eq!(chosen("  /  "), every);
+    }
+
+    #[test]
     fn letters_in_order_in_only_one_scopes_name_choose_it() {
         assert_eq!(chosen("/fdr"), one("folder", ""));
         assert_eq!(chosen("/dckr"), one("docker", ""));
@@ -268,7 +281,7 @@ mod tests {
 
     #[test]
     fn what_fits_no_scope_is_an_ordinary_query() {
-        for query in ["/x", "/usr/local", "/", "/ file", "file", "/files", "/fx"] {
+        for query in ["/x", "/usr/local", "/ file", "file", "/files", "/fx"] {
             assert_eq!(chosen(query), Chosen::None, "{query:?}");
         }
     }
