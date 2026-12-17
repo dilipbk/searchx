@@ -19,6 +19,11 @@
     <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The tray glyph for a light and a dark taskbar, drawn by brand/tools/draw.py (#156). -->
+    <EmbeddedResource Include="../../../brand/glyph/tray-glyph-light.ico" LogicalName="tray-glyph-light.ico" Visible="false" />
+    <EmbeddedResource Include="../../../brand/glyph/tray-glyph-dark.ico" LogicalName="tray-glyph-dark.ico" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Ferrolight.Shell/Ferrolight.Shell.csproj" />
   </ItemGroup>
 </Project>

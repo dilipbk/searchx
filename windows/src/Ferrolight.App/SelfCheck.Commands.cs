@@ -153,6 +153,11 @@ internal static partial class SelfCheck
                 var toggled = await Until(() => CommandRunner.AppsUseLightTheme() == expected && CommandRunner.SystemUsesLightTheme() == expected, TimeSpan.FromSeconds(5));
                 report.Check(toggled, $"Toggle dark mode has apps and Windows use the {(expected ? "light" : "dark")} theme"
                     + $" (apps: {CommandRunner.AppsUseLightTheme()?.ToString() ?? "unset"}, Windows: {CommandRunner.SystemUsesLightTheme()?.ToString() ?? "unset"})");
+                // The taskbar changed with Windows' mode, and the tray glyph follows it (#156).
+                var taskbar = expected ? TaskbarTheme.Light : TaskbarTheme.Dark;
+                var followed = await Until(() => app.Tray.Theme == taskbar, TimeSpan.FromSeconds(5));
+                report.Check(followed, $"the tray glyph follows the taskbar: {(expected ? "the dark glyph on the light" : "the white glyph on the dark")} taskbar"
+                    + $" (it shows the one for a {app.Tray.Theme.ToString().ToLowerInvariant()} taskbar)");
                 // Other apps redraw in the new theme meanwhile: on the ARM64 runner, Windows Terminal
                 // came in front within two seconds of each change (#121). Given time, so it does so now.
                 await Task.Delay(TimeSpan.FromSeconds(3));

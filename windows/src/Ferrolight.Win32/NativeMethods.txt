@@ -17,7 +17,6 @@ NIN_SELECT
 // The notification-area icon and its menu.
 Shell_NotifyIcon
 NOTIFYICON_VERSION_4
-SHGetStockIconInfo
 DestroyIcon
 CreatePopupMenu
 AppendMenu
@@ -259,3 +258,16 @@ DwmFlush
 EnumDisplaySettings
 ENUM_DISPLAY_SETTINGS_MODE
 SetThreadExecutionState
+// The app's icon on its windows, and the tray glyph, which follows the taskbar's theme (#156).
+SHDefExtractIcon
+CreateIconFromResourceEx
+GetSystemMetricsForDpi
+GetDpiForWindow
+GetDpiForSystem
+WM_SETICON
+WM_GETICON
+ICON_SMALL
+ICON_BIG
+SystemParametersInfo
+HIGHCONTRASTW
+GetSysColor

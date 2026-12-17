@@ -582,6 +582,9 @@ internal static partial class Snapshots
             // The settings window, first-run setup and "Check for updates" (#57), over a core and data folder of their own.
             await PictureSettingsWindowsAsync(folder, themeName, scale, report);
 
+            // Ferrolight's icon from Ferrolight.exe, and the tray glyph for each taskbar (#156).
+            await PictureIconsAsync(folder, theme, report);
+
             // The Preview beside the Results (ADR 0012), over a core and sample folder of its own.
             panel.HidePanel();
             await PicturePreviewAsync(folder, themeName, workArea, scale, panelSize, report);
@@ -757,6 +760,12 @@ internal static partial class Snapshots
             window.Activate();
             await PictureAsync("settings-defaults", window.Contents,
                 () => window.HotKeyButtonText == "Alt+Space" && window.BannerTitle.Length == 0, "Alt+Space on the hotkey's button, and no banner");
+            // The top of the window as Windows drew it on screen: the title bar, with Ferrolight's icon (#156).
+            var handle = Ui.Handle(window);
+            var titleBar = new PixelRect(window.AppWindow.Position.X, window.AppWindow.Position.Y, window.AppWindow.Size.Width, (int)(40 * scale));
+            await CheckAndSaveAsync(folder, $"settings-title-bar-{themeName}.png", ScreenCapture.Capture(titleBar), scale, ((int)(300 * scale), (int)(32 * scale)), report,
+                WindowStyle.IsSeenAt(handle, titleBar) ? null : "is not of the settings window: another window covers it on screen", SnapshotCheck.MenuInset);
+            report.Check(AppIcon.IsSetOn(handle), "the settings window has Ferrolight's icon, small and large");
             settings.SetHotKey("Win+Alt+Space");
             settings.SetStartAtLogin(true);
             settings.AddFolder(@"D:\Projects", SettingKeys.IndexedFolders);
