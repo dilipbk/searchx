@@ -68,10 +68,10 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 
 Designed in [ADR 0013](adr/0013-flick-shows-a-tip-in-the-empty-preview.md).
 
-1. Flick drawn once by a script in `brand/tools/`, as SVG, Swift and Windows path data, with every sign.
-2. The core holds the **Tips**, their keys on each operating system and their order, and says which comes next.
-3. The macOS **Tip**: Flick, its motion, Reduce Motion and Increase Contrast.
-4. The Windows **Tip**, with the Windows **Preview** ([#174](https://github.com/dilipbk/searchx/issues/174)).
+1. Flick drawn once by a script in `brand/tools/`, as SVG, Swift and Windows path data, with every sign ([#194](https://github.com/dilipbk/searchx/issues/194)).
+2. The core holds the **Tips**, their keys on each operating system and their order, and says which comes next ([#195](https://github.com/dilipbk/searchx/issues/195)).
+3. The macOS **Tip**: Flick, its motion, Reduce Motion and Increase Contrast ([#196](https://github.com/dilipbk/searchx/issues/196)).
+4. The Windows **Tip**, in the Windows **Preview** ([#197](https://github.com/dilipbk/searchx/issues/197)).
 
 ## v1: instant and exact
 
