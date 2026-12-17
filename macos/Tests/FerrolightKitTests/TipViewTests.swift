@@ -36,19 +36,19 @@ final class TipViewTests: XCTestCase {
         view.show(ShownTip(tip: slash, fadesIn: false, number: 1), moves: true)
         view.layoutSubtreeIfNeeded()
 
+        // Measured in the Tip's own coordinates, from its top.
+        func place(_ part: NSView) -> NSRect { view.convert(part.bounds, from: part) }
         XCTAssertFalse(view.tintView.isHidden)
-        XCTAssertEqual(view.tintView.frame, NSRect(x: 32, y: 16, width: 276, height: 196))
-        XCTAssertEqual(view.flick.frame.size, NSSize(width: 176, height: 176))
-        XCTAssertEqual(view.flick.frame.midX, view.tintView.frame.midX)
+        XCTAssertEqual(place(view.tintView), NSRect(x: 32, y: 16, width: 276, height: 196))
+        XCTAssertEqual(place(view.flick).size, NSSize(width: 176, height: 176))
+        XCTAssertEqual(place(view.flick).midX, place(view.tintView).midX)
+        XCTAssertEqual(place(view.flick).midY, place(view.tintView).midY)
         XCTAssertEqual(view.flick.pose, FlickPose(for: .slash))
         XCTAssertEqual(view.title.stringValue, "Narrow with /")
-        XCTAssertEqual(view.title.frame.minX, 32)
-        XCTAssertEqual(view.title.frame.minY, 16 + 196 + 12)
-        XCTAssertGreaterThan(view.text.frame.minY, view.title.frame.maxY)
-        XCTAssertLessThanOrEqual(view.text.frame.maxY, 364, "the text fits in the Preview")
-        // As the Tip shows: the tint at the top of the Preview and the title under it.
-        XCTAssertEqual(view.convert(view.tintView.frame, from: view.stage).minY, 16)
-        XCTAssertEqual(view.convert(view.title.frame, from: view.stage).minY, 16 + 196 + 12)
+        XCTAssertEqual(place(view.title).minX, 32)
+        XCTAssertEqual(place(view.title).minY, 16 + 196 + 12, "the title is under the tint")
+        XCTAssertGreaterThan(place(view.text).minY, place(view.title).maxY, "the text under the title")
+        XCTAssertLessThanOrEqual(place(view.text).maxY, 364, "the text fits in the Preview")
         // The text is never in Heat (ADR 0010).
         XCTAssertNotEqual(view.title.textColor, Heat.color)
         XCTAssertNotEqual(view.text.textColor, Heat.color)
@@ -66,9 +66,9 @@ final class TipViewTests: XCTestCase {
         XCTAssertTrue(view.tintView.isHidden)
         XCTAssertTrue(view.flick.isHidden)
         XCTAssertFalse(view.flick.isMoving)
-        XCTAssertEqual(view.title.frame.minY, 16)
-        XCTAssertEqual(view.title.frame.minX, 16)
-        XCTAssertEqual(view.convert(view.title.frame, from: view.stage).minY, 16, "the title is at the top")
+        let title = view.convert(view.title.bounds, from: view.title)
+        XCTAssertEqual(title.minY, 16, "the text alone, from the top")
+        XCTAssertEqual(title.minX, 16)
         XCTAssertEqual(view.title.textColor, .labelColor)
         XCTAssertEqual(view.text.textColor, .secondaryLabelColor)
         withExtendedLifetime(window) {}
