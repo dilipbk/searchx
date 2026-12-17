@@ -74,9 +74,11 @@ func renderWindows(to directory: URL) -> Int {
         for state in settingsStates {
             for page in state.pages {
                 capture("settings-\(state.name)-\(page)") {
-                    let window = SettingsWindow(
-                        model: try settingsModel(for: state, scratch: scratch))
+                    let model = try settingsModel(for: state, scratch: scratch)
+                    let window = SettingsWindow(model: model)
                     window.show(page)
+                    // After the tab is shown, which stops recording the hotkey.
+                    state.act(model)
                     return window
                 }
             }

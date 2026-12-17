@@ -988,8 +988,7 @@ let settingsStates: [SettingsState] = [
     SettingsState(name: "damaged", file: "[general\nhotkey = \"Option+Space\"\n"),
 ]
 
-/// A settings model over a real core whose settings file is the state's,
-/// with what the state does done.
+/// A settings model over a real core whose settings file is the state's.
 @MainActor
 func settingsModel(for state: SettingsState, scratch: URL) throws -> SettingsModel {
     let data = scratch.appendingPathComponent(
@@ -1014,9 +1013,7 @@ func settingsModel(for state: SettingsState, scratch: URL) throws -> SettingsMod
     guard let settings = store.read() else {
         throw SnapshotError.render("no settings in \(data.path)")
     }
-    let model = SettingsModel(settings: settings, store: store, home: "/Users/you")
-    state.act(model)
-    return model
+    return SettingsModel(settings: settings, store: store, home: "/Users/you")
 }
 
 /// A screen state of first-run setup: the settings file it starts from, what
