@@ -167,6 +167,16 @@ final class SetupModelTests: XCTestCase {
         XCTAssertTrue(saved.contains("hotkey = \"Control+Option+K\""), saved)
     }
 
+    func testLeavingTheHotkeyPageStopsRecording() throws {
+        let setup = try model()
+        setup.startRecordingHotKey()
+
+        setup.goBack()
+
+        XCTAssertEqual(setup.page, .welcome)
+        XCTAssertFalse(setup.settings.isRecordingHotKey)
+    }
+
     func testAHotkeyThatCouldNotBeSetUpIsExplained() throws {
         let setup = try model()
 

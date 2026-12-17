@@ -211,6 +211,8 @@ public final class SetupModel: ObservableObject {
     }
 
     private func show(_ next: Page) {
+        // Only the hotkey page says that the next keys become the hotkey.
+        settings.cancelRecordingHotKey()
         page = next
         switch next {
         case .spotlight:

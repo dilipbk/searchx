@@ -3,13 +3,14 @@ import SwiftUI
 /// What makes every control of Setup, Settings and the update window usable
 /// from the keyboard alone. macOS lets Tab reach only text fields unless
 /// "Keyboard navigation" is on in System Settings, so each control is made a
-/// stop of its own here: Space presses it, the arrow keys change a choice, and
+/// stop of its own here: Space presses a button or switch, the arrow keys change a choice, and
 /// the ring around it is Heat (ADR 0010), which macOS cannot draw.
 private struct TabStop<Outline: InsettableShape>: ViewModifier {
     let outline: Outline
     /// How far outside the control the ring is drawn.
     let gap: CGFloat
-    let press: () -> Void
+    /// What Space does; nil for a choice, which the arrow keys change.
+    let press: (() -> Void)?
     /// Moves a choice on by 1 or back by 1; nil for a control with none.
     let step: ((Int) -> Void)?
     @FocusState private var isFocused: Bool
@@ -23,8 +24,11 @@ private struct TabStop<Outline: InsettableShape>: ViewModifier {
             .focusable(isEnabled, interactions: .edit)
             .focused($isFocused)
             .focusEffectDisabled()
-            .onKeyPress(.space) {
-                press()
+            // Once however long it is held: the next press could be on the row
+            // or page that took this one's place.
+            .onKeyPress(.space, phases: [.down, .repeat]) { key in
+                guard let press else { return .ignored }
+                if key.phase == .down { press() }
                 return .handled
             }
             .onKeyPress(keys: [.upArrow, .leftArrow, .downArrow, .rightArrow]) { key in
@@ -63,7 +67,7 @@ extension View {
         modifier(
             TabStop(
                 outline: RoundedRectangle(cornerRadius: 8, style: .continuous), gap: 4,
-                press: {}, step: step))
+                press: nil, step: step))
     }
 }
 
@@ -82,8 +86,6 @@ struct KeyPicker<Value: Hashable>: View {
             Text(title)
             if let detail { Text(detail) }
         }
-        // In a grouped form the title is a text of its own beside the control.
-        .accessibilityLabel(title)
         .tabStop { step in
             if let next = Self.choice(step, from: selection, in: choices) { selection = next }
         }
@@ -109,6 +111,7 @@ struct KeyToggle: View {
             Text(title)
             if let detail { Text(detail) }
         }
+        // In a grouped form the title is a text of its own beside the switch.
         .accessibilityLabel(title)
         .tabStop { set(!isOn) }
     }

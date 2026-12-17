@@ -33,11 +33,20 @@ final class KeyboardTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
         wait(0.4)
-        // The first activation can take longer.
-        for _ in 0..<50 where !window.isKeyWindow { wait(0.1) }
-        XCTAssertTrue(window.isKeyWindow, "keys are for the active app's key window")
+        takeFocus()
         window.makeFirstResponder(nil)
         wait(0.1)
+    }
+
+    /// Makes the window the active app's key window again if another app was
+    /// clicked meanwhile; the first activation can also take longer.
+    private func takeFocus() {
+        for _ in 0..<50 where !window.isKeyWindow {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            wait(0.1)
+        }
+        XCTAssertTrue(window.isKeyWindow, "keys are for the active app's key window")
     }
 
     /// Runs the app for `seconds`, handling its events, such as its activation.
@@ -49,13 +58,18 @@ final class KeyboardTests: XCTestCase {
         }
     }
 
-    private func press(_ keyCode: Int, _ characters: String, _ modifiers: NSEvent.ModifierFlags = []) {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
+    private func press(
+        _ keyCode: Int, _ characters: String, _ modifiers: NSEvent.ModifierFlags = [],
+        repeats: Int = 0
+    ) {
+        takeFocus()
+        let downs = [NSEvent.EventType](repeating: .keyDown, count: 1 + repeats)
+        for (index, type) in (downs + [.keyUp]).enumerated() {
             let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                isARepeat: false, keyCode: UInt16(keyCode))!
+                isARepeat: type == .keyDown && index > 0, keyCode: UInt16(keyCode))!
             window.sendEvent(event)
         }
         wait(0.1)
@@ -90,6 +104,15 @@ final class KeyboardTests: XCTestCase {
 
     private func showSettings(_ page: SettingsPage, _ model: SettingsModel) {
         show(SettingsView(model: model, page: page, chooseFolder: { $0("/Volumes/Archive") }, openFile: {}))
+    }
+
+    /// CI sets the variable where it turns "Keyboard navigation" on, so that a
+    /// setting without effect does not pass as tested.
+    func testKeyboardNavigationIsOnWhereItIsMeantToBe() throws {
+        guard ProcessInfo.processInfo.environment["FERROLIGHT_KEYBOARD_NAVIGATION"] != nil else {
+            throw XCTSkip("only where Keyboard navigation is turned on for the test")
+        }
+        XCTAssertTrue(NSApplication.shared.isFullKeyboardAccessEnabled)
     }
 
     // MARK: Settings
@@ -134,6 +157,18 @@ final class KeyboardTests: XCTestCase {
         tab()
         space()
         XCTAssertEqual(model.settings.indexedFolders, ["/Volumes/Archive"])
+    }
+
+    func testHoldingSpacePressesOnce() throws {
+        let model = try settings()
+        for folder in ["/Volumes/A", "/Volumes/B"] {
+            model.addFolder(folder, to: SettingKey.indexedFolders)
+        }
+        showSettings(.files, model)
+
+        tab()
+        press(kVK_Space, " ", repeats: 3)
+        XCTAssertEqual(model.settings.indexedFolders, ["/Volumes/A", "/Volumes/B"])
     }
 
     func testADamagedFileCanBeOpenedOrResetAndNothingElseReached() throws {
@@ -186,6 +221,14 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(setup.page, .hotkey)
         space()
         XCTAssertEqual(setup.page, .files, "Continue keeps the focus from page to page")
+        setup.goBack()
+        setup.goBack()
+        window.makeFirstResponder(nil)
+        setup.goForward()
+        setup.goBack()
+        wait(0.1)
+        space()
+        XCTAssertEqual(setup.page, .hotkey, "Continue takes the focus on coming back")
     }
 
     func testEverySetupControlIsReachedOnce() throws {
@@ -299,14 +342,46 @@ final class KeyboardTests: XCTestCase {
         settingsWindow.show()
         wait(0.4)
         window = try XCTUnwrap(settingsWindow.tabs.view.window as? ControlsWindow)
-        for (key, page) in [("3", 2), ("1", 0), ("4", 3), ("2", 1)] {
+        // "&" is the 1 key on a French keyboard.
+        let keys = [
+            ("3", kVK_ANSI_3, 2), ("1", kVK_ANSI_1, 0), ("4", kVK_ANSI_4, 3), ("&", kVK_ANSI_1, 0),
+            ("2", kVK_ANSI_2, 1),
+        ]
+        for (key, code, page) in keys {
             let event = NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: key,
-                charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)!
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(code))!
             NSApplication.shared.sendEvent(event)
             XCTAssertEqual(settingsWindow.tabs.selectedTabViewItemIndex, page)
         }
+    }
+
+    func testShowingAnotherTabStopsRecordingTheHotkey() throws {
+        let model = try settings()
+        let settingsWindow = SettingsWindow(model: model)
+        settingsWindow.show(.general)
+        wait(0.4)
+        window = try XCTUnwrap(settingsWindow.tabs.view.window as? ControlsWindow)
+        model.startRecordingHotKey()
+        settingsWindow.tabs.selectedTabViewItemIndex = 1
+        XCTAssertFalse(model.isRecordingHotKey)
+    }
+
+    func testATabTallerThanTheScreenStaysOnIt() throws {
+        let model = try settings()
+        for index in 0..<40 {
+            model.addFolder("/Volumes/Archive \(index)", to: SettingKey.indexedFolders)
+        }
+        let settingsWindow = SettingsWindow(model: model)
+        settingsWindow.show(.general)
+        wait(0.4)
+        window = try XCTUnwrap(settingsWindow.tabs.view.window as? ControlsWindow)
+        settingsWindow.show(.files)
+        wait(1)
+        let screen = try XCTUnwrap(window.screen).visibleFrame
+        XCTAssertGreaterThan(window.frame.height, screen.height / 2)
+        XCTAssertTrue(screen.contains(window.frame), "\(window.frame) on \(screen)")
     }
 
     func testSettingsOpensATabWithNothingFocused() throws {

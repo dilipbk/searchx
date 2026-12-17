@@ -45,6 +45,10 @@ public struct SetupView: View {
         // The page runs under the title bar, which is clear.
         .ignoresSafeArea()
         .onAppear { isPrimaryFocused = true }
+        .onChange(of: model.page) { _, page in
+            // Back, which may have had the focus, is gone.
+            if page == .welcome { isPrimaryFocused = true }
+        }
         .onReceive(recheck) { _ in
             switch model.page {
             case .spotlight: model.checkSpotlight()
@@ -222,6 +226,7 @@ public struct SetupView: View {
                     label: { Text($0 == 1 ? "1 day" : "\($0) days") }
                 )
                 .fixedSize()
+                .accessibilityLabel("Keep entries for")
             }
             caption("Either way, you can change it later in Settings.")
         }

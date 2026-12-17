@@ -34,8 +34,8 @@ public enum SettingsPage: CaseIterable, Sendable {
 public struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     let page: SettingsPage
-    /// The tallest the tab may be; what is longer scrolls.
-    let maxHeight: CGFloat
+    /// The tallest the tab may be on the screen it is on; what is longer scrolls.
+    let maxHeight: () -> CGFloat
     /// Asks the person for a folder, then calls back with its path.
     let chooseFolder: (_ chosen: @escaping (String) -> Void) -> Void
     /// Opens settings.toml in a text editor.
@@ -53,7 +53,7 @@ public struct SettingsView: View {
     ]
 
     public init(
-        model: SettingsModel, page: SettingsPage, maxHeight: CGFloat = .infinity,
+        model: SettingsModel, page: SettingsPage, maxHeight: @escaping () -> CGFloat = { .infinity },
         chooseFolder: @escaping (_ chosen: @escaping (String) -> Void) -> Void,
         openFile: @escaping () -> Void
     ) {
@@ -89,7 +89,7 @@ public struct SettingsView: View {
         } action: { _, height in
             contentHeight = height
         }
-        .frame(width: Self.width, height: min(contentHeight, maxHeight))
+        .frame(width: Self.width, height: min(contentHeight, maxHeight()))
         .alert("Reset every setting to its default?", isPresented: $confirmingReset) {
             // Return presses it: macOS gives a destructive button no key, and
             // the old file is kept.
@@ -131,6 +131,7 @@ public struct SettingsView: View {
                 label: { Text($0 == .system ? "System" : $0 == .light ? "Light" : "Dark") }
             )
             .pickerStyle(.segmented)
+            .accessibilityLabel("Appearance")
             notice(SettingKey.theme)
             KeyToggle(
                 title: "Start Ferrolight when you log in", isOn: model.settings.startsAtLogin,
@@ -161,7 +162,9 @@ public struct SettingsView: View {
                 selection: Binding(
                     get: { model.settings.clipboardKeepDays },
                     set: { model.setClipboardKeepDays($0) }),
-                label: { Text($0 == 1 ? "1 day" : "\($0) days") })
+                label: { Text($0 == 1 ? "1 day" : "\($0) days") }
+            )
+            .accessibilityLabel("Keep entries for")
             notice(SettingKey.clipboardKeepDays)
         }
     }
@@ -176,7 +179,9 @@ public struct SettingsView: View {
                     get: { model.settings.searchEngine }, set: { model.setSearchEngine($0) }),
                 label: { key in
                     Text(Self.searchEngines.first { $0.key == key }?.name ?? key)
-                })
+                }
+            )
+            .accessibilityLabel("Search engine")
             notice(SettingKey.searchEngine)
         }
         Section {

@@ -256,8 +256,8 @@ the settings file kept these three choices elsewhere; the first launch moves
 them into the file.
 
 In this window, setup and the update window, Tab reaches every control, whatever
-"Keyboard navigation" says in System Settings. Space presses it, the arrow keys
-change a choice, Return presses the blue button, and ⌘W closes the window. The ring
+"Keyboard navigation" says in System Settings. Space presses a button or switch, the
+arrow keys change a choice or a menu, Return presses the blue button, and ⌘W closes the window. The ring
 around the focused control is Heat, or the system accent with Increase Contrast.
 
 ### First-run setup

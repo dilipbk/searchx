@@ -38,6 +38,11 @@ func renderWindows(to directory: URL) -> Int {
                     throw SnapshotError.render("no window is shown")
                 }
                 defer { withExtendedLifetime(shown) { window.close() } }
+                // The first activation can take longer.
+                for _ in 0..<50 where !window.isKeyWindow { runApp(for: 0.1) }
+                guard window.isKeyWindow else {
+                    throw SnapshotError.render("the window is inactive: no accent, no focus ring")
+                }
                 let screencapture = Process()
                 screencapture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                 screencapture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", file.path]
@@ -49,7 +54,7 @@ func renderWindows(to directory: URL) -> Int {
                         "screencapture exited \(screencapture.terminationStatus)")
                 }
                 try checkNotBlank(bitmap)
-                print("wrote \(file.path) (\(app.isActive ? "active" : "inactive"))")
+                print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
             } catch {
                 failures += 1
                 print("FAILED \(file.lastPathComponent): \(error)")

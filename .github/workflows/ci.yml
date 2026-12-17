@@ -370,7 +370,7 @@ jobs:
         run: |
           defaults write -g AppleKeyboardUIMode -int 2
           status=0
-          swift test --skip-build --filter KeyboardTests || status=$?
+          FERROLIGHT_KEYBOARD_NAVIGATION=1 swift test --skip-build --filter KeyboardTests || status=$?
           defaults delete -g AppleKeyboardUIMode
           exit "$status"
       - name: Self-check

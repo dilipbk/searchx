@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 /// The settings window, a tab for each `SettingsPage` in its toolbar, made the
@@ -20,6 +21,8 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
     /// otherwise at the tab shown last.
     public func show(_ page: SettingsPage? = nil) {
         let window = self.window ?? makeWindow()
+        // Read again, which also fits the tabs to the screen it is on now.
+        model.refresh()
         if let page, let index = SettingsPage.allCases.firstIndex(of: page) {
             tabs.selectedTabViewItemIndex = index
         }
@@ -32,9 +35,11 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         tabs.tabStyle = .toolbar
+        // Only the General tab says that the next keys become the hotkey.
+        tabs.onSelect = { [weak self] in self?.model.cancelRecordingHotKey() }
         for page in SettingsPage.allCases {
             let view = SettingsView(
-                model: model, page: page, maxHeight: Self.maxHeight,
+                model: model, page: page, maxHeight: { [weak self] in self?.maxHeight ?? .infinity },
                 chooseFolder: { [weak self] chosen in self?.chooseFolder(chosen) },
                 openFile: { [weak self] in self?.openFile() })
             let hosting = NSHostingController(rootView: view)
@@ -57,7 +62,7 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
             // Only what is sent to the main actor is taken from the event.
             let key = Key(
                 code: event.keyCode, modifiers: event.modifierFlags,
-                characters: event.charactersIgnoringModifiers, windowNumber: event.windowNumber)
+                windowNumber: event.windowNumber)
             let consumed = MainActor.assumeIsolated { self.consume(key) }
             return consumed ? nil : event
         }
@@ -66,15 +71,24 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
 
     /// The tallest a tab may be for the window to fit on the screen, with room
     /// for its title bar and toolbar.
-    private static var maxHeight: CGFloat {
-        (NSScreen.main?.visibleFrame.height ?? 800) - 120
+    private var maxHeight: CGFloat {
+        ((window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 800) - 120
+    }
+
+    /// A taller tab makes the window grow downwards: it is moved up to stay on
+    /// the screen.
+    public func windowDidResize(_ notification: Notification) {
+        guard let window, let screen = window.screen?.visibleFrame,
+            window.frame.minY < screen.minY
+        else { return }
+        window.setFrameOrigin(
+            NSPoint(x: window.frame.minX, y: min(screen.minY, screen.maxY - window.frame.height)))
     }
 
     /// What a key pressed says.
     private struct Key: Sendable {
         let code: UInt16
         let modifiers: NSEvent.ModifierFlags
-        let characters: String?
         let windowNumber: Int
     }
 
@@ -87,10 +101,11 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
             return true
         }
         let held = key.modifiers.intersection(.deviceIndependentFlagsMask)
-        guard held == .command, let number = key.characters.flatMap({ Int($0) }),
-            tabs.tabViewItems.indices.contains(number - 1)
+        // By key, as a French keyboard's number row types digits only with Shift.
+        guard held.subtracting(.capsLock) == .command,
+            let index = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4].firstIndex(of: Int(key.code))
         else { return false }
-        tabs.selectedTabViewItemIndex = number - 1
+        tabs.selectedTabViewItemIndex = index
         return true
     }
 
@@ -139,8 +154,12 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
 /// The settings window's tabs. A tab opens with no control focused, so that
 /// Space pressed at once changes nothing; Tab goes to the first.
 final class SettingsTabs: NSTabViewController {
+    /// Runs when another tab is shown.
+    var onSelect: () -> Void = {}
+
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
+        onSelect()
         clearFocus()
     }
 
