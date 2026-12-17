@@ -76,13 +76,20 @@ public struct SettingsCatalogue: Sendable {
         // Every Mac with a battery is a laptop, which has a trackpad built in.
         let trackpad = battery || hasService("AppleMultitouchTrackpadHIDEventDriver")
         let context = LAContext()
-        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        var problem: NSError?
+        let usable = context.canEvaluatePolicy(
+            .deviceOwnerAuthenticationWithBiometrics, error: &problem)
+        // The kind is Touch ID even with no sensor, so a sensor is told by
+        // Touch ID working, or being there with no finger enrolled or locked.
+        let sensor =
+            usable
+            || [LAError.biometryNotEnrolled.rawValue, LAError.biometryLockout.rawValue]
+                .contains(problem?.code ?? 0)
         return [
             "device.trackpad": trackpad,
             "device.cddvd": ["IODVDServices", "IOCompactDiscServices", "IOBDServices"]
                 .contains(where: hasService),
-            // Set even when no finger is enrolled yet; it only names a page.
-            "device.touchID": context.biometryType == .touchID,
+            "device.touchID": sensor && context.biometryType == .touchID,
             "powersource.battery": battery,
             "user.isguest": NSUserName() == "Guest",
         ]
