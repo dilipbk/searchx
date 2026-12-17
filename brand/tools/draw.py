@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Draws Ferrolight's brand marks as SVG: the F mark, the menu-bar glyph and the wordmark.
+"""Draws Ferrolight's brand marks: the F mark, the menu-bar and tray glyph, and the wordmark.
 
 The geometry lives here so that every file is made from one source; a designer
 may also edit the SVGs directly. Run from the repository root:
 
-    python3 brand/tools/draw.py
+    python3 brand/tools/draw.py            # every file
+    python3 brand/tools/draw.py windows    # only Windows' .ico files (#156)
 
 The wordmark needs fontTools and Inter Display Black (SIL Open Font Licence),
-whose outlines are converted to paths so the SVG needs no font.
+whose outlines are converted to paths so the SVG needs no font. The .ico files
+need nothing beyond Python: their pixels are drawn here from the same geometry,
+at each size, and written as Windows reads them.
 """
 import math
 import os
+import struct
+import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,17 +109,21 @@ def heat_gradient(gid, t):
             f'</linearGradient>')
 
 
-def squircle(size, n=4.6, steps=256):
-    """The continuous-corner tile, as a superellipse filling the canvas."""
+def squircle_points(size, n=4.6, steps=256):
+    """The continuous-corner tile's outline, a superellipse filling the canvas."""
     a = size / 2
     pts = []
     for i in range(steps):
         th = 2 * math.pi * i / steps
         c, s = math.cos(th), math.sin(th)
-        x = a + a * math.copysign(abs(c) ** (2 / n), c)
-        y = a + a * math.copysign(abs(s) ** (2 / n), s)
-        pts.append(f"{x:.2f} {y:.2f}")
-    return "M" + " L".join(pts) + " Z"
+        pts.append((a + a * math.copysign(abs(c) ** (2 / n), c),
+                    a + a * math.copysign(abs(s) ** (2 / n), s)))
+    return pts
+
+
+def squircle(size, n=4.6, steps=256):
+    """The continuous-corner tile, as SVG path data."""
+    return "M" + " L".join(f"{x:.2f} {y:.2f}" for x, y in squircle_points(size, n, steps)) + " Z"
 
 
 def svg(size, body, w=None, h=None):
@@ -324,11 +334,198 @@ public enum Wordmark {{
     write(ROOT.parent / "macos/Sources/FerrolightKit/Wordmark.swift", code)
 
 
+# --- Windows: the app icon's .ico and the tray glyph (#156) -------------------
+# Drawn from the geometry above at each size, not scaled down from one picture,
+# by a small rasteriser of our own, so the files need no other tool and come out
+# the same on every machine.
+
+def flatten(cmds, transform, steps=16):
+    """A rounded polygon's path commands as one closed outline of points, each curve cut into steps."""
+    pts = []
+    for op, ps in cmds:
+        ps = [transform(*p) for p in ps]
+        if op in ("M", "L"):
+            pts.append(ps[0])
+        elif op == "C":
+            (x0, y0), (x1, y1), (x2, y2), (x3, y3) = pts[-1], ps[0], ps[1], ps[2]
+            for i in range(1, steps + 1):
+                t = i / steps
+                u = 1 - t
+                pts.append((u ** 3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3,
+                            u ** 3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3))
+    return pts
+
+
+SUBROWS = 16  # sub-scanlines per pixel row; across a row coverage is exact
+
+
+def coverage(polygons, size):
+    """How much of each pixel of a size × size canvas the polygons cover, 0 to 1, rows from the top.
+
+    The polygons are one layer, filled by the nonzero rule, as SVG fills a path."""
+    edges = []
+    for poly in polygons:
+        for i in range(len(poly)):
+            (x0, y0), (x1, y1) = poly[i - 1], poly[i]
+            if y0 != y1:
+                edges.append((x0, y0, x1, y1, 1 if y1 > y0 else -1))
+    rows = []
+    for row in range(size):
+        acc = [0.0] * size
+        for k in range(SUBROWS):
+            y = row + (k + 0.5) / SUBROWS
+            crossings = []
+            for x0, y0, x1, y1, winding in edges:
+                if min(y0, y1) <= y < max(y0, y1):
+                    crossings.append((x0 + (y - y0) / (y1 - y0) * (x1 - x0), winding))
+            crossings.sort()
+            inside = 0
+            for (a, w), (b, _) in zip(crossings, crossings[1:] + [(0, 0)]):
+                inside += w
+                if inside == 0:
+                    continue
+                a, b = max(a, 0.0), min(b, float(size))
+                if b <= a:
+                    continue
+                ia, ib = int(a), int(b)
+                if ia == ib:
+                    acc[ia] += b - a
+                    continue
+                acc[ia] += ia + 1 - a
+                for x in range(ia + 1, min(ib, size)):
+                    acc[x] += 1
+                if ib < size:
+                    acc[ib] += b - ib
+        rows.append([min(c / SUBROWS, 1.0) for c in acc])
+    return rows
+
+
+def rgb(colour):
+    return tuple(int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def paint(layers, size):
+    """Layers of (polygons, colour) laid over one another, the colour an (r, g, b) or a
+    function of the pixel's centre; the picture as rows of straight (r, g, b, a), 0 to 1."""
+    out = [[(0.0, 0.0, 0.0, 0.0)] * size for _ in range(size)]
+    for polygons, colour in layers:
+        cov = coverage(polygons, size)
+        for y in range(size):
+            for x in range(size):
+                a = cov[y][x]
+                if a == 0:
+                    continue
+                r, g, b = colour(x + 0.5, y + 0.5) if callable(colour) else colour
+                dr, dg, db, da = out[y][x]
+                oa = a + da * (1 - a)
+                out[y][x] = ((r * a + dr * da * (1 - a)) / oa, (g * a + dg * da * (1 - a)) / oa,
+                             (b * a + db * da * (1 - a)) / oa, oa)
+    return [[tuple(round(c * 255) for c in p) for p in row] for row in out]
+
+
+def heat_at(t):
+    """Heat as a function of a point: Ember at the F's lower left, Molten at its upper right."""
+    (x1, y1), (x2, y2) = t(0, 100), t(88, 0)
+    dx, dy = x2 - x1, y2 - y1
+    ember, molten = rgb(EMBER), rgb(MOLTEN)
+
+    def colour(x, y):
+        f = min(max(((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy), 0.0), 1.0)
+        return tuple(e + (m - e) * f for e, m in zip(ember, molten))
+    return colour
+
+
+def f_polygons(t):
+    return [flatten(rounded(TOP), t), flatten(rounded(MIDDLE), t)], [flatten(rounded(ACCENT), t)]
+
+
+def png(rows):
+    """An 8-bit RGBA PNG of the rows, each written unfiltered."""
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    raw = b"".join(b"\0" + bytes(c for p in row for c in p) for row in rows)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def bmp(rows):
+    """A 32-bit icon bitmap of the rows, as an .ico holds one: bottom row first, then the AND
+    mask, set where a pixel is wholly transparent, for whatever still reads it."""
+    w, h = len(rows[0]), len(rows)
+    stride = ((w + 31) // 32) * 4
+    colours = b"".join(bytes(c for r, g, b, a in row for c in (b, g, r, a)) for row in reversed(rows))
+    mask = bytearray()
+    for row in reversed(rows):
+        line = bytearray(stride)
+        for x, p in enumerate(row):
+            if p[3] == 0:
+                line[x // 8] |= 0x80 >> (x % 8)
+        mask += line
+    return struct.pack("<IiiHHIIiiII", 40, w, 2 * h, 1, 32, 0, len(colours) + len(mask), 0, 0, 0, 0) + colours + bytes(mask)
+
+
+def ico(pictures):
+    """An .ico of the pictures, smallest first: 256 as a PNG, as Windows recommends, the rest as bitmaps."""
+    images = [png(rows) if len(rows) >= 256 else bmp(rows) for rows in pictures]
+    out = struct.pack("<HHH", 0, 1, len(images))
+    offset = 6 + 16 * len(images)
+    for rows, image in zip(pictures, images):
+        side = len(rows) % 256  # 256 is written as 0
+        out += struct.pack("<BBBBHHII", side, side, 0, 0, 1, 32, len(image), offset)
+        offset += len(image)
+    return out + b"".join(images)
+
+
+# The sizes Windows draws an app's icon at with display scaling from 100% to 200%:
+# small icons (title bars, lists) 16 to 32, large ones (the taskbar, Alt+Tab,
+# Explorer's medium icons) 32 to 64, and 256 for Explorer's largest. Any other
+# size is scaled from the nearest larger one.
+APP_ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
+# The notification area draws a small icon: 16 at 100% up to 48 at 300%.
+TRAY_SIZES = (16, 20, 24, 32, 40, 48)
+TRAY_WIDTH = 0.875  # the F's width in the tray glyph's box: a pixel clear each side at 16
+TRAY_COLOURS = {"light": "#000000", "dark": "#FFFFFF"}  # by the taskbar's theme
+
+
+def app_ico():
+    """Ferrolight.exe's icon, the dark appearance: Heat on the near-black tile, the Molten foot."""
+    pictures = []
+    for size in APP_ICON_SIZES:
+        t = placer(size, ICON_WIDTH)
+        f, accent = f_polygons(t)
+        pictures.append(paint([([squircle_points(size)], rgb(NEAR_BLACK)), (f, heat_at(t)), (accent, rgb(MOLTEN))], size))
+    return ico(pictures)
+
+
+def tray_ico(theme):
+    """The tray glyph for a light or a dark taskbar: the F and its parallelogram in one colour."""
+    pictures = []
+    for size in TRAY_SIZES:
+        f, accent = f_polygons(placer(size, TRAY_WIDTH))
+        pictures.append(paint([(f + accent, rgb(TRAY_COLOURS[theme]))], size))
+    return ico(pictures)
+
+
+def windows_icons():
+    path = ROOT / "icon/ferrolight.ico"
+    path.write_bytes(app_ico())
+    print("wrote", path.relative_to(ROOT.parent))
+    for theme in TRAY_COLOURS:
+        path = ROOT / f"glyph/tray-glyph-{theme}.ico"
+        path.write_bytes(tray_ico(theme))
+        print("wrote", path.relative_to(ROOT.parent))
+
+
 if __name__ == "__main__":
     os.chdir(ROOT.parent)
+    if sys.argv[1:] == ["windows"]:
+        windows_icons()
+        sys.exit()
     icon_layers()
     glyph()
     wordmark()
     icon_json()
     swift_glyph()
     swift_wordmark()
+    windows_icons()
