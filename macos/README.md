@@ -34,9 +34,9 @@ Releases are built and published by GitHub Actions from a tag: see
 ## Running it
 
 `open macos/build/Ferrolight.app` (or `swift run Ferrolight` from `macos/`). The
-first time, a "Set Up Ferrolight" window asks one question to a page (see
+first time, a "Set Up Ferrolight" window welcomes you and asks one question to a page (see
 [First-run setup](#first-run-setup)). After that the app has no Dock icon and no
-window at launch: it lists the installed apps, puts a magnifying glass in the
+window at launch: it lists the installed apps, puts its F in the
 menu bar, starts indexing the home folder in the background and waits for
 Option+Space, or the keys chosen in setup. Press Option+Space, type part of the name
 of an app, file or folder, move with the arrow keys and press Return to open it,
@@ -225,14 +225,15 @@ shown as a chip, so typing replaces it too. Shown later, the panel starts empty.
 
 ### Settings
 
-Choose "Settings…" (⌘,) in the menu-bar menu for the settings window. It is a
+Choose "Settings…" (⌘,) in the menu-bar menu for the settings window. Its tabs
+are General, Files, Clipboard, and Web & Privacy, also shown with ⌘1 to ⌘4. It is a
 view of the settings file: every change goes through the core, is saved in the
 file and applies at once, and when the core cannot use a value (a hotkey with
 no modifier key, say) the window says why beside the setting. To change the
 hotkey, click it and press the new keys; Esc cancels. Folders are added with
 "Add Folder…" and removed with the minus button; a folder in the home folder
 is written from `~`, so the file works on another Mac. Lines in the file that
-could not be used are listed at the top with their line numbers, and a file
+could not be used are listed at the top of every tab with their line numbers, and a file
 that is not TOML at all can be opened or reset to the defaults from there
 (the old file is kept as `settings.toml.old`).
 
@@ -254,10 +255,15 @@ for") change the same file, keeping its comments and layout. Versions before
 the settings file kept these three choices elsewhere; the first launch moves
 them into the file.
 
+In this window, setup and the update window, Tab reaches every control, whatever
+"Keyboard navigation" says in System Settings. Space presses it, the arrow keys
+change a choice, Return presses the blue button, and ⌘W closes the window. The ring
+around the focused control is Heat, or the system accent with Increase Contrast.
+
 ### First-run setup
 
-The first launch shows one window, one question to a page, with Back and
-Continue: the hotkey (Option+Space chosen; ⌘Space, or keys you press, instead,
+The first launch shows one window: a welcome page, then one question to a page, with
+Back and Continue: the hotkey (Option+Space chosen; ⌘Space, or keys you press, instead,
 and the page says so if another app already holds them), how to turn off
 Spotlight's ⌘Space if ⌘Space was chosen (macOS lets no app do it, so the page
 opens Keyboard settings and ticks itself once Spotlight's shortcut is off),
@@ -475,7 +481,8 @@ press a global hotkey or watch a window come and go. A person checks that:
   "Download exchange rates" off in the menu writes
   `download_exchange_rates = false` in the file, keeping its comments.
 - Settings window: "Settings…" in the menu (or ⌘, while the menu is open)
-  opens it in front; ⌘W closes it. Click the hotkey, press ⇧⌘K: the button
+  opens it in front; ⌘W closes it, and ⌘1 to ⌘4 show its tabs. With nothing but Tab,
+  Space and the arrow keys, every setting can be changed. Click the hotkey, press ⇧⌘K: the button
   shows ⇧⌘K, the menu line follows, and ⇧⌘K opens the panel (Option+Space
   no longer does). Click it and press K alone: the reason appears in red and
   it keeps listening; Esc stops. While it listens, the current hotkey does
@@ -490,7 +497,7 @@ First-run setup (start as a first launch: quit Ferrolight, delete
 `~/Library/Application Support/io.github.dilipbk.ferrolight/` and run `tccutil
 reset All io.github.dilipbk.ferrolight`):
 
-- Launching shows "Set Up Ferrolight" in front of every other window, even
+- Launching shows the welcome page, its icon on glass and Continue focused, in front of every other window, even
   when another app is active; no macOS folder prompt appears yet, and the
   menu-bar index line does not count files.
 - Hotkey page: ⌥Space is chosen. With another launcher holding Option+Space,
