@@ -11,7 +11,14 @@ class ControlsWindow: NSWindow {
     // as when a choice brings up a menu under it, so it is made anew each time.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, Int(event.keyCode) == kVK_Tab { recalculateKeyViewLoop() }
+        KeyboardFocus.shared.saw(event)
         super.sendEvent(event)
+    }
+
+    // Opened, or back at the front: no focus ring until a key moves the focus.
+    override func becomeKey() {
+        KeyboardFocus.shared.windowBecameKey()
+        super.becomeKey()
     }
 
     /// A key no control took. With nothing focused, as after a click beside the
