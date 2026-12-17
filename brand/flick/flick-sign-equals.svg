@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+<defs><linearGradient id="flame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#D9481F"/></linearGradient><linearGradient id="heat" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D9481F"/><stop offset="1" stop-color="#F5A524"/></linearGradient></defs>
+<path id="shadow" fill="#121012" opacity="0.08" d="M146 192 C146 195.314 125.405 198 100 198 C74.595 198 54 195.314 54 192 C54 188.686 74.595 186 100 186 C125.405 186 146 188.686 146 192 Z"/>
+<path id="body" fill="url(#flame)" d="M100 26 C118 58 152 84 152 128 C152 156.719 128.719 180 100 180 C71.281 180 48 156.719 48 128 C48 100 66 86 76 62 C84 78 90 84 95 86 C95 64 97 44 100 26 Z"/>
+<path id="highlight" fill="none" stroke="#FFE2B0" stroke-width="5" stroke-linecap="round" opacity="0.7" d="M118 78 C128 90 134 98 136 108"/>
+<path id="armLeft" fill="none" stroke="#E2602A" stroke-width="9" stroke-linecap="round" d="M52 138 L39 153"/>
+<path id="armRightRaised" fill="none" stroke="#E2602A" stroke-width="9" stroke-linecap="round" d="M148 138 L163 120"/>
+<path id="cheeks" fill="#F08A6B" opacity="0.55" d="M79 140 C79 143.866 75.866 147 72 147 C68.134 147 65 143.866 65 140 C65 136.134 68.134 133 72 133 C75.866 133 79 136.134 79 140 Z M135 140 C135 143.866 131.866 147 128 147 C124.134 147 121 143.866 121 140 C121 136.134 124.134 133 128 133 C131.866 133 135 136.134 135 140 Z"/>
+<path id="eyeLeft" fill="#FFFFFF" d="M95 126 C95 133.18 90.075 139 84 139 C77.925 139 73 133.18 73 126 C73 118.82 77.925 113 84 113 C90.075 113 95 118.82 95 126 Z"/>
+<path id="eyeRight" fill="#FFFFFF" d="M127 126 C127 133.18 122.075 139 116 139 C109.925 139 105 133.18 105 126 C105 118.82 109.925 113 116 113 C122.075 113 127 118.82 127 126 Z"/>
+<path id="pupils" fill="#121012" d="M90.05 127 C90.05 130.341 87.341 133.05 84 133.05 C80.659 133.05 77.95 130.341 77.95 127 C77.95 123.659 80.659 120.95 84 120.95 C87.341 120.95 90.05 123.659 90.05 127 Z M122.05 127 C122.05 130.341 119.341 133.05 116 133.05 C112.659 133.05 109.95 130.341 109.95 127 C109.95 123.659 112.659 120.95 116 120.95 C119.341 120.95 122.05 123.659 122.05 127 Z"/>
+<path id="glints" fill="#FFFFFF" d="M84.2 124 C84.2 125.215 83.215 126.2 82 126.2 C80.785 126.2 79.8 125.215 79.8 124 C79.8 122.785 80.785 121.8 82 121.8 C83.215 121.8 84.2 122.785 84.2 124 Z M116.2 124 C116.2 125.215 115.215 126.2 114 126.2 C112.785 126.2 111.8 125.215 111.8 124 C111.8 122.785 112.785 121.8 114 121.8 C115.215 121.8 116.2 122.785 116.2 124 Z"/>
+<path id="mouth" fill="none" stroke="#121012" stroke-width="3" stroke-linecap="round" d="M93 145 C97.667 149.667 102.333 149.667 107 145"/>
+<path id="signCard" fill="#FFFFFF" stroke="#D6D0CC" stroke-width="1.5" stroke-linecap="round" d="M151 74 L175 74 C180.523 74 185 78.477 185 84 L185 108 C185 113.523 180.523 118 175 118 L151 118 C145.477 118 141 113.523 141 108 L141 84 C141 78.477 145.477 74 151 74 Z"/>
+<path id="equalBars" fill="none" stroke="#D9481F" stroke-width="5" stroke-linecap="round" d="M153 91 L173 91 M153 101 L173 101"/>
+</svg>
