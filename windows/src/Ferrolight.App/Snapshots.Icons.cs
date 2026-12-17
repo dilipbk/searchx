@@ -63,14 +63,14 @@ internal static partial class Snapshots
     /// One band for each colour (0xRRGGBB), its icons in a row at their own size,
     /// and below them those up to 48 pixels again, magnified.
     /// </summary>
-    private static BgraImage Sheet(IReadOnlyList<(uint Colour, IReadOnlyList<IconImage> Icons)> bands)
+    private static BgraImage Sheet((uint Colour, IReadOnlyList<IconImage> Icons)[] bands)
     {
         static int RowWidth(IEnumerable<int> widths) => widths.Sum() + Margin * (widths.Count() + 1);
         var small = bands[0].Icons.Where(icon => icon.Width <= 48).ToList();
         var width = Math.Max(RowWidth(bands[0].Icons.Select(icon => icon.Width)), RowWidth(small.Select(icon => icon.Width * Magnified)));
         var bandHeight = Margin * 3 + bands[0].Icons.Max(icon => icon.Height) + small.Max(icon => icon.Height) * Magnified;
-        var pixels = new byte[width * bandHeight * bands.Count * 4];
-        for (var band = 0; band < bands.Count; band++)
+        var pixels = new byte[width * bandHeight * bands.Length * 4];
+        for (var band = 0; band < bands.Length; band++)
         {
             var (colour, icons) = bands[band];
             var top = band * bandHeight;
@@ -98,7 +98,7 @@ internal static partial class Snapshots
                 left += icon.Width * Magnified + Margin;
             }
         }
-        return new BgraImage(pixels, width, bandHeight * bands.Count);
+        return new BgraImage(pixels, width, bandHeight * bands.Length);
     }
 
     /// <summary>Lays <paramref name="icon"/>, premultiplied, over the opaque picture at (<paramref name="left"/>, <paramref name="top"/>), each pixel <paramref name="scale"/> square.</summary>
