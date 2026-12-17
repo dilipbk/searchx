@@ -1,10 +1,49 @@
+import AppKit
+import Carbon.HIToolbox
 import SwiftUI
+
+/// Whether the keyboard has moved the focus in Setup, Settings or the update
+/// window, so that the focused control shows its ring (ADR 0010): only once
+/// Tab or an arrow key is pressed. A click hides it again, and so does a
+/// window becoming key, so each opens with no ring. `ControlsWindow` tells it
+/// of each key and click.
+@MainActor
+final class KeyboardFocus: ObservableObject {
+    static let shared = KeyboardFocus()
+
+    @Published private(set) var isShown = false
+
+    /// The keys that move the focus, and so show where it is.
+    private static let moving: Set<Int> = [kVK_Tab, kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow]
+
+    /// Watches `event`, sent to one of the windows.
+    func saw(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown where Self.moving.contains(Int(event.keyCode)):
+            show(true)
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            show(false)
+        default:
+            break
+        }
+    }
+
+    /// A window opened or came to the front: no ring until a key moves the focus.
+    func windowBecameKey() {
+        show(false)
+    }
+
+    private func show(_ shown: Bool) {
+        if isShown != shown { isShown = shown }
+    }
+}
 
 /// What makes every control of Setup, Settings and the update window usable
 /// from the keyboard alone. macOS lets Tab reach only text fields unless
 /// "Keyboard navigation" is on in System Settings, so each control is made a
 /// stop of its own here: Space presses a button or switch, the arrow keys change a choice, and
-/// the ring around it is Heat (ADR 0010), which macOS cannot draw.
+/// the ring around it is Heat (ADR 0010), which macOS cannot draw. The ring shows only once
+/// the keyboard has moved the focus (`KeyboardFocus`).
 private struct TabStop<Outline: InsettableShape>: ViewModifier {
     let outline: Outline
     /// How far outside the control the ring is drawn.
@@ -16,6 +55,7 @@ private struct TabStop<Outline: InsettableShape>: ViewModifier {
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.appearsActive) private var appearsActive
+    @ObservedObject private var keyboard = KeyboardFocus.shared
 
     func body(content: Content) -> some View {
         content
@@ -37,7 +77,7 @@ private struct TabStop<Outline: InsettableShape>: ViewModifier {
                 return .handled
             }
             .overlay {
-                if isFocused, appearsActive {
+                if isFocused, appearsActive, keyboard.isShown {
                     outline
                         .strokeBorder(Color(nsColor: Heat.color), lineWidth: 3)
                         .padding(-gap)
