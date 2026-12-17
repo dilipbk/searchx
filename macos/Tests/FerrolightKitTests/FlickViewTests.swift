@@ -60,7 +60,7 @@ final class FlickViewTests: XCTestCase {
 
         let blink = try XCTUnwrap(FlickMotion.blink() as? CAKeyframeAnimation)
         XCTAssertEqual(blink.duration, 4.6)
-        XCTAssertEqual(blink.values as? [Double], [1, 1, 0.1, 1])
+        XCTAssertEqual((blink.values as? [NSNumber])?.map(\.doubleValue), [1, 1, 0.1, 1])
         let closing = try XCTUnwrap(blink.keyTimes).map(\.doubleValue)
         XCTAssertEqual((closing[3] - closing[1]) * 4.6, 0.32, accuracy: 0.01, "closing and opening again")
 
