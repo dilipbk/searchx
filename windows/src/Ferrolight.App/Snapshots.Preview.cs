@@ -4,6 +4,7 @@ using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.UI.ViewManagement;
 using CoreLibrary = Ferrolight.Boundary.Core;
 
 namespace Ferrolight.App;
@@ -56,7 +57,7 @@ internal static partial class Snapshots
         ("preview-actions", model => { Pick(model, "trip", "Trip photo.png"); model.ToggleActions(); for (var i = 0; i < 5; i++) model.SelectNext(); }, new(true, PreviewContent.Picture)),
         ("preview-open-with", model => { Pick(model, "trip", "Trip plan.md"); model.Perform(ResultAction.OpenWith); }, new(true, PreviewContent.Text)),
         ("preview-correction", model => model.Edit("calcualtor"), new(true, PreviewContent.Icon)),
-        // What was opened before, none of it selected: the Preview keeps its place, empty.
+        // What was opened before, none of it selected: the Preview keeps its place, with a Tip in it (ADR 0013).
         ("preview-nothing-typed", model => model.Edit(""), new(true, null)),
         // The answer drawn in the field, selected, with no row: only the wider field.
         ("preview-answer-in-field", model => model.Edit("120 + 15%"), new(false, null)),
@@ -169,6 +170,112 @@ internal static partial class Snapshots
             + $"COM surrogate (dllhost) processes started meanwhile: {newSurrogates}");
     }
 
+    /// <summary>The Tips pictured, each the first the panel shows on opening: Flick holding up a sign, asleep, and beaming.</summary>
+    private static readonly (string Name, TipSign Sign, string[] Parts)[] TipStates =
+    [
+        ("preview-tip-slash", TipSign.Slash, ["armRightRaised", "pupils", "signCard", "slash"]),
+        ("preview-tip-commands", TipSign.None, ["armRightRest", "sleepEyes", "zLarge", "zSmall"]),
+        ("preview-tip-star", TipSign.Star, ["armRightRaised", "beamEyes", "signCard", "star"]),
+    ];
+
+    /// <summary>Hides the panel and shows it again with nothing typed until it opens on the Tip with <paramref name="sign"/>, the core giving the next each time.</summary>
+    private static async Task<bool> OpenOnTipAsync(PanelWindow panel, SearchModel model, PixelRect workArea, double scale, TipSign sign)
+    {
+        for (var opening = 0; opening < 14; opening++)
+        {
+            panel.HidePanel();
+            panel.ShowAt(workArea, scale);
+            model.Edit("");
+            await Task.Delay(100);
+            if (panel.TipNow?.Sign == sign)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static async Task SaveTipAsync(PanelWindow panel, string folder, string file, double scale, (int Width, int Height) panelSize, CheckReport report)
+    {
+        var bitmap = new RenderTargetBitmap();
+        await bitmap.RenderAsync(panel.Contents);
+        var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
+        await CheckAndSaveAsync(folder, file, image, scale, panelSize, report);
+    }
+
+    /// <summary>
+    /// The Tip in the Preview (ADR 0013, #197): three Tips with Windows' animations
+    /// on, whatever the runner has, then the 7-second change, then one with them
+    /// off, when Flick is still and the Tip stays until the panel opens again. In a
+    /// contrast theme each is the words alone. Narrator reads "Tip:", the title and
+    /// the text; hidden, the Tip goes and nothing moves.
+    /// </summary>
+    private static async Task PictureTipsAsync(PanelWindow panel, SearchModel model, string folder, string themeName,
+        PixelRect workArea, double scale, (int Width, int Height) panelSize, CheckReport report)
+    {
+        var contrast = new AccessibilitySettings().HighContrast;
+        try
+        {
+            panel.AnimationsForced = true;
+            foreach (var (name, sign, parts) in TipStates)
+            {
+                var opened = await OpenOnTipAsync(panel, model, workArea, scale, sign);
+                await Task.Delay(400);
+                await SaveTipAsync(panel, folder, $"search-{name}-{themeName}.png", scale, panelSize, report);
+                var tip = panel.TipNow;
+                report.Check(opened && tip?.Sign == sign && panel.PreviewNow is null,
+                    $"search-{name}: the panel opened with nothing selected shows the {sign} Tip (\"{tip?.Title}\": \"{tip?.Text}\")");
+                report.Check(tip is not null && panel.PreviewSpoken == TipPicture.Spoken(tip),
+                    $"search-{name}: Narrator reads one element, \"{panel.PreviewSpoken}\"");
+                if (contrast)
+                {
+                    report.Check(!panel.FlickShown && !panel.FlickMoves, $"search-{name}: in a contrast theme the Tip is text alone, with no Flick and no tint");
+                }
+                else
+                {
+                    var drawn = panel.FlickParts;
+                    report.Check(panel.FlickShown && panel.FlickMoves && parts.All(drawn.Contains),
+                        $"search-{name}: Flick is drawn on its tint and moves, with {string.Join(", ", parts)} (drawn: {string.Join(", ", drawn)})");
+                }
+            }
+
+            // Left showing, the next Tip comes after 7 seconds.
+            var first = panel.TipNow;
+            await Task.Delay(TipRotation.Period + TimeSpan.FromSeconds(1));
+            var second = panel.TipNow;
+            report.Check(first is not null && second is not null && second != first,
+                $"after 7 seconds the next Tip shows (\"{first?.Title}\", then \"{second?.Title}\")");
+
+            // Windows' animations off: Flick still, and the Tip stays until the panel opens again, with no fade.
+            panel.AnimationsForced = false;
+            var stillOpened = await OpenOnTipAsync(panel, model, workArea, scale, TipSign.Slash);
+            var still = panel.TipNow;
+            await Task.Delay(400);
+            await SaveTipAsync(panel, folder, $"search-preview-tip-still-{themeName}.png", scale, panelSize, report);
+            report.Check(stillOpened && still is not null && !panel.FlickMoves && panel.FlickShown == !contrast,
+                $"search-preview-tip-still: with Windows' animations off, {(contrast ? "the words alone" : "Flick is drawn still")} (\"{still?.Title}\")");
+            await Task.Delay(TipRotation.Period + TimeSpan.FromSeconds(1));
+            report.Check(still is not null && panel.TipNow == still, $"with animations off the Tip stays while the panel shows (\"{panel.TipNow?.Title}\")");
+
+            // A Result selected: its Preview replaces the Tip at once.
+            model.SelectNext();
+            report.Check(panel.TipNow is null && model.Selected is not null, $"selecting {model.Selected?.Name} takes the Tip away at once");
+            model.SelectPrevious();
+
+            panel.HidePanel();
+            report.Check(panel.TipNow is null && !panel.FlickMoves, "hidden, the panel shows no Tip and nothing moves");
+        }
+        catch (Exception exception)
+        {
+            report.Fail($"the Tip's pictures stopped: {exception}");
+        }
+        finally
+        {
+            panel.AnimationsForced = null;
+            panel.ShowAt(workArea, scale);
+        }
+    }
+
     /// <summary>The Preview's states, each rendered to a picture and checked, in the run's theme.</summary>
     private static async Task PicturePreviewAsync(string folder, string themeName, PixelRect workArea, double scale,
         (int Width, int Height) panelSize, CheckReport report)
@@ -260,12 +367,23 @@ internal static partial class Snapshots
                             $"search-{name}: Narrator reads one element, \"{spoken}\"");
                         report.Note($"search-{name}: the Preview draws {now.Content.ToString().ToLowerInvariant()}{(now.Picture is BgraImage made ? $" ({made.Width}×{made.Height})" : "")}, under it \"{string.Join("\" / \"", panel.PreviewWordsShown)}\"");
                     }
+                    if (panel.TipNow is { } shownTip)
+                    {
+                        report.Note($"search-{name}: the Preview shows the Tip \"{shownTip.Title}\", with nothing selected");
+                    }
+                    if (name == "preview-nothing-typed")
+                    {
+                        report.Check(panel.TipNow is not null && panel.PreviewSpoken.StartsWith("Tip: ", StringComparison.Ordinal),
+                            $"search-{name}: with nothing selected the Preview shows a Tip, and Narrator reads \"{panel.PreviewSpoken}\"");
+                    }
                     if (model.ActionList is { } list)
                     {
                         report.Note($"search-{name}: the list beside it holds {list.Count} entries, entry {list.SelectedIndex + 1} selected"
                             + (list.IsOpenWith ? "" : $" (\"{list.Actions[list.SelectedIndex].Title(list.Result, model.ShowsPreview)}\")"));
                     }
                 }
+                await PictureTipsAsync(panel, model, folder, themeName, workArea, scale, panelSize, report);
+
                 // Hidden, it forgets what it read; turned off, the panel is as narrow as before.
                 model.Edit("trip");
                 panel.HidePanel();

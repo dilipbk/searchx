@@ -169,8 +169,11 @@ public sealed partial class PanelWindow : Window
         _model = model;
         _field = new FieldSync(model);
         _model.Changed += Render;
-        _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), new PreviewWork(DispatcherQueue));
+        var previewWork = new PreviewWork(DispatcherQueue);
+        _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), previewWork);
         _preview.Changed += DrawPreview;
+        // While no Result is selected, the Preview shows a Tip (ADR 0013).
+        SetUpTips(previewWork);
         // What the empty field says, and its name to Narrator, until a chip changes them.
         ShowPlaceholder(null);
         Handle = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
@@ -382,7 +385,8 @@ public sealed partial class PanelWindow : Window
     /// <summary>The acrylic backdrop, as the panel normally has.</summary>
     public void UseAcrylic()
     {
-        Root.Background = null;
+        // Transparent rather than none, so the pointer over the panel is seen everywhere (Flick watches it).
+        Root.Background = new SolidColorBrush(Colors.Transparent);
         SystemBackdrop = new DesktopAcrylicBackdrop();
     }
 
@@ -396,8 +400,9 @@ public sealed partial class PanelWindow : Window
         AppWindow.Hide();
         _hiddenByClickingAwayAt = clickedAway ? now : null;
         _model.PanelHidden(now);
-        // What was read for the Preview is forgotten.
+        // What was read for the Preview is forgotten, and the Tip goes: nothing moves while hidden.
         _preview.Show(null);
+        _tips?.PanelHidden();
         Hidden?.Invoke();
     }
 
@@ -590,7 +595,9 @@ public sealed partial class PanelWindow : Window
         PreviewPane.Visibility = hasPlace ? Visibility.Visible : Visibility.Collapsed;
         _preview.PicturePixels = PanelLayout.PicturePixels(_scale);
         _preview.Show(hasPlace ? _model.PreviewedResult : null);
+        PlaceTip(hasPlace);
         DrawPreview();
+        DrawTip();
     }
 
     /// <summary>
@@ -617,7 +624,7 @@ public sealed partial class PanelWindow : Window
         {
             PreviewName.Text = "";
             PreviewDetails.Text = PreviewChanged.Text = "";
-            AutomationProperties.SetName(PreviewPane, "");
+            AutomationProperties.SetName(PreviewPane, TipNow is { } tip ? TipPicture.Spoken(tip) : "");
             return;
         }
         var result = shown.Result;
