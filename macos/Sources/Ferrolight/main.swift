@@ -161,7 +161,7 @@ func checkSettings(_ controller: AppController) -> String? {
 }
 
 /// Walks through first-run setup in a data folder made for the check, as a
-/// person would, with macOS's answers stood in for: ⌘Space chosen, Spotlight
+/// person would, with macOS's answers stood in for: past the welcome, ⌘Space chosen, Spotlight
 /// turned off, folders allowed but one, the clipboard kept for a week and
 /// starting at login, then checks the core saved each answer and recorded
 /// setup as finished. Returns what went wrong, or nil.
@@ -190,6 +190,10 @@ func checkSetup(_ controller: AppController) -> String? {
             openKeyboardSettings: {}, openPrivacySettings: {},
             finish: { core.finishSetup() }))
 
+    guard setup.page == .welcome, setup.canContinue else {
+        return "setup should open with the welcome page: \(setup.page)"
+    }
+    setup.goForward()
     setup.chooseHotKey(.commandSpace)
     setup.hotKeyApplied(.registered)
     setup.goForward()

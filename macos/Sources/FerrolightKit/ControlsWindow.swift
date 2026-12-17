@@ -7,6 +7,13 @@ class ControlsWindow: NSWindow {
     /// Whether Escape closes the window, as one that only tells something.
     var closesOnEscape = false
 
+    // macOS 26 keeps the order of Tab from before a control appeared or moved,
+    // as when a choice brings up a menu under it, so it is made anew each time.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, Int(event.keyCode) == kVK_Tab { recalculateKeyViewLoop() }
+        super.sendEvent(event)
+    }
+
     /// A key no control took. With nothing focused, as after a click beside the
     /// controls, AppKit's Tab reaches none of SwiftUI's, so it starts here.
     override func keyDown(with event: NSEvent) {
