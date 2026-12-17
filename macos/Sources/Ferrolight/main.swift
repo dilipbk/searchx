@@ -1,5 +1,7 @@
 import AppKit
 import FerrolightKit
+import IOKit
+import LocalAuthentication
 
 /// Builds the objects the app runs with, lists this Mac's real apps and
 /// settings pages, indexes a small folder tree made for the check (never the
@@ -235,6 +237,23 @@ func checkSettingsPages(_ controller: AppController) -> String? {
     print(
         "this Mac, as settings pages ask: "
             + facts.keys.sorted().map { "\($0) \(facts[$0]!)" }.joined(separator: ", "))
+    // shortcut: a diagnostic of how Touch ID reads on this Mac, removed once its rule is settled.
+    let context = LAContext()
+    var problem: NSError?
+    let usable = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &problem)
+    var vmm: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    sysctlbyname("kern.hv_vmm_present", &vmm, &size, nil, 0)
+    let classes = ["AppleBiometricSensor", "AppleMesaSEPDriver", "AppleBiometricServices"].map {
+        name -> String in
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(name))
+        if service != 0 { IOObjectRelease(service) }
+        return "\(name) \(service != 0)"
+    }
+    print(
+        "Touch ID reads: usable \(usable), error \(problem?.code ?? 0), "
+            + "biometryType \(context.biometryType.rawValue), virtual machine \(vmm), "
+            + classes.joined(separator: ", "))
     // A page this Mac hides would open System Settings on its first page.
     if facts["device.trackpad"] == false, names.contains("Trackpad") {
         return "Trackpad is listed on a Mac without a trackpad: \(names)"
