@@ -81,7 +81,9 @@ enum FlickMotion {
     /// once in each period.
     static func blink() -> CAAnimation {
         let blink = CAKeyframeAnimation(keyPath: "transform.scale.y")
-        blink.values = [1, 1, M.blinkScaleY, 1]
+        // Doubles throughout: a literal mixing 1 and 0.1 is stored as Ints and a
+        // Double, and an Int read back from `values` is not a Double.
+        blink.values = [1, 1, M.blinkScaleY, 1] as [Double]
         blink.keyTimes = [0, M.blinkStart, M.blinkClosed, 1].map { NSNumber(value: $0) }
         blink.duration = M.blinkPeriod
         blink.repeatCount = .infinity
