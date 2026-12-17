@@ -67,8 +67,8 @@ public sealed partial class PanelWindow
         // The root is hit by the pointer anywhere over the panel, also where the
         // Preview takes no clicks; a transparent background does that, and draws nothing.
         Root.Background ??= new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        Root.AddHandler(PointerMovedEvent, new PointerEventHandler(OnPointerOverPanel), handledEventsToo: true);
-        Root.AddHandler(PointerExitedEvent, new PointerEventHandler((_, _) => Look(null)), handledEventsToo: true);
+        Root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnPointerOverPanel), handledEventsToo: true);
+        Root.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, _) => Look(null)), handledEventsToo: true);
     }
 
     /// <summary>Tells the rotation whether the Preview has its place with nothing selected, so a Tip goes there.</summary>
