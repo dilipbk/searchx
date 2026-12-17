@@ -154,9 +154,12 @@ public struct AppCatalogue: Sendable {
     /// The localised Info.plist keys in the bundle resources at `resources` for
     /// the first of `languages` they are written in, from either an
     /// `InfoPlist.loctable` or a `<language>.lproj/InfoPlist.strings`; none if
-    /// they are in none of them.
-    static func localisedInfo(in resources: URL, languages: [String]) -> [String: Any] {
-        let table = resources.appendingPathComponent("InfoPlist.loctable")
+    /// they are in none of them. Another string table is read the same way by
+    /// its `name`.
+    static func localisedInfo(in resources: URL, languages: [String], table name: String = "InfoPlist")
+        -> [String: Any]
+    {
+        let table = resources.appendingPathComponent("\(name).loctable")
         if let byLanguage = NSDictionary(contentsOf: table) as? [String: [String: Any]],
             let language = preferredLanguage(among: Array(byLanguage.keys), languages: languages),
             let strings = byLanguage[language]
@@ -170,7 +173,7 @@ public struct AppCatalogue: Sendable {
         guard let language = preferredLanguage(among: available, languages: languages) else {
             return [:]
         }
-        let strings = resources.appendingPathComponent("\(language).lproj/InfoPlist.strings")
+        let strings = resources.appendingPathComponent("\(language).lproj/\(name).strings")
         return NSDictionary(contentsOf: strings) as? [String: Any] ?? [:]
     }
 

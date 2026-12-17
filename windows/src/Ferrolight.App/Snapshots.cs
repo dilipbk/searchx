@@ -91,6 +91,10 @@ internal static partial class Snapshots
         }),
         // Scopes, Completion and Suggestions (#54). Several Scopes fit "/f": each is offered as a Suggestion, then the Query is searched.
         ("suggestions-scopes", model => model.Edit("/f")),
+        // "/" alone offers every Scope.
+        ("suggestions-every-scope", model => model.Edit("/")),
+        // Letters that choose one Scope make its chip before any space.
+        ("scope-chip-while-typing", model => model.Edit("/ap")),
         // Choosing one makes its chip; the field is empty and says what it searches.
         ("scope-chip-from-suggestion", model => { model.Edit("/f"); model.OpenSelection(); }),
         ("scope-chip", model => model.Edit("/file sample")),

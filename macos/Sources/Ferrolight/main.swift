@@ -235,6 +235,14 @@ func checkSettingsPages(_ controller: AppController) -> String? {
     let count = controller.loadSettingsPages()
     let names = controller.settings.pages().map(\.name)
     print("settings pages found: \(count): \(names.joined(separator: ", "))")
+    let facts = controller.settings.facts
+    print(
+        "this Mac, as settings pages ask: "
+            + facts.keys.sorted().map { "\($0) \(facts[$0]!)" }.joined(separator: ", "))
+    // A page this Mac hides would open System Settings on its first page.
+    if facts["device.trackpad"] == false, names.contains("Trackpad") {
+        return "Trackpad is listed on a Mac without a trackpad: \(names)"
+    }
     guard count > 0 else {
         let folder = SettingsCatalogue.systemExtensionsFolder
         let points = controller.settings.extensionPoints(in: folder)

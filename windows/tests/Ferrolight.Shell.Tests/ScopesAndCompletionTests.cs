@@ -54,11 +54,11 @@ public sealed class ScopesAndCompletionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("/sett")]
-    [InlineData("/settings")]
     [InlineData("/usr/local")]
     [InlineData("/f ")]
-    public void A_scope_still_being_typed_a_path_or_several_scopes_make_no_chip(string query)
+    [InlineData("/a")]
+    [InlineData("/")]
+    public void A_path_or_several_scopes_make_no_chip(string query)
     {
         _model.Edit(query);
 
@@ -67,16 +67,64 @@ public sealed class ScopesAndCompletionTests : IDisposable
     }
 
     [Fact]
-    public void Typing_a_space_after_a_scope_makes_it_a_chip_and_empties_the_field()
+    public void A_slash_alone_offers_every_scope()
     {
-        _model.EditField("/app");
-        Assert.Null(_model.Chip);
+        _model.EditField("/");
 
-        _model.EditField("/app ");
+        Assert.Equal(
+            ["/app", "/file", "/folder", "/doc", "/image", "/video", "/audio", "/settings", "/clipboard"],
+            _model.Results.Take(9).Select(r => r.Name));
+        Assert.All(_model.Results.Take(9), r => Assert.Equal(Kind.Suggestion, r.Kind));
+    }
+
+    [Theory]
+    [InlineData("/sett")]
+    [InlineData("/settings")]
+    public void Letters_that_choose_a_scope_make_a_chip_before_any_space(string query)
+    {
+        _model.EditField(query);
+
+        Assert.Equal(new ChosenScope("Settings pages", query), _model.Chip);
+        Assert.Equal("", _model.FieldText);
+    }
+
+    [Fact]
+    public void Typing_a_space_after_a_scope_keeps_the_chip_and_the_empty_field()
+    {
+        _model.EditField("/ap");
+        Assert.Equal("Apps", _model.Chip?.Label);
+
+        _model.EditField(" ");
 
         Assert.Equal("Apps", _model.Chip?.Label);
         Assert.Equal("", _model.FieldText);
-        Assert.Equal("/app ", _model.Query);
+        Assert.Equal("/ap ", _model.Query);
+    }
+
+    [Fact]
+    public void A_letter_that_fits_no_scope_after_a_chip_writes_the_query_out()
+    {
+        // "/u" chooses Audio, but "/us" is the start of a path.
+        _model.EditField("/u");
+        Assert.Equal("Audio", _model.Chip?.Label);
+
+        _model.EditField("s");
+
+        Assert.Null(_model.Chip);
+        Assert.Equal("/us", _model.Query);
+        Assert.Equal("/us", _model.FieldText);
+    }
+
+    [Fact]
+    public void Backspace_on_a_chip_no_space_ended_takes_back_its_last_letter()
+    {
+        _model.EditField("/ap");
+
+        Assert.True(_model.RemoveScope());
+
+        Assert.Equal("/a", _model.Query);
+        Assert.Null(_model.Chip);
+        Assert.Equal("/a", _model.FieldText);
     }
 
     [Fact]
@@ -116,11 +164,11 @@ public sealed class ScopesAndCompletionTests : IDisposable
     [Fact]
     public void Removing_the_scope_does_nothing_without_a_chip()
     {
-        _model.Edit("/sett");
+        _model.Edit("/usr");
 
         Assert.False(_model.RemoveScope());
 
-        Assert.Equal("/sett", _model.Query);
+        Assert.Equal("/usr", _model.Query);
     }
 
     [Fact]

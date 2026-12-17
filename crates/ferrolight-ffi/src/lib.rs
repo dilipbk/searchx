@@ -123,8 +123,8 @@ pub struct FerrolightResults {
     /// The spelling the Query was searched for as, in its place, when it found
     /// nothing solid (Correction); empty when there is none.
     correction: String,
-    /// The Scope the Query is narrowed to, once a space ends the letters that
-    /// name it: its label and the byte offset in the Query where the words
+    /// The Scope the Query is narrowed to, as soon as the letters after `/`
+    /// choose it: its label and the byte offset in the Query where the words
     /// after it start.
     scope: Option<(&'static str, usize)>,
 }
@@ -1028,18 +1028,15 @@ pub unsafe extern "C" fn ferrolight_core_search(
 }
 
 /// The label of the Scope `query` is narrowed to, as `chosen` from it, and the
-/// byte offset in `query` where the words after the Scope start; none until a
-/// space ends the letters that name it, so a Scope still being typed is not
-/// yet shown as chosen.
+/// byte offset in `query` where the words after the Scope start: the end of
+/// the Query while the letters that name it are still being typed, so that the
+/// Scope shows as chosen as soon as they choose it.
 fn named_scope(query: &str, chosen: &Chosen<'_>) -> Option<(&'static str, usize)> {
     let Chosen::One { scope, words } = chosen else {
         return None;
     };
     // The words are the end of the Query.
-    let start = query.len() - words.len();
-    query[..start]
-        .ends_with(char::is_whitespace)
-        .then(|| (scope::named(*scope).label, start))
+    Some((scope::named(*scope).label, query.len() - words.len()))
 }
 
 /// The Results of a Query narrowed to no Scope: its Instant Answer or the
@@ -1295,11 +1292,11 @@ pub unsafe extern "C" fn ferrolight_results_correction(
 
 /// Returns the label of the Scope the Query the Results were found for is
 /// narrowed to ("Files", "Clipboard history"), valid for as long as the
-/// program runs, once a space ends the letters that name the Scope; writes its
-/// length to `len` and, to `words_start`, the byte offset in the Query where
-/// the words after the Scope start, unless either is null. Null, writing 0 to
-/// both, when the Query names no Scope, several Scopes fit it equally, the
-/// Scope is still being typed (no space after it yet) or `results` is null.
+/// program runs, as soon as the letters after `/` choose it; writes its length
+/// to `len` and, to `words_start`, the byte offset in the Query where the words
+/// after the Scope start (its end while no space has ended the letters), unless
+/// either is null. Null, writing 0 to both, when the Query names no Scope,
+/// several Scopes fit it equally or `results` is null.
 ///
 /// # Safety
 ///

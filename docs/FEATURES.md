@@ -82,6 +82,7 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 ### Finding apps
 - Every installed app is findable by name, by initials ("vsc" for Visual Studio Code) and by well-known alternate names.
 - System settings pages are findable, and listed on their own with the `/settings` **Scope**. They rank, and are learned about, like apps.
+- On macOS, only the pages System Settings shows on this Mac are listed, under the name its sidebar gives them: no Trackpad page on a Mac without a trackpad, and Energy in place of Battery on a Mac without one. Each page says when it is hidden, by what the Mac has, and Ferrolight reads that. A page that cannot be opened by its link is left out.
 - On Windows, apps are the ones Start shows, desktop and Store apps alike, and settings pages are Windows Settings pages.
 
 ### Finding files and folders
@@ -124,8 +125,8 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 - `/clipboard` for clipboard history, also written `/clip` or `/cb`. *(added)*
 - No alias is a folder at the root of a Mac or Linux disk (`/users`, `/applications`, `/library`, `/home`), so typing such a path is never taken for a **Scope**.
 - Within a **Scope**, **Results** are ranked as without one, among the **Scope**'s **Items** alone; nothing learned brings an **Item** into a **Scope** it is not in. With nothing typed after it, a **Scope** lists its **Items**: the ones opened most first, then apps and settings pages alphabetically, files and folders the most recently changed first.
-- Nobody has to remember a **Scope**'s exact name. Each has a name and short aliases, and a **Scope** is chosen by its name, an alias, any beginning of either that only one **Scope** starts with (`/c` is the clipboard while no other **Scope** starts with "c"), or failing that letters that appear in order in only one name (`/clpbrd`). When several **Scopes** fit what was typed (`/f` for `/file` and `/folder`), they are offered as **Suggestions** to pick from instead of guessing.
-- A **Scope** shows as a visible chip that Backspace removes, and typing a real path such as `/usr/local` still works as a path. *(added)*
+- Nobody has to remember a **Scope**'s exact name. Each has a name and short aliases, and a **Scope** is chosen by its name, an alias, any beginning of either that only one **Scope** starts with (`/c` is the clipboard while no other **Scope** starts with "c"), or failing that letters that appear in order in only one name (`/clpbrd`). When several **Scopes** fit what was typed (`/f` for `/file` and `/folder`), they are offered as **Suggestions** to pick from instead of guessing. `/` alone offers every **Scope**.
+- A **Scope** shows as a visible chip as soon as the letters typed choose it (`/ap` is Apps), before any space. Backspace on the chip removes it, or, before a space, takes back its last letter. Typing a real path such as `/usr/local` still works as a path: a letter that fits no **Scope** drops the chip and shows the whole **Query** in the field. *(added)*
 
 ### Instant Answers
 - Arithmetic from basic to complex, shown as you type and only when the **Query** is actually calculable.

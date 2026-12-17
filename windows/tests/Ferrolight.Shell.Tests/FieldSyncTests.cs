@@ -88,10 +88,10 @@ public sealed class FieldSyncTests : IDisposable
     }
 
     [Fact]
-    public void Typing_a_scope_then_a_space_makes_a_chip_and_empties_the_field()
+    public void Typing_a_scope_makes_a_chip_and_empties_the_field()
     {
         _panel.Type("/app");
-        _panel.Type("/app ");
+        _panel.Type(" ");
 
         Assert.Equal("Apps", _model.Chip?.Label);
         Assert.Equal("", _panel.Field);
@@ -103,10 +103,26 @@ public sealed class FieldSyncTests : IDisposable
     }
 
     [Fact]
+    public void A_path_typed_letter_by_letter_drops_the_chip_its_first_letter_made()
+    {
+        // "/u" chooses Audio; "/us" fits no Scope, so the field shows it all.
+        _panel.Type("/u");
+        Assert.Equal("Audio", _model.Chip?.Label);
+        Assert.Equal("", _panel.Field);
+
+        _panel.Type("s");
+        _panel.Type("/usr");
+
+        Assert.Null(_model.Chip);
+        Assert.Equal("/usr", _model.Query);
+        Assert.Equal("/usr", _panel.Field);
+    }
+
+    [Fact]
     public void A_space_typed_into_the_empty_field_after_a_chip_joins_the_chip_and_the_field_stays_empty()
     {
         _panel.Type("/app");
-        _panel.Type("/app ");
+        _panel.Type(" ");
 
         _panel.Type(" ");
 
@@ -124,7 +140,7 @@ public sealed class FieldSyncTests : IDisposable
     public void A_space_typed_before_the_words_after_a_chip_joins_the_chip_and_the_words_stay()
     {
         _panel.Type("/app");
-        _panel.Type("/app ");
+        _panel.Type(" ");
         _panel.Type("saf");
 
         // Home, then the space bar.
@@ -171,7 +187,7 @@ public sealed class FieldSyncTests : IDisposable
     public void Typing_the_model_has_not_seen_after_a_chip_is_kept_and_stays_after_the_chip()
     {
         _panel.Type("/app");
-        _panel.Type("/app ");
+        _panel.Type(" ");
         _panel.TypeUnseen("saf");
 
         _model.Refresh();
@@ -185,7 +201,7 @@ public sealed class FieldSyncTests : IDisposable
     public void A_space_the_model_has_not_seen_after_a_chip_is_kept_without_looping()
     {
         _panel.Type("/app");
-        _panel.Type("/app ");
+        _panel.Type(" ");
         _panel.TypeUnseen(" ");
 
         _model.Refresh();

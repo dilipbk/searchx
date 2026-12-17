@@ -445,8 +445,8 @@ public struct SearchResult: Sendable, Hashable {
     }
 }
 
-/// The Scope a Query is narrowed to, as the core chose it once a space ended
-/// the letters that name it: what the search field shows as a chip.
+/// The Scope a Query is narrowed to, as the core chose it as soon as the
+/// letters after `/` chose it: what the search field shows as a chip.
 public struct ChosenScope: Sendable, Hashable {
     /// What the Scope lists, as the chip says it: "Files", "Clipboard history".
     public let label: String
@@ -467,8 +467,8 @@ public struct Found: Sendable, Hashable {
     /// The Completion of the Query: the text that would finish it as the first
     /// Result's name, or empty.
     public let completion: String
-    /// The Scope the Query is narrowed to, once a space ends it; nil for an
-    /// ordinary Query, several Scopes that fit equally, or one still being typed.
+    /// The Scope the Query is narrowed to, as soon as the letters after `/`
+    /// choose it; nil for an ordinary Query or several Scopes that fit equally.
     public let scope: ChosenScope?
     /// The Correction the Query was searched for as, in its place, because as
     /// typed it found nothing solid; empty when there is none (ADR 0009).

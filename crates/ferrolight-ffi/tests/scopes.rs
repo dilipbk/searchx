@@ -425,6 +425,39 @@ fn scopes_that_fit_equally_are_offered_first_then_the_query_is_searched_as_typed
 }
 
 #[test]
+fn a_slash_alone_offers_every_scope_in_order() {
+    let core = sample_core();
+
+    for query in ["/", "  / "] {
+        let names: Vec<String> = search(core, query)
+            .into_iter()
+            .take_while(|shown| shown.kind == KIND_SUGGESTION)
+            .map(|shown| shown.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "/app",
+                "/file",
+                "/folder",
+                "/doc",
+                "/image",
+                "/video",
+                "/audio",
+                "/settings",
+                "/clipboard"
+            ],
+            "{query:?}"
+        );
+    }
+    // A slash and then words is an ordinary Query.
+    assert!(search(core, "/ notes")
+        .iter()
+        .all(|shown| shown.kind != KIND_SUGGESTION));
+    free(core);
+}
+
+#[test]
 fn a_path_is_searched_as_typed_with_no_scope_offered() {
     let core = sample_core();
 
@@ -659,10 +692,12 @@ fn a_scope_ended_by_a_space_is_named_with_where_its_words_start() {
 }
 
 #[test]
-fn a_scope_still_being_typed_is_not_named_until_a_space_ends_it() {
+fn a_scope_is_named_as_soon_as_the_letters_choose_it() {
     let core = sample_core();
-    assert_eq!(chip(core, "/fi"), None);
-    assert_eq!(chip(core, "/file"), None);
+    // Before any space, the letters typed so far are its own.
+    assert_eq!(chip(core, "/fi"), Some(("Files".to_string(), 3)));
+    assert_eq!(chip(core, "/file"), Some(("Files".to_string(), 5)));
+    assert_eq!(chip(core, " /ap"), Some(("Apps".to_string(), 4)));
     // Its Items are listed all the same.
     assert_eq!(
         search(core, "/settings")
@@ -682,7 +717,9 @@ fn an_ordinary_query_a_path_or_scopes_that_fit_equally_name_none() {
         "   ",
         "safari",
         "/",
+        "/ ",
         "/ notes",
+        "/us",
         "/usr/local",
         "/usr local",
         "/f ",

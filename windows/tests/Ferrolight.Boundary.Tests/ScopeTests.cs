@@ -59,11 +59,18 @@ public sealed class ScopeTests : IDisposable
     [Theory]
     [InlineData("/fi")]
     [InlineData("/file")]
+    public void Letters_that_choose_a_scope_name_it_before_any_space(string query)
+    {
+        Assert.Equal(new ChosenScope("Files", query), _core.Find(query, 10).Scope);
+    }
+
+    [Theory]
+    [InlineData("/")]
     [InlineData("/f ")]
     [InlineData("/usr/local")]
     [InlineData("calc")]
     [InlineData("")]
-    public void A_scope_still_being_typed_a_path_several_scopes_or_none_come_with_no_scope(string query)
+    public void A_path_several_scopes_or_none_come_with_no_scope(string query)
     {
         Assert.Null(_core.Find(query, 10).Scope);
     }
