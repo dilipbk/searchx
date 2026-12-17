@@ -70,6 +70,15 @@ internal static partial class SelfCheck
             report.Check(presenter.IsAlwaysOnTop, "the panel stays on top");
             report.Check(!presenter.HasTitleBar && !presenter.IsResizable, "the panel has no title bar and keeps its size");
             report.Check(app.Tray.IsAdded, "the notification-area icon was added");
+            // Ferrolight's icon (#156): on the exe at every size it carries, on the panel, and the tray glyph for the taskbar as it is.
+            var exe = Environment.ProcessPath ?? "";
+            int[] iconSizes = [16, 20, 24, 32, 40, 48, 64, 256];
+            var carried = iconSizes.Where(size => AppIcon.FromFile(exe, size) is { } icon && icon.Width == size && icon.Bgra.Any(value => value != 0)).ToList();
+            report.Check(carried.Count == iconSizes.Length, $"Ferrolight.exe carries its icon, read from the file as Explorer reads it, at {string.Join(", ", carried)} px");
+            report.Check(AppIcon.IsSetOn(panel.Handle), "the panel's window has Ferrolight's icon");
+            report.Check(app.Tray.Theme == TrayIcon.TaskbarNow(),
+                $"the notification area shows the glyph for a {app.Tray.Theme.ToString().ToLowerInvariant()} taskbar, as Windows is set"
+                + $" (Windows' mode: {(CommandRunner.SystemUsesLightTheme() is bool systemLight ? systemLight ? "light" : "dark" : "unset")}, contrast theme: {(TrayIcon.ContrastThemeOn() ? "on" : "off")})");
             report.Check(SettingsPages.Items.Count > 0, $"{SettingsPages.Items.Count} Settings pages were handed to the core");
 
             var found = app.Core.Search("bluetooth", 5);
