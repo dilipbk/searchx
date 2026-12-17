@@ -81,10 +81,12 @@ public struct SettingsCatalogue: Sendable {
             .deviceOwnerAuthenticationWithBiometrics, error: &problem)
         // The kind is Touch ID even with no sensor, so a sensor is told by
         // Touch ID working, or being there with no finger enrolled or locked.
+        // A virtual machine has none, though it says no finger is enrolled.
         let sensor =
-            usable
-            || [LAError.biometryNotEnrolled.rawValue, LAError.biometryLockout.rawValue]
-                .contains(problem?.code ?? 0)
+            !isVirtualMachine()
+            && (usable
+                || [LAError.biometryNotEnrolled.rawValue, LAError.biometryLockout.rawValue]
+                    .contains(problem?.code ?? 0))
         return [
             "device.trackpad": trackpad,
             "device.cddvd": ["IODVDServices", "IOCompactDiscServices", "IOBDServices"]
@@ -93,6 +95,12 @@ public struct SettingsCatalogue: Sendable {
             "powersource.battery": battery,
             "user.isguest": NSUserName() == "Guest",
         ]
+    }
+
+    private static func isVirtualMachine() -> Bool {
+        var present: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &present, &size, nil, 0) == 0 && present == 1
     }
 
     private static func hasService(_ className: String) -> Bool {
