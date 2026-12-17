@@ -45,7 +45,12 @@
                     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFD9481F" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
-                    <SolidColorBrush x:Key="TipTintBrush" Color="#FFFBEDE5" />
+                    <!-- The glow behind Flick (ADR 0013): Molten at its centre, a little below the middle, fading to nothing with no edge. -->
+                    <RadialGradientBrush x:Key="TipGlowBrush" Center="0.5,0.56" GradientOrigin="0.5,0.56" RadiusX="0.5" RadiusY="0.44">
+                        <GradientStop Offset="0" Color="#4DF5A524" />
+                        <GradientStop Offset="0.55" Color="#14D9481F" />
+                        <GradientStop Offset="1" Color="#00D9481F" />
+                    </RadialGradientBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="HeatBrush" Color="#FFF5A524" />
@@ -59,7 +64,12 @@
                     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFF5A524" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
-                    <SolidColorBrush x:Key="TipTintBrush" Color="#FF2A2021" />
+                    <!-- The glow behind Flick (ADR 0013): Molten at its centre, a little below the middle, fading to nothing with no edge. -->
+                    <RadialGradientBrush x:Key="TipGlowBrush" Center="0.5,0.56" GradientOrigin="0.5,0.56" RadiusX="0.5" RadiusY="0.44">
+                        <GradientStop Offset="0" Color="#47F5A524" />
+                        <GradientStop Offset="0.55" Color="#1AD9481F" />
+                        <GradientStop Offset="1" Color="#00D9481F" />
+                    </RadialGradientBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -75,8 +85,8 @@
                     -->
                     <SolidColorBrush x:Key="FieldAnswerBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
                     <SolidColorBrush x:Key="FieldCompletionBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
-                    <!-- A Tip is text alone in a contrast theme: no tint, and Flick is not drawn (ADR 0013). -->
-                    <SolidColorBrush x:Key="TipTintBrush" Color="Transparent" />
+                    <!-- A Tip is text alone in a contrast theme: no glow, and Flick is not drawn (ADR 0013). -->
+                    <SolidColorBrush x:Key="TipGlowBrush" Color="Transparent" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <Style x:Key="RowStyle" TargetType="Grid">
@@ -284,7 +294,7 @@
           above them moves. It takes no clicks and never the keyboard. Narrator reads
           it as one element, "Preview of" the name with the details, set in code.
           While no Result is selected it shows a Tip instead (ADR 0013): Flick, drawn
-          in code from FlickDrawing, on a pale Heat tint at its top, and the Tip's
+          in code from FlickDrawing, in a soft glow of Heat at its top, and the Tip's
           title and text under it. In a contrast theme only the words are drawn, in
           the theme's colours. Narrator reads it as one element, "Tip:", the title and
           the text; Flick is decoration and is not read.
@@ -324,9 +334,9 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <!-- Flick at 176 of its 200-point drawing, in the middle of the tint. -->
-                <Border x:Name="TipTint" Height="196" CornerRadius="8" Margin="0,0,0,10"
-                        Background="{ThemeResource TipTintBrush}">
+                <!-- Flick at 176 of its 200-point drawing, in the middle of its glow. -->
+                <Border x:Name="TipGlow" Height="196" Margin="0,0,0,10"
+                        Background="{ThemeResource TipGlowBrush}">
                     <Viewbox Width="176" Height="176" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Canvas x:Name="FlickCanvas" Width="200" Height="200" />
                     </Viewbox>

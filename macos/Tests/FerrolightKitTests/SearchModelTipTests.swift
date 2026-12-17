@@ -49,19 +49,19 @@ final class SearchModelTipTests: XCTestCase {
         XCTAssertTrue(model.hasTipPlace)
         XCTAssertEqual(model.tip?.tip.sign, .slash)
         XCTAssertEqual(model.tip?.tip.title, "Narrow with /")
-        XCTAssertEqual(model.tip?.fadesIn, false, "the first Tip of an opening is there at once")
+        XCTAssertEqual(model.tip?.changesInMotion, false, "the first Tip of an opening is there at once")
         XCTAssertTrue(model.tipMoves)
         XCTAssertEqual(timers.map(\.period), [7])
     }
 
-    func testEvery7SecondsTheNextTipFadesIn() throws {
+    func testEvery7SecondsTheNextTipChangesInMotion() throws {
         let model = try makeModel()
         model.panelShowing()
 
         timers[0].tick()
 
         XCTAssertEqual(model.tip?.tip.sign, .equals)
-        XCTAssertEqual(model.tip?.fadesIn, true)
+        XCTAssertEqual(model.tip?.changesInMotion, true)
         timers[0].tick()
         XCTAssertEqual(model.tip?.tip.sign, .percent)
         XCTAssertEqual(runningTimers, 1)
@@ -85,7 +85,7 @@ final class SearchModelTipTests: XCTestCase {
         model.query = ""
 
         XCTAssertEqual(model.tip?.tip.sign, .equals, "the same Tip, not the next")
-        XCTAssertEqual(model.tip?.fadesIn, false)
+        XCTAssertEqual(model.tip?.changesInMotion, false)
         XCTAssertEqual(runningTimers, 1)
     }
 
@@ -97,7 +97,7 @@ final class SearchModelTipTests: XCTestCase {
         model.panelShowing()
 
         XCTAssertEqual(model.tip?.tip.sign, .equals)
-        XCTAssertEqual(model.tip?.fadesIn, false)
+        XCTAssertEqual(model.tip?.changesInMotion, false)
     }
 
     func testNothingRunsWhileThePanelIsHidden() throws {
@@ -151,6 +151,6 @@ final class SearchModelTipTests: XCTestCase {
         model.panelHidden()
         model.panelShowing()
         XCTAssertEqual(model.tip?.tip.sign, .equals)
-        XCTAssertEqual(model.tip?.fadesIn, false)
+        XCTAssertEqual(model.tip?.changesInMotion, false)
     }
 }

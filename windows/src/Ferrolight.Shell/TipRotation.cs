@@ -9,7 +9,7 @@ namespace Ferrolight.Shell;
 /// each time it draws, saying whether the Preview has its place with nothing
 /// selected: on entering that state a Tip shows at once, the next one the core
 /// gives if this is the first time since the panel opened, else the one shown
-/// before. While it stays so, the next Tip fades in every 7 seconds, unless
+/// before. While it stays so, the next Tip comes every 7 seconds, unless
 /// Windows' animations are off: then it changes only when the panel opens
 /// again. Hidden, or with a Result selected, no timer runs. Called on the
 /// interface's thread, which <see cref="Changed"/> is raised on.
@@ -31,8 +31,8 @@ public sealed class TipRotation(Func<Tip> next, Func<TimeSpan, Action, IDisposab
     /// <summary>The Tip the Preview shows now; null while it shows none.</summary>
     public Tip? Shown { get; private set; }
 
-    /// <summary>Whether <see cref="Shown"/> came in on the 7-second change, and so fades in rising; false when it shows at once.</summary>
-    public bool Fades { get; private set; }
+    /// <summary>Whether <see cref="Shown"/> came in on the 7-second change, and so changes in motion: Flick lowers the old sign and raises the new one. False when it shows at once.</summary>
+    public bool ChangesInMotion { get; private set; }
 
     /// <summary>What <see cref="Shown"/> holds changed.</summary>
     public event Action? Changed;
@@ -46,7 +46,7 @@ public sealed class TipRotation(Func<Tip> next, Func<TimeSpan, Action, IDisposab
         if (!wanted)
         {
             StopTimer();
-            Show(null, fades: false);
+            Show(null, inMotion: false);
             return;
         }
         if (Shown is not null)
@@ -65,7 +65,7 @@ public sealed class TipRotation(Func<Tip> next, Func<TimeSpan, Action, IDisposab
                 return;
             }
         }
-        Show(_kept, fades: false);
+        Show(_kept, inMotion: false);
         StartTimer();
     }
 
@@ -74,7 +74,7 @@ public sealed class TipRotation(Func<Tip> next, Func<TimeSpan, Action, IDisposab
     {
         StopTimer();
         _kept = null;
-        Show(null, fades: false);
+        Show(null, inMotion: false);
     }
 
     private void StartTimer()
@@ -107,18 +107,18 @@ public sealed class TipRotation(Func<Tip> next, Func<TimeSpan, Action, IDisposab
         {
             return;
         }
-        Show(_kept, fades: true);
+        Show(_kept, inMotion: true);
         StartTimer();
     }
 
-    private void Show(Tip? tip, bool fades)
+    private void Show(Tip? tip, bool inMotion)
     {
         if (ReferenceEquals(tip, Shown))
         {
             return;
         }
         Shown = tip;
-        Fades = tip is not null && fades;
+        ChangesInMotion = tip is not null && inMotion;
         Changed?.Invoke();
     }
 }

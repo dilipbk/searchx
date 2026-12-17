@@ -68,6 +68,11 @@ final class FlickViewTests: XCTestCase {
         XCTAssertEqual((closing[3] - closing[1]) * 4.6, 0.32, accuracy: 0.01, "closing and opening again")
 
         XCTAssertEqual(FlickMotion.clockHand().duration, 6)
+        XCTAssertEqual(FlickDrawing.Motion.signLowerDegrees, 99)
+        XCTAssertEqual(FlickDrawing.Motion.signLower, 0.24)
+        XCTAssertEqual(FlickDrawing.Motion.signRaise, 0.38)
+        XCTAssertEqual(FlickDrawing.Motion.wordsFade, 0.16)
+        XCTAssertEqual(FlickDrawing.Motion.tipPeriod, 7)
         let first = FlickMotion.zDrift(behind: false)
         let second = FlickMotion.zDrift(behind: true)
         XCTAssertEqual(first.duration, 2.6)
@@ -108,6 +113,72 @@ final class FlickViewTests: XCTestCase {
         XCTAssertEqual(keys["zSmall"], ["drift"])
         XCTAssertNil(keys["eyes"])
         XCTAssertNil(keys["clockHand"])
+        withExtendedLifetime(window) {}
+    }
+
+    func testChangingTipFlickLowersTheOldSignAndRaisesTheNewOneOvershooting() throws {
+        let (flick, window) = makeFlick()
+        flick.pose = FlickPose(for: .slash)
+        flick.isMoving = true
+
+        flick.change(to: FlickPose(for: .percent))
+
+        XCTAssertEqual(flick.pose, FlickPose(for: .percent), "the new pose is there at once")
+        XCTAssertEqual(flick.animationKeys["figure"], ["breathing"], "the breathing goes on")
+        // The old arm turns down about the shoulder, clockwise as seen, and is
+        // gone when it is down; its sign fades on the way.
+        XCTAssertEqual(flick.leaving.count, 1, "the same face stays")
+        let old = flick.leaving[0]
+        XCTAssertEqual(old.opacity, 0)
+        let lower = try XCTUnwrap(old.animation(forKey: "lower") as? CAAnimationGroup)
+        XCTAssertEqual(lower.duration, 0.24, accuracy: 0.001)
+        let turn = try XCTUnwrap(lower.animations?.first as? CABasicAnimation)
+        XCTAssertEqual(turn.keyPath, "transform.rotation.z")
+        XCTAssertEqual(turn.toValue as? Double ?? 0, 99 * .pi / 180, accuracy: 0.0001)
+        XCTAssertEqual(old.anchorPoint, CGPoint(x: 148.0 / 200, y: 138.0 / 200), "about the shoulder")
+        // The new one comes up from there once the old is down, past upright
+        // a little before it settles.
+        let raise = try XCTUnwrap(flick.arm.animation(forKey: "raise") as? CAAnimationGroup)
+        XCTAssertEqual(raise.duration, 0.24 + 0.38, accuracy: 0.001)
+        let up = try XCTUnwrap(raise.animations?.first as? CAKeyframeAnimation)
+        XCTAssertEqual(up.values?.compactMap { ($0 as? NSNumber)?.doubleValue }.last, 0)
+        var point: [Float] = [0, 0]
+        up.timingFunctions?.last?.getControlPoint(at: 1, values: &point)
+        XCTAssertGreaterThan(point[1], 1, "it overshoots")
+        XCTAssertNotNil(flick.sign?.animation(forKey: "fade"), "the new sign fades in")
+        XCTAssertNil(flick.animationKeys["face"])
+        withExtendedLifetime(window) {}
+    }
+
+    func testFlickPutsItsArmDownToSleepAndRaisesItAtOnceOnWaking() throws {
+        let (flick, window) = makeFlick()
+        flick.pose = FlickPose(for: .slash)
+        flick.isMoving = true
+
+        flick.change(to: FlickPose(for: .none))
+
+        XCTAssertEqual(flick.leaving.count, 2, "the old arm and the old face")
+        XCTAssertEqual(flick.animationKeys["arm"], ["appear"], "the arm at rest once the sign is down")
+        XCTAssertEqual(flick.animationKeys["face"], ["fade"])
+        XCTAssertEqual(flick.animationKeys["zLarge"], ["drift"])
+
+        flick.change(to: FlickPose(for: .star))
+
+        let raise = try XCTUnwrap(flick.arm.animation(forKey: "raise") as? CAAnimationGroup)
+        XCTAssertEqual(raise.duration, 0.38, accuracy: 0.001, "no sign to lower first")
+        XCTAssertEqual(flick.leaving.count, 1, "only the sleeping face fades")
+        withExtendedLifetime(window) {}
+    }
+
+    func testStillFlickChangesPoseAtOnce() {
+        let (flick, window) = makeFlick()
+        flick.pose = FlickPose(for: .slash)
+
+        flick.change(to: FlickPose(for: .percent))
+
+        XCTAssertEqual(flick.pose, FlickPose(for: .percent))
+        XCTAssertEqual(flick.animationKeys, [:])
+        XCTAssertTrue(flick.leaving.isEmpty)
         withExtendedLifetime(window) {}
     }
 

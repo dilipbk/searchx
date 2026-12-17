@@ -38,7 +38,7 @@ public sealed class TipRotationTests
         _tips.Update(wanted: true);
 
         Assert.Equal("Tip 0", _tips.Shown?.Title);
-        Assert.False(_tips.Fades);
+        Assert.False(_tips.ChangesInMotion);
         Assert.Single(_given);
         Assert.Equal(1, _changes);
     }
@@ -54,7 +54,7 @@ public sealed class TipRotationTests
     }
 
     [Fact]
-    public void Every_seven_seconds_the_next_tip_fades_in()
+    public void Every_seven_seconds_the_next_tip_changes_in_motion()
     {
         _tips.Update(wanted: true);
 
@@ -62,7 +62,7 @@ public sealed class TipRotationTests
         Assert.Equal("Tip 0", _tips.Shown?.Title);
         _clock.Advance(TimeSpan.FromSeconds(0.1));
         Assert.Equal("Tip 1", _tips.Shown?.Title);
-        Assert.True(_tips.Fades);
+        Assert.True(_tips.ChangesInMotion);
         _clock.Advance(TimeSpan.FromSeconds(7));
         Assert.Equal("Tip 2", _tips.Shown?.Title);
         Assert.Equal(3, _changes);
@@ -92,7 +92,7 @@ public sealed class TipRotationTests
         _tips.Update(wanted: true);
 
         Assert.Equal("Tip 0", _tips.Shown?.Title);
-        Assert.False(_tips.Fades);
+        Assert.False(_tips.ChangesInMotion);
         Assert.Single(_given);
         _clock.Advance(TimeSpan.FromSeconds(6.9));
         Assert.Equal("Tip 0", _tips.Shown?.Title);
@@ -111,7 +111,7 @@ public sealed class TipRotationTests
         _tips.Update(wanted: true);
 
         Assert.Equal("Tip 1", _tips.Shown?.Title);
-        Assert.False(_tips.Fades);
+        Assert.False(_tips.ChangesInMotion);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class TipRotationTests
         _tips.PanelHidden();
         _tips.Update(wanted: true);
         Assert.Equal("Tip 1", _tips.Shown?.Title);
-        Assert.False(_tips.Fades);
+        Assert.False(_tips.ChangesInMotion);
     }
 
     [Fact]
