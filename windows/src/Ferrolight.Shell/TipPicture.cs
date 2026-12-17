@@ -6,7 +6,7 @@ namespace Ferrolight.Shell;
 /// <summary>Flick's pose: its face, its right arm, and the sign it holds up, if any.</summary>
 public readonly record struct FlickPose(Face Face, Arm Arm, Sign? Sign);
 
-/// <summary>How a Tip is drawn: with Flick and its tint or as text alone, and whether anything moves.</summary>
+/// <summary>How a Tip is drawn: with Flick and its glow or as text alone, and whether anything moves.</summary>
 public readonly record struct TipLook(bool ShowsFlick, bool Moves);
 
 /// <summary>
@@ -45,8 +45,15 @@ public static class TipPicture
     private static FlickPose Holding(Sign sign) => new(Face.Awake, Arm.Raised, sign);
 
     /// <summary>
+    /// When a Tip changes in motion, the seconds until Flick has its old sign
+    /// down and starts to raise the new one, and the new words start to show:
+    /// at once from a pose with no sign (ADR 0013).
+    /// </summary>
+    public static double SwapTime(FlickPose old) => old.Sign is null ? 0 : Motion.SignLower;
+
+    /// <summary>
     /// How a Tip is drawn: in a contrast theme, text alone in the theme's colours,
-    /// with no Flick and no tint; with Windows' animations off, Flick still.
+    /// with no Flick and no glow; with Windows' animations off, Flick still.
     /// </summary>
     public static TipLook Look(bool contrast, bool animationsOn) => new(!contrast, !contrast && animationsOn);
 

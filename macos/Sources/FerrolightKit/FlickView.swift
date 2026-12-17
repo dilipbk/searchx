@@ -122,6 +122,108 @@ enum FlickMotion {
         return drift
     }
 
+    /// When a Tip changes, the moment the old sign is down and the new one
+    /// starts up, in seconds: at once from a pose with no sign.
+    static func swapTime(from old: FlickPose) -> Double {
+        old.sign == nil ? 0 : M.signLower
+    }
+
+    /// How far the arm turns to lower its sign, in radians: clockwise as seen,
+    /// as the box is drawn mirrored.
+    static var lowered: Double { M.signLowerDegrees * .pi / 180 }
+
+    /// The old arm and sign going down: the arm turns about the shoulder,
+    /// speeding up, while the sign fades. The layer is kept seen only while
+    /// this runs.
+    static func lowerSign() -> CAAnimation {
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = 0
+        turn.toValue = lowered
+        turn.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+        let seen = CABasicAnimation(keyPath: "opacity")
+        seen.fromValue = 1
+        seen.toValue = 1
+        let group = CAAnimationGroup()
+        group.animations = [turn, seen]
+        group.duration = M.signLower
+        return group
+    }
+
+    /// The sign fading as its arm goes down.
+    static func signFadesOut() -> CAAnimation {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = signFadeOut
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        return fade
+    }
+
+    /// The new arm coming up with its sign, from down by the side, once the
+    /// old one is down at `swap`, overshooting a little. Unseen until then.
+    static func raiseSign(at swap: Double) -> CAAnimation {
+        let total = swap + M.signRaise
+        let turn = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        turn.values = [lowered, lowered, 0]
+        turn.keyTimes = [0, swap / total, 1].map { NSNumber(value: $0) }
+        turn.timingFunctions = [
+            CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(controlPoints: 0.34, 1.45, 0.64, 1),
+        ]
+        let group = CAAnimationGroup()
+        group.animations = [turn, appears(at: swap, of: total)]
+        group.duration = total
+        return group
+    }
+
+    /// The new sign fading in as its arm comes up.
+    static func signFadesIn(at swap: Double) -> CAAnimation {
+        fade(from: 0, to: 1, start: swap + signFadeInDelay, length: signFadeIn)
+    }
+
+    /// The new arm at rest, for the sleeping Tip: unseen until the old one is down.
+    static func armAppears(at swap: Double) -> CAAnimation {
+        let shown = appears(at: swap, of: swap)
+        shown.duration = swap
+        return shown
+    }
+
+    /// The old face fading out as the old sign goes down, and the new one in
+    /// as the new sign comes up: at once from a pose with no sign.
+    static func faceFadesOut(at swap: Double) -> CAAnimation {
+        fade(from: 1, to: 0, start: max(0, swap - M.wordsFade), length: M.wordsFade)
+    }
+
+    static func faceFadesIn(at swap: Double) -> CAAnimation {
+        fade(from: 0, to: 1, start: swap, length: M.wordsFade)
+    }
+
+    /// Opacity from `from` to `to` over `length` seconds from `start`, held
+    /// at `from` before: the layer's own opacity is what it ends at.
+    static func fade(from: Double, to: Double, start: Double, length: Double) -> CAAnimation {
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        let total = start + length
+        fade.values = [from, from, to] as [Double]
+        fade.keyTimes = [0, start / total, 1].map { NSNumber(value: $0) }
+        fade.duration = total
+        return fade
+    }
+
+    /// Opacity 0 until `swap`, then 1, over `total` seconds.
+    private static func appears(at swap: Double, of total: Double) -> CAKeyframeAnimation {
+        let shown = CAKeyframeAnimation(keyPath: "opacity")
+        shown.values = [0, 1] as [Double]
+        shown.keyTimes = [0, swap / max(total, 0.0001)].map { NSNumber(value: $0) }
+        shown.calculationMode = .discrete
+        return shown
+    }
+
+    /// The sign fades out a little faster than its arm goes down, and in a
+    /// little after its arm starts up.
+    static let signFadeOut = 0.14
+    static let signFadeInDelay = 0.08
+    static let signFadeIn = 0.22
+
     /// Where the pupils turn, from rest, to look at `pointer` in Flick's box:
     /// towards it, by up to `FlickDrawing.pupilTravel`, less when it is near
     /// the eyes. Ahead, at rest, with no pointer.
@@ -143,7 +245,8 @@ enum FlickMotion {
 /// Flick, drawn as layers of Core Animation, one for each part that moves, so
 /// that each moves alone (ADR 0013). It moves only while `isMoving`: the Tip
 /// sets that only while it is on the screen and Reduce Motion is off. Its
-/// pupils look at a point given to `look(at:)`, and ahead without one.
+/// pupils look at a point given to `look(at:)`, and ahead without one. Given
+/// a new pose by `change(to:)`, it lowers its sign and raises the new one.
 ///
 /// It draws itself too, in `draw(_:)`, so that the screenshots, drawn
 /// offscreen, show it.
@@ -151,7 +254,7 @@ final class FlickView: NSView {
     /// The pose shown; changing it lays out Flick's parts again.
     var pose = FlickPose(for: .slash) {
         didSet {
-            if pose != oldValue { build() }
+            if pose != oldValue, !isChanging { build() }
         }
     }
 
@@ -171,6 +274,17 @@ final class FlickView: NSView {
     private var layers: [String: CALayer] = [:]
     /// The eyes' layer, which blinks, holding the pupils' layer.
     private var eyes: CALayer?
+    /// The face's parts, which change with the pose.
+    private(set) var face = CALayer()
+    /// The right arm and the sign in its hand, which turn together about the
+    /// shoulder to lower the sign and raise the next.
+    private(set) var arm = CALayer()
+    /// The sign's card and its parts, in `arm`; nil with no sign.
+    private(set) var sign: CALayer?
+    /// The old arm and face while they go, after `change(to:)`.
+    private(set) var leaving: [CALayer] = []
+    /// Set while `change(to:)` sets the pose, which it lays out itself.
+    private var isChanging = false
     /// Where the pupils look, from rest, in the box.
     private(set) var pupilOffset = CGVector(dx: 0, dy: 0)
 
@@ -251,33 +365,70 @@ final class FlickView: NSView {
         }
     }
 
-    /// Lays out the pose's parts as layers, back to front.
+    /// Lays out the pose's parts as layers, back to front: what never
+    /// changes, then the face, then the arm with its sign.
     private func build() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         canvas.sublayers = nil
         figure.sublayers = nil
         layers = [:]
+        leaving = []
         figure.removeAllAnimations()
         figure.bounds = CGRect(x: 0, y: 0, width: 200, height: 200)
         figure.position = CGPoint(x: 100, y: 100)
-        eyes = nil
-        for part in pose.parts {
+        let changing = Set(Self.faceNames + Self.armNames)
+        for part in pose.parts where !changing.contains(part.name) {
             let layer = FlickPartLayer(part)
             layers[part.name] = layer
             switch part.name {
             case "shadow":
                 canvas.addSublayer(layer)
-            case "eyeLeft", "eyeRight", "pupils", "glints":
-                eyesLayer().addSublayer(layer)
             case "body", "highlight":
                 Self.anchor(layer, at: FlickDrawing.flickerAnchor)
                 figure.addSublayer(layer)
-            case "clockHand":
-                Self.anchor(layer, at: FlickDrawing.clockHandAnchor)
-                figure.addSublayer(layer)
             default:
                 figure.addSublayer(layer)
+            }
+        }
+        canvas.addSublayer(figure)
+        face = makeFace()
+        figure.addSublayer(face)
+        arm = makeArm()
+        figure.addSublayer(arm)
+        CATransaction.commit()
+        updateContentsScale()
+        animate()
+    }
+
+    /// Every part a face may have, and every part the right arm may hold.
+    private static let faceNames = FlickDrawing.Face.allCases.flatMap {
+        FlickDrawing.faceParts($0).map(\.name)
+    }
+    private static let armNames =
+        ["armRightRest", "armRightRaised", "signCard"]
+        + FlickDrawing.Sign.allCases.flatMap { FlickDrawing.signParts($0).map(\.name) }
+
+    /// The pose's face, as a layer covering the box; the eyes in a layer of
+    /// their own, which blinks, holding the pupils and their glints.
+    private func makeFace() -> CALayer {
+        let face = Self.box()
+        let names = Set(Self.faceNames)
+        eyes = nil
+        for part in pose.parts where names.contains(part.name) {
+            let layer = FlickPartLayer(part)
+            layers[part.name] = layer
+            switch part.name {
+            case "eyeLeft", "eyeRight", "pupils", "glints":
+                if eyes == nil {
+                    let eyes = Self.box()
+                    Self.anchor(eyes, at: FlickDrawing.blinkAnchor)
+                    face.addSublayer(eyes)
+                    self.eyes = eyes
+                }
+                eyes?.addSublayer(layer)
+            default:
+                face.addSublayer(layer)
             }
         }
         // The pupils and their glints move together.
@@ -287,22 +438,100 @@ final class FlickView: NSView {
             glints.position = CGPoint(x: 100, y: 100)
             pupils.transform = CATransform3DMakeTranslation(pupilOffset.dx, pupilOffset.dy, 0)
         }
-        canvas.addSublayer(figure)
-        CATransaction.commit()
-        updateContentsScale()
-        animate()
+        return face
     }
 
-    /// The layer the eyes are in, which blinks; made, in the figure, when the
-    /// first eye is laid out.
-    private func eyesLayer() -> CALayer {
-        if let eyes { return eyes }
-        let eyes = CALayer()
-        eyes.bounds = CGRect(x: 0, y: 0, width: 200, height: 200)
-        Self.anchor(eyes, at: FlickDrawing.blinkAnchor)
-        figure.addSublayer(eyes)
-        self.eyes = eyes
-        return eyes
+    /// The pose's right arm and its sign, as a layer covering the box that
+    /// turns about the right shoulder.
+    private func makeArm() -> CALayer {
+        let arm = Self.box()
+        Self.anchor(arm, at: FlickDrawing.waveAnchor)
+        let names = Set(Self.armNames)
+        sign = nil
+        for part in pose.parts where names.contains(part.name) {
+            let layer = FlickPartLayer(part)
+            layers[part.name] = layer
+            if part.name.hasPrefix("armRight") {
+                arm.addSublayer(layer)
+                continue
+            }
+            if sign == nil {
+                let sign = Self.box()
+                arm.addSublayer(sign)
+                self.sign = sign
+            }
+            if part.name == "clockHand" { Self.anchor(layer, at: FlickDrawing.clockHandAnchor) }
+            sign?.addSublayer(layer)
+        }
+        return arm
+    }
+
+    /// A layer covering the whole box, in the middle of its parent's box.
+    private static func box() -> CALayer {
+        let layer = CALayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: 200, height: 200)
+        layer.position = CGPoint(x: 100, y: 100)
+        return layer
+    }
+
+    /// Changes to `new` as a Tip changes (ADR 0013): while Flick moves, its
+    /// arm lowers the old sign and raises the new one, and a new face fades
+    /// in as the old fades out. Flick itself does not fade or move. Still, or
+    /// out of a window, it changes at once. The new pose is the layers' own
+    /// state at once, so a screenshot shows it; only the motion is left to run.
+    func change(to new: FlickPose) {
+        guard new != pose else { return }
+        guard isMoving, window != nil else {
+            pose = new
+            return
+        }
+        let old = pose
+        let swap = FlickMotion.swapTime(from: old)
+        isChanging = true
+        pose = new
+        isChanging = false
+        let oldArm = arm
+        let oldSign = sign
+        let oldFace = face
+        let faceChanges = new.face != old.face
+        // What stays to be seen going: the old arm while it lowers its sign,
+        // and the old face while it fades.
+        let going = (swap > 0 ? [oldArm] : []) + (faceChanges ? [oldFace] : [])
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // Set before the animations: it waits only for those added after it.
+        CATransaction.setCompletionBlock {
+            for layer in going { layer.removeFromSuperlayer() }
+        }
+        for layer in leaving { layer.removeFromSuperlayer() }
+        for name in Self.armNames { layers[name] = nil }
+        arm = makeArm()
+        figure.insertSublayer(arm, above: oldArm)
+        if swap > 0 {
+            oldArm.opacity = 0
+            oldArm.add(FlickMotion.lowerSign(), forKey: "lower")
+            oldSign?.add(FlickMotion.signFadesOut(), forKey: "fade")
+        } else {
+            oldArm.removeFromSuperlayer()
+        }
+        if new.sign != nil {
+            arm.add(FlickMotion.raiseSign(at: swap), forKey: "raise")
+            sign?.add(FlickMotion.signFadesIn(at: swap), forKey: "fade")
+        } else if swap > 0 {
+            arm.add(FlickMotion.armAppears(at: swap), forKey: "appear")
+        }
+        if faceChanges {
+            for name in Self.faceNames { layers[name] = nil }
+            face = makeFace()
+            figure.insertSublayer(face, above: oldFace)
+            oldFace.opacity = 0
+            oldFace.add(FlickMotion.faceFadesOut(at: swap), forKey: "fade")
+            face.add(FlickMotion.faceFadesIn(at: swap), forKey: "fade")
+        }
+        leaving = going
+        CATransaction.commit()
+        updateContentsScale()
+        animateParts()
     }
 
     /// Places `layer`, which covers the whole box, so that it turns and
@@ -321,6 +550,9 @@ final class FlickView: NSView {
         }
         if let found = figure.animationKeys(), !found.isEmpty { keys["figure"] = found }
         if let found = eyes?.animationKeys(), !found.isEmpty { keys["eyes"] = found }
+        if let found = arm.animationKeys(), !found.isEmpty { keys["arm"] = found }
+        if let found = face.animationKeys(), !found.isEmpty { keys["face"] = found }
+        if let found = sign?.animationKeys(), !found.isEmpty { keys["sign"] = found }
         return keys
     }
 
@@ -329,15 +561,26 @@ final class FlickView: NSView {
     private func animate() {
         let all = [figure] + (eyes.map { [$0] } ?? []) + Array(layers.values)
         for layer in all { layer.removeAllAnimations() }
+        for layer in [arm, face] + (sign.map { [$0] } ?? []) { layer.removeAllAnimations() }
         guard isMoving, window != nil else { return }
         figure.add(FlickMotion.breathing(), forKey: "breathing")
-        for name in ["body", "highlight"] {
-            layers[name]?.add(FlickMotion.flicker(), forKey: "flicker")
+        animateParts()
+    }
+
+    /// The motion of each part but the breathing. A part already moving is
+    /// left as it is, so a change of pose does not start it again.
+    private func animateParts() {
+        guard isMoving, window != nil else { return }
+        func add(_ animation: @autoclosure () -> CAAnimation, to layer: CALayer?, as key: String) {
+            if let layer, layer.animation(forKey: key) == nil { layer.add(animation(), forKey: key) }
         }
-        if pose.face == .awake { eyes?.add(FlickMotion.blink(), forKey: "blink") }
-        layers["clockHand"]?.add(FlickMotion.clockHand(), forKey: "turn")
-        layers["zLarge"]?.add(FlickMotion.zDrift(behind: false), forKey: "drift")
-        layers["zSmall"]?.add(FlickMotion.zDrift(behind: true), forKey: "drift")
+        for name in ["body", "highlight"] {
+            add(FlickMotion.flicker(), to: layers[name], as: "flicker")
+        }
+        if pose.face == .awake { add(FlickMotion.blink(), to: eyes, as: "blink") }
+        add(FlickMotion.clockHand(), to: layers["clockHand"], as: "turn")
+        add(FlickMotion.zDrift(behind: false), to: layers["zLarge"], as: "drift")
+        add(FlickMotion.zDrift(behind: true), to: layers["zSmall"], as: "drift")
     }
 
     /// Draws Flick as its layers stand, still, for the screenshots.

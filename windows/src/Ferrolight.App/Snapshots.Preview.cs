@@ -229,13 +229,13 @@ internal static partial class Snapshots
                     $"search-{name}: Narrator reads one element, \"{panel.PreviewSpoken}\"");
                 if (contrast)
                 {
-                    report.Check(!panel.FlickShown && !panel.FlickMoves, $"search-{name}: in a contrast theme the Tip is text alone, with no Flick and no tint");
+                    report.Check(!panel.FlickShown && !panel.FlickMoves, $"search-{name}: in a contrast theme the Tip is text alone, with no Flick and no glow");
                 }
                 else
                 {
                     var drawn = panel.FlickParts;
                     report.Check(panel.FlickShown && panel.FlickMoves && parts.All(drawn.Contains),
-                        $"search-{name}: Flick is drawn on its tint and moves, with {string.Join(", ", parts)} (drawn: {string.Join(", ", drawn)})");
+                        $"search-{name}: Flick is drawn in its glow and moves, with {string.Join(", ", parts)} (drawn: {string.Join(", ", drawn)})");
                 }
             }
 
@@ -245,6 +245,13 @@ internal static partial class Snapshots
             var second = panel.TipNow;
             report.Check(first is not null && second is not null && second != first,
                 $"after 7 seconds the next Tip shows (\"{first?.Title}\", then \"{second?.Title}\")");
+            if (!contrast)
+            {
+                // Flick lowered the old sign and raised the new one: one right arm is left, and the new words show.
+                var arms = panel.FlickParts.Count(part => part.StartsWith("armRight", StringComparison.Ordinal));
+                report.Check(arms == 1 && panel.FlickMoves && panel.TipTitleShown == second?.Title,
+                    $"after the change Flick holds one sign, the old arm gone, and the words read \"{panel.TipTitleShown}\" (drawn: {string.Join(", ", panel.FlickParts)})");
+            }
 
             // Windows' animations off: Flick still, and the Tip stays until the panel opens again, with no fade.
             panel.AnimationsForced = false;

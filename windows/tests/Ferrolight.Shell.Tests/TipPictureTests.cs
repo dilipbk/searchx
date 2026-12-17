@@ -35,6 +35,16 @@ public sealed class TipPictureTests
     }
 
     [Fact]
+    public void A_change_of_tip_swaps_once_the_old_sign_is_down_and_at_once_from_sleep()
+    {
+        Assert.Equal(0.24, TipPicture.SwapTime(TipPicture.Pose(TipSign.Slash)));
+        Assert.Equal(0, TipPicture.SwapTime(TipPicture.Pose(TipSign.None)));
+        Assert.Equal(99, Motion.SignLowerDegrees);
+        Assert.Equal(0.38, Motion.SignRaise);
+        Assert.Equal(0.16, Motion.WordsFade);
+    }
+
+    [Fact]
     public void Every_sign_the_core_gives_has_a_pose()
     {
         foreach (var sign in Enum.GetValues<TipSign>())

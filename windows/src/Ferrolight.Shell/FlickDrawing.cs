@@ -128,10 +128,14 @@ public static class FlickDrawing
         public const double ZPeriod = 2.6;
         /// <summary>Seconds each Tip shows.</summary>
         public const double TipPeriod = 7;
-        /// <summary>Seconds a new Tip fades in over.</summary>
-        public const double TipFade = 0.6;
-        /// <summary>Points a new Tip rises as it fades in.</summary>
-        public const double TipRise = 8;
+        /// <summary>Changing Tip: how far the raised arm turns clockwise about the shoulder to lower its sign.</summary>
+        public const double SignLowerDegrees = 99;
+        /// <summary>Changing Tip: seconds to lower the old sign, which fades as it drops.</summary>
+        public const double SignLower = 0.24;
+        /// <summary>Changing Tip: seconds to raise the new sign, overshooting a little.</summary>
+        public const double SignRaise = 0.38;
+        /// <summary>Changing Tip: seconds the old words fade out over, and the new ones in over.</summary>
+        public const double WordsFade = 0.16;
     }
 
     public static readonly Part Shadow = new("shadow", PaintKind.Fill, 0x121012, 0, 0, 0.08,

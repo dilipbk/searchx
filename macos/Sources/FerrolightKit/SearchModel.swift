@@ -19,9 +19,10 @@ public struct ClipboardPaste: Sendable, Hashable {
 /// A Tip as the Preview shows it.
 public struct ShownTip: Equatable, Sendable {
     public let tip: Tip
-    /// Whether it fades in, as one the timer brought does; shown when the
-    /// panel opens, or again after a Result was selected, it is there at once.
-    public let fadesIn: Bool
+    /// Whether it changes in motion, as one the timer brought does: Flick
+    /// lowers the old sign and raises the new one. Shown when the panel opens,
+    /// or again after a Result was selected, it is there at once.
+    public let changesInMotion: Bool
     /// Counts the Tips shown, so the same Tip shown again is told apart.
     public let number: Int
 }
@@ -670,7 +671,7 @@ public final class SearchModel: ObservableObject {
     /// Tip, fading in.
     public func showNextTip() {
         guard isOnScreen, hasTipPlace, let next = core.nextTip() else { return }
-        show(next, fadingIn: true)
+        show(next, inMotion: true)
     }
 
     /// Shows a Tip while the panel is on the screen with nothing selected, and
@@ -687,9 +688,9 @@ public final class SearchModel: ObservableObject {
         }
         if tip == nil {
             if let again = tipThisOpening {
-                show(again, fadingIn: false)
+                show(again, inMotion: false)
             } else if let next = core.nextTip() {
-                show(next, fadingIn: false)
+                show(next, inMotion: false)
             }
         }
         let moves = tip != nil && !reducesMotion()
@@ -704,10 +705,10 @@ public final class SearchModel: ObservableObject {
         }
     }
 
-    private func show(_ shown: Tip, fadingIn: Bool) {
+    private func show(_ shown: Tip, inMotion: Bool) {
         tipsShown += 1
         tipThisOpening = shown
-        tip = ShownTip(tip: shown, fadesIn: fadingIn, number: tipsShown)
+        tip = ShownTip(tip: shown, changesInMotion: inMotion, number: tipsShown)
     }
 
     /// A Command asks only while it is the selected Result: moving to another

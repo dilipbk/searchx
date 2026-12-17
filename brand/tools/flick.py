@@ -13,7 +13,7 @@ repository root:
 It writes:
 
 - brand/flick/*.svg: a preview of each pose and sign, and every one of them on
-  the Tip's tint in light and dark;
+  the Tip's glow in light and dark;
 - macos/Sources/FerrolightKit/FlickDrawing.swift: the parts as CGPaths;
 - windows/src/Ferrolight.Shell/FlickDrawing.cs: the parts as XAML path data.
 
@@ -39,8 +39,11 @@ CHEEK = "#F08A6B"
 HIGHLIGHT = "#FFE2B0"
 CARD_EDGE = "#D6D0CC"
 
-# The Tip's tint and the Preview behind it, from the prototype, for the previews.
-TINT = {"light": "#FBEDE5", "dark": "#2A2021"}
+# The Tip's glow and the Preview behind it, for the previews: an ellipse filling
+# the glow's box, its centre a little below the middle, Molten at its centre,
+# Ember at 55% of the way out and nothing at its edge, as the interfaces draw it.
+GLOW = {"light": (0.30, 0.08), "dark": (0.28, 0.10)}
+GLOW_CENTRE_Y = 0.56
 GROUND = {"light": NEAR_WHITE, "dark": "#1E1B1D"}
 LABEL = {"light": "#5C5557", "dark": "#B5AEAB"}
 
@@ -327,8 +330,10 @@ MOTION = [
     ("zDriftY", -10, "The z's: and end this many points up, unseen, fully seen from 30% to 70% of the way"),
     ("zPeriod", 2.6, "The z's: seconds for one drift"),
     ("tipPeriod", 7, "Seconds each Tip shows"),
-    ("tipFade", 0.6, "Seconds a new Tip fades in over"),
-    ("tipRise", 8, "Points a new Tip rises as it fades in"),
+    ("signLowerDegrees", 99, "Changing Tip: how far the raised arm turns clockwise about the shoulder to lower its sign"),
+    ("signLower", 0.24, "Changing Tip: seconds to lower the old sign, which fades as it drops"),
+    ("signRaise", 0.38, "Changing Tip: seconds to raise the new sign, overshooting a little"),
+    ("wordsFade", 0.16, "Changing Tip: seconds the old words fade out over, and the new ones in over"),
 ]
 
 PARTS = {p.name: p for p in [
@@ -465,22 +470,32 @@ def pose_svg(parts):
             f'<defs>{GRADIENTS}</defs>\n{svg_parts(parts)}\n</svg>\n')
 
 
+def glow_gradient(appearance):
+    """The glow behind Flick, filling each tile, as an SVG radial gradient."""
+    centre, middle = GLOW[appearance]
+    return (f'<radialGradient id="glow" cx="0.5" cy="{GLOW_CENTRE_Y:g}" r="0.5" '
+            f'gradientTransform="translate(0.5 {GLOW_CENTRE_Y:g}) scale(1 {2 * (1 - GLOW_CENTRE_Y):g}) '
+            f'translate(-0.5 -{GLOW_CENTRE_Y:g})">'
+            f'<stop offset="0" stop-color="{MOLTEN}" stop-opacity="{centre:g}"/>'
+            f'<stop offset="0.55" stop-color="{EMBER}" stop-opacity="{middle:g}"/>'
+            f'<stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>')
+
+
 def gallery_svg(appearance):
-    """Every pose on the Tip's tint, at the size the Preview shows it."""
+    """Every pose in the Tip's glow, at the size the Preview shows it."""
     tile_w, tile_h, size, cols, gap, label_h = 276, 196, 176, 4, 24, 28
     rows = math.ceil(len(poses()) / cols)
     width = gap + cols * (tile_w + gap)
     height = gap + rows * (tile_h + label_h + gap)
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
            f'viewBox="0 0 {width} {height}">',
-           f'<defs>{GRADIENTS}</defs>',
+           f'<defs>{GRADIENTS}{glow_gradient(appearance)}</defs>',
            f'<rect width="{width}" height="{height}" fill="{GROUND[appearance]}"/>']
     for i, (name, face, arm, sign) in enumerate(poses()):
         x = gap + (i % cols) * (tile_w + gap)
         y = gap + (i // cols) * (tile_h + label_h + gap)
         scale = size / 200
-        out.append(f'<rect x="{x}" y="{y}" width="{tile_w}" height="{tile_h}" rx="18" '
-                   f'fill="{TINT[appearance]}"/>')
+        out.append(f'<rect x="{x}" y="{y}" width="{tile_w}" height="{tile_h}" fill="url(#glow)"/>')
         out.append(f'<g transform="translate({num(x + (tile_w - size) / 2)} '
                    f'{num(y + (tile_h - size) / 2)}) scale({num(scale)})">')
         out.append("\n".join(f'<path {svg_paint(p)} d="{d(p.segments)}"/>'

@@ -151,10 +151,14 @@ public enum FlickDrawing {
         public static let zPeriod: Double = 2.6
         /// Seconds each Tip shows.
         public static let tipPeriod: Double = 7
-        /// Seconds a new Tip fades in over.
-        public static let tipFade: Double = 0.6
-        /// Points a new Tip rises as it fades in.
-        public static let tipRise: Double = 8
+        /// Changing Tip: how far the raised arm turns clockwise about the shoulder to lower its sign.
+        public static let signLowerDegrees: Double = 99
+        /// Changing Tip: seconds to lower the old sign, which fades as it drops.
+        public static let signLower: Double = 0.24
+        /// Changing Tip: seconds to raise the new sign, overshooting a little.
+        public static let signRaise: Double = 0.38
+        /// Changing Tip: seconds the old words fade out over, and the new ones in over.
+        public static let wordsFade: Double = 0.16
     }
 
     static let shadow = Part(name: "shadow", paint: .fill(0x121012), opacity: 0.08, segments: [.m(146, 192), .c(146, 195.314, 125.405, 198, 100, 198), .c(74.595, 198, 54, 195.314, 54, 192), .c(54, 188.686, 74.595, 186, 100, 186), .c(125.405, 186, 146, 188.686, 146, 192), .z])
