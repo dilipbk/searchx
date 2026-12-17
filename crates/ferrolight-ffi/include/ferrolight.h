@@ -394,11 +394,11 @@ const uint8_t *ferrolight_results_correction(const FerrolightResults *results, s
  * such as "Files" or "Clipboard history", valid for as long as the program
  * runs. Writes the label's length to `len` and, to `words_start`, the byte
  * offset in the Query where the words after the Scope start (after the
- * spaces that end it), unless either is null. A Scope is named only once a
- * space ends the letters that name it, so one still being typed (`/fi`) is
- * not. Returns null, writing 0 to both, when the Query names no Scope,
- * several Scopes fit it equally, the Scope is still being typed, or
- * `results` is null.
+ * spaces that end it), unless either is null. A Scope is named as soon as
+ * the letters after `/` choose it, so `/fi` names Files, its words starting
+ * at the end of the Query until a space ends the letters. Returns null,
+ * writing 0 to both, when the Query names no Scope, several Scopes fit it
+ * equally, or `results` is null.
  */
 const uint8_t *ferrolight_results_scope(const FerrolightResults *results, size_t *len, size_t *words_start);
 

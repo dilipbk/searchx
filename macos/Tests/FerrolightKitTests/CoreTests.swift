@@ -724,7 +724,7 @@ extension CoreTests {
         XCTAssertEqual(core.lookUp("saf", limit: 50).correction, "")
     }
 
-    func testTheScopeAQueryIsNarrowedToComesWithTheResultsOnceASpaceEndsIt() throws {
+    func testTheScopeAQueryIsNarrowedToComesWithTheResults() throws {
         let core = try coreWithSettingsPages()
 
         XCTAssertEqual(
@@ -741,10 +741,19 @@ extension CoreTests {
             ChosenScope(label: "Clipboard history", prefix: "/clipboard "))
     }
 
-    func testAScopeStillBeingTypedAPathOrSeveralScopesComeWithNone() throws {
+    func testAScopeStillBeingTypedComesWithTheLettersTypedSoFar() throws {
         let core = try coreWithSettingsPages()
 
-        for query in ["/fi", "/file", "/usr/local", "/f ", "safari", ""] {
+        XCTAssertEqual(
+            core.lookUp("/fi", limit: 50).scope, ChosenScope(label: "Files", prefix: "/fi"))
+        XCTAssertEqual(
+            core.lookUp("/file", limit: 50).scope, ChosenScope(label: "Files", prefix: "/file"))
+    }
+
+    func testAPathOrSeveralScopesComeWithNone() throws {
+        let core = try coreWithSettingsPages()
+
+        for query in ["/usr/local", "/f ", "/", "safari", ""] {
             XCTAssertNil(core.lookUp(query, limit: 50).scope, query)
         }
     }
