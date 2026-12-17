@@ -93,6 +93,18 @@ enum ActionListStep {
     case openWith(down: Int)
 }
 
+/// The Tip the Preview shows while no Result is selected (ADR 0013): the one
+/// with this sign, whether Reduce Motion is on, and where the pointer is over
+/// the panel, in its window's coordinates, for Flick's eyes; nil for none.
+struct TipStep {
+    var sign: Tip.Sign = .slash
+    var reducesMotion = false
+    var pointer: NSPoint? = nil
+}
+
+/// Over the search field, at its left: Flick looks up and to the left.
+let pointerOverField = NSPoint(x: 100, y: 392)
+
 /// Where the caret is in the Query field: after the Query, as when it is typed;
 /// moved back to a place in it; with a range of it selected; or with its last
 /// letter still being composed by an input method.
@@ -119,12 +131,14 @@ struct SnapshotState {
     let actionList: ActionListStep?
     let editing: FieldEditing
     let preview: PreviewStep?
+    let tip: TipStep
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
         returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil,
-        editing: FieldEditing = .caretAtEnd, preview: PreviewStep? = nil
+        editing: FieldEditing = .caretAtEnd, preview: PreviewStep? = nil, tip: TipStep = TipStep()
     ) {
+        self.tip = tip
         self.name = name
         self.query = query
         self.downPresses = downPresses
@@ -265,9 +279,28 @@ let states: [SnapshotState] = [
     SnapshotState("preview-correction", "safrai", 0, .preview, preview: PreviewStep(shows: .icon)),
     SnapshotState("preview-bare-field", "", 0, .preview, preview: PreviewStep(shows: .nothing)),
     // With nothing typed, what was opened before, none of it selected: the
-    // Preview keeps its place, empty, so the panel keeps its width.
+    // Preview shows a Tip (ADR 0013), Flick looking ahead with the pointer
+    // elsewhere; then with the pointer over the search field, which Flick
+    // looks at; the same under Reduce Motion, which keeps Flick's eyes ahead;
+    // and Flick asleep for the Commands Tip, beaming with the star, and
+    // holding the clock.
     SnapshotState(
         "preview-nothing-typed", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing)),
+    SnapshotState(
+        "tip-watching", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(pointer: pointerOverField)),
+    SnapshotState(
+        "tip-reduce-motion", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(reducesMotion: true, pointer: pointerOverField)),
+    SnapshotState(
+        "tip-asleep", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .none)),
+    SnapshotState(
+        "tip-beaming", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .star)),
+    SnapshotState(
+        "tip-clock", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .clock)),
     SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -663,6 +696,9 @@ func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
     let model = SearchModel(
         core: cores.core(for: state.sample), open: { _ in }, copy: { _ in }, run: { _ in },
         appsToOpen: { _ in sampleOpenWithApps })
+    // On the screen, as the app has it, so that a Tip shows where one would.
+    model.reducesMotion = { state.tip.reducesMotion }
+    model.panelShowing()
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
     if let name = state.preview?.selecting {
@@ -672,6 +708,13 @@ func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
         model.select(at: index)
     }
     for _ in 0..<state.returnPresses { model.openSelection() }
+    // The core gives the Tips in turn; the timer's tick goes on to the one wanted.
+    for _ in 0..<Tip.Sign.allCases.count where model.tip != nil && model.tip?.tip.sign != state.tip.sign {
+        model.showNextTip()
+    }
+    if model.tip != nil, model.tip?.tip.sign != state.tip.sign {
+        throw SnapshotError.render("the core gave no Tip with the sign \(state.tip.sign)")
+    }
     model.showsRowShortcuts = state.holdsCommand
     switch state.actionList {
     case .actions(let down)?:
@@ -908,9 +951,13 @@ func run() throws {
                 let homes: [Sample: String] = [
                     .learned: learnedHome, .preview: previewHome, .previewOpened: previewOpenedHome,
                 ]
+                let pointer = PanelPointer()
+                pointer.location = state.tip.pointer
                 let view = SearchView(
                     model: model, icons: icons, home: homes[state.sample] ?? home,
-                    preview: preview)
+                    preview: preview, pointer: pointer)
+                // Its timer stops once it is drawn.
+                defer { model.panelHidden() }
                 // Drawn offscreen, glass hides what it holds, so the window
                 // background stands in for the panel's glass.
                 let bitmap = try render(

@@ -14,6 +14,8 @@ public final class SearchPanel: NSPanel {
     private let model: SearchModel
     /// Loads what the Preview shows, while the panel is showing.
     let preview: PreviewLoader
+    /// Where the pointer is over the panel, for Flick's eyes in a Tip.
+    let pointer = PanelPointer()
     private var resultChanges: AnyCancellable?
     private var actionListChanges: AnyCancellable?
     private var previewChanges: AnyCancellable?
@@ -37,7 +39,8 @@ public final class SearchPanel: NSPanel {
         self.model = model
         preview = PreviewLoader(model: model)
         let hosting = NSHostingView(
-            rootView: SearchView(model: model, icons: icons, home: home, preview: preview))
+            rootView: SearchView(
+                model: model, icons: icons, home: home, preview: preview, pointer: pointer))
         // The panel sets its own size from the number of rows, keeping its top edge
         // where it is; the hosting view must not resize the window from below.
         hosting.sizingOptions = []
@@ -63,6 +66,7 @@ public final class SearchPanel: NSPanel {
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         contentView = Self.roundCut(holding: Self.glass(holding: hosting))
+        if let contentView { pointer.watch(contentView) }
 
         // Each is published before the change lands; the Query is already set.
         resultChanges = model.$results.sink { [weak self] in self?.fit(results: $0) }
@@ -146,6 +150,7 @@ public final class SearchPanel: NSPanel {
     public func hide() {
         let wasVisible = isVisible
         orderOut(nil)
+        pointer.location = nil
         preview.forget()
         model.cancelConfirmation()
         model.closeActions()
