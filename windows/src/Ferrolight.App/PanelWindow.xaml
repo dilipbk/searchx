@@ -45,6 +45,7 @@
                     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFD9481F" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
+                    <SolidColorBrush x:Key="TipTintBrush" Color="#FFFBEDE5" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="HeatBrush" Color="#FFF5A524" />
@@ -58,6 +59,7 @@
                     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFF5A524" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
+                    <SolidColorBrush x:Key="TipTintBrush" Color="#FF2A2021" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -73,6 +75,8 @@
                     -->
                     <SolidColorBrush x:Key="FieldAnswerBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
                     <SolidColorBrush x:Key="FieldCompletionBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+                    <!-- A Tip is text alone in a contrast theme: no tint, and Flick is not drawn (ADR 0013). -->
+                    <SolidColorBrush x:Key="TipTintBrush" Color="Transparent" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <Style x:Key="RowStyle" TargetType="Grid">
@@ -279,11 +283,17 @@
           two lines of details, which keep their room while they are read so nothing
           above them moves. It takes no clicks and never the keyboard. Narrator reads
           it as one element, "Preview of" the name with the details, set in code.
+          While no Result is selected it shows a Tip instead (ADR 0013): Flick, drawn
+          in code from FlickDrawing, on a pale Heat tint at its top, and the Tip's
+          title and text under it. In a contrast theme only the words are drawn, in
+          the theme's colours. Narrator reads it as one element, "Tip:", the title and
+          the text; Flick is decoration and is not read.
         -->
         <Border x:Name="PreviewPane" Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" Visibility="Collapsed"
                 BorderThickness="1,0,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                 Padding="16" IsHitTestVisible="False">
-            <Grid RowSpacing="2">
+            <Grid>
+            <Grid x:Name="PreviewItem" RowSpacing="2">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -306,6 +316,26 @@
                 <TextBlock x:Name="PreviewChanged" Grid.Row="3" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
+            <Grid x:Name="TipView" Visibility="Collapsed" VerticalAlignment="Top" RowSpacing="4"
+                  AutomationProperties.AccessibilityView="Raw">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <!-- Flick at 176 of its 200-point drawing, in the middle of the tint. -->
+                <Border x:Name="TipTint" Height="196" CornerRadius="8" Margin="0,0,0,10"
+                        Background="{ThemeResource TipTintBrush}">
+                    <Viewbox Width="176" Height="176" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Canvas x:Name="FlickCanvas" Width="200" Height="200" />
+                    </Viewbox>
+                </Border>
+                <TextBlock x:Name="TipTitle" Grid.Row="1" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <TextBlock x:Name="TipWords" Grid.Row="2" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
             </Grid>
         </Border>
     </Grid>

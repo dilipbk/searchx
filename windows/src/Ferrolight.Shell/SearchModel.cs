@@ -145,6 +145,13 @@ public sealed class SearchModel(
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// The Tip the Preview shows next while nothing is selected (ADR 0013): the
+    /// core keeps their order and words, and leaves out any about something off.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The core gave no Tip.</exception>
+    public Tip NextTip() => core.NextTip();
+
     /// <summary>Whether the first nine rows show their shortcuts, Ctrl+1 to Ctrl+9: while Ctrl alone is held.</summary>
     public bool ShowsRowShortcuts
     {
