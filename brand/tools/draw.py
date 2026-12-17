@@ -404,10 +404,11 @@ def rgb(colour):
     return tuple(int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
 
 
-def paint(layers, size):
+def paint(layers, size, clear=(0.0, 0.0, 0.0)):
     """Layers of (polygons, colour) laid over one another, the colour an (r, g, b) or a
-    function of the pixel's centre; the picture as rows of straight (r, g, b, a), 0 to 1."""
-    out = [[(0.0, 0.0, 0.0, 0.0)] * size for _ in range(size)]
+    function of the pixel's centre; the picture as rows of straight (r, g, b, a), 0 to 1.
+    Where nothing is drawn the pixel is clear, coloured clear."""
+    out = [[(*clear, 0.0)] * size for _ in range(size)]
     for polygons, colour in layers:
         cov = coverage(polygons, size)
         for y in range(size):
@@ -503,7 +504,10 @@ def tray_ico(theme):
     pictures = []
     for size in TRAY_SIZES:
         f, accent = f_polygons(placer(size, TRAY_WIDTH))
-        pictures.append(paint([(f + accent, rgb(TRAY_COLOURS[theme]))], size))
+        colour = rgb(TRAY_COLOURS[theme])
+        # Clear pixels in the glyph's colour too: Windows scales an icon to a size it lacks
+        # (28 at 175%) without premultiplying, and black there would darken the white's edges.
+        pictures.append(paint([(f + accent, colour)], size, clear=colour))
     return ico(pictures)
 
 

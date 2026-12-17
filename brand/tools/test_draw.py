@@ -172,7 +172,9 @@ class TrayGlyph(unittest.TestCase):
                 rows = decode(image)
                 drawn = [p for row in rows for p in row if p[3] > 0]
                 self.assertTrue(drawn, (theme, w))
-                self.assertTrue(all(p[:3] == colour for p in drawn), (theme, w))
+                # Transparent pixels too: Windows scales an icon to a size it lacks without
+                # premultiplying, so a black there would darken the white glyph's edges.
+                self.assertTrue(all(p[:3] == colour for row in rows for p in row), (theme, w))
                 self.assertTrue(any(p[3] == 255 for p in drawn), (theme, w))
                 self.assertEqual(rows[0][0][3], 0)
 
