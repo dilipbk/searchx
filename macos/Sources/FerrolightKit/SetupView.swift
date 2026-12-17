@@ -1,37 +1,54 @@
 import SwiftUI
 
-/// First-run setup's window: one question to a page, Back and Continue at the
-/// bottom, and dots showing how far along it is.
+/// First-run setup's window: a welcome, then one question to a page, with Back
+/// and Continue floating at the bottom, and dots showing how far along it is.
 public struct SetupView: View {
     @ObservedObject var model: SetupModel
+    /// The app's icon, for the welcome page.
+    let icon: NSImage
     /// Closes the window, from the last page.
     let close: () -> Void
+    @FocusState private var isPrimaryFocused: Bool
 
-    static let size = CGSize(width: 560, height: 440)
+    static let size = CGSize(width: 560, height: 460)
 
     /// How often a page waiting on macOS looks again: Spotlight's shortcut,
     /// and folders the person may allow in System Settings.
     private let recheck = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    public init(model: SetupModel, close: @escaping () -> Void) {
+    public init(
+        model: SetupModel, icon: NSImage = NSApplication.shared.applicationIconImage,
+        close: @escaping () -> Void
+    ) {
         self.model = model
+        self.icon = icon
         self.close = close
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                content
+        VStack(spacing: 0) {
+            if model.page == .welcome {
+                welcome
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    content
+                }
+                .padding(.horizontal, 40)
+                .padding(.top, 44)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .padding(.horizontal, 36)
-            .padding(.top, 32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Divider()
             footer
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+                .padding(20)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        // The page runs under the title bar, which is clear.
+        .ignoresSafeArea()
+        .onAppear { isPrimaryFocused = true }
+        .onChange(of: model.page) { _, page in
+            // Back, which may have had the focus, is gone.
+            if page == .welcome { isPrimaryFocused = true }
+        }
         .onReceive(recheck) { _ in
             switch model.page {
             case .spotlight: model.checkSpotlight()
@@ -43,6 +60,7 @@ public struct SetupView: View {
 
     @ViewBuilder private var content: some View {
         switch model.page {
+        case .welcome: EmptyView()
         case .hotkey: hotkey
         case .spotlight: spotlight
         case .files: files
@@ -54,43 +72,75 @@ public struct SetupView: View {
 
     // MARK: Pages
 
+    private var welcome: some View {
+        VStack(spacing: 18) {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: 112, height: 112)
+                .padding(16)
+                .glassEffect(.regular, in: .rect(cornerRadius: 36))
+                .accessibilityHidden(true)
+            Image(nsImage: Wordmark.image())
+                .resizable()
+                .scaledToFit()
+                .frame(width: 260)
+                .accessibilityLabel("Ferrolight")
+                .accessibilityAddTraits(.isHeader)
+            Text("Find apps, files and answers as you type, without leaving the keyboard.")
+                .font(.title3)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 360)
+        }
+        .padding(.top, 28)
+    }
+
     private var hotkey: some View {
         Group {
             title("Choose the keys that open Ferrolight")
             paragraph(
                 "Press them anywhere to search your apps, files and more. Press them again, or Esc, to hide it."
             )
-            VStack(alignment: .leading, spacing: 10) {
-                choice(
-                    "⌥Space", detail: "Option-Space",
-                    selected: model.hotKeyChoice == .optionSpace && !model.settings.isRecordingHotKey
-                ) { model.chooseHotKey(.optionSpace) }
-                choice(
-                    "⌘Space", detail: "Command-Space, in place of Spotlight",
-                    selected: model.hotKeyChoice == .commandSpace
-                        && !model.settings.isRecordingHotKey
-                ) { model.chooseHotKey(.commandSpace) }
-                choice(
-                    model.hotKeyChoice == .other && !model.settings.isRecordingHotKey
-                        ? model.hotKeySymbols : "Other keys",
-                    detail: model.settings.isRecordingHotKey
-                        ? "Press the new keys. Esc cancels." : "Click, then press the keys you want",
-                    selected: model.hotKeyChoice == .other || model.settings.isRecordingHotKey
-                ) {
-                    if model.settings.isRecordingHotKey {
-                        model.settings.cancelRecordingHotKey()
-                    } else {
-                        model.startRecordingHotKey()
-                    }
-                }
-            }
+            KeyPicker(
+                title: "Hotkey", choices: [.optionSpace, .commandSpace, .other],
+                selection: Binding(
+                    get: { model.settings.isRecordingHotKey ? .other : model.hotKeyChoice },
+                    set: { model.chooseHotKey($0) }),
+                label: hotKeyLabel
+            )
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
             .padding(.top, 4)
+            if model.hotKeyChoice == .other, !model.settings.isRecordingHotKey {
+                KeyButton("Change Keys…") { model.startRecordingHotKey() }
+            }
             if let problem = model.hotKeyProblem {
                 warning(problem)
             } else if let notice = model.settings.notice, notice.key == SettingKey.hotkey {
                 warning(SettingsView.sentence(notice.text))
             }
         }
+    }
+
+    /// An offered hotkey's keys, with a quieter line under them.
+    private func hotKeyLabel(_ choice: SetupModel.HotKeyChoice) -> Text {
+        let recording = model.settings.isRecordingHotKey
+        switch choice {
+        case .optionSpace:
+            return label("⌥Space", "Option-Space")
+        case .commandSpace:
+            return label("⌘Space", "Command-Space, in place of Spotlight")
+        case .other where recording:
+            return label("Other keys", "Press the new keys. Esc cancels.")
+        case .other where model.hotKeyChoice == .other:
+            return label(model.hotKeySymbols, "The keys you chose")
+        case .other:
+            return label("Other keys", "Choose this, then press the keys you want")
+        }
+    }
+
+    private func label(_ text: String, _ detail: String) -> Text {
+        Text("\(Text(text))\n\(Text(detail).font(.callout).foregroundStyle(.secondary))")
     }
 
     private var spotlight: some View {
@@ -104,7 +154,7 @@ public struct SetupView: View {
                 step(2, "Click Keyboard Shortcuts…, then Spotlight in the list on the left.")
                 step(3, "Turn off Show Spotlight search, then click Done.")
             }
-            Button("Open Keyboard Settings") { model.openKeyboardSettings() }
+            KeyButton("Open Keyboard Settings") { model.openKeyboardSettings() }
                 .padding(.top, 2)
             if model.spotlightHoldsCommandSpace {
                 status(
@@ -141,7 +191,7 @@ public struct SetupView: View {
                 .padding(.top, 4)
                 if model.anyDenied {
                     HStack(spacing: 10) {
-                        Button("Open Privacy Settings") { model.openPrivacySettings() }
+                        KeyButton("Open Privacy Settings") { model.openPrivacySettings() }
                         caption(
                             "Turn Ferrolight on under Files and Folders; this page ticks each folder as you do."
                         )
@@ -157,35 +207,27 @@ public struct SetupView: View {
             paragraph(
                 "Ferrolight can keep what you copy, encrypted on this Mac, so typing /clipboard finds it again. Passwords that password managers mark as private are never kept."
             )
-            VStack(alignment: .leading, spacing: 10) {
-                choice(
-                    "Keep clipboard history", detail: nil,
-                    selected: model.settings.settings.keepsClipboardHistory == true
-                ) { model.setKeepsClipboardHistory(true) }
-                if model.settings.settings.keepsClipboardHistory == true {
-                    HStack(spacing: 8) {
-                        Text("Keep entries for")
-                        Picker(
-                            "Keep entries for",
-                            selection: Binding(
-                                get: { model.settings.settings.clipboardKeepDays },
-                                set: { model.setClipboardKeepDays($0) })
-                        ) {
-                            ForEach(keepDaysChoices, id: \.self) { days in
-                                Text(days == 1 ? "1 day" : "\(days) days").tag(days)
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-                    .padding(.leading, 28)
-                }
-                choice(
-                    "Don't keep a history", detail: nil,
-                    selected: model.settings.settings.keepsClipboardHistory == false
-                ) { model.setKeepsClipboardHistory(false) }
-            }
+            KeyPicker(
+                title: "Clipboard history", choices: [true, false] as [Bool?],
+                selection: Binding(
+                    get: { model.settings.settings.keepsClipboardHistory },
+                    set: { if let keeps = $0 { model.setKeepsClipboardHistory(keeps) } }),
+                label: { Text($0 == true ? "Keep clipboard history" : "Don't keep a history") }
+            )
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
             .padding(.top, 4)
+            if model.settings.settings.keepsClipboardHistory == true {
+                KeyPicker(
+                    title: "Keep entries for", choices: model.settings.keepDaysChoices,
+                    selection: Binding(
+                        get: { model.settings.settings.clipboardKeepDays },
+                        set: { model.setClipboardKeepDays($0) }),
+                    label: { Text($0 == 1 ? "1 day" : "\($0) days") }
+                )
+                .fixedSize()
+                .accessibilityLabel("Keep entries for")
+            }
             caption("Either way, you can change it later in Settings.")
         }
     }
@@ -196,15 +238,15 @@ public struct SetupView: View {
             paragraph(
                 "Ferrolight lives in the menu bar, with no Dock icon, so its keys work as soon as it is running."
             )
-            VStack(alignment: .leading, spacing: 10) {
-                choice(
-                    "Start at login", detail: nil, selected: model.settings.settings.startsAtLogin
-                ) { model.setStartsAtLogin(true) }
-                choice(
-                    "Only when I open it", detail: nil,
-                    selected: !model.settings.settings.startsAtLogin
-                ) { model.setStartsAtLogin(false) }
-            }
+            KeyPicker(
+                title: "Startup", choices: [true, false],
+                selection: Binding(
+                    get: { model.settings.settings.startsAtLogin },
+                    set: { model.setStartsAtLogin($0) }),
+                label: { Text($0 ? "Start at login" : "Only when I open it") }
+            )
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
             .padding(.top, 4)
         }
     }
@@ -219,7 +261,7 @@ public struct SetupView: View {
             Text(model.tryItText)
                 .font(.title3)
             paragraph(
-                "Everything you chose here can be changed in Settings, from the magnifying glass in the menu bar."
+                "Everything you chose here can be changed in Settings, from the F in the menu bar."
             )
         }
     }
@@ -231,24 +273,25 @@ public struct SetupView: View {
             dots
             Spacer()
             if model.canGoBack {
-                Button("Back") { model.goBack() }
+                FooterButton("Back") { model.goBack() }
             }
-            primaryButton
-                .keyboardShortcut(.defaultAction)
+            FooterButton(primary.title, isPrimary: true, action: primary.action)
+                .focused($isPrimaryFocused)
                 .disabled(primaryDisabled)
         }
     }
 
-    @ViewBuilder private var primaryButton: some View {
+    /// The default button, one view on every page so that it keeps the focus.
+    private var primary: (title: String, action: () -> Void) {
         switch model.page {
         case .files where !model.accessAsked && !model.folders.isEmpty:
-            Button("Allow Access") { model.allowAccess() }
+            return ("Allow Access", { model.allowAccess() })
         case .spotlight where model.spotlightHoldsCommandSpace:
-            Button("Skip for Now") { model.goForward() }
+            return ("Skip for Now", { model.goForward() })
         case .done:
-            Button("Done", action: close)
+            return ("Done", close)
         default:
-            Button("Continue") { model.goForward() }
+            return ("Continue", { model.goForward() })
         }
     }
 
@@ -271,10 +314,6 @@ public struct SetupView: View {
     }
 
     // MARK: Parts
-
-    private var keepDaysChoices: [Int] {
-        Array(Set([1, 7, 30, 90, 365, model.settings.settings.clipboardKeepDays])).sorted()
-    }
 
     /// "A, B and C".
     static func list(_ names: [String]) -> String {
@@ -309,30 +348,6 @@ public struct SetupView: View {
             Text(text)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    /// A choice drawn as a radio button with an optional line under it.
-    private func choice(
-        _ label: String, detail: String?, selected: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label)
-                        .font(.body.weight(selected ? .semibold : .regular))
-                    if let detail {
-                        Text(detail)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func status(_ symbol: String, _ colour: Color, _ text: String) -> some View {

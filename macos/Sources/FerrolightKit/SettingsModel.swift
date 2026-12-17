@@ -78,6 +78,12 @@ public final class SettingsModel: ObservableObject {
         self.init(settings: settings, store: store, home: home)
     }
 
+    /// The choices of how many days clipboard entries are kept, with the one
+    /// the file holds if it is another.
+    var keepDaysChoices: [Int] {
+        Array(Set([1, 7, 30, 90, 365, settings.clipboardKeepDays])).sorted()
+    }
+
     /// Reads the settings again, as after the file was edited elsewhere.
     public func refresh() {
         if let read = store.read() { settings = read }

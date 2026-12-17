@@ -166,7 +166,7 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 - No automatic update check in v1: "check for updates" is an action you run yourself, against GitHub Releases.
 - macOS releases are published on GitHub Releases. Previews (every release before 2.0) are ad hoc signed, not signed by Apple: macOS warns the first time each is opened, and the release notes explain how to open it. The first release signed and notarised under the project's Apple developer account is 2.0, and it opens without a warning ([#39](https://github.com/dilipbk/searchx/issues/39)). See [`RELEASING.md`](RELEASING.md).
 - Windows builds join the same releases, as zips for x64 and ARM64, once the Windows interface has every v1 feature. They are unsigned at first: SmartScreen warns until you choose "Run anyway", and Smart App Control blocks them ([ADR 0007](adr/0007-windows-interface-unpackaged-and-unsigned-at-first.md)).
-- Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file.
+- Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file. Setup, Settings and the update window can be used from the keyboard alone.
 - You can delete any single entry from **Query History**, **Picks** or clipboard history, clear all of it, and pause remembering. All of it is kept only on the device.
 
 ## Next

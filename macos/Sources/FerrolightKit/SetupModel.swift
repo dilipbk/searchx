@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Combine
 
-/// First-run setup: one question to a page, with Back and Continue. Every
+/// First-run setup: a welcome, then one question to a page, with Back and Continue. Every
 /// answer is saved through the core as the settings window saves it, and the
 /// core records when setup is finished and says whether it is due (ADR 0004).
 /// Which pages there are and their order is this model's; what macOS decides
@@ -12,6 +12,8 @@ import Combine
 public final class SetupModel: ObservableObject {
     /// A page of setup, in the order they are shown.
     public enum Page: Equatable, Sendable, CaseIterable {
+        /// What Ferrolight is, in a sentence.
+        case welcome
         /// The keys that open Ferrolight.
         case hotkey
         /// Turning off Spotlight's ⌘Space, only when ⌘Space was chosen.
@@ -26,7 +28,7 @@ public final class SetupModel: ObservableObject {
         case done
     }
 
-    /// The hotkeys offered on the first page.
+    /// The hotkeys offered.
     public enum HotKeyChoice: Equatable, Sendable {
         case optionSpace
         case commandSpace
@@ -140,7 +142,7 @@ public final class SetupModel: ObservableObject {
     /// The protected folders the indexed folders reach, in the order shown.
     public let folders: [ProtectedFolder]
 
-    @Published public private(set) var page: Page = .hotkey
+    @Published public private(set) var page: Page = .welcome
     /// What became of registering the hotkey last; nil until it is known.
     @Published public private(set) var hotKeyStatus: HotKeyStatus?
     @Published public private(set) var spotlightHoldsCommandSpace = true
@@ -186,7 +188,7 @@ public final class SetupModel: ObservableObject {
             return folders.isEmpty || indexingStarted
         case .clipboard:
             return settings.settings.keepsClipboardHistory != nil
-        case .spotlight, .startAtLogin, .done:
+        case .welcome, .spotlight, .startAtLogin, .done:
             return true
         }
     }
@@ -209,6 +211,8 @@ public final class SetupModel: ObservableObject {
     }
 
     private func show(_ next: Page) {
+        // Only the hotkey page says that the next keys become the hotkey.
+        settings.cancelRecordingHotKey()
         page = next
         switch next {
         case .spotlight:

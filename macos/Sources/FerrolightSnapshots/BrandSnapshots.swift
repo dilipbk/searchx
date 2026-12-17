@@ -21,6 +21,16 @@ func brandFolder() -> URL {
         .appendingPathComponent("brand")
 }
 
+/// The app icon's preview for `appearance`, as this tool has no icon of its own.
+func brandIcon(_ appearance: NSAppearance.Name) throws -> NSImage {
+    let name = appearance == .darkAqua ? "dark" : "light"
+    let file = brandFolder().appendingPathComponent("icon/ferrolight-icon-\(name).svg")
+    guard let icon = NSImage(contentsOf: file) else {
+        throw SnapshotError.render("could not read \(file.path)")
+    }
+    return icon
+}
+
 /// Draws into a bitmap `width` × `height` points at `pixelsPerPoint`, in `appearance`.
 @MainActor
 func drawBitmap(

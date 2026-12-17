@@ -28,7 +28,10 @@ final class SetupModelTests: XCTestCase {
 
     /// A setup model over the settings a new core keeps in a folder of its
     /// own, after `file` is written there as the settings file if given.
-    private func model(file: String? = nil, answersAtOnce: Bool = true) throws -> SetupModel {
+    /// Past the welcome page, at the first question, unless `atWelcome`.
+    private func model(
+        file: String? = nil, answersAtOnce: Bool = true, atWelcome: Bool = false
+    ) throws -> SetupModel {
         data = try TempFolder("setup-model")
         if let file {
             try file.write(toFile: data.at("settings.toml"), atomically: true, encoding: .utf8)
@@ -51,8 +54,10 @@ final class SetupModelTests: XCTestCase {
             openKeyboardSettings: { [unowned self] in opened.append("keyboard") },
             openPrivacySettings: { [unowned self] in opened.append("privacy") },
             finish: { core.finishSetup() })
-        return SetupModel(
+        let setup = SetupModel(
             settings: settings, folders: [desktop, documents, downloads], senses: senses)
+        if !atWelcome { setup.goForward() }
+        return setup
     }
 
     private func file() throws -> String {
@@ -61,13 +66,35 @@ final class SetupModelTests: XCTestCase {
 
     // MARK: Pages
 
-    func testSetupStartsAtTheHotkeyWithOptionSpaceChosen() throws {
+    func testSetupStartsAtTheWelcomePageWithNothingBeforeIt() throws {
+        let setup = try model(atWelcome: true)
+
+        XCTAssertEqual(setup.page, .welcome)
+        XCTAssertEqual(setup.pageIndex, 0)
+        XCTAssertFalse(setup.canGoBack)
+        XCTAssertTrue(setup.canContinue)
+        XCTAssertTrue(core.setupDue())
+    }
+
+    /// The hotkey is registered before setup is shown, so a clash is already
+    /// known on the welcome page; it is explained on the next one.
+    func testAHotkeyClashDoesNotHoldTheWelcomePageBack() throws {
+        let setup = try model(atWelcome: true)
+        setup.hotKeyApplied(.takenByAnotherApp)
+
+        XCTAssertTrue(setup.canContinue)
+        setup.goForward()
+        XCTAssertEqual(setup.page, .hotkey)
+        XCTAssertFalse(setup.canContinue)
+    }
+
+    func testTheFirstQuestionIsTheHotkeyWithOptionSpaceChosen() throws {
         let setup = try model()
 
         XCTAssertEqual(setup.page, .hotkey)
         XCTAssertEqual(setup.hotKeyChoice, .optionSpace)
         XCTAssertEqual(setup.hotKeySymbols, "⌥Space")
-        XCTAssertFalse(setup.canGoBack)
+        XCTAssertTrue(setup.canGoBack)
         XCTAssertTrue(setup.canContinue)
         XCTAssertTrue(core.setupDue())
     }
@@ -75,7 +102,7 @@ final class SetupModelTests: XCTestCase {
     func testWithOptionSpaceTheSpotlightPageIsLeftOut() throws {
         let setup = try model()
 
-        XCTAssertEqual(setup.pages, [.hotkey, .files, .clipboard, .startAtLogin, .done])
+        XCTAssertEqual(setup.pages, [.welcome, .hotkey, .files, .clipboard, .startAtLogin, .done])
     }
 
     func testChoosingCommandSpaceSavesItAndAddsTheSpotlightPage() throws {
@@ -86,7 +113,8 @@ final class SetupModelTests: XCTestCase {
         XCTAssertEqual(setup.hotKeyChoice, .commandSpace)
         XCTAssertEqual(setup.hotKeySymbols, "⌘Space")
         XCTAssertEqual(
-            setup.pages, [.hotkey, .spotlight, .files, .clipboard, .startAtLogin, .done])
+            setup.pages,
+            [.welcome, .hotkey, .spotlight, .files, .clipboard, .startAtLogin, .done])
         let saved = try file()
         XCTAssertTrue(saved.contains("hotkey = \"Command+Space\""), saved)
         XCTAssertEqual(changes, 1)
@@ -102,7 +130,9 @@ final class SetupModelTests: XCTestCase {
         setup.goBack()
         XCTAssertEqual(setup.page, .hotkey)
         setup.goBack()
-        XCTAssertEqual(setup.page, .hotkey, "there is nothing before the first page")
+        XCTAssertEqual(setup.page, .welcome)
+        setup.goBack()
+        XCTAssertEqual(setup.page, .welcome, "there is nothing before the first page")
     }
 
     // MARK: Hotkey
@@ -135,6 +165,16 @@ final class SetupModelTests: XCTestCase {
         XCTAssertTrue(setup.canContinue)
         let saved = try file()
         XCTAssertTrue(saved.contains("hotkey = \"Control+Option+K\""), saved)
+    }
+
+    func testLeavingTheHotkeyPageStopsRecording() throws {
+        let setup = try model()
+        setup.startRecordingHotKey()
+
+        setup.goBack()
+
+        XCTAssertEqual(setup.page, .welcome)
+        XCTAssertFalse(setup.settings.isRecordingHotKey)
     }
 
     func testAHotkeyThatCouldNotBeSetUpIsExplained() throws {
@@ -312,7 +352,7 @@ final class SetupModelTests: XCTestCase {
         let again = SetupModel(
             settings: try XCTUnwrap(SettingsModel(core: next, home: "/Users/someone")),
             folders: [], senses: .inert)
-        XCTAssertEqual(again.page, .hotkey)
+        XCTAssertEqual(again.page, .welcome)
         XCTAssertEqual(again.hotKeyChoice, .commandSpace)
         XCTAssertEqual(again.settings.settings.keepsClipboardHistory, true)
     }

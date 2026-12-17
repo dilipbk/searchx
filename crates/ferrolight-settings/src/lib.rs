@@ -64,7 +64,8 @@ pub struct Settings {
     /// `web.search_engine`: the search engine the "search the web for" row uses.
     pub search_engine: SearchEngine,
     /// `privacy.download_exchange_rates`: whether public exchange rates are
-    /// downloaded once a day, the only time Ferrolight connects to the internet.
+    /// downloaded once a day, the only time Ferrolight connects to the internet
+    /// without being asked to.
     pub download_exchange_rates: bool,
 }
 
