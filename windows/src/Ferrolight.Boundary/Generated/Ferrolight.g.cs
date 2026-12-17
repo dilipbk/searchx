@@ -176,6 +176,24 @@ public unsafe partial struct FerrolightPreviewContents
     public bool has_modified;
 }
 
+public unsafe partial struct FerrolightTip
+{
+    [NativeTypeName("const uint8_t *")]
+    public byte* title;
+
+    [NativeTypeName("size_t")]
+    public nuint title_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* text;
+
+    [NativeTypeName("size_t")]
+    public nuint text_len;
+
+    [NativeTypeName("uint32_t")]
+    public uint sign;
+}
+
 public unsafe partial struct FerrolightText
 {
     [NativeTypeName("const uint8_t *")]
@@ -414,6 +432,10 @@ public static unsafe partial class Native
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
     public static extern bool ferrolight_core_set_show_preview(FerrolightCore* core, [NativeTypeName("_Bool")] bool on);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_next_tip(FerrolightCore* core, FerrolightTip* @out);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
@@ -665,6 +687,45 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_PREVIEW_PICTURE 2u")]
     public const uint FERROLIGHT_PREVIEW_PICTURE = 2U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_NONE 0u")]
+    public const uint FERROLIGHT_TIP_SIGN_NONE = 0U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_SLASH 1u")]
+    public const uint FERROLIGHT_TIP_SIGN_SLASH = 1U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_EQUALS 2u")]
+    public const uint FERROLIGHT_TIP_SIGN_EQUALS = 2U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_PERCENT 3u")]
+    public const uint FERROLIGHT_TIP_SIGN_PERCENT = 3U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_COIN 4u")]
+    public const uint FERROLIGHT_TIP_SIGN_COIN = 4U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_CLOCK 5u")]
+    public const uint FERROLIGHT_TIP_SIGN_CLOCK = 5U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_INITIALS 6u")]
+    public const uint FERROLIGHT_TIP_SIGN_INITIALS = 6U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_MENU 7u")]
+    public const uint FERROLIGHT_TIP_SIGN_MENU = 7U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_NUMBER 8u")]
+    public const uint FERROLIGHT_TIP_SIGN_NUMBER = 8U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_CLIPBOARD 9u")]
+    public const uint FERROLIGHT_TIP_SIGN_CLIPBOARD = 9U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_STAR 10u")]
+    public const uint FERROLIGHT_TIP_SIGN_STAR = 10U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_TAB 11u")]
+    public const uint FERROLIGHT_TIP_SIGN_TAB = 11U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_EYE 12u")]
+    public const uint FERROLIGHT_TIP_SIGN_EYE = 12U;
 
     [NativeTypeName("#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u")]
     public const uint FERROLIGHT_OPEN_CLIPBOARD_OPENED = 0U;

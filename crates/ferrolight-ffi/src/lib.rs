@@ -21,6 +21,7 @@ mod history;
 mod preview;
 mod scope;
 mod settings;
+mod tips;
 mod updates;
 mod web;
 
@@ -45,10 +46,11 @@ use crate::folders::Folders;
 pub use crate::preview::FerrolightPreview;
 use crate::scope::{Chosen, Scope};
 use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALID};
+use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 20;
+pub const ABI_VERSION: u32 = 21;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -112,6 +114,7 @@ pub struct FerrolightCore {
     clipboard: Clipboard,
     settings: Settings,
     folders: Folders,
+    tips: Tips,
 }
 
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
@@ -667,6 +670,7 @@ pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
             clipboard: Clipboard::default(),
             settings: Settings::default(),
             folders: Folders::default(),
+            tips: Tips::default(),
         }))
     })
 }
@@ -2366,6 +2370,57 @@ pub unsafe extern "C" fn ferrolight_core_set_show_preview(
             return false;
         };
         core.settings.set_show_preview(on);
+        true
+    })
+}
+
+/// A Tip, written by [`ferrolight_core_next_tip`]. Its text lasts as long as
+/// the library is loaded.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightTip {
+    pub title: *const u8,
+    pub title_len: usize,
+    /// One or two sentences.
+    pub text: *const u8,
+    pub text_len: usize,
+    /// The sign Flick holds up, as a `FERROLIGHT_TIP_SIGN_` code.
+    pub sign: u32,
+}
+
+/// Writes the Tip after the last one shown to `out`, wrapping round, leaving out
+/// any about something the settings switch off now. False, writing nothing and
+/// moving nothing on, if either is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed, and `out` is null or
+/// valid for writing one [`FerrolightTip`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_next_tip(
+    core: *mut FerrolightCore,
+    out: *mut FerrolightTip,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or a live Core that
+        // is not being freed; its Tips and settings synchronise every other call.
+        let Some(core) = (unsafe { core.as_ref() }) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        let tip = core.tips.next(&core.settings.values());
+        let written = FerrolightTip {
+            title: tip.title.as_ptr(),
+            title_len: tip.title.len(),
+            text: tip.text.as_ptr(),
+            text_len: tip.text.len(),
+            sign: tip.sign,
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one FerrolightTip.
+        unsafe { out.write(written) };
         true
     })
 }

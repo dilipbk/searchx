@@ -485,6 +485,63 @@ public struct Found: Sendable, Hashable {
     }
 }
 
+/// One short line about something Ferrolight can do, shown in the Preview while
+/// no Result is selected, with Flick holding up its sign (ADR 0013). The core
+/// words it with this Mac's keys.
+public struct Tip: Sendable, Hashable {
+    /// What Flick holds up.
+    public enum Sign: Sendable, Hashable, CaseIterable {
+        /// No sign: Flick sleeps.
+        case none
+        case slash
+        case equals
+        case percent
+        case coin
+        case clock
+        /// The initials `vsc`.
+        case initials
+        case menu
+        /// The number `1`.
+        case number
+        case clipboard
+        /// A star, and Flick beams.
+        case star
+        /// A `Tab` key.
+        case tab
+        case eye
+
+        init?(code: UInt32) {
+            switch code {
+            case UInt32(FERROLIGHT_TIP_SIGN_NONE): self = .none
+            case UInt32(FERROLIGHT_TIP_SIGN_SLASH): self = .slash
+            case UInt32(FERROLIGHT_TIP_SIGN_EQUALS): self = .equals
+            case UInt32(FERROLIGHT_TIP_SIGN_PERCENT): self = .percent
+            case UInt32(FERROLIGHT_TIP_SIGN_COIN): self = .coin
+            case UInt32(FERROLIGHT_TIP_SIGN_CLOCK): self = .clock
+            case UInt32(FERROLIGHT_TIP_SIGN_INITIALS): self = .initials
+            case UInt32(FERROLIGHT_TIP_SIGN_MENU): self = .menu
+            case UInt32(FERROLIGHT_TIP_SIGN_NUMBER): self = .number
+            case UInt32(FERROLIGHT_TIP_SIGN_CLIPBOARD): self = .clipboard
+            case UInt32(FERROLIGHT_TIP_SIGN_STAR): self = .star
+            case UInt32(FERROLIGHT_TIP_SIGN_TAB): self = .tab
+            case UInt32(FERROLIGHT_TIP_SIGN_EYE): self = .eye
+            default: return nil
+            }
+        }
+    }
+
+    public let title: String
+    /// One or two sentences.
+    public let text: String
+    public let sign: Sign
+
+    public init(title: String, text: String, sign: Sign) {
+        self.title = title
+        self.text = text
+        self.sign = sign
+    }
+}
+
 /// The Rust core, reached through its C-compatible boundary (ADR 0004).
 ///
 /// The core keeps itself consistent, so any of these calls may run at the same
@@ -493,7 +550,7 @@ public struct Found: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 20
+    public static let expectedABIVersion: UInt32 = 21
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -762,6 +819,19 @@ public final class Core: @unchecked Sendable {
     @discardableResult
     public func clearCalculations() -> Bool {
         ferrolight_core_clear_calculations(handle)
+    }
+
+    /// The Tip after the last one shown, in the core's fixed order, wrapping
+    /// round and leaving out any about something switched off in Settings.
+    /// Which was last lasts only until the core is freed. Quick; reads no file.
+    /// Nil only if the core failed.
+    public func nextTip() -> Tip? {
+        var read = FerrolightTip()
+        guard ferrolight_core_next_tip(handle, &read), let sign = Tip.Sign(code: read.sign)
+        else { return nil }
+        return Tip(
+            title: Core.string(read.title, read.title_len),
+            text: Core.string(read.text, read.text_len), sign: sign)
     }
 
     static func string(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> String {
