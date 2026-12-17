@@ -31,7 +31,7 @@ The core decides which of three things a **Result** gets, and reads the text. Th
 - **Loading:** the **Results** are drawn first, and nothing about the **Preview** runs on the main thread except drawing it. The name changes with the selection, and the details follow as soon as they are read. The picture's place is empty for up to 100 ms, so that a quick picture does not flash an icon first; then the icon shows until the picture is ready. Moving on cancels what was loading, or discards it when it arrives where the operating system cannot cancel, as on Windows.
 - **Action list:** while it is open, the **Preview** stays on the **Result** the list is about.
 - **Mouse:** the **Preview** does not scroll and takes no clicks.
-- **Look:** native, with one system separator between it and the **Results**. No Heat (ADR 0010) and no animation.
+- **Look:** native, with one system separator between it and the **Results**. No Heat (ADR 0010) and no animation. While no **Result** is selected, it shows a **Tip** with Flick instead, which has both (ADR 0013).
 - **Screen readers:** one element, "Preview of" and the name, with the details. It is never in the way of the arrow keys.
 
 ## Considered Options

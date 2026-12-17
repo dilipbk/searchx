@@ -38,6 +38,10 @@ _Avoid_: Shortcut label, footer, legend
 The part of the **Panel** beside the **Results** that shows what the **Selected Result** holds: a still picture, the first lines of its text, or its icon.
 _Avoid_: Quick Look, thumbnail, preview pane
 
+**Tip**:
+One short line about something Ferrolight can do, shown in the **Preview** while no **Result** is selected, with Flick, Ferrolight's character, holding up a sign for it.
+_Avoid_: Hint, help text, onboarding
+
 **Tier**:
 The class of how well an **Item**'s name matches a **Query**, from exact name down to loose match; a better **Tier** always ranks above a worse one.
 _Avoid_: Score, relevance, match quality, rank

@@ -4,7 +4,7 @@ Ferrolight's look starts from each operating system's own design system, Liquid 
 
 ## Heat
 
-The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance and Molten `#F5A524` in dark. Each passes 3:1 against its background for non-text use. Heat is used only for the signature moments: the **Selected Result**'s drop, the caret, the **Scope** chip and keyboard focus. It is never used for text. Ordinary controls in Settings and Setup keep the system accent. Under Increase Contrast on macOS, or a contrast theme on Windows, the system colours are used. There is no setting to change Heat. The fixed brand marks (the app icon, the wordmark and the website) use the whole range from Ember to Molten.
+The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance and Molten `#F5A524` in dark. Each passes 3:1 against its background for non-text use. Heat is used only for the signature moments: the **Selected Result**'s drop, the caret, the **Scope** chip, keyboard focus and Flick, who shows a **Tip** in the empty **Preview** (ADR 0013). It is never used for text. Ordinary controls in Settings and Setup keep the system accent. Under Increase Contrast on macOS, or a contrast theme on Windows, the system colours are used. There is no setting to change Heat. The fixed brand marks (the app icon, the wordmark and the website) use the whole range from Ember to Molten.
 
 ## The Panel
 
