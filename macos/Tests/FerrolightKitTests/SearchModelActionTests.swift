@@ -483,8 +483,9 @@ extension SearchModelActionTests {
         XCTAssertFalse(model.hasPreviewPane)
     }
 
-    // So the panel keeps its width (ADR 0012) until the down arrow selects one.
-    func testWithNothingTypedAndNothingSelectedThePreviewKeepsItsPlaceEmpty() throws {
+    // So the panel keeps its width (ADR 0012) until the down arrow selects one;
+    // a Tip shows in its place meanwhile (ADR 0013, SearchModelTipTests).
+    func testWithNothingTypedAndNothingSelectedThePreviewKeepsItsPlace() throws {
         let model = try makeModel()
         model.query = "saf"
         model.openSelection()

@@ -61,17 +61,21 @@ public struct SearchView: View {
     let home: String
     /// What the Preview shows. Not observed here: only the Preview draws it.
     let preview: PreviewLoader
+    /// The pointer over the Panel, which Flick's eyes follow in a Tip.
+    let pointer: PanelPointer?
 
     /// A view of `model`, with icons from `icons`, writing paths inside `home`
-    /// from `~`, and beside the Results what `preview` loads.
+    /// from `~`, and beside the Results what `preview` loads, or a Tip, with
+    /// Flick's eyes on `pointer`.
     public init(
         model: SearchModel, icons: IconProvider, home: String = NSHomeDirectory(),
-        preview: PreviewLoader
+        preview: PreviewLoader, pointer: PanelPointer? = nil
     ) {
         self.model = model
         self.icons = icons
         self.home = home
         self.preview = preview
+        self.pointer = pointer
     }
 
     /// The line under a Result's name: for a file or folder, the folder it is in,
@@ -330,19 +334,20 @@ public struct SearchView: View {
                 list(rows)
                     .frame(width: model.hasPreviewPane ? widths.results : nil)
                 if model.hasPreviewPane {
-                    // Empty while nothing is selected, as with nothing typed.
+                    // A Tip while nothing is selected, as with nothing typed (ADR 0013).
                     if let previewed = model.previewedResult {
                         PreviewView(result: previewed, loader: preview, icons: icons)
                             .frame(width: widths.preview)
                     } else {
-                        Color.clear
+                        TipPane(tip: model.tip, moves: model.tipMoves, pointer: pointer)
                             .frame(width: widths.preview)
+                            .frame(maxHeight: .infinity)
                             .overlay(alignment: .leading) {
                                 Rectangle()
                                     .fill(Color(nsColor: .separatorColor))
                                     .frame(width: Self.separatorHeight)
+                                    .accessibilityHidden(true)
                             }
-                            .accessibilityHidden(true)
                     }
                 }
             }

@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -13,6 +14,16 @@ public struct ClipboardPaste: Sendable, Hashable {
         self.entryID = entryID
         self.keepsFormatting = keepsFormatting
     }
+}
+
+/// A Tip as the Preview shows it.
+public struct ShownTip: Equatable, Sendable {
+    public let tip: Tip
+    /// Whether it fades in, as one the timer brought does; shown when the
+    /// panel opens, or again after a Result was selected, it is there at once.
+    public let fadesIn: Bool
+    /// Counts the Tips shown, so the same Tip shown again is told apart.
+    public let number: Int
 }
 
 /// What the search window shows and what its keys do: the Query, the Results the
@@ -48,7 +59,10 @@ public final class SearchModel: ObservableObject {
     /// none, and with nothing typed until the down arrow or the pointer
     /// selects one, so a panel opened only to look has nothing chosen.
     @Published public private(set) var selectedIndex: Int? {
-        didSet { keepConfirmationOnlyWhileSelected() }
+        didSet {
+            keepConfirmationOnlyWhileSelected()
+            keepTip()
+        }
     }
 
     /// The Command asking before it runs, such as Restart: chosen once, it is
@@ -62,10 +76,51 @@ public final class SearchModel: ObservableObject {
     /// The list Command-K opens in place of the Results, of what can be done
     /// with the selected Result; nil while the Results are shown. The arrows,
     /// Return and Esc work in it while it is open.
-    @Published public private(set) var actionList: ActionList?
+    @Published public private(set) var actionList: ActionList? {
+        didSet { keepTip() }
+    }
 
     /// Whether the Preview is on: the core keeps it, also after a restart.
-    @Published public private(set) var showsPreview: Bool
+    @Published public private(set) var showsPreview: Bool {
+        didSet { keepTip() }
+    }
+
+    /// The Tip the Preview shows in place of a Result (ADR 0013): while the
+    /// panel shows, the Preview is on, a Result is listed as a row and none is
+    /// selected; nil otherwise, so that selecting a Result replaces it at once.
+    @Published public private(set) var tip: ShownTip?
+
+    /// Whether Flick moves: while a Tip shows on the screen and Reduce Motion
+    /// is off. Nothing moves while the panel is hidden.
+    @Published public private(set) var tipMoves = false
+
+    /// Whether Reduce Motion is on; replaced by the tests and the screenshots.
+    public var reducesMotion: () -> Bool = {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// Starts a repeating timer calling `tick` every `period` seconds, and
+    /// returns what stops it; replaced by the tests.
+    var startTipTimer: (_ period: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> () -> Void =
+        { period, tick in
+            let timer = Timer(timeInterval: period, repeats: true) { _ in
+                MainActor.assumeIsolated { tick() }
+            }
+            // A Tip a little late is no matter; the Mac may group the wakeups.
+            timer.tolerance = 0.5
+            RunLoop.main.add(timer, forMode: .common)
+            return { timer.invalidate() }
+        }
+
+    /// Whether the panel is on the screen, from `panelShowing` to `panelHidden`.
+    private var isOnScreen = false
+    /// The Tip last shown since the panel opened, shown again, without a fade,
+    /// when nothing is selected again; nil until one is asked for.
+    private var tipThisOpening: Tip?
+    /// How many Tips have been shown, so that each one shown is told apart.
+    private var tipsShown = 0
+    /// Stops the timer that brings the next Tip; nil while it is not running.
+    private var stopTipTimer: (() -> Void)?
 
     /// How wide the panel may be on the screen it is on; the panel says.
     @Published public internal(set) var widestPanel: CGFloat = .infinity
@@ -153,7 +208,7 @@ public final class SearchModel: ObservableObject {
 
     /// The Result the Preview shows: the selected one, or the one the list
     /// Command-K opened is about. Nil while the Preview has no place, and while
-    /// nothing is selected, as with nothing typed: then its place stays empty.
+    /// nothing is selected, as with nothing typed: then a Tip shows in its place.
     public var previewedResult: SearchResult? {
         guard hasPreviewPane else { return nil }
         return actionList?.result ?? selectedResult
@@ -223,6 +278,8 @@ public final class SearchModel: ObservableObject {
     /// The panel was hidden at `time`.
     public func panelHidden(at time: Date = Date()) {
         hiddenAt = time
+        isOnScreen = false
+        keepTip()
     }
 
     /// The panel is about to be shown at `time`. Within `keepsQueryFor` of
@@ -233,7 +290,14 @@ public final class SearchModel: ObservableObject {
     /// again: the settings file may have changed.
     public func panelShowing(at time: Date = Date()) {
         if showsPreview != core.showsPreview { showsPreview = core.showsPreview }
-        defer { hiddenAt = nil }
+        // Each opening goes on to the next Tip.
+        isOnScreen = true
+        tipThisOpening = nil
+        tip = nil
+        defer {
+            hiddenAt = nil
+            keepTip()
+        }
         guard let hiddenAt else { return }
         if query.isEmpty || time.timeIntervalSince(hiddenAt) > Self.keepsQueryFor {
             query = ""
@@ -594,6 +658,56 @@ public final class SearchModel: ObservableObject {
         case .togglePreview:
             togglePreview()
         }
+    }
+
+    /// Whether the Preview's place holds a Tip: while it is on, a Result is
+    /// listed as a row and none is selected (ADR 0013).
+    public var hasTipPlace: Bool {
+        hasPreviewPane && previewedResult == nil
+    }
+
+    /// The timer's tick, every 7 seconds while a Tip shows: the core's next
+    /// Tip, fading in.
+    public func showNextTip() {
+        guard isOnScreen, hasTipPlace, let next = core.nextTip() else { return }
+        show(next, fadingIn: true)
+    }
+
+    /// Shows a Tip while the panel is on the screen with nothing selected, and
+    /// none otherwise; runs the timer while one shows and Reduce Motion is
+    /// off. The core keeps the order and leaves out Tips about what is off
+    /// (ADR 0004): the model only asks it for the next.
+    private func keepTip() {
+        guard isOnScreen, hasTipPlace else {
+            if tip != nil { tip = nil }
+            stopTipTimer?()
+            stopTipTimer = nil
+            if tipMoves { tipMoves = false }
+            return
+        }
+        if tip == nil {
+            if let again = tipThisOpening {
+                show(again, fadingIn: false)
+            } else if let next = core.nextTip() {
+                show(next, fadingIn: false)
+            }
+        }
+        let moves = tip != nil && !reducesMotion()
+        if tipMoves != moves { tipMoves = moves }
+        if moves, stopTipTimer == nil {
+            stopTipTimer = startTipTimer(FlickDrawing.Motion.tipPeriod) { [weak self] in
+                self?.showNextTip()
+            }
+        } else if !moves {
+            stopTipTimer?()
+            stopTipTimer = nil
+        }
+    }
+
+    private func show(_ shown: Tip, fadingIn: Bool) {
+        tipsShown += 1
+        tipThisOpening = shown
+        tip = ShownTip(tip: shown, fadesIn: fadingIn, number: tipsShown)
     }
 
     /// A Command asks only while it is the selected Result: moving to another
