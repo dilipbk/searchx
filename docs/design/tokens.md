@@ -145,7 +145,7 @@ A px is a point on macOS and an effective pixel on Windows.
 
 ## Checks
 
-Each rule the tokens can be checked against, computed. A **must** that fails stops the build;
+Each rule the tokens can be checked against, computed. A **must** that fails makes `tokens.py` exit with an error;
 a **watch** is reported here until the rulebook's open question about it is settled.
 
 | Rule | Level | Check | Value | Limit | Result |

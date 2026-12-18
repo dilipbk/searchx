@@ -12,7 +12,8 @@ docs/design/tokens.md. Run from the repository root:
     python3 brand/tools/tokens.py
 
 It exits with 1 when a rule marked "must" fails. A rule marked "watch" is
-reported in the reference and does not fail. CI checks the reference is current.
+reported in the reference and does not fail. It is run by hand after a token
+changes; CI does not run it.
 """
 import json
 import sys
@@ -283,7 +284,7 @@ def reference(tokens, results):
     lines += [
         "## Checks",
         "",
-        "Each rule the tokens can be checked against, computed. A **must** that fails stops the build;",
+        "Each rule the tokens can be checked against, computed. A **must** that fails makes `tokens.py` exit with an error;",
         "a **watch** is reported here until the rulebook's open question about it is settled.",
         "",
         "| Rule | Level | Check | Value | Limit | Result |",

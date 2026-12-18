@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests of tokens.py, which checks the design tokens against the rulebook.
 
-Run from the repository root:
+Run by hand from the repository root; CI does not run them (its pattern is
+test_*.py):
 
-    python3 -m unittest discover -s brand/tools -p "test_*.py"
+    python3 -m unittest discover -s brand/tools -p "tokens_test.py"
 """
 import copy
 import unittest

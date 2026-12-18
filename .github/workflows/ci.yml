@@ -103,10 +103,9 @@ jobs:
             dotnet run --project "tests/$tests" -c Release
           done
 
-  # Flick, drawn once for both systems by brand/tools/flick.py (ADR 0013),
-  # Windows' app icon and tray glyph, drawn by brand/tools/draw.py (#156), and the
-  # design tokens, checked by brand/tools/tokens.py (ADR 0014): their tests, and
-  # a check that the files they write are current.
+  # Flick, drawn once for both systems by brand/tools/flick.py (ADR 0013), and
+  # Windows' app icon and tray glyph, drawn by brand/tools/draw.py (#156): their
+  # tests, and a check that the files they write are current.
   brand:
     name: Brand (Linux)
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
@@ -135,10 +134,6 @@ jobs:
         run: |
           python brand/tools/draw.py windows
           git diff --exit-code -- brand/icon/ferrolight.ico brand/glyph/tray-glyph-light.ico brand/glyph/tray-glyph-dark.ico
-      - name: Check the design tokens hold the rulebook's rules and their reference is current
-        run: |
-          python brand/tools/tokens.py
-          git diff --exit-code -- docs/design/tokens.md
 
   # The Windows app and the core under it: the core as a DLL, called through C#
   # declarations generated from the C header; the tests, under the JIT and

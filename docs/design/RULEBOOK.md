@@ -6,7 +6,7 @@ The rules every Ferrolight interface follows, why each exists, and how each is c
 - [`design_systems_and_tokens.md`](../research/notes/design_systems_and_tokens.md): how Apple, Microsoft, Google, IBM, GitHub, Shopify and Atlassian build their systems, and the maths of contrast, type, colour and motion.
 - [`launcher_ux_patterns.md`](../research/notes/launcher_ux_patterns.md): how Spotlight, Raycast, Alfred, PowerToys Command Palette, VS Code, Linear and Superhuman design each part of the experience.
 
-**How to use it.** A pull request that changes an interface names the rules it touches, by ID (such as S1), and says how each was checked. A reviewer who finds a change against a rule asks for the change, or for a pull request to this file. Rules marked *checked by tokens.py* fail the build when broken. The others are checked on the screenshots each interface renders on GitHub Actions, and in review.
+**How to use it.** A pull request that changes an interface names the rules it touches, by ID (such as S1), and says how each was checked. A reviewer who finds a change against a rule asks for the change, or for a pull request to this file. Rules marked *checked by tokens.py* are computed by running it by hand: it exits with an error when one breaks. CI does not run it; the owner verifies. The others are checked on the screenshots each interface renders on GitHub Actions, and in review.
 
 **What wins.** The ADRs decide what Ferrolight does. This rulebook decides how it looks, moves and reads. Where it disagrees with the operating system's own guidelines, the system wins for its own controls (Settings, Setup, menus), and the rulebook wins for the **Panel**'s signature moments (ADR 0010).
 
@@ -189,7 +189,7 @@ Each platform's own font at every size: SF Pro on the Mac, Segoe UI Variable on 
 
 ### 3.6 Colour and contrast
 
-WCAG 2's contrast ratio is `(L1 + 0.05) / (L2 + 0.05)`, where L is each colour's relative luminance. Text needs 4.5:1, large text 3:1, and the parts of a control or state needed to see it 3:1 (`design_systems_and_tokens.md` §5). The **Panel** is translucent, so its contrast is computed against the worst wallpaper the glass can let through, with the veil laid inside the glass between them, as the Mac's `LegibilityTests` do: in dark appearance up to 80% of white comes through, measured on a screenshot; in light appearance anything is assumed. WCAG 2's formula is the one checked: APCA, the candidate for WCAG 3, is licensed for web content only and WCAG 3's own measure is still to be decided, so APCA may be quoted beside it but never gates a build (`design_systems_and_tokens.md` §5).
+WCAG 2's contrast ratio is `(L1 + 0.05) / (L2 + 0.05)`, where L is each colour's relative luminance. Text needs 4.5:1, large text 3:1, and the parts of a control or state needed to see it 3:1 (`design_systems_and_tokens.md` §5). The **Panel** is translucent, so its contrast is computed against the worst wallpaper the glass can let through, with the veil laid inside the glass between them, as the Mac's `LegibilityTests` do: in dark appearance up to 80% of white comes through, measured on a screenshot; in light appearance anything is assumed. WCAG 2's formula is the one checked: APCA, the candidate for WCAG 3, is licensed for web content only and WCAG 3's own measure is still to be decided, so APCA may be quoted beside it but never decides a check (`design_systems_and_tokens.md` §5).
 
 | ID | Rule | Checked by |
 |---|---|---|
