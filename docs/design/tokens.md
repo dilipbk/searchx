@@ -1,0 +1,230 @@
+# Design tokens
+
+Written by `brand/tools/tokens.py` from `brand/tokens/ferrolight.tokens.json`; do not edit.
+The rules these values follow, and why, are in [RULEBOOK.md](RULEBOOK.md).
+A px is a point on macOS and an effective pixel on Windows.
+
+## base
+
+| Token | Value | Use |
+|---|---|---|
+| `base.unit` | 4 px | The grid. Every space and size is a whole number of units, unless its token says why not (rule G1). |
+
+## color
+
+| Token | Value | Use |
+|---|---|---|
+| `color.ember` | #D9481F | Heat in light appearance. |
+| `color.molten` | #F5A524 | Heat in dark appearance. |
+| `color.ink` | #121012 | Near-black: the dark icon tile and the brand's dark ground. |
+| `color.paper` | #F7F5F2 | Near-white: the light icon tile and the brand's light ground. |
+| `color.black` | #000000 |  |
+| `color.white` | #FFFFFF |  |
+| `color.heat` | #D9481F (`{color.ember}`); dark #F5A524 (`{color.molten}`); contrast: macos `controlAccentColor`, windows `SystemColorHighlightColor` | The accent, for the signature moments only: the Selected Result's drop, the caret, the Scope chip, keyboard focus and Flick. Never text (ADR 0010). |
+
+## opacity
+
+| Token | Value | Use |
+|---|---|---|
+| `opacity.text.primary` | 0.85 | Names, titles and what was typed. The system's label colour: black or white at this strength. |
+| `opacity.text.secondary` | 0.75 | Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast. |
+| `opacity.text.faint` | 0.55 | Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. |
+| `opacity.veil.light` | 0.6 | White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency. |
+| `opacity.veil.dark` | 0.55 | Black laid inside the glass in dark appearance. |
+| `opacity.drop.top` | 0.18 | Heat at the top of the drop's fill. |
+| `opacity.drop.bottom` | 0.1 | Heat at the bottom of the drop's fill. |
+| `opacity.drop.edge` | 1 | Heat in the drop's 1 px edge, at full strength: the fill alone cannot show the selection, so the edge keeps 3:1 against the Panel and the fill (rule C8). |
+| `opacity.chip` | 0.16 | Heat in the Scope chip's fill. |
+| `opacity.glow.light.centre` | 0.3 | Molten at the centre of Flick's glow. |
+| `opacity.glow.light.middle` | 0.08 | Ember 55% of the way out. |
+| `opacity.glow.dark.centre` | 0.28 |  |
+| `opacity.glow.dark.middle` | 0.1 |  |
+
+## space
+
+| Token | Value | Use |
+|---|---|---|
+| `space.hairline` | 1 px | Separators and edges only. |
+| `space.half` | 2 px | Optical nudges and the gap between a title and its subtitle only. |
+| `space.u1` | 4 px |  |
+| `space.u2` | 8 px |  |
+| `space.u3` | 12 px |  |
+| `space.u4` | 16 px |  |
+| `space.u5` | 20 px |  |
+| `space.u6` | 24 px |  |
+| `space.u8` | 32 px |  |
+| `space.u10` | 40 px |  |
+| `space.u12` | 48 px |  |
+
+## panel
+
+| Token | Value | Use |
+|---|---|---|
+| `panel.width` | 680 px | The Results, and the whole Panel while the Preview is off. |
+| `panel.previewWidth` | 340 px | What the Preview adds at the right: half the Results' width. |
+| `panel.previewMin` | 220 px | The least the Preview shrinks to on a narrow screen. |
+| `panel.fieldHeight` | 56 px | The search field's row. |
+| `panel.rowPitch` | 44 px | From one Result's top to the next: the drop and a gap of 2 above and below it. |
+| `panel.dropHeight` | 40 px | The Selected Result's drop: the row pitch less 2 above and 2 below. |
+| `panel.headingHeight` | 32 px | A line above the list: the Correction, or the Result the action list is about. |
+| `panel.inset` | 8 px (`{space.u2}`) | From the Panel's edge to the drop's edge, on every side (rule S3). |
+| `panel.rowPadding` | 8 px (`{space.u2}`) | From the drop's edge to the icon inside it. |
+| `panel.iconSide` | 28 px | A Result's icon, and the box the field's glyph is drawn in, so both sit in one column (rule L2). |
+| `panel.iconTextGap` | 12 px (`{space.u3}`) | From an icon to the text after it. |
+| `panel.chipGap` | 8 px (`{space.u2}`) | From the Scope chip to the field after it. |
+| `panel.noteGap` | 20 px (`{space.u5}`) | From an answer drawn in the field to its note. |
+| `panel.answerEnd` | 12 px (`{space.u3}`) | Kept clear after an answer drawn in the field. |
+| `panel.previewPadding` | 16 px (`{space.u4}`) | Around the Preview's contents. |
+| `panel.previewIcon` | 112 px | An icon shown large in the Preview: four row icons. |
+| `panel.previewSymbol` | 56 px | A symbol shown in the Preview for a Result with no icon: two row icons. |
+| `panel.separator` | 1 px (`{space.hairline}`) |  |
+| `panel.visibleRows` | 8 | The most Results shown before the list scrolls (rule P6). |
+| `panel.topFraction` | 0.2 | The Panel's top sits this far down the screen's visible height. |
+
+## macos
+
+| Token | Value | Use |
+|---|---|---|
+| `macos.field.leading` | 16 px | From the Panel's edge to the box of the field's glyph, so the glyph's column is the icons' column. |
+| `macos.field.textInset` | 2 px | Where a borderless NSTextField starts its text; the gap before the field is iconTextGap less this. |
+| `macos.radius.panel` | 28 px | The Panel: half the field's height, so a Panel with no Results is a capsule. |
+| `macos.radius.drop` | 20 px | The drop: concentric with the Panel, and a capsule. |
+| `macos.radius.control` | 8 px | A keyboard focus ring's outline and other small controls in Setup and Settings. |
+| `macos.radius.welcomeIcon` | 36 px | The glass tile behind the icon on Setup's welcome page. |
+| `macos.font.caption` | 10 px | macOS Caption: an answer's note. |
+| `macos.font.secondary` | 12 px | macOS Callout: paths, Key Hints, the shortcut column, a Tip's text, a tag. |
+| `macos.font.body` | 15 px | macOS Title 3 size, regular: names, the Scope chip, the action list, a Tip's and the Preview's title. |
+| `macos.font.answer` | 20 px | An Instant Answer shown as a row, with monospaced digits. |
+| `macos.font.query` | 24 px | What is typed, and an answer drawn after it in the field. |
+| `macos.weight.regular` | 400 |  |
+| `macos.weight.emphasis` | 600 | Semibold: the name after a lead, a question, a title. |
+| `macos.weight.answer` | 700 | Bold: an Instant Answer, what the person came for. |
+
+## windows
+
+| Token | Value | Use |
+|---|---|---|
+| `windows.radius.panel` | 8 px | Fluent's OverlayCornerRadius: a flyout's corners. |
+| `windows.radius.drop` | 4 px | Fluent's ControlCornerRadius: a list item's selection. |
+| `windows.font.caption` | 12 px | Fluent Caption: paths, Key Hints, notes, a Tip's text. |
+| `windows.font.body` | 14 px | Fluent Body: names, the Scope chip, the action list; Body Strong for titles. |
+| `windows.font.answer` | 20 px | Fluent Subtitle, semibold: an Instant Answer shown as a row. |
+| `windows.font.query` | 20 px | Fluent Subtitle: what is typed. |
+| `windows.font.title` | 28 px | Fluent Title: the Setup welcome page. |
+| `windows.weight.regular` | 400 |  |
+| `windows.weight.emphasis` | 600 |  |
+| `windows.weight.answer` | 600 |  |
+
+## motion
+
+| Token | Value | Use |
+|---|---|---|
+| `motion.drop.response` | 300 ms | The drop's spring: the time one swing would take undamped. |
+| `motion.drop.dampingRatio` | 0.78 | Below 1, so the drop settles with a small overshoot, like a liquid. |
+| `motion.drop.maxStretch` | 6 px | The most the drop grows in height while it moves. |
+| `motion.drop.stretchPerSpeed` | 0.012 | Stretch, in px, per px/s of the drop's speed. |
+| `motion.summon` | 150 ms | The longest the material may settle as the Panel appears. It never delays a key, and is left out under Reduce Motion. |
+| `motion.tip.interval` | 7000 ms | A new Tip, while the Panel shows and nothing is selected. |
+| `motion.tip.lower` | 240 ms | Flick lowers its arm and the old sign. |
+| `motion.tip.raise` | 380 ms | Flick raises its arm with the new sign, overshooting a little. |
+| `motion.tip.breathe` | 3200 ms | Flick rises 5 px and settles. |
+| `motion.tip.flicker` | 1700 ms | The flame stretches 4% upward and narrows 2%. |
+| `motion.tip.blink` | 4600 ms | Both eyes close for about 200 ms. |
+
+## budget
+
+| Token | Value | Use |
+|---|---|---|
+| `budget.core` | 10 ms | The core answers a Query over one million file names (merge gate). |
+| `budget.keystroke` | 16 ms | From a key to the Results drawn: one frame at 60 Hz. |
+| `budget.summon` | 50 ms | From the hotkey to the Panel visible and taking keys. |
+| `budget.instant` | 100 ms | Anything slower than this no longer feels instant (rule B4). |
+| `budget.aiIdle` | 500 ms | The pause in typing before an AI Answer may start by itself. |
+| `budget.progress` | 1000 ms | Past this, a wait says what is happening; before it, nothing flashes (rule B5). |
+| `budget.percentDone` | 10000 ms | Past this, a wait shows how much is done (rule B5). |
+
+## Checks
+
+Each rule the tokens can be checked against, computed. A **must** that fails stops the build;
+a **watch** is reported here until the rulebook's open question about it is settled.
+
+| Rule | Level | Check | Value | Limit | Result |
+|---|---|---|---|---|---|
+| G1 | must | `space.hairline` is whole units of 4 | 1 | a line one pixel wide | pass |
+| G1 | must | `space.half` is whole units of 4 | 2 | an optical nudge, smaller than the grid | pass |
+| G1 | must | `space.u1` is whole units of 4 | 4 | × 4 | pass |
+| G1 | must | `space.u2` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `space.u3` is whole units of 4 | 12 | × 4 | pass |
+| G1 | must | `space.u4` is whole units of 4 | 16 | × 4 | pass |
+| G1 | must | `space.u5` is whole units of 4 | 20 | × 4 | pass |
+| G1 | must | `space.u6` is whole units of 4 | 24 | × 4 | pass |
+| G1 | must | `space.u8` is whole units of 4 | 32 | × 4 | pass |
+| G1 | must | `space.u10` is whole units of 4 | 40 | × 4 | pass |
+| G1 | must | `space.u12` is whole units of 4 | 48 | × 4 | pass |
+| G1 | must | `panel.width` is whole units of 4 | 680 | × 4 | pass |
+| G1 | must | `panel.previewWidth` is whole units of 4 | 340 | × 4 | pass |
+| G1 | must | `panel.previewMin` is whole units of 4 | 220 | × 4 | pass |
+| G1 | must | `panel.fieldHeight` is whole units of 4 | 56 | × 4 | pass |
+| G1 | must | `panel.rowPitch` is whole units of 4 | 44 | × 4 | pass |
+| G1 | must | `panel.dropHeight` is whole units of 4 | 40 | × 4 | pass |
+| G1 | must | `panel.headingHeight` is whole units of 4 | 32 | × 4 | pass |
+| G1 | must | `panel.inset` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `panel.rowPadding` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `panel.iconSide` is whole units of 4 | 28 | × 4 | pass |
+| G1 | must | `panel.iconTextGap` is whole units of 4 | 12 | × 4 | pass |
+| G1 | must | `panel.chipGap` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `panel.noteGap` is whole units of 4 | 20 | × 4 | pass |
+| G1 | must | `panel.answerEnd` is whole units of 4 | 12 | × 4 | pass |
+| G1 | must | `panel.previewPadding` is whole units of 4 | 16 | × 4 | pass |
+| G1 | must | `panel.previewIcon` is whole units of 4 | 112 | × 4 | pass |
+| G1 | must | `panel.previewSymbol` is whole units of 4 | 56 | × 4 | pass |
+| G1 | must | `panel.separator` is whole units of 4 | 1 | a line one pixel wide | pass |
+| G1 | must | `macos.field.leading` is whole units of 4 | 16 | × 4 | pass |
+| G1 | must | `macos.field.textInset` is whole units of 4 | 2 | AppKit's own inset, measured | pass |
+| G1 | must | `macos.radius.panel` is whole units of 4 | 28 | × 4 | pass |
+| G1 | must | `macos.radius.drop` is whole units of 4 | 20 | × 4 | pass |
+| G1 | must | `macos.radius.control` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `macos.radius.welcomeIcon` is whole units of 4 | 36 | × 4 | pass |
+| G1 | must | `windows.radius.panel` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `windows.radius.drop` is whole units of 4 | 4 | × 4 | pass |
+| S2 | must | `macos.radius.panel` is a capsule of 56 | 28 | 28 | pass |
+| S1 | must | `macos.radius.drop` is concentric: outer 28 less inset 8 | 20 | 20 | pass |
+| S2 | must | `macos.radius.drop` is a capsule of 40 | 20 | 20 | pass |
+| L1 | must | What is typed and the names below start at one x (macOS) | 56 | 56 | pass |
+| L2 | must | The field's glyph and the Results' icons share a centre (macOS) | 30 | 30 | pass |
+| T2 | must | macOS type step 10 to 12 is at least 1.2× | 1.20 | 1.20 | pass |
+| T2 | must | macOS type step 12 to 15 is at least 1.2× | 1.25 | 1.20 | pass |
+| T2 | must | macOS type step 15 to 20 is at least 1.2× | 1.33 | 1.20 | pass |
+| T2 | must | macOS type step 20 to 24 is at least 1.2× | 1.20 | 1.20 | pass |
+| T3 | must | `windows.font.caption` is on Fluent 2's ramp | 12 | Fluent | pass |
+| T3 | must | `windows.font.body` is on Fluent 2's ramp | 14 | Fluent | pass |
+| T3 | must | `windows.font.answer` is on Fluent 2's ramp | 20 | Fluent | pass |
+| T3 | must | `windows.font.query` is on Fluent 2's ramp | 20 | Fluent | pass |
+| T3 | must | `windows.font.title` is on Fluent 2's ramp | 28 | Fluent | pass |
+| C1 | must | primary text over the glass, light, worst wallpaper | 6.30 | 4.5 | pass |
+| C1 | must | primary text over the glass, dark, worst wallpaper | 5.40 | 4.5 | pass |
+| C1 | must | secondary text over the glass, light, worst wallpaper | 5.29 | 4.5 | pass |
+| C1 | must | secondary text over the glass, dark, worst wallpaper | 4.62 | 4.5 | pass |
+| C2 | must | faint text over the glass, light, worst wallpaper | 3.37 | 3 | pass |
+| C2 | must | faint text over the glass, dark, worst wallpaper | 3.29 | 3 | pass |
+| C3 | must | Heat on `color.paper`, light | 3.94 | 3 | pass |
+| C3 | must | Heat on `color.white`, light | 4.29 | 3 | pass |
+| C3 | must | Heat on `color.ink`, dark | 9.28 | 3 | pass |
+| C3 | must | Heat on `color.black`, dark | 10.29 | 3 | pass |
+| C4 | watch | Heat as the caret over the glass, light, worst wallpaper | 1.51 | 3 | FAIL |
+| C4 | watch | Heat as the drop's edge over the glass, light, worst wallpaper | 1.51 | 3 | FAIL |
+| C4 | watch | Heat as the caret over the glass, dark, worst wallpaper | 3.29 | 3 | pass |
+| C4 | watch | Heat as the drop's edge over the glass, dark, worst wallpaper | 3.29 | 3 | pass |
+| C8 | must | the drop's edge against the Panel, on `color.paper` | 3.94 | 3 | pass |
+| C8 | must | the drop's edge against its fill, on `color.paper` | 3.11 | 3 | pass |
+| C8 | must | the drop's edge against the Panel, on `color.white` | 4.29 | 3 | pass |
+| C8 | must | the drop's edge against its fill, on `color.white` | 3.36 | 3 | pass |
+| C8 | must | the drop's edge against the Panel, on `color.ink` | 9.28 | 3 | pass |
+| C8 | must | the drop's edge against its fill, on `color.ink` | 6.69 | 3 | pass |
+| C8 | must | the drop's edge against the Panel, on `color.black` | 10.29 | 3 | pass |
+| C8 | must | the drop's edge against its fill, on `color.black` | 7.96 | 3 | pass |
+| B2 | must | budget `core` is shorter than `keystroke` | 10 ms | < 16 ms | pass |
+| B2 | must | budget `keystroke` is shorter than `summon` | 16 ms | < 50 ms | pass |
+| B2 | must | budget `summon` is shorter than `instant` | 50 ms | < 100 ms | pass |
+| B2 | must | budget `instant` is shorter than `progress` | 100 ms | < 1000 ms | pass |
+| B2 | must | budget `progress` is shorter than `percentDone` | 1000 ms | < 10000 ms | pass |
