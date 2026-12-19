@@ -37,8 +37,8 @@ A px is a point on macOS and an effective pixel on Windows.
 | `opacity.chip` | 0.16 | Heat in the Scope chip's fill. |
 | `opacity.glow.light.centre` | 0.3 | Molten at the centre of Flick's glow. |
 | `opacity.glow.light.middle` | 0.08 | Ember 55% of the way out. |
-| `opacity.glow.dark.centre` | 0.28 |  |
-| `opacity.glow.dark.middle` | 0.1 |  |
+| `opacity.glow.dark.centre` | 0.28 | Molten at the centre of Flick's glow in dark appearance. |
+| `opacity.glow.dark.middle` | 0.1 | Ember 55% of the way out, in dark appearance. |
 
 ## space
 
@@ -71,13 +71,21 @@ A px is a point on macOS and an effective pixel on Windows.
 | `panel.rowPadding` | 8 px (`{space.u2}`) | From the drop's edge to the icon inside it. |
 | `panel.iconSide` | 28 px | A Result's icon, and the box the field's glyph is drawn in, so both sit in one column (rule L2). |
 | `panel.iconTextGap` | 12 px (`{space.u3}`) | From an icon to the text after it. |
+| `panel.lineGap` | 2 px (`{space.half}`) | From a Result's name to the folder under it, and between the Preview's lines. |
+| `panel.paragraphGap` | 4 px (`{space.u1}`) | From a title to the text under it, as in the Tip. |
+| `panel.symbolInset` | 4 px (`{space.u1}`) | How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28. |
 | `panel.chipGap` | 8 px (`{space.u2}`) | From the Scope chip to the field after it. |
+| `panel.chipPaddingX` | 8 px (`{space.u2}`) | From the Scope chip's edge to its word, at each side. |
+| `panel.chipPaddingY` | 4 px (`{space.u1}`) | From the Scope chip's edge to its word, above and below. |
 | `panel.noteGap` | 20 px (`{space.u5}`) | From an answer drawn in the field to its note. |
 | `panel.answerEnd` | 12 px (`{space.u3}`) | Kept clear after an answer drawn in the field. |
+| `panel.shortcutWidth` | 24 px (`{space.u6}`) | The column at a row's right that holds its shortcut while Command is held: as wide as ⌘9. |
 | `panel.previewPadding` | 16 px (`{space.u4}`) | Around the Preview's contents. |
+| `panel.previewGap` | 12 px (`{space.u3}`) | From the Preview's picture to the name under it. |
 | `panel.previewIcon` | 112 px | An icon shown large in the Preview: four row icons. |
 | `panel.previewSymbol` | 56 px | A symbol shown in the Preview for a Result with no icon: two row icons. |
-| `panel.separator` | 1 px (`{space.hairline}`) |  |
+| `panel.separator` | 1 px (`{space.hairline}`) | The line between the field and the Results, and beside the Preview. |
+| `panel.edge` | 1 px (`{space.hairline}`) | The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast. |
 | `panel.visibleRows` | 8 | The most Results shown before the list scrolls (rule P6). |
 | `panel.topFraction` | 0.2 | The Panel's top sits this far down the screen's visible height. |
 
@@ -86,7 +94,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | Token | Value | Use |
 |---|---|---|
 | `macos.field.leading` | 16 px | From the Panel's edge to the box of the field's glyph, so the glyph's column is the icons' column. |
-| `macos.field.textInset` | 2 px | Where a borderless NSTextField starts its text; the gap before the field is iconTextGap less this. |
+| `macos.field.textInset` | 0 px | Where the field editor starts the Query in the borderless NSTextField, measured on macOS 26; the gap before the field is iconTextGap less this. |
 | `macos.radius.panel` | 28 px | The Panel: half the field's height, so a Panel with no Results is a capsule. |
 | `macos.radius.drop` | 20 px | The drop: concentric with the Panel, and a capsule. |
 | `macos.radius.control` | 8 px | A keyboard focus ring's outline and other small controls in Setup and Settings. |
@@ -96,7 +104,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `macos.font.body` | 15 px | macOS Title 3 size, regular: names, the Scope chip, the action list, a Tip's and the Preview's title. |
 | `macos.font.answer` | 20 px | An Instant Answer shown as a row, with monospaced digits. |
 | `macos.font.query` | 24 px | What is typed, and an answer drawn after it in the field. |
-| `macos.weight.regular` | 400 |  |
+| `macos.weight.regular` | 400 | Regular: names, paths, Key Hints, everything not emphasised. |
 | `macos.weight.emphasis` | 600 | Semibold: the name after a lead, a question, a title. |
 | `macos.weight.answer` | 700 | Bold: an Instant Answer, what the person came for. |
 
@@ -111,9 +119,9 @@ A px is a point on macOS and an effective pixel on Windows.
 | `windows.font.answer` | 20 px | Fluent Subtitle, semibold: an Instant Answer shown as a row. |
 | `windows.font.query` | 20 px | Fluent Subtitle: what is typed. |
 | `windows.font.title` | 28 px | Fluent Title: the Setup welcome page. |
-| `windows.weight.regular` | 400 |  |
-| `windows.weight.emphasis` | 600 |  |
-| `windows.weight.answer` | 600 |  |
+| `windows.weight.regular` | 400 | Regular: names, paths, Key Hints, everything not emphasised. |
+| `windows.weight.emphasis` | 600 | Semibold: the name after a lead, a question, a title. |
+| `windows.weight.answer` | 600 | Semibold: an Instant Answer. Fluent has no bold in its ramp. |
 
 ## motion
 
@@ -172,15 +180,23 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | G1 | must | `panel.rowPadding` is whole units of 4 | 8 | × 4 | pass |
 | G1 | must | `panel.iconSide` is whole units of 4 | 28 | × 4 | pass |
 | G1 | must | `panel.iconTextGap` is whole units of 4 | 12 | × 4 | pass |
+| G1 | must | `panel.lineGap` is whole units of 4 | 2 | an optical nudge, smaller than the grid | pass |
+| G1 | must | `panel.paragraphGap` is whole units of 4 | 4 | × 4 | pass |
+| G1 | must | `panel.symbolInset` is whole units of 4 | 4 | × 4 | pass |
 | G1 | must | `panel.chipGap` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `panel.chipPaddingX` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `panel.chipPaddingY` is whole units of 4 | 4 | × 4 | pass |
 | G1 | must | `panel.noteGap` is whole units of 4 | 20 | × 4 | pass |
 | G1 | must | `panel.answerEnd` is whole units of 4 | 12 | × 4 | pass |
+| G1 | must | `panel.shortcutWidth` is whole units of 4 | 24 | × 4 | pass |
 | G1 | must | `panel.previewPadding` is whole units of 4 | 16 | × 4 | pass |
+| G1 | must | `panel.previewGap` is whole units of 4 | 12 | × 4 | pass |
 | G1 | must | `panel.previewIcon` is whole units of 4 | 112 | × 4 | pass |
 | G1 | must | `panel.previewSymbol` is whole units of 4 | 56 | × 4 | pass |
 | G1 | must | `panel.separator` is whole units of 4 | 1 | a line one pixel wide | pass |
+| G1 | must | `panel.edge` is whole units of 4 | 1 | a line one pixel wide | pass |
 | G1 | must | `macos.field.leading` is whole units of 4 | 16 | × 4 | pass |
-| G1 | must | `macos.field.textInset` is whole units of 4 | 2 | AppKit's own inset, measured | pass |
+| G1 | must | `macos.field.textInset` is whole units of 4 | 0 | × 4 | pass |
 | G1 | must | `macos.radius.panel` is whole units of 4 | 28 | × 4 | pass |
 | G1 | must | `macos.radius.drop` is whole units of 4 | 20 | × 4 | pass |
 | G1 | must | `macos.radius.control` is whole units of 4 | 8 | × 4 | pass |

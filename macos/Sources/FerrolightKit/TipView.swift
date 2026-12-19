@@ -56,12 +56,12 @@ public final class PanelPointer: NSResponder {
 ///
 /// The SwiftUI view around it makes it one element for VoiceOver.
 final class TipView: NSView {
-    static let padding: CGFloat = 16
+    static let padding = Tokens.Panel.previewPadding
     static let glowSize = CGSize(width: 276, height: 196)
     static let flickSide: CGFloat = 176
     /// The space between the glow and the title, and the title and the text.
-    static let glowGap: CGFloat = 12
-    static let textGap: CGFloat = 4
+    static let glowGap = Tokens.Panel.previewGap
+    static let textGap = Tokens.Panel.paragraphGap
 
     /// Everything the Tip shows. Flipped, as the layout places it from the
     /// top down.
@@ -96,8 +96,8 @@ final class TipView: NSView {
             label.setAccessibilityElement(false)
             stage.addSubview(label)
         }
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
-        text.font = .systemFont(ofSize: 12)
+        title.font = .systemFont(ofSize: Tokens.Font.body, weight: Tokens.Weight.emphasis)
+        text.font = .systemFont(ofSize: Tokens.Font.secondary)
         title.maximumNumberOfLines = 2
         text.maximumNumberOfLines = 4
         setAccessibilityElement(false)
@@ -287,7 +287,10 @@ final class TipGlow: NSView {
     static let centreY: CGFloat = 0.56
     /// How strong Molten is at the centre, and Ember at 55% of the way out.
     static func strength(dark: Bool) -> (centre: CGFloat, middle: CGFloat) {
-        dark ? (0.28, 0.10) : (0.30, 0.08)
+        let glow = dark
+            ? (Tokens.Opacity.Glow.Dark.centre, Tokens.Opacity.Glow.Dark.middle)
+            : (Tokens.Opacity.Glow.Light.centre, Tokens.Opacity.Glow.Light.middle)
+        return (CGFloat(glow.0), CGFloat(glow.1))
     }
 
     override var isOpaque: Bool { false }

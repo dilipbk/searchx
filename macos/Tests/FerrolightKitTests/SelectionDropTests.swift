@@ -147,6 +147,23 @@ final class SelectionDropTests: XCTestCase {
         XCTAssertEqual(drop.frame, second)
     }
 
+    func testTheDropIsDrawnAsACapsule() throws {
+        let drop = makeDrop()
+        drop.rest(on: first, animated: false)
+        let bitmap = try XCTUnwrap(drop.bitmapImageRepForCachingDisplay(in: drop.bounds))
+        drop.cacheDisplay(in: drop.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / drop.bounds.width
+        func alpha(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0
+        }
+
+        // 4 pt in from a corner is 22.6 pt from its end's centre, outside a
+        // 20 pt round end; a corner tighter than a capsule's covers it.
+        XCTAssertEqual(alpha(4, 4), 0, "the corner is not round enough")
+        XCTAssertEqual(alpha(660, 36), 0, "the corner is not round enough")
+        XCTAssertGreaterThan(alpha(332, 20), 0, "the drop is not drawn")
+    }
+
     func testTheDropTakesNoClickAndIsNotReadAloud() {
         let drop = makeDrop()
         drop.rest(on: first, animated: false)

@@ -152,10 +152,12 @@
       },
       "dark": {
         "centre": {
-          "$value": 0.28
+          "$value": 0.28,
+          "$description": "Molten at the centre of Flick's glow in dark appearance."
         },
         "middle": {
-          "$value": 0.1
+          "$value": 0.1,
+          "$description": "Ember 55% of the way out, in dark appearance."
         }
       }
     }
@@ -311,9 +313,29 @@
       "$value": "{space.u3}",
       "$description": "From an icon to the text after it."
     },
+    "lineGap": {
+      "$value": "{space.half}",
+      "$description": "From a Result's name to the folder under it, and between the Preview's lines."
+    },
+    "paragraphGap": {
+      "$value": "{space.u1}",
+      "$description": "From a title to the text under it, as in the Tip."
+    },
+    "symbolInset": {
+      "$value": "{space.u1}",
+      "$description": "How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28."
+    },
     "chipGap": {
       "$value": "{space.u2}",
       "$description": "From the Scope chip to the field after it."
+    },
+    "chipPaddingX": {
+      "$value": "{space.u2}",
+      "$description": "From the Scope chip's edge to its word, at each side."
+    },
+    "chipPaddingY": {
+      "$value": "{space.u1}",
+      "$description": "From the Scope chip's edge to its word, above and below."
     },
     "noteGap": {
       "$value": "{space.u5}",
@@ -323,9 +345,17 @@
       "$value": "{space.u3}",
       "$description": "Kept clear after an answer drawn in the field."
     },
+    "shortcutWidth": {
+      "$value": "{space.u6}",
+      "$description": "The column at a row's right that holds its shortcut while Command is held: as wide as ⌘9."
+    },
     "previewPadding": {
       "$value": "{space.u4}",
       "$description": "Around the Preview's contents."
+    },
+    "previewGap": {
+      "$value": "{space.u3}",
+      "$description": "From the Preview's picture to the name under it."
     },
     "previewIcon": {
       "$value": {
@@ -342,7 +372,12 @@
       "$description": "A symbol shown in the Preview for a Result with no icon: two row icons."
     },
     "separator": {
-      "$value": "{space.hairline}"
+      "$value": "{space.hairline}",
+      "$description": "The line between the field and the Results, and beside the Preview."
+    },
+    "edge": {
+      "$value": "{space.hairline}",
+      "$description": "The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast."
     },
     "visibleRows": {
       "$type": "number",
@@ -367,15 +402,10 @@
       },
       "textInset": {
         "$value": {
-          "value": 2,
+          "value": 0,
           "unit": "px"
         },
-        "$description": "Where a borderless NSTextField starts its text; the gap before the field is iconTextGap less this.",
-        "$extensions": {
-          "io.github.dilipbk.ferrolight": {
-            "offGrid": "AppKit's own inset, measured"
-          }
-        }
+        "$description": "Where the field editor starts the Query in the borderless NSTextField, measured on macOS 26; the gap before the field is iconTextGap less this."
       }
     },
     "radius": {
@@ -465,7 +495,8 @@
     "weight": {
       "$type": "fontWeight",
       "regular": {
-        "$value": 400
+        "$value": 400,
+        "$description": "Regular: names, paths, Key Hints, everything not emphasised."
       },
       "emphasis": {
         "$value": 600,
@@ -537,13 +568,16 @@
     "weight": {
       "$type": "fontWeight",
       "regular": {
-        "$value": 400
+        "$value": 400,
+        "$description": "Regular: names, paths, Key Hints, everything not emphasised."
       },
       "emphasis": {
-        "$value": 600
+        "$value": 600,
+        "$description": "Semibold: the name after a lead, a question, a title."
       },
       "answer": {
-        "$value": 600
+        "$value": 600,
+        "$description": "Semibold: an Instant Answer. Fluent has no bold in its ramp."
       }
     }
   },

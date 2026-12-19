@@ -9,28 +9,41 @@ import SwiftUI
 /// only the words after it; and the Completion is drawn in grey after the Query,
 /// only while the caret ends it.
 public struct SearchView: View {
+    // Every measure is a design token (ADR 0014), and follows the rulebook's
+    // geometry (docs/design/RULEBOOK.md, section 3.4).
+
     /// The width of the Results, and of the window while the Preview is off.
-    public static let width: CGFloat = 680
+    public static let width = Tokens.Panel.width
     /// The width the Preview adds at their right, and the least it shrinks to
     /// on a narrow screen.
-    static let previewWidth: CGFloat = 340
-    static let narrowestPreview: CGFloat = 220
-    static let fieldHeight: CGFloat = 56
-    static let rowHeight: CGFloat = 44
-    static let visibleRows = 8
-    static let listPadding: CGFloat = 6
-    /// The height of the line naming the Result the list Command-K opened is
-    /// about, above its entries.
-    static let listHeadingHeight: CGFloat = 30
-    static let separatorHeight: CGFloat = 1
-    public static let cornerRadius: CGFloat = 26
-    /// The space at both ends of the field's row, the magnifying glass's width
-    /// and the space between the glass and the field.
-    static let fieldPadding: CGFloat = 18
-    static let glassWidth: CGFloat = 24
-    static let glassSpacing: CGFloat = 12
+    static let previewWidth = Tokens.Panel.previewWidth
+    static let narrowestPreview = Tokens.Panel.previewMin
+    static let fieldHeight = Tokens.Panel.fieldHeight
+    static let rowHeight = Tokens.Panel.rowPitch
+    static let visibleRows = Tokens.Panel.visibleRows
+    /// Above the first row and below the last: with the space the drop keeps
+    /// in its row, the drop sits as far from the separator as from the sides
+    /// (rule S3).
+    static let listPadding =
+        Tokens.Panel.inset - (Tokens.Panel.rowPitch - Tokens.Panel.dropHeight) / 2
+    /// The height of the line above the list: a Correction, or the Result the
+    /// list Command-K opened is about.
+    static let listHeadingHeight = Tokens.Panel.headingHeight
+    static let separatorHeight = Tokens.Panel.separator
+    /// Half the field's height, so a Panel with no Results is a capsule (rule S2).
+    public static let cornerRadius = Tokens.Radius.panel
+    /// The space at both ends of the field's row, and the magnifying glass's
+    /// box, the size of a row's icon so the two share a centre (rule L2).
+    static let fieldPadding = Tokens.Field.leading
+    static let glassWidth = Tokens.Panel.iconSide
+    /// The space between the glass and the field: the gap after a row's icon
+    /// less the field's own inset, so what is typed starts where the names
+    /// under it do (rule L1).
+    static let glassSpacing = Tokens.Panel.iconTextGap - Tokens.Field.textInset
+    /// Where what is typed, and the names under it, start.
+    static let textColumn = fieldPadding + glassWidth + glassSpacing + fieldTextInset
     /// The space between a Scope's chip and the field after it.
-    static let chipSpacing: CGFloat = 8
+    static let chipSpacing = Tokens.Panel.chipGap
     /// The width of the Query field: the window less the space at both ends,
     /// the magnifying glass and the space after it. The field is wider while
     /// the Preview is on, but an answer is still drawn in it only if it fits
@@ -38,19 +51,21 @@ public struct SearchView: View {
     static let fieldWidth: CGFloat = width - 2 * fieldPadding - glassWidth - glassSpacing
 
     /// The font of the Query, and of an answer drawn after it.
-    static var fieldFont: NSFont { .systemFont(ofSize: 24, weight: .regular) }
+    static var fieldFont: NSFont {
+        .systemFont(ofSize: Tokens.Font.query, weight: Tokens.Weight.regular)
+    }
     /// The font of an answer's note drawn at the right of the field: caption size.
-    static var noteFont: NSFont { .systemFont(ofSize: 10) }
+    static var noteFont: NSFont { .systemFont(ofSize: Tokens.Font.caption) }
     /// Written between the Query and an answer drawn after it, as in
     /// "120 + 15%  = 138": a gap, then the equals sign.
     static let answerGap = "  "
     static let answerSeparator = answerGap + "= "
     /// How far from its left edge a borderless text field starts its text.
-    static let fieldTextInset: CGFloat = 2
+    static let fieldTextInset = Tokens.Field.textInset
     /// Kept clear after an answer drawn in the field, before the field's right edge.
-    static let answerEndPadding: CGFloat = 12
+    static let answerEndPadding = Tokens.Panel.answerEnd
     /// Kept clear between an answer drawn in the field and its note.
-    static let noteGap: CGFloat = 20
+    static let noteGap = Tokens.Panel.noteGap
 
     /// A Result listed as a row, with its position in the model's Results.
     typealias ListedRow = (offset: Int, element: SearchResult)
@@ -272,13 +287,15 @@ public struct SearchView: View {
     static let rowsWithShortcuts = 9
 
     /// How a row's shortcut is drawn.
-    static var shortcutFont: NSFont { .monospacedDigitSystemFont(ofSize: 12, weight: .medium) }
+    static var shortcutFont: NSFont {
+        .monospacedDigitSystemFont(ofSize: Tokens.Font.secondary, weight: Tokens.Weight.regular)
+    }
 
     /// The width of the column at the right of every row that holds its
     /// shortcut while Command is held, as a menu holds its keys. A row without
     /// one keeps the column empty, so the shortcuts line up, and so do the
     /// Kind tags beside them, whatever their word.
-    static let shortcutColumnWidth: CGFloat = 22
+    static let shortcutColumnWidth = Tokens.Panel.shortcutWidth
 
     /// The shortcut that opens the row at `position` among the rows listed,
     /// counted from 0: "⌘1" to "⌘9" for the first nine, nil after them.
@@ -312,7 +329,9 @@ public struct SearchView: View {
         VStack(spacing: 0) {
             HStack(spacing: Self.glassSpacing) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(
+                        .system(
+                            size: Self.glassWidth - 2 * Tokens.Panel.symbolInset, weight: .medium))
                     .foregroundStyle(Legibility.secondary)
                     .frame(width: Self.glassWidth)
                 HStack(spacing: Self.chipSpacing) {
@@ -375,9 +394,9 @@ public struct SearchView: View {
                 }
             } else if Self.showsNoMatches(model) {
                 Text("No matches")
-                    .font(.system(size: 14))
+                    .font(.system(size: Tokens.Font.body))
                     .foregroundStyle(Legibility.secondary)
-                    .padding(.leading, Self.fieldPadding + Self.glassWidth + Self.glassSpacing)
+                    .padding(.leading, Self.textColumn)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: Self.rowHeight)
             }
@@ -433,8 +452,11 @@ public struct SearchView: View {
     /// outside the list, so no key or click can select it, and a screen reader
     /// reaches it before the list.
     private func correctionLine(_ correction: String) -> some View {
-        Text("Showing results for \(Text(correction).bold().foregroundStyle(.primary))")
-            .font(.system(size: 12))
+        let corrected = Text(correction)
+            .fontWeight(Font.Weight(Tokens.Weight.emphasis))
+            .foregroundStyle(.primary)
+        return Text("Showing results for \(corrected)")
+            .font(.system(size: Tokens.Font.secondary))
             .foregroundStyle(Legibility.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -449,7 +471,7 @@ public struct SearchView: View {
     private func actionListView(_ list: ActionList) -> some View {
         VStack(spacing: 0) {
             Text(Self.title(of: list))
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: Tokens.Font.secondary))
                 .foregroundStyle(Legibility.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -470,7 +492,7 @@ public struct SearchView: View {
                             moved: { model.selectEntry(at: $0) },
                             clicked: { model.chooseEntry(at: $0) })
                     }
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, Tokens.Panel.inset)
                     .padding(.vertical, Self.listPadding)
                 }
                 .scrollIndicators(.never)
@@ -515,24 +537,26 @@ private struct ScopeChip: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 15, weight: .medium))
+            .font(.system(size: Tokens.Font.body, weight: Font.Weight(Tokens.Weight.emphasis)))
             .foregroundStyle(.primary)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
+            .padding(.horizontal, Tokens.Panel.chipPaddingX)
+            .padding(.vertical, Tokens.Panel.chipPaddingY)
             .background(
                 Capsule()
-                    .fill(Color(nsColor: Heat.color).opacity(0.16))
-                    .strokeBorder(Color(nsColor: Heat.color), lineWidth: 1))
+                    .fill(Color(nsColor: Heat.color).opacity(Tokens.Opacity.chip))
+                    .strokeBorder(Color(nsColor: Heat.color), lineWidth: Tokens.Panel.edge))
     }
 }
 
 /// One entry of the list Command-K opens: an action, or an app to open the
-/// Result with.
+/// Result with. Selected, it sits on the drop, as a Result does: one
+/// selection look everywhere (docs/design/RULEBOOK.md, section 5).
 private struct ActionRowView: View {
     enum Icon {
-        /// A symbol, drawn white when selected and grey otherwise.
+        /// A symbol, drawn grey, or in the system's selected text colour on
+        /// the selection fill under Increase Contrast.
         case symbol(String)
         /// An app's icon.
         case picture(NSImage)
@@ -553,25 +577,36 @@ private struct ActionRowView: View {
     let detail: Detail?
     let isSelected: Bool
 
+    /// Whether it is drawn on the system's selection fill: selected, under
+    /// Increase Contrast, as the Selected Result is.
+    private var onFill: Bool { isSelected && Heat.increasesContrast() }
+    private var strong: Color {
+        onFill ? Color(nsColor: .alternateSelectedControlTextColor) : .primary
+    }
+    private var quiet: Color {
+        onFill ? Color(nsColor: .alternateSelectedControlTextColor) : Legibility.secondary
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ResultCellView.spacing) {
             iconView
-                .frame(width: 22, height: 22)
-                .frame(width: 28, height: 28)
+                .frame(width: ResultCellView.iconSide, height: ResultCellView.iconSide)
             Text(title)
-                .font(.system(size: 14))
+                .font(.system(size: Tokens.Font.body))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-            Spacer(minLength: 12)
+                .foregroundStyle(strong)
+            Spacer(minLength: ResultCellView.spacing)
             detailView
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, ResultCellView.contentInset)
         .frame(height: SearchView.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? Color.accentColor : Color.clear)
-        )
+        .background {
+            if isSelected {
+                DropShape()
+                    .padding(.vertical, SelectionDrop.verticalInset)
+            }
+        }
         .contentShape(Rectangle())
     }
 
@@ -581,8 +616,8 @@ private struct ActionRowView: View {
             Image(systemName: name)
                 .resizable()
                 .scaledToFit()
-                .padding(2)
-                .foregroundStyle(isSelected ? Color.white : Legibility.secondary)
+                .padding(Tokens.Panel.symbolInset)
+                .foregroundStyle(quiet)
         case .picture(let image):
             Image(nsImage: image)
                 .resizable()
@@ -591,31 +626,43 @@ private struct ActionRowView: View {
     }
 
     @ViewBuilder private var detailView: some View {
-        let quiet = isSelected ? Color.white.opacity(0.85) : Legibility.secondary
         switch detail {
         case .keys(let keys)?:
             Text(keys)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: Tokens.Font.secondary))
                 .foregroundStyle(quiet)
                 .layoutPriority(1)
         case .more?:
             Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
+                .font(
+                    .system(size: Tokens.Font.secondary, weight: Font.Weight(Tokens.Weight.emphasis)))
                 .foregroundStyle(quiet)
         case .tag(let word)?:
+            // A word, not a control: a capsule of the separator's grey around it.
             Text(word)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Legibility.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(
-                    Capsule().fill(
-                        isSelected ? Color.white.opacity(0.2) : Color.primary.opacity(0.09)))
+                .font(.system(size: Tokens.Font.secondary))
+                .foregroundStyle(quiet)
+                .padding(.horizontal, Tokens.Panel.chipPaddingX)
+                .padding(.vertical, Tokens.Panel.chipPaddingY)
+                .background(Capsule().fill(Color(nsColor: .separatorColor)))
                 .layoutPriority(1)
         case nil:
             EmptyView()
         }
     }
+}
+
+/// The drop under a selected row SwiftUI draws: SelectionDrop itself, at
+/// rest, so it is drawn exactly as the Results' drop is. It stands still:
+/// only the Results' drop slides.
+struct DropShape: NSViewRepresentable {
+    func makeNSView(context: Context) -> SelectionDrop {
+        let drop = SelectionDrop(frame: .zero)
+        drop.isHidden = false
+        return drop
+    }
+
+    func updateNSView(_ drop: SelectionDrop, context: Context) {}
 }
 
 /// The editable Query field: an AppKit text field, so it takes the keyboard the
@@ -990,5 +1037,18 @@ final class RowPointerView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { return nil }
         return SearchView.row(atY: point.y - bounds.minY, rowCount: rowCount)
+    }
+}
+
+extension Font.Weight {
+    /// The SwiftUI weight of a design token's weight (`Tokens.Weight`), which
+    /// is AppKit's.
+    init(_ weight: NSFont.Weight) {
+        switch weight {
+        case .bold: self = .bold
+        case .semibold: self = .semibold
+        case .medium: self = .medium
+        default: self = .regular
+        }
     }
 }

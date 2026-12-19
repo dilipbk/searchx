@@ -7,13 +7,13 @@ import QuartzCore
 /// middle moves; it stretches a little with its speed.
 struct DropSpring: Equatable {
     /// How long one swing of the spring would take without damping, in seconds.
-    static let response = 0.3
+    static let response = Tokens.Motion.Drop.response
     /// Below 1, so the drop passes its row by a point or so and settles back.
-    static let dampingRatio = 0.78
+    static let dampingRatio = Tokens.Motion.Drop.dampingRatio
     /// The most the drop grows in height while it moves, in points.
-    static let maxStretch: CGFloat = 6
+    static let maxStretch = Tokens.Motion.Drop.maxStretch
     /// How much it grows for each point per second of speed.
-    static let stretchPerSpeed: CGFloat = 0.012
+    static let stretchPerSpeed = CGFloat(Tokens.Motion.Drop.stretchPerSpeed)
 
     private static let stiffness = 2 * Double.pi / response
     private static let decay = dampingRatio * stiffness
@@ -76,16 +76,18 @@ struct DropSpring: Equatable {
 /// It is drawn in `draw(_:)`, so the screenshots, drawn offscreen, show it.
 /// It is the only thing in the list that moves: no row animates.
 final class SelectionDrop: NSView {
-    /// The radius of its corners.
-    static let radius: CGFloat = 16
+    /// The radius of its corners: the Panel's less the drop's inset, so the
+    /// two are concentric, and half its height, so it is a capsule (rules S1, S2).
+    static let radius = Tokens.Radius.drop
     /// The space kept clear above and below it in its row.
-    static let verticalInset: CGFloat = 2
+    static let verticalInset = (Tokens.Panel.rowPitch - Tokens.Panel.dropHeight) / 2
     /// How much Heat tints it, at its top and at its bottom.
-    static let topTint: CGFloat = 0.18
-    static let bottomTint: CGFloat = 0.10
-    /// How strong and how wide its Heat edge is.
-    static let edgeAlpha: CGFloat = 0.6
-    static let edgeWidth: CGFloat = 1
+    static let topTint = CGFloat(Tokens.Opacity.Drop.top)
+    static let bottomTint = CGFloat(Tokens.Opacity.Drop.bottom)
+    /// How strong and how wide its Heat edge is: at full strength, as the tint
+    /// alone cannot show the selection (rule C8).
+    static let edgeAlpha = CGFloat(Tokens.Opacity.Drop.edge)
+    static let edgeWidth = Tokens.Panel.edge
 
     /// Whether Reduce Motion is on; replaced in tests.
     var reducesMotion: () -> Bool = {
@@ -210,8 +212,12 @@ final class SelectionDrop: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let inset = Self.edgeWidth / 2
-        let path = ResultCellView.continuousRoundedRect(
-            bounds.insetBy(dx: inset, dy: inset), radius: Self.radius)
+        // Round ends, as SwiftUI's Capsule draws them (rule S2): continuous
+        // corners overshoot at half the height. The radius is clamped to half
+        // the height, so a resting drop is a capsule and a stretched one keeps 20.
+        let path = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: inset, dy: inset),
+            xRadius: Self.radius, yRadius: Self.radius)
         if Heat.increasesContrast() {
             NSColor.selectedContentBackgroundColor.setFill()
             path.fill()

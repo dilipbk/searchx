@@ -59,7 +59,7 @@ final class SearchPanelTests: XCTestCase {
         let glass = try XCTUnwrap(panel.glass)
         XCTAssertEqual(glass.style, .regular)
         XCTAssertNil(glass.tintColor)
-        XCTAssertEqual(glass.cornerRadius, 26)
+        XCTAssertEqual(glass.cornerRadius, 28)
         let veil = try XCTUnwrap(glass.contentView as? LegibilityVeil)
         XCTAssertTrue(veil.content is NSHostingView<SearchView>)
     }
@@ -216,6 +216,17 @@ extension SearchPanelTests {
         XCTAssertEqual(editor.string, query)
         editor.setSelectedRange(NSRange(location: (query as NSString).length, length: 0))
         return editor
+    }
+
+    func testTheQueryStartsWhereTheNamesUnderItDo() throws {
+        let (panel, model) = try makePanel()
+        let editor = try editQuery("notes", in: panel, model: model)
+        let container = try XCTUnwrap(editor.textContainer)
+
+        // Where AppKit draws the Query from, from the panel's left edge (rule L1).
+        let start = editor.convert(
+            NSPoint(x: editor.textContainerOrigin.x + container.lineFragmentPadding, y: 0), to: nil)
+        XCTAssertEqual(start.x, SearchView.textColumn, accuracy: 0.5)
     }
 
     func testTheSearchFieldIsEditedWithNoTextChecking() throws {
