@@ -119,9 +119,9 @@ public partial class App : Application
         {
             // There is no window yet to say why: a check or a measurement says it where CI reads it.
             var why = $"Ferrolight's resources could not be loaded: {exception}";
-            if (_options.SelfCheckReport is string path)
+            if (_options.SelfCheckReport is string unloaded)
             {
-                var report = new CheckReport(path);
+                var report = new CheckReport(unloaded);
                 report.Fail(why);
                 report.WriteAndExit();
             }
