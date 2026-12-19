@@ -103,10 +103,15 @@
             <Style x:Key="RowEmphasisNameStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
                 <Setter Property="FontWeight" Value="{StaticResource WeightEmphasis}" />
             </Style>
-            <!-- An answer, which is what the person came for: Fluent's Subtitle, semibold. -->
+            <!--
+              An answer, which is what the person came for: Fluent's Subtitle, semibold.
+              Its line starts at its capitals: a Subtitle line, 28 tall, and its note's,
+              16, would not fit inside the drop's 40.
+            -->
             <Style x:Key="RowAnswerStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
                 <Setter Property="FontSize" Value="{StaticResource FontAnswer}" />
                 <Setter Property="FontWeight" Value="{StaticResource WeightAnswer}" />
+                <Setter Property="TextLineBounds" Value="TrimToCapHeight" />
             </Style>
             <Style x:Key="RowSubtitleStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="{StaticResource FontCaption}" />
