@@ -544,9 +544,13 @@ private struct ScopeChip: View {
             .padding(.horizontal, Tokens.Panel.chipPaddingX)
             .padding(.vertical, Tokens.Panel.chipPaddingY)
             .background(
+                // The edge as an overlay: chained after the fill, it drew a
+                // stray line at each end.
                 Capsule()
                     .fill(Color(nsColor: Heat.color).opacity(Tokens.Opacity.chip))
-                    .strokeBorder(Color(nsColor: Heat.color), lineWidth: Tokens.Panel.edge))
+                    .overlay(
+                        Capsule().strokeBorder(Color(nsColor: Heat.color), lineWidth: Tokens.Panel.edge)
+                    ))
     }
 }
 
@@ -658,8 +662,8 @@ private struct ActionRowView: View {
 /// selection colour. It stands still: only the Results' drop slides.
 struct DropShape: View {
     var body: some View {
-        // A capsule, as SelectionDrop draws it: continuous corners at half
-        // the height leave a flat edge.
+        // A capsule, as SelectionDrop draws it, with its edge as an overlay,
+        // as the Scope's chip has.
         let shape = Capsule()
         if Heat.increasesContrast() {
             shape.fill(Color(nsColor: .selectedContentBackgroundColor))
@@ -673,8 +677,9 @@ struct DropShape: View {
                             heat.opacity(SelectionDrop.bottomTint),
                         ], startPoint: .top, endPoint: .bottom)
                 )
-                .strokeBorder(
-                    heat.opacity(SelectionDrop.edgeAlpha), lineWidth: SelectionDrop.edgeWidth)
+                .overlay(
+                    shape.strokeBorder(
+                        heat.opacity(SelectionDrop.edgeAlpha), lineWidth: SelectionDrop.edgeWidth))
         }
     }
 }
