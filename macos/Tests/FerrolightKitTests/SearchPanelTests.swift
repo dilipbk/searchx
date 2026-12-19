@@ -218,6 +218,17 @@ extension SearchPanelTests {
         return editor
     }
 
+    func testTheQueryStartsWhereTheNamesUnderItDo() throws {
+        let (panel, model) = try makePanel()
+        let editor = try editQuery("notes", in: panel, model: model)
+        let container = try XCTUnwrap(editor.textContainer)
+
+        // Where AppKit draws the Query from, from the panel's left edge (rule L1).
+        let start = editor.convert(
+            NSPoint(x: editor.textContainerOrigin.x + container.lineFragmentPadding, y: 0), to: nil)
+        XCTAssertEqual(start.x, SearchView.textColumn, accuracy: 0.5)
+    }
+
     func testTheSearchFieldIsEditedWithNoTextChecking() throws {
         let (panel, model) = try makePanel()
         let editor = try editQuery("teh", in: panel, model: model)

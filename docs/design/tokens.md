@@ -94,7 +94,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | Token | Value | Use |
 |---|---|---|
 | `macos.field.leading` | 16 px | From the Panel's edge to the box of the field's glyph, so the glyph's column is the icons' column. |
-| `macos.field.textInset` | 2 px | Where a borderless NSTextField starts its text; the gap before the field is iconTextGap less this. |
+| `macos.field.textInset` | 0 px | Where the field editor starts the Query in the borderless NSTextField, measured on macOS 26; the gap before the field is iconTextGap less this. |
 | `macos.radius.panel` | 28 px | The Panel: half the field's height, so a Panel with no Results is a capsule. |
 | `macos.radius.drop` | 20 px | The drop: concentric with the Panel, and a capsule. |
 | `macos.radius.control` | 8 px | A keyboard focus ring's outline and other small controls in Setup and Settings. |
@@ -196,7 +196,7 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | G1 | must | `panel.separator` is whole units of 4 | 1 | a line one pixel wide | pass |
 | G1 | must | `panel.edge` is whole units of 4 | 1 | a line one pixel wide | pass |
 | G1 | must | `macos.field.leading` is whole units of 4 | 16 | × 4 | pass |
-| G1 | must | `macos.field.textInset` is whole units of 4 | 2 | AppKit's own inset, measured | pass |
+| G1 | must | `macos.field.textInset` is whole units of 4 | 0 | × 4 | pass |
 | G1 | must | `macos.radius.panel` is whole units of 4 | 28 | × 4 | pass |
 | G1 | must | `macos.radius.drop` is whole units of 4 | 20 | × 4 | pass |
 | G1 | must | `macos.radius.control` is whole units of 4 | 8 | × 4 | pass |

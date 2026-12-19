@@ -115,8 +115,8 @@ public enum Tokens {
     public enum Field {
         /// From the Panel's edge to the box of the field's glyph, so the glyph's column is the icons' column. (`macos.field.leading`)
         public static let leading: CGFloat = 16
-        /// Where a borderless NSTextField starts its text; the gap before the field is iconTextGap less this. (`macos.field.textInset`)
-        public static let textInset: CGFloat = 2
+        /// Where the field editor starts the Query in the borderless NSTextField, measured on macOS 26; the gap before the field is iconTextGap less this. (`macos.field.textInset`)
+        public static let textInset: CGFloat = 0
     }
     public enum Radius {
         /// The Panel: half the field's height, so a Panel with no Results is a capsule. (`macos.radius.panel`)

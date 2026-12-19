@@ -402,15 +402,10 @@
       },
       "textInset": {
         "$value": {
-          "value": 2,
+          "value": 0,
           "unit": "px"
         },
-        "$description": "Where a borderless NSTextField starts its text; the gap before the field is iconTextGap less this.",
-        "$extensions": {
-          "io.github.dilipbk.ferrolight": {
-            "offGrid": "AppKit's own inset, measured"
-          }
-        }
+        "$description": "Where the field editor starts the Query in the borderless NSTextField, measured on macOS 26; the gap before the field is iconTextGap less this."
       }
     },
     "radius": {
