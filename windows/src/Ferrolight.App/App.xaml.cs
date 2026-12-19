@@ -59,8 +59,24 @@ public partial class App : Application
         {
             RequestedTheme = theme == PanelTheme.Dark ? ApplicationTheme.Dark : ApplicationTheme.Light;
         }
-        InitializeComponent();
-        TokenResources.AddTo(Resources);
+        try
+        {
+            InitializeComponent();
+            TokenResources.AddTo(Resources);
+        }
+        catch (Exception exception) when (_options.SelfCheckReport is not null || _options.Measure is not null)
+        {
+            // There is no window yet to say why: a check or a measurement says it where CI reads it.
+            var why = $"Ferrolight's resources could not be loaded: {exception}";
+            if (_options.SelfCheckReport is string path)
+            {
+                var report = new CheckReport(path);
+                report.Fail(why);
+                report.WriteAndExit();
+            }
+            Measurement.Print($"measure failed: {why}");
+            Environment.Exit(2);
+        }
     }
 
     internal CoreLibrary Core => _core!;
