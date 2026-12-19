@@ -664,39 +664,4 @@ final class ResultCellView: NSView {
             x: rect.midX - fitted.width / 2, y: rect.midY - fitted.height / 2,
             width: fitted.width, height: fitted.height)
     }
-
-    /// A rounded rectangle whose corners blend into its sides, as SwiftUI's
-    /// continuous corners do, rather than meeting them as quarter circles.
-    static func continuousRoundedRect(_ rect: NSRect, radius: CGFloat) -> NSBezierPath {
-        let path = NSBezierPath()
-        let r = min(radius, rect.width / 2, rect.height / 2)
-        // Each corner starts 1.44 radii from its edge and is one curve whose
-        // handles reach 1.12 radii towards the corner: fitted to SwiftUI's
-        // continuous corners, pixel for pixel, in its screenshots.
-        let start = min(r * 1.44, rect.width / 2, rect.height / 2)
-        let (minX, minY, maxX, maxY) = (rect.minX, rect.minY, rect.maxX, rect.maxY)
-        path.move(to: NSPoint(x: minX + start, y: minY))
-        path.line(to: NSPoint(x: maxX - start, y: minY))
-        path.curve(
-            to: NSPoint(x: maxX, y: minY + start),
-            controlPoint1: NSPoint(x: maxX - start + r * 1.12, y: minY),
-            controlPoint2: NSPoint(x: maxX, y: minY + start - r * 1.12))
-        path.line(to: NSPoint(x: maxX, y: maxY - start))
-        path.curve(
-            to: NSPoint(x: maxX - start, y: maxY),
-            controlPoint1: NSPoint(x: maxX, y: maxY - start + r * 1.12),
-            controlPoint2: NSPoint(x: maxX - start + r * 1.12, y: maxY))
-        path.line(to: NSPoint(x: minX + start, y: maxY))
-        path.curve(
-            to: NSPoint(x: minX, y: maxY - start),
-            controlPoint1: NSPoint(x: minX + start - r * 1.12, y: maxY),
-            controlPoint2: NSPoint(x: minX, y: maxY - start + r * 1.12))
-        path.line(to: NSPoint(x: minX, y: minY + start))
-        path.curve(
-            to: NSPoint(x: minX + start, y: minY),
-            controlPoint1: NSPoint(x: minX, y: minY + start - r * 1.12),
-            controlPoint2: NSPoint(x: minX + start - r * 1.12, y: minY))
-        path.close()
-        return path
-    }
 }

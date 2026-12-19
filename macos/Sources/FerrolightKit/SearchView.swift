@@ -658,7 +658,9 @@ private struct ActionRowView: View {
 /// selection colour. It stands still: only the Results' drop slides.
 struct DropShape: View {
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: SelectionDrop.radius, style: .continuous)
+        // A capsule, as SelectionDrop draws it: continuous corners at half
+        // the height leave a flat edge.
+        let shape = Capsule()
         if Heat.increasesContrast() {
             shape.fill(Color(nsColor: .selectedContentBackgroundColor))
         } else {

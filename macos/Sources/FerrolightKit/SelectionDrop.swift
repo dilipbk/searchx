@@ -212,8 +212,12 @@ final class SelectionDrop: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let inset = Self.edgeWidth / 2
-        let path = ResultCellView.continuousRoundedRect(
-            bounds.insetBy(dx: inset, dy: inset), radius: Self.radius)
+        // Round ends, as SwiftUI's Capsule draws them (rule S2): continuous
+        // corners overshoot at half the height. The radius is clamped to half
+        // the height, so a resting drop is a capsule and a stretched one keeps 20.
+        let path = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: inset, dy: inset),
+            xRadius: Self.radius, yRadius: Self.radius)
         if Heat.increasesContrast() {
             NSColor.selectedContentBackgroundColor.setFill()
             path.fill()
