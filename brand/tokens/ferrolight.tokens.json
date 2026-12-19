@@ -1,0 +1,691 @@
+{
+  "$description": "Ferrolight's design tokens, the one source of every colour, space, size, radius, type size, opacity, motion and time budget the interfaces draw with. Rules: docs/design/RULEBOOK.md. Format: Design Tokens Community Group, 2025.10. A px is a point on macOS and an effective pixel on Windows. Check and write the reference with: python3 brand/tools/tokens.py",
+  "base": {
+    "unit": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "The grid. Every space and size is a whole number of units, unless its token says why not (rule G1)."
+    }
+  },
+  "color": {
+    "$type": "color",
+    "ember": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.851,
+          0.2824,
+          0.1216
+        ],
+        "hex": "#d9481f"
+      },
+      "$description": "Heat in light appearance."
+    },
+    "molten": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9608,
+          0.6471,
+          0.1412
+        ],
+        "hex": "#f5a524"
+      },
+      "$description": "Heat in dark appearance."
+    },
+    "ink": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0706,
+          0.0627,
+          0.0706
+        ],
+        "hex": "#121012"
+      },
+      "$description": "Near-black: the dark icon tile and the brand's dark ground."
+    },
+    "paper": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9686,
+          0.9608,
+          0.949
+        ],
+        "hex": "#f7f5f2"
+      },
+      "$description": "Near-white: the light icon tile and the brand's light ground."
+    },
+    "black": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hex": "#000000"
+      }
+    },
+    "white": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "hex": "#ffffff"
+      }
+    },
+    "heat": {
+      "$value": "{color.ember}",
+      "$description": "The accent, for the signature moments only: the Selected Result's drop, the caret, the Scope chip, keyboard focus and Flick. Never text (ADR 0010).",
+      "$extensions": {
+        "io.github.dilipbk.ferrolight": {
+          "dark": "{color.molten}",
+          "contrast": {
+            "macos": "controlAccentColor",
+            "windows": "SystemColorHighlightColor"
+          }
+        }
+      }
+    }
+  },
+  "opacity": {
+    "$type": "number",
+    "text": {
+      "primary": {
+        "$value": 0.85,
+        "$description": "Names, titles and what was typed. The system's label colour: black or white at this strength."
+      },
+      "secondary": {
+        "$value": 0.75,
+        "$description": "Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast."
+      },
+      "faint": {
+        "$value": 0.55,
+        "$description": "Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note."
+      }
+    },
+    "veil": {
+      "light": {
+        "$value": 0.6,
+        "$description": "White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency."
+      },
+      "dark": {
+        "$value": 0.55,
+        "$description": "Black laid inside the glass in dark appearance."
+      }
+    },
+    "drop": {
+      "top": {
+        "$value": 0.18,
+        "$description": "Heat at the top of the drop's fill."
+      },
+      "bottom": {
+        "$value": 0.1,
+        "$description": "Heat at the bottom of the drop's fill."
+      },
+      "edge": {
+        "$value": 1.0,
+        "$description": "Heat in the drop's 1 px edge, at full strength: the fill alone cannot show the selection, so the edge keeps 3:1 against the Panel and the fill (rule C8)."
+      }
+    },
+    "chip": {
+      "$value": 0.16,
+      "$description": "Heat in the Scope chip's fill."
+    },
+    "glow": {
+      "light": {
+        "centre": {
+          "$value": 0.3,
+          "$description": "Molten at the centre of Flick's glow."
+        },
+        "middle": {
+          "$value": 0.08,
+          "$description": "Ember 55% of the way out."
+        }
+      },
+      "dark": {
+        "centre": {
+          "$value": 0.28
+        },
+        "middle": {
+          "$value": 0.1
+        }
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "hairline": {
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      },
+      "$description": "Separators and edges only.",
+      "$extensions": {
+        "io.github.dilipbk.ferrolight": {
+          "offGrid": "a line one pixel wide"
+        }
+      }
+    },
+    "half": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Optical nudges and the gap between a title and its subtitle only.",
+      "$extensions": {
+        "io.github.dilipbk.ferrolight": {
+          "offGrid": "an optical nudge, smaller than the grid"
+        }
+      }
+    },
+    "u1": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "u2": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "u3": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "u4": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "u5": {
+      "$value": {
+        "value": 20,
+        "unit": "px"
+      }
+    },
+    "u6": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "u8": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    },
+    "u10": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      }
+    },
+    "u12": {
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      }
+    }
+  },
+  "panel": {
+    "$type": "dimension",
+    "width": {
+      "$value": {
+        "value": 680,
+        "unit": "px"
+      },
+      "$description": "The Results, and the whole Panel while the Preview is off."
+    },
+    "previewWidth": {
+      "$value": {
+        "value": 340,
+        "unit": "px"
+      },
+      "$description": "What the Preview adds at the right: half the Results' width."
+    },
+    "previewMin": {
+      "$value": {
+        "value": 220,
+        "unit": "px"
+      },
+      "$description": "The least the Preview shrinks to on a narrow screen."
+    },
+    "fieldHeight": {
+      "$value": {
+        "value": 56,
+        "unit": "px"
+      },
+      "$description": "The search field's row."
+    },
+    "rowPitch": {
+      "$value": {
+        "value": 44,
+        "unit": "px"
+      },
+      "$description": "From one Result's top to the next: the drop and a gap of 2 above and below it."
+    },
+    "dropHeight": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      },
+      "$description": "The Selected Result's drop: the row pitch less 2 above and 2 below."
+    },
+    "headingHeight": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "$description": "A line above the list: the Correction, or the Result the action list is about."
+    },
+    "inset": {
+      "$value": "{space.u2}",
+      "$description": "From the Panel's edge to the drop's edge, on every side (rule S3)."
+    },
+    "rowPadding": {
+      "$value": "{space.u2}",
+      "$description": "From the drop's edge to the icon inside it."
+    },
+    "iconSide": {
+      "$value": {
+        "value": 28,
+        "unit": "px"
+      },
+      "$description": "A Result's icon, and the box the field's glyph is drawn in, so both sit in one column (rule L2)."
+    },
+    "iconTextGap": {
+      "$value": "{space.u3}",
+      "$description": "From an icon to the text after it."
+    },
+    "chipGap": {
+      "$value": "{space.u2}",
+      "$description": "From the Scope chip to the field after it."
+    },
+    "noteGap": {
+      "$value": "{space.u5}",
+      "$description": "From an answer drawn in the field to its note."
+    },
+    "answerEnd": {
+      "$value": "{space.u3}",
+      "$description": "Kept clear after an answer drawn in the field."
+    },
+    "previewPadding": {
+      "$value": "{space.u4}",
+      "$description": "Around the Preview's contents."
+    },
+    "previewIcon": {
+      "$value": {
+        "value": 112,
+        "unit": "px"
+      },
+      "$description": "An icon shown large in the Preview: four row icons."
+    },
+    "previewSymbol": {
+      "$value": {
+        "value": 56,
+        "unit": "px"
+      },
+      "$description": "A symbol shown in the Preview for a Result with no icon: two row icons."
+    },
+    "separator": {
+      "$value": "{space.hairline}"
+    },
+    "visibleRows": {
+      "$type": "number",
+      "$value": 8,
+      "$description": "The most Results shown before the list scrolls (rule P6)."
+    },
+    "topFraction": {
+      "$type": "number",
+      "$value": 0.2,
+      "$description": "The Panel's top sits this far down the screen's visible height."
+    }
+  },
+  "macos": {
+    "field": {
+      "$type": "dimension",
+      "leading": {
+        "$value": {
+          "value": 16,
+          "unit": "px"
+        },
+        "$description": "From the Panel's edge to the box of the field's glyph, so the glyph's column is the icons' column."
+      },
+      "textInset": {
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        },
+        "$description": "Where a borderless NSTextField starts its text; the gap before the field is iconTextGap less this.",
+        "$extensions": {
+          "io.github.dilipbk.ferrolight": {
+            "offGrid": "AppKit's own inset, measured"
+          }
+        }
+      }
+    },
+    "radius": {
+      "$type": "dimension",
+      "panel": {
+        "$value": {
+          "value": 28,
+          "unit": "px"
+        },
+        "$description": "The Panel: half the field's height, so a Panel with no Results is a capsule.",
+        "$extensions": {
+          "io.github.dilipbk.ferrolight": {
+            "capsuleOf": "{panel.fieldHeight}"
+          }
+        }
+      },
+      "drop": {
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        },
+        "$description": "The drop: concentric with the Panel, and a capsule.",
+        "$extensions": {
+          "io.github.dilipbk.ferrolight": {
+            "concentric": {
+              "outer": "{macos.radius.panel}",
+              "inset": "{panel.inset}"
+            },
+            "capsuleOf": "{panel.dropHeight}"
+          }
+        }
+      },
+      "control": {
+        "$value": {
+          "value": 8,
+          "unit": "px"
+        },
+        "$description": "A keyboard focus ring's outline and other small controls in Setup and Settings."
+      },
+      "welcomeIcon": {
+        "$value": {
+          "value": 36,
+          "unit": "px"
+        },
+        "$description": "The glass tile behind the icon on Setup's welcome page."
+      }
+    },
+    "font": {
+      "$type": "dimension",
+      "$description": "Five sizes only. Each is at least 1.2 times the one below (rule T2). SF Pro, the system font, at every size.",
+      "caption": {
+        "$value": {
+          "value": 10,
+          "unit": "px"
+        },
+        "$description": "macOS Caption: an answer's note."
+      },
+      "secondary": {
+        "$value": {
+          "value": 12,
+          "unit": "px"
+        },
+        "$description": "macOS Callout: paths, Key Hints, the shortcut column, a Tip's text, a tag."
+      },
+      "body": {
+        "$value": {
+          "value": 15,
+          "unit": "px"
+        },
+        "$description": "macOS Title 3 size, regular: names, the Scope chip, the action list, a Tip's and the Preview's title."
+      },
+      "answer": {
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        },
+        "$description": "An Instant Answer shown as a row, with monospaced digits."
+      },
+      "query": {
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        },
+        "$description": "What is typed, and an answer drawn after it in the field."
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": {
+        "$value": 400
+      },
+      "emphasis": {
+        "$value": 600,
+        "$description": "Semibold: the name after a lead, a question, a title."
+      },
+      "answer": {
+        "$value": 700,
+        "$description": "Bold: an Instant Answer, what the person came for."
+      }
+    }
+  },
+  "windows": {
+    "radius": {
+      "$type": "dimension",
+      "panel": {
+        "$value": {
+          "value": 8,
+          "unit": "px"
+        },
+        "$description": "Fluent's OverlayCornerRadius: a flyout's corners."
+      },
+      "drop": {
+        "$value": {
+          "value": 4,
+          "unit": "px"
+        },
+        "$description": "Fluent's ControlCornerRadius: a list item's selection."
+      }
+    },
+    "font": {
+      "$type": "dimension",
+      "$description": "Fluent 2's type ramp only (rule T3). Segoe UI Variable, the system font, at every size.",
+      "caption": {
+        "$value": {
+          "value": 12,
+          "unit": "px"
+        },
+        "$description": "Fluent Caption: paths, Key Hints, notes, a Tip's text."
+      },
+      "body": {
+        "$value": {
+          "value": 14,
+          "unit": "px"
+        },
+        "$description": "Fluent Body: names, the Scope chip, the action list; Body Strong for titles."
+      },
+      "answer": {
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        },
+        "$description": "Fluent Subtitle, semibold: an Instant Answer shown as a row."
+      },
+      "query": {
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        },
+        "$description": "Fluent Subtitle: what is typed."
+      },
+      "title": {
+        "$value": {
+          "value": 28,
+          "unit": "px"
+        },
+        "$description": "Fluent Title: the Setup welcome page."
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": {
+        "$value": 400
+      },
+      "emphasis": {
+        "$value": 600
+      },
+      "answer": {
+        "$value": 600
+      }
+    }
+  },
+  "motion": {
+    "drop": {
+      "response": {
+        "$type": "duration",
+        "$value": {
+          "value": 300,
+          "unit": "ms"
+        },
+        "$description": "The drop's spring: the time one swing would take undamped."
+      },
+      "dampingRatio": {
+        "$type": "number",
+        "$value": 0.78,
+        "$description": "Below 1, so the drop settles with a small overshoot, like a liquid."
+      },
+      "maxStretch": {
+        "$type": "dimension",
+        "$value": {
+          "value": 6,
+          "unit": "px"
+        },
+        "$description": "The most the drop grows in height while it moves.",
+        "$extensions": {
+          "io.github.dilipbk.ferrolight": {
+            "offGrid": "a physical amount, not a layout size"
+          }
+        }
+      },
+      "stretchPerSpeed": {
+        "$type": "number",
+        "$value": 0.012,
+        "$description": "Stretch, in px, per px/s of the drop's speed."
+      }
+    },
+    "summon": {
+      "$type": "duration",
+      "$value": {
+        "value": 150,
+        "unit": "ms"
+      },
+      "$description": "The longest the material may settle as the Panel appears. It never delays a key, and is left out under Reduce Motion."
+    },
+    "tip": {
+      "$type": "duration",
+      "interval": {
+        "$value": {
+          "value": 7000,
+          "unit": "ms"
+        },
+        "$description": "A new Tip, while the Panel shows and nothing is selected."
+      },
+      "lower": {
+        "$value": {
+          "value": 240,
+          "unit": "ms"
+        },
+        "$description": "Flick lowers its arm and the old sign."
+      },
+      "raise": {
+        "$value": {
+          "value": 380,
+          "unit": "ms"
+        },
+        "$description": "Flick raises its arm with the new sign, overshooting a little."
+      },
+      "breathe": {
+        "$value": {
+          "value": 3200,
+          "unit": "ms"
+        },
+        "$description": "Flick rises 5 px and settles."
+      },
+      "flicker": {
+        "$value": {
+          "value": 1700,
+          "unit": "ms"
+        },
+        "$description": "The flame stretches 4% upward and narrows 2%."
+      },
+      "blink": {
+        "$value": {
+          "value": 4600,
+          "unit": "ms"
+        },
+        "$description": "Both eyes close for about 200 ms."
+      }
+    }
+  },
+  "budget": {
+    "$type": "duration",
+    "$description": "How long the person may wait. Each is a limit, not a goal.",
+    "core": {
+      "$value": {
+        "value": 10,
+        "unit": "ms"
+      },
+      "$description": "The core answers a Query over one million file names (merge gate)."
+    },
+    "keystroke": {
+      "$value": {
+        "value": 16,
+        "unit": "ms"
+      },
+      "$description": "From a key to the Results drawn: one frame at 60 Hz."
+    },
+    "summon": {
+      "$value": {
+        "value": 50,
+        "unit": "ms"
+      },
+      "$description": "From the hotkey to the Panel visible and taking keys."
+    },
+    "instant": {
+      "$value": {
+        "value": 100,
+        "unit": "ms"
+      },
+      "$description": "Anything slower than this no longer feels instant (rule B4)."
+    },
+    "aiIdle": {
+      "$value": {
+        "value": 500,
+        "unit": "ms"
+      },
+      "$description": "The pause in typing before an AI Answer may start by itself."
+    },
+    "progress": {
+      "$value": {
+        "value": 1000,
+        "unit": "ms"
+      },
+      "$description": "Past this, a wait says what is happening; before it, nothing flashes (rule B5)."
+    },
+    "percentDone": {
+      "$value": {
+        "value": 10000,
+        "unit": "ms"
+      },
+      "$description": "Past this, a wait shows how much is done (rule B5)."
+    }
+  }
+}

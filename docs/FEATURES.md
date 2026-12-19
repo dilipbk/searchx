@@ -73,6 +73,16 @@ Designed in [ADR 0013](adr/0013-flick-shows-a-tip-in-the-empty-preview.md).
 3. The macOS **Tip**: Flick, its motion, Reduce Motion and Increase Contrast ([#196](https://github.com/dilipbk/searchx/issues/196)).
 4. The Windows **Tip**, in the Windows **Preview** ([#197](https://github.com/dilipbk/searchx/issues/197)).
 
+## Build order for the design rulebook
+
+The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in-one-token-file.md), in [`design/RULEBOOK.md`](design/RULEBOOK.md). Each piece is checked with screenshots rendered on GitHub Actions.
+
+1. The rulebook, the token file and its checks.
+2. `brand/tools/tokens.py` writes the tokens as Swift for the Mac and as C# and XAML resources for Windows ([#214](https://github.com/dilipbk/searchx/issues/214)).
+3. The macOS **Panel** takes its values from the tokens and fixes the drift the rulebook's audit lists: concentric corners, one text column, five type sizes, one selection look ([#215](https://github.com/dilipbk/searchx/issues/215)).
+4. The Windows **Panel** does the same, on Fluent 2's type ramp and corners ([#216](https://github.com/dilipbk/searchx/issues/216)).
+5. Heat's contrast over the glass in light appearance is measured, and settled (rule C4, [#217](https://github.com/dilipbk/searchx/issues/217)).
+
 ## v1: instant and exact
 
 ### Summoning

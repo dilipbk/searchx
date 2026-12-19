@@ -9,6 +9,7 @@ A keyboard-first launcher for macOS, Windows and Linux. One Rust core holds the 
 - `CONTEXT.md`: the glossary. Use these terms exactly, in code, tests, commits and conversation.
 - `docs/FEATURES.md`: every feature, grouped into v1, Next and Later.
 - `docs/adr/`: decisions that are hard to reverse, and why they were made.
+- `docs/design/RULEBOOK.md`: the interface's rules, with their values in `brand/tokens/ferrolight.tokens.json` (ADR 0014). An interface change names the rules it touches and takes its values from the tokens.
 - `docs/research/`: the research report behind the design, with its source notes. `docs/research/notes/bench/` is a standalone calculator-engine benchmark, not part of the product.
 
 ## Working process
