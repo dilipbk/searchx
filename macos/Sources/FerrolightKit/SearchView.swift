@@ -544,13 +544,9 @@ private struct ScopeChip: View {
             .padding(.horizontal, Tokens.Panel.chipPaddingX)
             .padding(.vertical, Tokens.Panel.chipPaddingY)
             .background(
-                // The edge as an overlay: chained after the fill, it drew a
-                // stray line at each end.
                 Capsule()
                     .fill(Color(nsColor: Heat.color).opacity(Tokens.Opacity.chip))
-                    .overlay(
-                        Capsule().strokeBorder(Color(nsColor: Heat.color), lineWidth: Tokens.Panel.edge)
-                    ))
+                    .strokeBorder(Color(nsColor: Heat.color), lineWidth: Tokens.Panel.edge))
     }
 }
 
@@ -656,32 +652,17 @@ private struct ActionRowView: View {
     }
 }
 
-/// The drop as SelectionDrop draws it under the Selected Result, for a
-/// selected row SwiftUI draws: a capsule tinted with Heat, more at its top than
-/// at its bottom, with a Heat edge; under Increase Contrast, the system's
-/// selection colour. It stands still: only the Results' drop slides.
-struct DropShape: View {
-    var body: some View {
-        // A capsule, as SelectionDrop draws it, with its edge as an overlay,
-        // as the Scope's chip has.
-        let shape = Capsule()
-        if Heat.increasesContrast() {
-            shape.fill(Color(nsColor: .selectedContentBackgroundColor))
-        } else {
-            let heat = Color(nsColor: Heat.color)
-            shape
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            heat.opacity(SelectionDrop.topTint),
-                            heat.opacity(SelectionDrop.bottomTint),
-                        ], startPoint: .top, endPoint: .bottom)
-                )
-                .overlay(
-                    shape.strokeBorder(
-                        heat.opacity(SelectionDrop.edgeAlpha), lineWidth: SelectionDrop.edgeWidth))
-        }
+/// The drop under a selected row SwiftUI draws: SelectionDrop itself, at
+/// rest, so it is drawn exactly as the Results' drop is. It stands still:
+/// only the Results' drop slides.
+struct DropShape: NSViewRepresentable {
+    func makeNSView(context: Context) -> SelectionDrop {
+        let drop = SelectionDrop(frame: .zero)
+        drop.isHidden = false
+        return drop
     }
+
+    func updateNSView(_ drop: SelectionDrop, context: Context) {}
 }
 
 /// The editable Query field: an AppKit text field, so it takes the keyboard the
