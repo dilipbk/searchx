@@ -8,9 +8,9 @@ The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance
 
 ## The Panel
 
-- **macOS:** an `NSGlassEffectView` in the regular style, untinted, so the person's own clear or tinted choice in macOS 27 applies. About 680 px wide, with corners of about 26 px.
+- **macOS:** an `NSGlassEffectView` in the regular style, untinted, so the person's own clear or tinted choice in macOS 27 applies. 680 px wide, with corners of 28 px: half the field's height, so a **Panel** with no **Results** is a capsule.
 - **Windows:** the **Panel** keeps `DesktopAcrylicBackdrop` and 8 px corners. Settings, Setup and the update window move from a solid background to Mica.
-- **The Selected Result** is a "liquid-metal drop": a capsule with a faint Heat tint and a Heat edge, about 16 px radius on the Mac and 6 px on Windows. It slides to the next **Result** with a spring and stretches slightly between rows. The row's text keeps its normal colour. Under Reduce Motion, or with animations off in Windows, it jumps without motion.
+- **The Selected Result** is a "liquid-metal drop": a faint Heat tint with an edge of full Heat. On the Mac it is a capsule of 20 px radius, concentric with the **Panel**'s corners 8 px inside them; on Windows its radius is 4 px, Fluent's `ControlCornerRadius`. It slides to the next **Result** with a spring and stretches slightly between rows. The row's text keeps its normal colour. Under Reduce Motion, or with animations off in Windows, it jumps without motion.
 - **Summon:** the **Panel** is at full size on its first frame and takes keys at once. An optional settling of the material lasts under 150 ms, never delays typing, and is left out under Reduce Motion.
 - **While typing,** **Result** rows never animate. The drop is the only thing that moves.
 - **Rows** lose their kind chips. VoiceOver and Narrator still read the kind.
@@ -38,3 +38,12 @@ The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance
 ## Consequences
 
 The macOS look needs Liquid Glass, so the Mac minimum rises to macOS 26 (ADR 0011). Heat, the drop and the **Key Hints** are drawn by each interface, but what a **Key Hint** offers comes from the core's actions for the **Result** (ADR 0004). Each interface's screenshots now cover light, dark and high-contrast appearances. The redesign is built macOS first and then Windows, in the order in `docs/FEATURES.md`.
+
+## Amendments
+
+- **2026-12-19:**
+  - The Mac's corners were "about 26 px" and the drop's "about 16 px". They are now exact: 28 px and 20 px.
+  - The drop's radius on Windows was 6 px; it is now 4 px.
+  - The drop's edge is full Heat, so the selection keeps 3:1.
+
+  These are the rulebook's values (ADR 0014), as the owner accepted them for #215 and #216.
