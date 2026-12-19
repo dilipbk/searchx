@@ -155,6 +155,13 @@ public static class Tokens
         /// <summary>Semibold: an Instant Answer. Fluent has no bold in its ramp. (<c>windows.weight.answer</c>)</summary>
         public const ushort Answer = 600;
     }
+    public static class Layout
+    {
+        /// <summary>Between two words drawn as separate text, about a space: a lead and the name after it, or "Showing results for" and its Correction. (<c>windows.layout.wordGap</c>)</summary>
+        public const double WordGap = 4;
+        /// <summary>The column at a row's right that holds its shortcut while Ctrl is held: as wide as Ctrl+9. (<c>windows.layout.shortcutWidth</c>)</summary>
+        public const double ShortcutWidth = 44;
+    }
     public static class Motion
     {
         public static class Drop

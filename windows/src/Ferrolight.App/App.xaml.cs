@@ -60,6 +60,7 @@ public partial class App : Application
             RequestedTheme = theme == PanelTheme.Dark ? ApplicationTheme.Dark : ApplicationTheme.Light;
         }
         InitializeComponent();
+        TokenResources.AddTo(Resources);
     }
 
     internal CoreLibrary Core => _core!;

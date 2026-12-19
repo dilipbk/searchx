@@ -579,6 +579,20 @@
         "$value": 600,
         "$description": "Semibold: an Instant Answer. Fluent has no bold in its ramp."
       }
+    },
+    "layout": {
+      "$type": "dimension",
+      "wordGap": {
+        "$value": "{space.u1}",
+        "$description": "Between two words drawn as separate text, about a space: a lead and the name after it, or \"Showing results for\" and its Correction."
+      },
+      "shortcutWidth": {
+        "$value": {
+          "value": 44,
+          "unit": "px"
+        },
+        "$description": "The column at a row's right that holds its shortcut while Ctrl is held: as wide as Ctrl+9."
+      }
     }
   },
   "motion": {

@@ -25,58 +25,34 @@
             <ResourceDictionary>
             <!--
               Heat (ADR 0010): Ember in light theme, Molten in dark, each at least 3:1
-              against the panel for what is not text. The drop is tinted with it, more
-              at its top than at its bottom, and edged with it, as on the Mac; the
-              Scope chip is tinted faintly and edged in full. Under a contrast theme
-              there is no tint, and the system's highlight colour draws the edges,
-              twice as wide, so the row's text keeps the theme's own colours; keyboard
-              focus is drawn as Windows draws it there.
+              against the panel for what is not text, from the design tokens (ADR 0014):
+              HeatColor from Tokens.xaml, and the drop's and the Scope chip's tints, made
+              from Heat and its opacities by TokenResources. The drop is tinted more at its
+              top than at its bottom and edged in full Heat, as on the Mac; the Scope chip
+              is tinted faintly and edged in full. Under a contrast theme there is no tint,
+              and the system's highlight colour draws the edges, twice as wide, so the
+              row's text keeps the theme's own colours; keyboard focus is drawn as
+              Windows draws it there.
             -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="HeatBrush" Color="#FFD9481F" />
-                    <SolidColorBrush x:Key="HeatChipFillBrush" Color="#29D9481F" />
-                    <LinearGradientBrush x:Key="HeatDropTintBrush" StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Offset="0" Color="#2ED9481F" />
-                        <GradientStop Offset="1" Color="#1AD9481F" />
-                    </LinearGradientBrush>
-                    <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="#99D9481F" />
-                    <Thickness x:Key="HeatEdgeThickness">1</Thickness>
-                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFD9481F" />
+                    <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource HeatColor}" />
+                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="{ThemeResource HeatColor}" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
-                    <!-- The glow behind Flick (ADR 0013): Molten at its centre, a little below the middle, fading to nothing with no edge. -->
-                    <RadialGradientBrush x:Key="TipGlowBrush" Center="0.5,0.56" GradientOrigin="0.5,0.56" RadiusX="0.5" RadiusY="0.44">
-                        <GradientStop Offset="0" Color="#4DF5A524" />
-                        <GradientStop Offset="0.55" Color="#14D9481F" />
-                        <GradientStop Offset="1" Color="#00D9481F" />
-                    </RadialGradientBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="HeatBrush" Color="#FFF5A524" />
-                    <SolidColorBrush x:Key="HeatChipFillBrush" Color="#29F5A524" />
-                    <LinearGradientBrush x:Key="HeatDropTintBrush" StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Offset="0" Color="#2EF5A524" />
-                        <GradientStop Offset="1" Color="#1AF5A524" />
-                    </LinearGradientBrush>
-                    <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="#99F5A524" />
-                    <Thickness x:Key="HeatEdgeThickness">1</Thickness>
-                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFF5A524" />
+                    <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource HeatColor}" />
+                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="{ThemeResource HeatColor}" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
-                    <!-- The glow behind Flick (ADR 0013): Molten at its centre, a little below the middle, fading to nothing with no edge. -->
-                    <RadialGradientBrush x:Key="TipGlowBrush" Center="0.5,0.56" GradientOrigin="0.5,0.56" RadiusX="0.5" RadiusY="0.44">
-                        <GradientStop Offset="0" Color="#47F5A524" />
-                        <GradientStop Offset="0.55" Color="#1AD9481F" />
-                        <GradientStop Offset="1" Color="#00D9481F" />
-                    </RadialGradientBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource HeatColor}" />
                     <SolidColorBrush x:Key="HeatChipFillBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="HeatDropTintBrush" Color="Transparent" />
-                    <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
-                    <Thickness x:Key="HeatEdgeThickness">2</Thickness>
+                    <SolidColorBrush x:Key="HeatDropEdgeBrush" Color="{ThemeResource HeatColor}" />
+                    <StaticResource x:Key="HeatEdgeThickness" ResourceKey="ContrastEdgeThickness" />
                     <!--
                       What is drawn in the field but not typed: in the theme's grey text, as Windows
                       draws such text there. Its own text colours are all the window's text colour,
@@ -90,49 +66,50 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <Style x:Key="RowStyle" TargetType="Grid">
-                <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Background" Value="Transparent" />
             </Style>
             <!--
-              The drop behind the Selected Result: a capsule of 6 pixels' radius,
-              the row's size, under the rows so their text keeps its colour.
+              The drop behind the Selected Result: Fluent's ControlCornerRadius (rule S4),
+              40 high in its 44 row, under the rows so their text keeps its colour.
             -->
             <Style x:Key="DropStyle" TargetType="Border">
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="CornerRadius" Value="{StaticResource DropRadius}" />
                 <Setter Property="Background" Value="{ThemeResource HeatDropTintBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource HeatDropEdgeBrush}" />
                 <Setter Property="BorderThickness" Value="{ThemeResource HeatEdgeThickness}" />
             </Style>
             <Style x:Key="RowContentStyle" TargetType="Grid">
-                <Setter Property="Padding" Value="10,0,10,0" />
-                <Setter Property="ColumnSpacing" Value="12" />
+                <Setter Property="Padding" Value="{StaticResource RowContentPadding}" />
+                <Setter Property="ColumnSpacing" Value="{StaticResource IconTextGap}" />
             </Style>
             <!-- A glyph, the same size whatever the text size: only words grow with it. -->
             <Style x:Key="RowIconStyle" TargetType="FontIcon">
-                <Setter Property="FontSize" Value="20" />
-                <Setter Property="Width" Value="28" />
-                <Setter Property="Height" Value="28" />
+                <Setter Property="FontSize" Value="{StaticResource IconGlyphSize}" />
+                <Setter Property="Width" Value="{StaticResource IconSide}" />
+                <Setter Property="Height" Value="{StaticResource IconSide}" />
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
             </Style>
             <Style x:Key="RowLeadStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="15" />
-                <Setter Property="Margin" Value="0,0,5,0" />
+                <Setter Property="FontSize" Value="{StaticResource FontBody}" />
+                <Setter Property="Margin" Value="{StaticResource WordGapAfter}" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
             <Style x:Key="RowNameStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="15" />
+                <Setter Property="FontSize" Value="{StaticResource FontBody}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
             </Style>
-            <!--
-              Bold, as on the Mac: after a lead, the name, which is what was typed;
-              and an answer, which is what the person came for.
-            -->
+            <!-- Semibold, as on the Mac (rule T4): after a lead, the name, which is what was typed; and a question. -->
             <Style x:Key="RowEmphasisNameStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
-                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontWeight" Value="{StaticResource WeightEmphasis}" />
+            </Style>
+            <!-- An answer, which is what the person came for: Fluent's Subtitle, semibold. -->
+            <Style x:Key="RowAnswerStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
+                <Setter Property="FontSize" Value="{StaticResource FontAnswer}" />
+                <Setter Property="FontWeight" Value="{StaticResource WeightAnswer}" />
             </Style>
             <Style x:Key="RowSubtitleStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontSize" Value="{StaticResource FontCaption}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -142,14 +119,14 @@
               the rows' shortcuts while Ctrl is held, and the keys in the list Ctrl+K opens.
             -->
             <Style x:Key="KeyHintStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontSize" Value="{StaticResource FontCaption}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Visibility" Value="Collapsed" />
             </Style>
             <!-- The Preview's glyph for a Result with no icon of its own, large and quiet, as on the Mac. -->
             <Style x:Key="PreviewGlyphStyle" TargetType="FontIcon">
-                <Setter Property="FontSize" Value="56" />
+                <Setter Property="FontSize" Value="{StaticResource PreviewSymbolSize}" />
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
@@ -172,7 +149,7 @@
             </ResourceDictionary>
         </Grid.Resources>
         <Grid.RowDefinitions>
-            <RowDefinition x:Name="FieldRow" Height="56" />
+            <RowDefinition x:Name="FieldRow" Height="{StaticResource FieldRowHeight}" />
             <RowDefinition Height="Auto" />
             <RowDefinition x:Name="CorrectionRow" Height="Auto" />
             <RowDefinition Height="*" />
@@ -182,12 +159,18 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition x:Name="PreviewColumn" Width="0" />
         </Grid.ColumnDefinitions>
-        <Grid Grid.Row="0" Grid.ColumnSpan="2" Padding="18,0,12,0" ColumnSpacing="12">
+        <!--
+          The field's glyph sits in a box the size of a row's icon, in the icons' column, and
+          the field keeps Fluent's own padding (TextControlThemePadding) but for its left, so
+          what is typed starts where the names under it do (rules L1, L2).
+        -->
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" Padding="{StaticResource FieldPadding}" ColumnSpacing="{StaticResource IconTextGap}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <FontIcon Glyph="&#xE721;" FontSize="18" VerticalAlignment="Center" IsTextScaleFactorEnabled="False"
+            <FontIcon Glyph="&#xE721;" FontSize="{StaticResource IconGlyphSize}" Width="{StaticResource IconSide}"
+                      VerticalAlignment="Center" IsTextScaleFactorEnabled="False"
                       AutomationProperties.AccessibilityView="Raw"
                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <!--
@@ -195,8 +178,9 @@
               the Mac: Heat faintly behind its label and around it; the label keeps
               the text's own colour, as Heat is never used for text.
               Narrator is told when it is made or removed, and the field's own name
-              says what is searched ("Search files"), so it is not read itself. The
-              field's own padding is the gap after it, about the Mac's 8 pixels.
+              says what is searched ("Search files"), so it is not read itself. Its
+              margin is the gap after it, as on the Mac. It is a capsule: its corners
+              are set to half its height in code.
             -->
             <Grid Grid.Column="1">
             <Grid.ColumnDefinitions>
@@ -204,16 +188,17 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid x:Name="ScopeChip" Grid.Column="0" Visibility="Collapsed" VerticalAlignment="Center"
-                  AutomationProperties.AccessibilityView="Raw">
-                <Border CornerRadius="13" Background="{ThemeResource HeatChipFillBrush}"
+                  Margin="{StaticResource ChipMargin}" AutomationProperties.AccessibilityView="Raw">
+                <Border x:Name="ScopeChipShape" Background="{ThemeResource HeatChipFillBrush}"
                         BorderThickness="{ThemeResource HeatEdgeThickness}" BorderBrush="{ThemeResource HeatBrush}" />
-                <TextBlock x:Name="ScopeChipText" FontSize="15" FontWeight="SemiBold" Margin="10,3,10,4"
+                <TextBlock x:Name="ScopeChipText" FontSize="{StaticResource FontBody}" FontWeight="{StaticResource WeightEmphasis}"
+                           Margin="{StaticResource ChipPadding}"
                            TextWrapping="NoWrap" VerticalAlignment="Center"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
             </Grid>
             <Grid x:Name="FieldArea" Grid.Column="1" VerticalAlignment="Center">
-            <TextBox x:Name="SearchBox" VerticalAlignment="Center" FontSize="20"
-                     BorderThickness="0" Background="Transparent"
+            <TextBox x:Name="SearchBox" VerticalAlignment="Center" FontSize="{StaticResource FontQuery}"
+                     BorderThickness="0" Padding="0,5,6,6" Background="Transparent"
                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                      ContextFlyout="{x:Null}" SelectionFlyout="{x:Null}"
                      TextChanged="OnTextChanged" PreviewKeyDown="OnPreviewKeyDown" PreviewKeyUp="OnPreviewKeyUp"
@@ -238,42 +223,43 @@
             -->
             <Canvas x:Name="AnswerLayer">
                 <TextBlock x:Name="InlineAnswerText" Style="{StaticResource InlineAnswerStyle}"
-                           FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" HighContrastAdjustment="None" />
+                           FontSize="{StaticResource FontQuery}" TextWrapping="NoWrap" Visibility="Collapsed" HighContrastAdjustment="None" />
                 <TextBlock x:Name="CompletionText" Style="{StaticResource CompletionStyle}"
-                           FontSize="20" TextWrapping="NoWrap" Visibility="Collapsed" IsHitTestVisible="False"
+                           FontSize="{StaticResource FontQuery}" TextWrapping="NoWrap" Visibility="Collapsed" IsHitTestVisible="False"
                            HighContrastAdjustment="None"
                            AutomationProperties.AccessibilityView="Raw" />
             </Canvas>
-            <TextBlock x:Name="InlineNoteText" FontSize="11" TextWrapping="NoWrap" Visibility="Collapsed"
-                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0" IsHitTestVisible="False"
+            <TextBlock x:Name="InlineNoteText" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap" Visibility="Collapsed"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Raw"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
             </Grid>
         </Grid>
-        <Rectangle x:Name="Separator" Grid.Row="1" Grid.ColumnSpan="2" Height="1" Visibility="Collapsed"
+        <Rectangle x:Name="Separator" Grid.Row="1" Grid.ColumnSpan="2" Height="{StaticResource SeparatorSize}" Visibility="Collapsed"
                    Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
         <!--
           The Correction the core searched for in place of the Query, as on the Mac:
-          "Showing results for" in grey, the Correction in bold (ADR 0009). It is not
+          "Showing results for" in grey, the Correction in semibold (ADR 0009). It is not
           a row, so no key or click selects it, and it comes before the list, so
           Narrator reads it first. Its height is set in code, to grow with the text.
         -->
-        <Border x:Name="CorrectionLine" Grid.Row="2" Visibility="Collapsed" Padding="18,0,18,0">
+        <Border x:Name="CorrectionLine" Grid.Row="2" Visibility="Collapsed" Padding="{StaticResource FieldPadding}">
             <Grid VerticalAlignment="Bottom">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Showing results for" FontSize="12" TextWrapping="NoWrap"
+                <TextBlock Text="Showing results for" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock x:Name="CorrectionWord" Grid.Column="1" Margin="3,0,0,0" FontSize="12" FontWeight="Bold"
+                <TextBlock x:Name="CorrectionWord" Grid.Column="1" Margin="{StaticResource WordGapBefore}"
+                           FontSize="{StaticResource FontCaption}" FontWeight="{StaticResource WeightEmphasis}"
                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
             </Grid>
         </Border>
         <ScrollViewer x:Name="Scroller" Grid.Row="3" Visibility="Collapsed"
-                      VerticalScrollBarVisibility="Auto" Padding="6">
+                      VerticalScrollBarVisibility="Auto" Padding="{StaticResource ListPadding}">
             <!--
               The drop rests by layout behind the Selected Result's row, so a picture
               rendered off screen shows it; it slides there by a Translation that
@@ -300,50 +286,50 @@
           the text; Flick is decoration and is not read.
         -->
         <Border x:Name="PreviewPane" Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" Visibility="Collapsed"
-                BorderThickness="1,0,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                Padding="16" IsHitTestVisible="False">
+                BorderThickness="{StaticResource PreviewEdge}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                Padding="{StaticResource PreviewPadding}" IsHitTestVisible="False">
             <Grid>
-            <Grid x:Name="PreviewItem" RowSpacing="2">
+            <Grid x:Name="PreviewItem" RowSpacing="{StaticResource LineGap}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Grid x:Name="PreviewLarge" Margin="0,0,0,10" AutomationProperties.AccessibilityView="Raw">
+                <Grid x:Name="PreviewLarge" Margin="{StaticResource PreviewPictureMargin}" AutomationProperties.AccessibilityView="Raw">
                     <Image x:Name="PreviewPicture" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Visibility="Collapsed" />
                     <Border x:Name="PreviewIcon" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
-                    <TextBlock x:Name="PreviewWords" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                    <TextBlock x:Name="PreviewWords" FontFamily="Cascadia Mono, Consolas" FontSize="{StaticResource FontCaption}"
                                TextWrapping="Wrap" TextTrimming="Clip" Visibility="Collapsed" />
                 </Grid>
-                <TextBlock x:Name="PreviewName" Grid.Row="1" FontSize="14" FontWeight="SemiBold" MaxLines="2"
+                <TextBlock x:Name="PreviewName" Grid.Row="1" FontSize="{StaticResource FontBody}" FontWeight="{StaticResource WeightEmphasis}" MaxLines="2"
                            TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                            AutomationProperties.AccessibilityView="Raw" />
-                <TextBlock x:Name="PreviewDetails" Grid.Row="2" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                <TextBlock x:Name="PreviewDetails" Grid.Row="2" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AccessibilityView="Raw" />
-                <TextBlock x:Name="PreviewChanged" Grid.Row="3" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                <TextBlock x:Name="PreviewChanged" Grid.Row="3" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AccessibilityView="Raw" />
             </Grid>
-            <Grid x:Name="TipView" Visibility="Collapsed" VerticalAlignment="Top" RowSpacing="4"
+            <Grid x:Name="TipView" Visibility="Collapsed" VerticalAlignment="Top" RowSpacing="{StaticResource ParagraphGap}"
                   AutomationProperties.AccessibilityView="Raw">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <!-- Flick at 176 of its 200-point drawing, in the middle of its glow. -->
-                <Border x:Name="TipGlow" Height="196" Margin="0,0,0,10"
+                <!-- Flick at 176 of its 200-point drawing, in the middle of its glow: Flick's own geometry, as on the Mac. -->
+                <Border x:Name="TipGlow" Height="196" Margin="{StaticResource TipGlowMargin}"
                         Background="{ThemeResource TipGlowBrush}">
                     <Viewbox Width="176" Height="176" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Canvas x:Name="FlickCanvas" Width="200" Height="200" />
                     </Viewbox>
                 </Border>
-                <TextBlock x:Name="TipTitle" Grid.Row="1" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                <TextBlock x:Name="TipTitle" Grid.Row="1" FontSize="{StaticResource FontBody}" FontWeight="{StaticResource WeightEmphasis}" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <TextBlock x:Name="TipWords" Grid.Row="2" FontSize="12" TextWrapping="Wrap"
+                <TextBlock x:Name="TipWords" Grid.Row="2" FontSize="{StaticResource FontCaption}" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
             </Grid>

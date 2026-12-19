@@ -47,7 +47,7 @@ public sealed partial class PanelWindow : Window
     /// <summary>The rows, in the order of their Results: one for each Result listed, but the answer drawn in the field.</summary>
     private readonly List<RowView> _rows = [];
     private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
-    private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowSubtitleStyle, _keyHintStyle;
+    private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowAnswerStyle, _rowSubtitleStyle, _keyHintStyle;
     private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle, _previewGlyphStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
@@ -108,7 +108,7 @@ public sealed partial class PanelWindow : Window
     private static readonly Lazy<StaWorker> s_previewReads = new(() => new StaWorker("Ferrolight preview reads"));
     private static readonly Lazy<StaWorker> s_previewPictures = new(() => new StaWorker("Ferrolight preview pictures"));
     /// <summary>The side of an app's, file's or folder's icon in the Preview, as on the Mac.</summary>
-    private const double PreviewIconSide = 112;
+    private const double PreviewIconSide = Tokens.Panel.PreviewIcon;
     private readonly PreviewLoader _preview;
     /// <summary>Whether the window was last sized and placed with the Preview on.</summary>
     private bool _placedWithPreview;
@@ -185,6 +185,7 @@ public sealed partial class PanelWindow : Window
         _rowLeadStyle = Resource<Style>(styles, "RowLeadStyle");
         _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
         _rowEmphasisNameStyle = Resource<Style>(styles, "RowEmphasisNameStyle");
+        _rowAnswerStyle = Resource<Style>(styles, "RowAnswerStyle");
         _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
         _keyHintStyle = Resource<Style>(styles, "KeyHintStyle");
         // Their theme resources follow the theme as it changes, so they are looked up once.
@@ -221,6 +222,8 @@ public sealed partial class PanelWindow : Window
         InlineAnswerText.Tapped += (_, _) => _model.Activate(0);
         // The field's width decides whether an answer fits: drawn again once it is known, and when it changes.
         FieldArea.SizeChanged += (_, _) => Render();
+        // The Scope chip is a capsule, as on the Mac (rule S1), whatever the text size makes its height.
+        ScopeChip.SizeChanged += (_, args) => ScopeChipShape.CornerRadius = new CornerRadius(args.NewSize.Height / 2);
         // The Completion is drawn only while the caret ends the text, with nothing selected.
         SearchBox.SelectionChanged += (_, _) => DrawCompletion();
         Activated += OnActivated;
@@ -1232,8 +1235,9 @@ public sealed partial class PanelWindow : Window
         }
         // Every row is given its height when it is made, and they are stacked with no space between them, so
         // where one is needs no layout: a row just made has none yet, nor has one while the panel is hidden.
-        var top = _rows.Take(at).Sum(made => made.Root.Height);
-        var height = _rows[at].Root.Height;
+        // The drop sits inside its row, as far from the rows beside it as from the Panel's sides.
+        var top = _rows.Take(at).Sum(made => made.Root.Height) + PanelLayout.DropInset;
+        var height = _rows[at].Root.Height - 2 * PanelLayout.DropInset;
         StopDrop();
         Drop.Margin = new Thickness(0, top, 0, 0);
         Drop.Height = height;
@@ -1350,7 +1354,7 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private RowView Row(Result result, int index, int position, int count)
     {
-        var icon = new Border { Width = 28, Height = 28, Child = Icon(result) };
+        var icon = new Border { Width = Tokens.Panel.IconSide, Height = Tokens.Panel.IconSide, Child = Icon(result) };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         if (IconKey.For(result, FoldersWithOwnIcons) is IconKey key)
         {
@@ -1393,7 +1397,7 @@ public sealed partial class PanelWindow : Window
             });
         }
         // Narrator reads the row's keys with its name, so the Key Hint itself is not read again.
-        var hint = new TextBlock { Style = _keyHintStyle, Margin = new Thickness(8, 0, 0, 0) };
+        var hint = new TextBlock { Style = _keyHintStyle, Margin = new Thickness(Tokens.Panel.IconTextGap, 0, 0, 0) };
         AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
         // Its shortcut, Ctrl+1 to Ctrl+9, shown while Ctrl alone is held, at the far right as a menu holds its keys:
         // a column of its own, at least as wide as the widest, so the shortcuts line up.
@@ -1401,8 +1405,8 @@ public sealed partial class PanelWindow : Window
         {
             Style = _keyHintStyle,
             Text = RowShortcuts.Label(position) ?? "",
-            Margin = new Thickness(8, 0, 0, 0),
-            MinWidth = 44,
+            Margin = new Thickness(Tokens.Panel.IconTextGap, 0, 0, 0),
+            MinWidth = Tokens.Layout.ShortcutWidth,
             TextAlignment = TextAlignment.Right,
             Visibility = _shortcutsShown && RowShortcuts.Label(position) is not null ? Visibility.Visible : Visibility.Collapsed,
         };
@@ -1457,10 +1461,10 @@ public sealed partial class PanelWindow : Window
             (glyph, title, keys) = (Glyphs.For(action, list.Result), action.Title(list.Result, _model.ShowsPreview), action.Shortcut() ?? "");
             spoken = ResultText.SpokenAction(action, list.Result, index, list.Count, _model.ShowsPreview);
         }
-        var icon = new Border { Width = 28, Height = 28, Child = new FontIcon { Style = _rowIconStyle, Glyph = glyph } };
+        var icon = new Border { Width = Tokens.Panel.IconSide, Height = Tokens.Panel.IconSide, Child = new FontIcon { Style = _rowIconStyle, Glyph = glyph } };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         var name = new TextBlock { Style = _rowNameStyle, Text = title, VerticalAlignment = VerticalAlignment.Center };
-        var hint = new TextBlock { Style = _keyHintStyle, Text = keys, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Visible };
+        var hint = new TextBlock { Style = _keyHintStyle, Text = keys, Margin = new Thickness(Tokens.Panel.IconTextGap, 0, 0, 0), Visibility = Visibility.Visible };
         AutomationProperties.SetAccessibilityView(hint, AccessibilityView.Raw);
         var content = new Grid { Style = _rowContentStyle };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1628,18 +1632,18 @@ public sealed partial class PanelWindow : Window
     }
 
     /// <summary>
-    /// An answer's name, bold, and cut in its middle when too long for its row, as
+    /// An answer's name, semibold and larger, and cut in its middle when too long for its row, as
     /// on the Mac, so its unit or ISO code stays in sight ("1,234,5…000.00 EUR").
     /// It is cut again whenever its room changes; Narrator reads the row's name,
     /// which holds it whole.
     /// </summary>
     private TextBlock AnswerName(string name)
     {
-        var block = new TextBlock { Style = _rowEmphasisNameStyle, Text = name };
+        var block = new TextBlock { Style = _rowAnswerStyle, Text = name };
         // Stretched across its column, it is as wide as its room whatever it says, so cutting it changes no size.
         block.SizeChanged += (_, args) =>
         {
-            _measureName.Style = _rowEmphasisNameStyle;
+            _measureName.Style = _rowAnswerStyle;
             var cut = MiddleCut.Cut(name, args.NewSize.Width, text => Measured(_measureName, text).Width);
             if (block.Text != cut)
             {

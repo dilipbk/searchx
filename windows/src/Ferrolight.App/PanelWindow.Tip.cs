@@ -29,8 +29,8 @@ namespace Ferrolight.App;
 /// </summary>
 public sealed partial class PanelWindow
 {
-    private static readonly Color Ember = Color.FromArgb(0xFF, 0xD9, 0x48, 0x1F);
-    private static readonly Color Molten = Color.FromArgb(0xFF, 0xF5, 0xA5, 0x24);
+    private static readonly Color Ember = TokenResources.Colour(Tokens.Color.Heat.Light, 1);
+    private static readonly Color Molten = TokenResources.Colour(Tokens.Color.Heat.Dark, 1);
 
     private readonly AccessibilitySettings _accessibility = new();
     private TipRotation? _tips;
