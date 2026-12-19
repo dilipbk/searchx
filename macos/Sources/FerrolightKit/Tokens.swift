@@ -77,20 +77,36 @@ public enum Tokens {
         public static let iconSide: CGFloat = 28
         /// From an icon to the text after it. (`panel.iconTextGap`)
         public static let iconTextGap: CGFloat = 12
+        /// From a Result's name to the folder under it, and between the Preview's lines. (`panel.lineGap`)
+        public static let lineGap: CGFloat = 2
+        /// From a title to the text under it, as in the Tip. (`panel.paragraphGap`)
+        public static let paragraphGap: CGFloat = 4
+        /// How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28. (`panel.symbolInset`)
+        public static let symbolInset: CGFloat = 4
         /// From the Scope chip to the field after it. (`panel.chipGap`)
         public static let chipGap: CGFloat = 8
+        /// From the Scope chip's edge to its word, at each side. (`panel.chipPaddingX`)
+        public static let chipPaddingX: CGFloat = 8
+        /// From the Scope chip's edge to its word, above and below. (`panel.chipPaddingY`)
+        public static let chipPaddingY: CGFloat = 4
         /// From an answer drawn in the field to its note. (`panel.noteGap`)
         public static let noteGap: CGFloat = 20
         /// Kept clear after an answer drawn in the field. (`panel.answerEnd`)
         public static let answerEnd: CGFloat = 12
+        /// The column at a row's right that holds its shortcut while Command is held: as wide as ⌘9. (`panel.shortcutWidth`)
+        public static let shortcutWidth: CGFloat = 24
         /// Around the Preview's contents. (`panel.previewPadding`)
         public static let previewPadding: CGFloat = 16
+        /// From the Preview's picture to the name under it. (`panel.previewGap`)
+        public static let previewGap: CGFloat = 12
         /// An icon shown large in the Preview: four row icons. (`panel.previewIcon`)
         public static let previewIcon: CGFloat = 112
         /// A symbol shown in the Preview for a Result with no icon: two row icons. (`panel.previewSymbol`)
         public static let previewSymbol: CGFloat = 56
         /// The line between the field and the Results, and beside the Preview. (`panel.separator`)
         public static let separator: CGFloat = 1
+        /// The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast. (`panel.edge`)
+        public static let edge: CGFloat = 1
         /// The most Results shown before the list scrolls (rule P6). (`panel.visibleRows`)
         public static let visibleRows: Int = 8
         /// The Panel's top sits this far down the screen's visible height. (`panel.topFraction`)

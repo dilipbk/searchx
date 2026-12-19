@@ -357,22 +357,29 @@ final class ResultTableRowView: NSTableRowView {
 final class ResultCellView: NSView {
     static let identifier = NSUserInterfaceItemIdentifier("ResultCell")
 
-    // The row's measures, as the SwiftUI row had them.
-    static let listInset: CGFloat = 8
-    static let contentInset: CGFloat = 10
-    static let spacing: CGFloat = 12
-    static let iconSide: CGFloat = 28
-    /// From the title's line to the subtitle's, where the SwiftUI rows,
-    /// spaced 1 apart, put them: measured against their screenshots.
-    static let subtitleGap: CGFloat = 2
+    // The row's measures, from the design tokens (ADR 0014): the drop sits
+    // `listInset` inside the Panel and the icon `contentInset` inside the drop,
+    // so the icons share the field glass's centre and the names start where
+    // what is typed does (rules L1, L2).
+    static let listInset = Tokens.Panel.inset
+    static let contentInset = Tokens.Panel.rowPadding
+    static let spacing = Tokens.Panel.iconTextGap
+    static let iconSide = Tokens.Panel.iconSide
+    /// From the title's line to the subtitle's.
+    static let subtitleGap = Tokens.Panel.lineGap
 
-    static let titleFont = NSFont.systemFont(ofSize: 15)
-    static let answerFont = NSFont.monospacedDigitSystemFont(ofSize: 20, weight: .bold)
-    static let leadNameFont = NSFont.systemFont(ofSize: 15, weight: .bold)
-    static let questionFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
-    static let noticeFont = NSFont.systemFont(ofSize: 15, weight: .medium)
-    static let subtitleFont = NSFont.systemFont(ofSize: 11.5)
-    static let keyHintFont = NSFont.systemFont(ofSize: 12)
+    // A name is body size, regular, and semibold where it stands out; an
+    // answer is bold; a path and a Key Hint are secondary size (rules T1, T4).
+    static let titleFont = NSFont.systemFont(ofSize: Tokens.Font.body, weight: Tokens.Weight.regular)
+    static let answerFont = NSFont.monospacedDigitSystemFont(
+        ofSize: Tokens.Font.answer, weight: Tokens.Weight.answer)
+    static let leadNameFont = NSFont.systemFont(
+        ofSize: Tokens.Font.body, weight: Tokens.Weight.emphasis)
+    static let questionFont = NSFont.systemFont(
+        ofSize: Tokens.Font.body, weight: Tokens.Weight.emphasis)
+    static let noticeFont = NSFont.systemFont(ofSize: Tokens.Font.body, weight: Tokens.Weight.regular)
+    static let subtitleFont = NSFont.systemFont(ofSize: Tokens.Font.secondary)
+    static let keyHintFont = NSFont.systemFont(ofSize: Tokens.Font.secondary)
 
     var icons: IconProvider?
 
@@ -459,10 +466,11 @@ final class ResultCellView: NSView {
     }
 
     /// The colour of a row's path, Key Hint and shortcut, and of its grey
-    /// symbols: strong enough to read over a bright wallpaper behind the glass.
+    /// symbols: strong enough to read over a bright wallpaper behind the glass;
+    /// on the solid selection, solid, as every grey is under Increase Contrast
+    /// (rule C7).
     static func quietColour(onFill: Bool) -> NSColor {
-        onFill
-            ? .alternateSelectedControlTextColor.withAlphaComponent(0.85) : Legibility.secondaryText
+        onFill ? .alternateSelectedControlTextColor : Legibility.secondaryText
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -548,7 +556,10 @@ final class ResultCellView: NSView {
                 attributedString: Self.text(lead + " ", Self.titleFont, quiet, truncation))
             line.append(Self.text(name, Self.leadNameFont, strong, truncation))
             return line
-        case .plain(let text), .answer(let text), .question(let text), .notice(let text):
+        case .notice(let text):
+            // A Notice cannot be chosen, so it reads as secondary (rulebook, section 5).
+            return Self.text(text, Self.noticeFont, quiet, truncation)
+        case .plain(let text), .answer(let text), .question(let text):
             return Self.text(text, Self.font(of: title), strong, truncation)
         }
     }
@@ -578,11 +589,15 @@ final class ResultCellView: NSView {
         case .suggestionSymbol:
             drawSymbol(ResultRows.suggestionSymbol, colour: grey, in: rect.insetBy(dx: 1, dy: 1))
         case .symbol(let name):
-            drawSymbol(name, colour: grey, in: rect.insetBy(dx: 4, dy: 4))
+            drawSymbol(
+                name, colour: grey,
+                in: rect.insetBy(dx: Tokens.Panel.symbolInset, dy: Tokens.Panel.symbolInset))
         case .clipboard(let entry, let fallback):
             // Asked for here, as the row is drawn, so only rows on screen fetch pictures.
             guard let entry, let picture = icons?.clipboardIcon(for: entry) else {
-                drawSymbol(fallback, colour: grey, in: rect.insetBy(dx: 4, dy: 4))
+                drawSymbol(
+                    fallback, colour: grey,
+                    in: rect.insetBy(dx: Tokens.Panel.symbolInset, dy: Tokens.Panel.symbolInset))
                 return
             }
             let fitted = Self.aspectFit(picture.size, in: rect)

@@ -23,22 +23,22 @@ public enum Legibility {
     public static func veilColor(for appearance: NSAppearance) -> NSColor? {
         if reducesTransparency() { return nil }
         return isDark(appearance)
-            ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.55)
-            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.6)
+            ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: Tokens.Opacity.Veil.dark)
+            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: Tokens.Opacity.Veil.light)
     }
 
     /// Names, titles and what was typed: the system's own label colour.
     static let primaryText = NSColor.labelColor
 
     /// Paths, Key Hints, the shortcut column, the grey symbols and headings.
-    static let secondaryText = grey(named: "LegibleSecondaryText", alpha: 0.75)
+    static let secondaryText = grey(named: "LegibleSecondaryText", alpha: Tokens.Opacity.Text.secondary)
 
     /// `secondaryText` for SwiftUI views.
     static let secondary = Color(nsColor: secondaryText)
 
     /// What is fainter on purpose, so it does not read as typed: the
     /// placeholder, the Completion, an answer's note.
-    static let faintText = grey(named: "LegibleFaintText", alpha: 0.55)
+    static let faintText = grey(named: "LegibleFaintText", alpha: Tokens.Opacity.Text.faint)
 
     /// White in dark appearance and black in light, at `alpha`; under Increase
     /// Contrast, solid, as the system's own greys grow stronger there.

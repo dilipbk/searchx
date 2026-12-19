@@ -446,7 +446,7 @@ public final class SearchPanel: NSPanel {
             model.widestPanel = visible.width
             fit()
         }
-        let top = visible.maxY - (visible.height * 0.2).rounded()
+        let top = visible.maxY - (visible.height * CGFloat(Tokens.Panel.topFraction)).rounded()
         setFrameTopLeftPoint(NSPoint(x: (visible.midX - frame.width / 2).rounded(), y: top))
     }
 

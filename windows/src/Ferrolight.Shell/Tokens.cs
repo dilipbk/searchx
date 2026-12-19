@@ -90,20 +90,36 @@ public static class Tokens
         public const double IconSide = 28;
         /// <summary>From an icon to the text after it. (<c>panel.iconTextGap</c>)</summary>
         public const double IconTextGap = 12;
+        /// <summary>From a Result's name to the folder under it, and between the Preview's lines. (<c>panel.lineGap</c>)</summary>
+        public const double LineGap = 2;
+        /// <summary>From a title to the text under it, as in the Tip. (<c>panel.paragraphGap</c>)</summary>
+        public const double ParagraphGap = 4;
+        /// <summary>How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28. (<c>panel.symbolInset</c>)</summary>
+        public const double SymbolInset = 4;
         /// <summary>From the Scope chip to the field after it. (<c>panel.chipGap</c>)</summary>
         public const double ChipGap = 8;
+        /// <summary>From the Scope chip's edge to its word, at each side. (<c>panel.chipPaddingX</c>)</summary>
+        public const double ChipPaddingX = 8;
+        /// <summary>From the Scope chip's edge to its word, above and below. (<c>panel.chipPaddingY</c>)</summary>
+        public const double ChipPaddingY = 4;
         /// <summary>From an answer drawn in the field to its note. (<c>panel.noteGap</c>)</summary>
         public const double NoteGap = 20;
         /// <summary>Kept clear after an answer drawn in the field. (<c>panel.answerEnd</c>)</summary>
         public const double AnswerEnd = 12;
+        /// <summary>The column at a row's right that holds its shortcut while Command is held: as wide as ⌘9. (<c>panel.shortcutWidth</c>)</summary>
+        public const double ShortcutWidth = 24;
         /// <summary>Around the Preview's contents. (<c>panel.previewPadding</c>)</summary>
         public const double PreviewPadding = 16;
+        /// <summary>From the Preview's picture to the name under it. (<c>panel.previewGap</c>)</summary>
+        public const double PreviewGap = 12;
         /// <summary>An icon shown large in the Preview: four row icons. (<c>panel.previewIcon</c>)</summary>
         public const double PreviewIcon = 112;
         /// <summary>A symbol shown in the Preview for a Result with no icon: two row icons. (<c>panel.previewSymbol</c>)</summary>
         public const double PreviewSymbol = 56;
         /// <summary>The line between the field and the Results, and beside the Preview. (<c>panel.separator</c>)</summary>
         public const double Separator = 1;
+        /// <summary>The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast. (<c>panel.edge</c>)</summary>
+        public const double Edge = 1;
         /// <summary>The most Results shown before the list scrolls (rule P6). (<c>panel.visibleRows</c>)</summary>
         public const int VisibleRows = 8;
         /// <summary>The Panel's top sits this far down the screen's visible height. (<c>panel.topFraction</c>)</summary>

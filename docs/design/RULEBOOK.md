@@ -395,6 +395,8 @@ Ferrolight writes like a colleague who knows the keys: plainly, briefly, and spe
 
 Found by reading the code on 2026-12-18 and computing with `tokens.py`. Each is a change to propose, for the owner to accept, before the interfaces take their values from the tokens (ADR 0014).
 
+On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12 and 13 are fixed: the **Panel** takes its values from `Tokens.swift`, and the owner chose a **Panel** of 28 and a drop of 20 (row 1). Rows 5 and 7 are the Windows **Panel**'s, and row 10 is still to measure.
+
 | # | Rule | Today | Proposed |
 |---|---|---|---|
 | 1 | S1, S2 | Mac: the **Panel**'s corners are 26 and the drop's 16. The drop sits 8 inside the **Panel**, so concentric would be 18; a 16 drop is concentric only 10 inside. | **Panel** 28 (a capsule with no **Results**), drop 20 (concentric at 8, and a capsule of its 40 px height). The alternative keeps 26 and 16 and moves the drop 10 inside the **Panel**, at the cost of the 4 px grid and the capsule. Either amends ADR 0010's "about 26" and "about 16"; the owner chooses. |

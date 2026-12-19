@@ -4,10 +4,15 @@ import AppKit
 /// in dark. It marks only the signature moments, such as the caret and a
 /// Scope's chip, and is never used for text.
 public enum Heat {
-    /// #D9481F.
-    static let ember = NSColor(srgbRed: 217 / 255, green: 72 / 255, blue: 31 / 255, alpha: 1)
-    /// #F5A524.
-    static let molten = NSColor(srgbRed: 245 / 255, green: 165 / 255, blue: 36 / 255, alpha: 1)
+    /// Ember, #D9481F, and Molten, #F5A524, from the design tokens (ADR 0014).
+    static let ember = srgb(Tokens.Color.Heat.light)
+    static let molten = srgb(Tokens.Color.Heat.dark)
+
+    private static func srgb(_ hex: UInt32) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
 
     /// Whether Increase Contrast is on. The screenshots and the tests set it, as
     /// an appearance made by name never has high contrast.
@@ -22,7 +27,7 @@ public enum Heat {
             .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
         ])
         if increasesContrast() || (match != .aqua && match != .darkAqua) {
-            return .controlAccentColor
+            return Tokens.Color.Heat.contrast
         }
         return match == .darkAqua ? molten : ember
     }

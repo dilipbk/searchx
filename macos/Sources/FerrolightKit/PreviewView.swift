@@ -6,9 +6,9 @@ import SwiftUI
 /// it takes no clicks and no keys. It alone watches the loader, so that a
 /// picture arriving never draws the Results again.
 struct PreviewView: View {
-    static let padding: CGFloat = 16
-    static let iconSide: CGFloat = 112
-    static let symbolSide: CGFloat = 56
+    static let padding = Tokens.Panel.previewPadding
+    static let iconSide = Tokens.Panel.previewIcon
+    static let symbolSide = Tokens.Panel.previewSymbol
 
     let result: SearchResult
     @ObservedObject var loader: PreviewLoader
@@ -47,12 +47,13 @@ struct PreviewView: View {
     var body: some View {
         let loaded = loader.loaded.flatMap { $0.result.isSame(as: result) ? $0 : nil }
         let details = loaded?.details.map { Self.details($0, for: result) } ?? []
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Tokens.Panel.lineGap) {
             large(Self.content(loaded, for: result))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.bottom, 10)
+                .padding(.bottom, Tokens.Panel.previewGap - Tokens.Panel.lineGap)
+            // A name is the same size wherever it is shown (rule T1).
             Text(Self.name(of: result))
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: Tokens.Font.body, weight: Font.Weight(Tokens.Weight.emphasis)))
                 .lineLimit(2)
                 .truncationMode(.middle)
             if Self.isFile(result) {
@@ -60,7 +61,7 @@ struct PreviewView: View {
                 // is above them does not move.
                 ForEach(0..<2, id: \.self) { line in
                     Text(line < details.count ? details[line] : " ")
-                        .font(.system(size: 11))
+                        .font(.system(size: Tokens.Font.secondary))
                         .foregroundStyle(Legibility.secondary)
                         .lineLimit(1)
                 }
@@ -92,7 +93,7 @@ struct PreviewView: View {
                 .frame(maxWidth: picture.size.width, maxHeight: picture.size.height)
         case .text(let text):
             Text(text)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: Tokens.Font.secondary, design: .monospaced))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }

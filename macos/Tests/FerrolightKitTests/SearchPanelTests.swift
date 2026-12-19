@@ -59,7 +59,7 @@ final class SearchPanelTests: XCTestCase {
         let glass = try XCTUnwrap(panel.glass)
         XCTAssertEqual(glass.style, .regular)
         XCTAssertNil(glass.tintColor)
-        XCTAssertEqual(glass.cornerRadius, 26)
+        XCTAssertEqual(glass.cornerRadius, 28)
         let veil = try XCTUnwrap(glass.contentView as? LegibilityVeil)
         XCTAssertTrue(veil.content is NSHostingView<SearchView>)
     }
