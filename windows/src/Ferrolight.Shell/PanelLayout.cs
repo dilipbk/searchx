@@ -18,33 +18,52 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 /// </summary>
 public static class PanelLayout
 {
-    public const double Width = 680;
-    public const double FieldHeight = 56;
-    public const double RowHeight = 44;
-    public const int VisibleRows = 8;
-    public const double ListPadding = 6;
-    public const double SeparatorHeight = 1;
+    // Every measure is a design token (ADR 0014), and follows the rulebook's
+    // geometry (docs/design/RULEBOOK.md, section 3.4).
+    public const double Width = Tokens.Panel.Width;
+    public const double FieldHeight = Tokens.Panel.FieldHeight;
+    public const double RowHeight = Tokens.Panel.RowPitch;
+    public const int VisibleRows = Tokens.Panel.VisibleRows;
+    public const double SeparatorHeight = Tokens.Panel.Separator;
+
+    /// <summary>The space a row keeps clear above and below the drop: a 40 high drop in a 44 row.</summary>
+    public const double DropInset = (Tokens.Panel.RowPitch - Tokens.Panel.DropHeight) / 2;
+
+    /// <summary>
+    /// Above the first row and below the last: with the space the drop keeps in its
+    /// row, the drop sits as far from the separator as from the sides (rule S3).
+    /// </summary>
+    public const double ListPadding = Tokens.Panel.Inset - DropInset;
+
+    /// <summary>
+    /// From the Panel's edge to the field's glyph's box, the size of a row's icon,
+    /// so the glyph and the icons share a centre (rule L2).
+    /// </summary>
+    public const double FieldLeading = Tokens.Panel.Inset + Tokens.Panel.RowPadding;
+
+    /// <summary>Where what is typed, and the names under it, start (rule L1): the field has no inset of its own.</summary>
+    public const double TextColumn = FieldLeading + Tokens.Panel.IconSide + Tokens.Panel.IconTextGap;
 
     /// <summary>The Preview's width beside the Results, while it is on.</summary>
-    public const double PreviewWidth = 340;
+    public const double PreviewWidth = Tokens.Panel.PreviewWidth;
 
     /// <summary>The narrowest the Preview gets on a narrow screen before the Results shrink.</summary>
-    public const double PreviewMinWidth = 220;
+    public const double PreviewMinWidth = Tokens.Panel.PreviewMin;
 
     /// <summary>The space around what the Preview holds.</summary>
-    public const double PreviewPadding = 16;
+    public const double PreviewPadding = Tokens.Panel.PreviewPadding;
 
     /// <summary>The room for the Preview's picture, in device-independent pixels: its width less its padding, and what its words below leave.</summary>
-    public const double PictureWidth = 308, PictureHeight = 264;
+    public const double PictureWidth = PreviewWidth - 2 * PreviewPadding, PictureHeight = 264;
 
-    /// <summary>The height of the line naming a Correction above the rows, as on the Mac.</summary>
-    public const double CorrectionHeight = 30;
+    /// <summary>The height of the line naming a Correction above the rows, as on the Mac: a heading's.</summary>
+    public const double CorrectionHeight = Tokens.Panel.HeadingHeight;
 
     /// <summary>The Correction line's height when text is <paramref name="textScale"/> times its usual size.</summary>
     public static double CorrectionHeightAt(double textScale) => CorrectionHeight * Math.Max(textScale, 1);
 
     /// <summary>How far down the monitor's work area the panel's top is.</summary>
-    public const double TopFraction = 0.2;
+    public const double TopFraction = Tokens.Panel.TopFraction;
 
     /// <summary>The field's height when text is <paramref name="textScale"/> times its usual size (Settings, Accessibility, Text size).</summary>
     public static double FieldHeightAt(double textScale) => FieldHeight * Math.Max(textScale, 1);

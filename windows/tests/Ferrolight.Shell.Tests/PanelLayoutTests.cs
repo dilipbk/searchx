@@ -23,16 +23,50 @@ public class PanelLayoutTests
         var workArea = new PixelRect(0, 0, 1920, 1080);
 
         Assert.Equal(
-            PanelLayout.Place(workArea, scale: 1.0, resultCount: 2).Height + 30,
+            PanelLayout.Place(workArea, scale: 1.0, resultCount: 2).Height + 32,
             PanelLayout.Place(workArea, scale: 1.0, resultCount: 2, textScale: 1.0, correcting: true).Height);
         Assert.Equal(
-            PanelLayout.Place(workArea, scale: 1.5, resultCount: 2, textScale: 2.0).Height + 90,
+            PanelLayout.Place(workArea, scale: 1.5, resultCount: 2, textScale: 2.0).Height + 96,
             PanelLayout.Place(workArea, scale: 1.5, resultCount: 2, textScale: 2.0, correcting: true).Height);
         // With no rows there is no line.
         Assert.Equal(
             PanelLayout.Place(workArea, scale: 1.0, resultCount: 0).Height,
             PanelLayout.Place(workArea, scale: 1.0, resultCount: 0, textScale: 1.0, correcting: true).Height);
     }
+
+    // The rulebook's geometry (docs/design/RULEBOOK.md, section 3.4), from the design tokens (ADR 0014).
+
+    [Fact]
+    public void Typed_text_and_the_names_under_it_share_one_column()
+    {
+        // L1: the field's glyph sits in a box the size of a row's icon, and the field has no inset of its own.
+        Assert.Equal(56, PanelLayout.TextColumn);
+        Assert.Equal(PanelLayout.TextColumn, PanelLayout.FieldLeading + Tokens.Panel.IconSide + Tokens.Panel.IconTextGap);
+        Assert.Equal(
+            PanelLayout.TextColumn,
+            Tokens.Panel.Inset + Tokens.Panel.RowPadding + Tokens.Panel.IconSide + Tokens.Panel.IconTextGap);
+    }
+
+    [Fact]
+    public void The_fields_glyph_and_the_icons_share_a_centre()
+    {
+        // L2
+        Assert.Equal(30, PanelLayout.FieldLeading + Tokens.Panel.IconSide / 2);
+        Assert.Equal(30, Tokens.Panel.Inset + Tokens.Panel.RowPadding + Tokens.Panel.IconSide / 2);
+    }
+
+    [Fact]
+    public void The_drop_sits_as_far_from_the_separator_as_from_the_sides()
+    {
+        // S3: a 40 high drop in a 44 row, 8 from the Panel's sides and from the separator.
+        Assert.Equal(2, PanelLayout.DropInset);
+        Assert.Equal(Tokens.Panel.Inset, PanelLayout.ListPadding + PanelLayout.DropInset);
+        Assert.Equal(Tokens.Panel.DropHeight, PanelLayout.RowHeight - 2 * PanelLayout.DropInset);
+    }
+
+    [Fact]
+    public void The_correction_line_is_as_tall_as_a_heading() =>
+        Assert.Equal(32, PanelLayout.CorrectionHeight);
 
     [Fact]
     public void The_panel_is_centred_with_its_top_a_fifth_of_the_way_down()

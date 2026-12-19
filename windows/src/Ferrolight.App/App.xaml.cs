@@ -110,6 +110,24 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Before any window is made; the app's resources cannot be reached before it is launched (0x8000FFFF).
+        try
+        {
+            TokenResources.AddTo(Resources);
+        }
+        catch (Exception exception) when (_options.SelfCheckReport is not null || _options.Measure is not null)
+        {
+            // There is no window yet to say why: a check or a measurement says it where CI reads it.
+            var why = $"Ferrolight's resources could not be loaded: {exception}";
+            if (_options.SelfCheckReport is string unloaded)
+            {
+                var report = new CheckReport(unloaded);
+                report.Fail(why);
+                report.WriteAndExit();
+            }
+            Measurement.Print($"measure failed: {why}");
+            Environment.Exit(2);
+        }
         // scripts/measure-windows.ps1: the speed, memory and idle numbers of docs/PERFORMANCE.md, over a
         // folder tree in a workspace of its own, with a core and window of its own, beside any Ferrolight
         // already running: no tray icon, hotkey, Run key, settings file of the person's, or network request.

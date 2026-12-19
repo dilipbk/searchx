@@ -395,7 +395,7 @@ Ferrolight writes like a colleague who knows the keys: plainly, briefly, and spe
 
 Found by reading the code on 2026-12-18 and computing with `tokens.py`. Each is a change to propose, for the owner to accept, before the interfaces take their values from the tokens (ADR 0014).
 
-On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12 and 13 are fixed: the **Panel** takes its values from `Tokens.swift`, and the owner chose a **Panel** of 28 and a drop of 20 (row 1). Rows 5 and 7 are the Windows **Panel**'s, and row 10 is still to measure.
+On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12 and 13 are fixed: the **Panel** takes its values from `Tokens.swift`, and the owner chose a **Panel** of 28 and a drop of 20 (row 1). On Windows, rows 3, 5, 6, 7, 9 and 13 are fixed, and its columns line up as row 2 asks: the **Panel** takes its values from `Tokens.cs` and `Tokens.xaml`, and its drop is 40 high in its 44 row, as on the Mac. Row 10 is still to measure.
 
 | # | Rule | Today | Proposed |
 |---|---|---|---|

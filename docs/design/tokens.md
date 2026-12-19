@@ -122,6 +122,8 @@ A px is a point on macOS and an effective pixel on Windows.
 | `windows.weight.regular` | 400 | Regular: names, paths, Key Hints, everything not emphasised. |
 | `windows.weight.emphasis` | 600 | Semibold: the name after a lead, a question, a title. |
 | `windows.weight.answer` | 600 | Semibold: an Instant Answer. Fluent has no bold in its ramp. |
+| `windows.layout.wordGap` | 4 px (`{space.u1}`) | Between two words drawn as separate text, about a space: a lead and the name after it, or "Showing results for" and its Correction. |
+| `windows.layout.shortcutWidth` | 44 px | The column at a row's right that holds its shortcut while Ctrl is held: as wide as Ctrl+9. |
 
 ## motion
 

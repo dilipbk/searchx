@@ -21,13 +21,13 @@ public enum DropMotion
 public static class SelectionDrop
 {
     /// <summary>How long one swing of the spring would take without damping, as on the Mac.</summary>
-    public static readonly TimeSpan Period = TimeSpan.FromSeconds(0.3);
+    public static readonly TimeSpan Period = Tokens.Motion.Drop.Response;
 
     /// <summary>Below 1, so the drop passes its row by a pixel or so and settles back, as on the Mac.</summary>
-    public const float DampingRatio = 0.78f;
+    public const float DampingRatio = (float)Tokens.Motion.Drop.DampingRatio;
 
     /// <summary>The most the drop grows in height on its way between rows, in pixels, as on the Mac.</summary>
-    public const float MaxStretch = 6;
+    public const float MaxStretch = (float)Tokens.Motion.Drop.MaxStretch;
 
     /// <summary>
     /// What the drop does as the selection goes from row <paramref name="from"/>

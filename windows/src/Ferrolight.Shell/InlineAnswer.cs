@@ -19,10 +19,10 @@ public static class InlineAnswer
     public const string QueryGap = "  ";
 
     /// <summary>Kept clear after the answer, before the field's right edge, in pixels as the panel lays out.</summary>
-    public const double EndPadding = 12;
+    public const double EndPadding = Tokens.Panel.AnswerEnd;
 
     /// <summary>Kept clear between the answer and its note.</summary>
-    public const double NoteGap = 20;
+    public const double NoteGap = Tokens.Panel.NoteGap;
 
     /// <summary>
     /// The first of <paramref name="results"/> when it may be drawn in the field
