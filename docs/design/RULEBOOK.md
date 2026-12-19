@@ -231,8 +231,8 @@ The Design Tokens Community Group format, 2025.10: each token has a `$value` and
 ### Adding or changing a token
 
 1. Change `brand/tokens/ferrolight.tokens.json`, with a `$description` that says what the token is for.
-2. Run `python3 brand/tools/tokens.py`. It fails if a rule breaks, and rewrites `docs/design/tokens.md`.
-3. Change the interfaces that use it in the same pull request, until `tokens.py` writes their code (ADR 0014).
+2. Run `python3 brand/tools/tokens.py`. It fails if a rule breaks, and rewrites `docs/design/tokens.md` and the tokens as code: `Tokens.swift` for the Mac, `Tokens.cs` and `Tokens.xaml` for Windows. Primitives are not written out (ADR 0014).
+3. Commit the rewritten files with the change. An interface reads a value only from them, never as a literal of its own.
 
 ---
 

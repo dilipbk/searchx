@@ -37,8 +37,8 @@ A px is a point on macOS and an effective pixel on Windows.
 | `opacity.chip` | 0.16 | Heat in the Scope chip's fill. |
 | `opacity.glow.light.centre` | 0.3 | Molten at the centre of Flick's glow. |
 | `opacity.glow.light.middle` | 0.08 | Ember 55% of the way out. |
-| `opacity.glow.dark.centre` | 0.28 |  |
-| `opacity.glow.dark.middle` | 0.1 |  |
+| `opacity.glow.dark.centre` | 0.28 | Molten at the centre of Flick's glow in dark appearance. |
+| `opacity.glow.dark.middle` | 0.1 | Ember 55% of the way out, in dark appearance. |
 
 ## space
 
@@ -77,7 +77,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `panel.previewPadding` | 16 px (`{space.u4}`) | Around the Preview's contents. |
 | `panel.previewIcon` | 112 px | An icon shown large in the Preview: four row icons. |
 | `panel.previewSymbol` | 56 px | A symbol shown in the Preview for a Result with no icon: two row icons. |
-| `panel.separator` | 1 px (`{space.hairline}`) |  |
+| `panel.separator` | 1 px (`{space.hairline}`) | The line between the field and the Results, and beside the Preview. |
 | `panel.visibleRows` | 8 | The most Results shown before the list scrolls (rule P6). |
 | `panel.topFraction` | 0.2 | The Panel's top sits this far down the screen's visible height. |
 
@@ -96,7 +96,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `macos.font.body` | 15 px | macOS Title 3 size, regular: names, the Scope chip, the action list, a Tip's and the Preview's title. |
 | `macos.font.answer` | 20 px | An Instant Answer shown as a row, with monospaced digits. |
 | `macos.font.query` | 24 px | What is typed, and an answer drawn after it in the field. |
-| `macos.weight.regular` | 400 |  |
+| `macos.weight.regular` | 400 | Regular: names, paths, Key Hints, everything not emphasised. |
 | `macos.weight.emphasis` | 600 | Semibold: the name after a lead, a question, a title. |
 | `macos.weight.answer` | 700 | Bold: an Instant Answer, what the person came for. |
 
@@ -111,9 +111,9 @@ A px is a point on macOS and an effective pixel on Windows.
 | `windows.font.answer` | 20 px | Fluent Subtitle, semibold: an Instant Answer shown as a row. |
 | `windows.font.query` | 20 px | Fluent Subtitle: what is typed. |
 | `windows.font.title` | 28 px | Fluent Title: the Setup welcome page. |
-| `windows.weight.regular` | 400 |  |
-| `windows.weight.emphasis` | 600 |  |
-| `windows.weight.answer` | 600 |  |
+| `windows.weight.regular` | 400 | Regular: names, paths, Key Hints, everything not emphasised. |
+| `windows.weight.emphasis` | 600 | Semibold: the name after a lead, a question, a title. |
+| `windows.weight.answer` | 600 | Semibold: an Instant Answer. Fluent has no bold in its ramp. |
 
 ## motion
 

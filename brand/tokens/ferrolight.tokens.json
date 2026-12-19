@@ -152,10 +152,12 @@
       },
       "dark": {
         "centre": {
-          "$value": 0.28
+          "$value": 0.28,
+          "$description": "Molten at the centre of Flick's glow in dark appearance."
         },
         "middle": {
-          "$value": 0.1
+          "$value": 0.1,
+          "$description": "Ember 55% of the way out, in dark appearance."
         }
       }
     }
@@ -342,7 +344,8 @@
       "$description": "A symbol shown in the Preview for a Result with no icon: two row icons."
     },
     "separator": {
-      "$value": "{space.hairline}"
+      "$value": "{space.hairline}",
+      "$description": "The line between the field and the Results, and beside the Preview."
     },
     "visibleRows": {
       "$type": "number",
@@ -465,7 +468,8 @@
     "weight": {
       "$type": "fontWeight",
       "regular": {
-        "$value": 400
+        "$value": 400,
+        "$description": "Regular: names, paths, Key Hints, everything not emphasised."
       },
       "emphasis": {
         "$value": 600,
@@ -537,13 +541,16 @@
     "weight": {
       "$type": "fontWeight",
       "regular": {
-        "$value": 400
+        "$value": 400,
+        "$description": "Regular: names, paths, Key Hints, everything not emphasised."
       },
       "emphasis": {
-        "$value": 600
+        "$value": 600,
+        "$description": "Semibold: the name after a lead, a question, a title."
       },
       "answer": {
-        "$value": 600
+        "$value": 600,
+        "$description": "Semibold: an Instant Answer. Fluent has no bold in its ramp."
       }
     }
   },
