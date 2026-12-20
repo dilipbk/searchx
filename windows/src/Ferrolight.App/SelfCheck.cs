@@ -170,6 +170,7 @@ internal static partial class SelfCheck
             await CheckRowShortcutsAsync(app, report);
             await CheckWebSearchAsync(app, report, LookAtNetwork);
             await CheckSettingsAsync(app, report);
+            await NoteStoreAppChangeAsync(app, report);
             LookAtNetwork("at the end");
 
             var open = looks.Where(look => look.Connections > 0).ToList();
@@ -1315,8 +1316,7 @@ internal static partial class SelfCheck
     /// quiet, the report says idle could not be measured, rather than passing it.
     /// Windows charges processor time in whole ticks of 15.6 ms, so the window is
     /// long enough that two stray ticks stay under 0.1% of it, and steady work
-    /// does not (<see cref="IdleReading"/>, #129). Time used by threads that
-    /// ended within the window is noted apart, as no thread still running shows it.
+    /// does not (<see cref="IdleReading"/>, #129).
     /// </summary>
     private static async Task CheckIdleAsync(App app, CheckReport report)
     {
@@ -1336,31 +1336,8 @@ internal static partial class SelfCheck
         var logsBefore = logs.Select(File.GetLastWriteTimeUtc).ToArray();
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
-            var me = Process.GetCurrentProcess();
-            var before = me.TotalProcessorTime;
-            var threadsBefore = ThreadTimes(me);
-            var readings = app.Apps.Readings;
-            await Task.Delay(idleFor);
-            me.Refresh();
-            var used = me.TotalProcessorTime - before;
-            var read = app.Apps.Readings - readings;
-            // Which threads used it, to find what runs while nothing should.
-            // The core's threads carry the names Rust gave them, such as the index's and its watcher's.
-            var names = new Dictionary<int, string>
-            {
-                [(int)Foreground.CurrentThreadId] = "interface",
-                [(int)app.Apps.ThreadId] = "apps",
-                [(int)app.Icons.ThreadId] = "icons",
-            };
-            var running = ThreadTimes(me)
-                .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
-                .ToList();
-            var ended = IdleReading.UsedByEndedThreads(used, running.Select(t => t.Used));
-            var busy = running
-                .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
-                .OrderByDescending(t => t.Used)
-                .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key}"} {t.Used.TotalMilliseconds:0} ms");
-            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms");
+            var (used, read, account) = await ReadProcessorAsync(app, idleFor);
+            report.Note($"idle window {attempt}: {account}");
             if (read == 0)
             {
                 var reading = new IdleReading(used, idleFor);
@@ -1374,6 +1351,112 @@ internal static partial class SelfCheck
         }
         var written = logs.Where((_, at) => File.GetLastWriteTimeUtc(logs[at]) != logsBefore[at]).Select(Path.GetFileName).ToList();
         report.Note($"the registry's logs in the user folder written while idle: {(written.Count == 0 ? "none, so Windows had not saved the registry yet" : string.Join(", ", written))}");
+    }
+
+    /// <summary>
+    /// The processor the app used over <paramref name="length"/>, how many times
+    /// the app list was read meanwhile, and an account of it: those readings,
+    /// what Windows reported of Store packages, and which threads ran, each by
+    /// its name, or else by where it started (#219). Time used by threads that
+    /// ended within the window is noted apart, as no thread still running shows it.
+    /// </summary>
+    private static async Task<(TimeSpan Used, int Read, string Account)> ReadProcessorAsync(App app, TimeSpan length)
+    {
+        var me = Process.GetCurrentProcess();
+        var before = me.TotalProcessorTime;
+        var threadsBefore = ThreadTimes(me);
+        var readings = app.Apps.Readings;
+        var packageEvents = app.PackageEvents;
+        await Task.Delay(length);
+        me.Refresh();
+        var used = me.TotalProcessorTime - before;
+        var read = app.Apps.Readings - readings;
+        var heard = app.PackageEvents - packageEvents;
+        // Which threads used it, to find what runs while nothing should.
+        // The core's threads carry the names Rust gave them, such as the index's and its watcher's.
+        var names = new Dictionary<int, string>
+        {
+            [(int)Foreground.CurrentThreadId] = "interface",
+            [(int)app.Apps.ThreadId] = "apps",
+            [(int)app.Icons.ThreadId] = "icons",
+        };
+        foreach (var thread in app.PackageEventThreads)
+        {
+            names.TryAdd((int)thread, $"thread {thread} (Store package events)");
+        }
+        var running = ThreadTimes(me)
+            .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
+            .ToList();
+        var ended = IdleReading.UsedByEndedThreads(used, running.Select(t => t.Used));
+        var busy = running
+            .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
+            .OrderByDescending(t => t.Used)
+            .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key} (started at {ThreadNames.StartOf((uint)t.Key) ?? "?"})"} {t.Used.TotalMilliseconds:0} ms");
+        var account = $"{used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; Windows reported {heard} Store package events{(heard > 0 ? $" (last: {app.LastPackageEvent})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms";
+        return (used, read, account);
+    }
+
+    /// <summary>
+    /// What a Store app changing costs the app while hidden, noted and not judged,
+    /// to tell the app's own work from Windows' (#219): one of the Store apps in
+    /// the list is registered again, as an update does, by another program, and
+    /// the processor the app uses is read over two idle windows from then on,
+    /// long enough to take in the list's readings after it and what follows.
+    /// </summary>
+    private static async Task NoteStoreAppChangeAsync(App app, CheckReport report)
+    {
+        var families = app.AppList.Apps
+            .Select(a => a.Locator)
+            .Where(AppLocator.IsPackaged)
+            .Select(aumid => aumid[..aumid.IndexOf('!')])
+            .Distinct()
+            .ToList();
+        if (families.Count == 0)
+        {
+            report.Note("Start lists no Store app here, so a Store app changing is not measured");
+            return;
+        }
+        await Task.Delay(app.Apps.QuietIn + TimeSpan.FromSeconds(1));
+        var listed = string.Join(",", families.Select(f => $"'{f.Replace("'", "''")}'"));
+        Process? register;
+        try
+        {
+            register = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                // A Store-signed app the person installed, never one of Windows' own.
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", $"$ErrorActionPreference = 'Stop'; $p = Get-AppxPackage | Where-Object {{ $_.SignatureKind -eq 'Store' -and @({listed}) -contains $_.PackageFamilyName }} | Select-Object -First 1; if (-not $p) {{ 'no Store-signed app in the list'; exit 2 }}; $p.Name; Add-AppxPackage -DisableDevelopmentMode -Register (Join-Path $p.InstallLocation 'AppxManifest.xml')" },
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            });
+        }
+        catch (Exception exception)
+        {
+            report.Note($"a Store app could not be registered again ({exception.Message}), so a Store app changing is not measured");
+            return;
+        }
+        if (register is null)
+        {
+            report.Note("a Store app could not be registered again, so a Store app changing is not measured");
+            return;
+        }
+        var output = register.StandardOutput.ReadToEndAsync();
+        var errors = register.StandardError.ReadToEndAsync();
+        for (var window = 1; window <= 2; window++)
+        {
+            var (_, _, account) = await ReadProcessorAsync(app, IdleReading.Window);
+            report.Note($"Store app registered again, window {window} of {IdleReading.Window.TotalSeconds:0} s: {account}");
+        }
+        var ended = register.WaitForExit(TimeSpan.FromSeconds(30));
+        var said = string.Join(" ", ((await output) + " " + (await errors)).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Trim();
+        report.Note($"registering it again {(ended ? $"ended with exit code {register.ExitCode}" : "had not ended after 30 s more")}: {(said.Length > 300 ? said[..300] + "…" : said)}");
+        if (!ended)
+        {
+            register.Kill(entireProcessTree: true);
+        }
+        register.Dispose();
     }
 
     /// <summary>

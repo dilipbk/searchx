@@ -102,6 +102,18 @@ public partial class App : Application
     /// <summary>Whether Windows reports Store apps being installed and removed; if not, their folder is watched instead.</summary>
     internal bool WatchesPackages => _packages is not null;
 
+    /// <summary>How many times Windows has reported a Store package changing, a step of its progress included, for the self-check's idle reading (#219).</summary>
+    internal int PackageEvents => Volatile.Read(ref _packageEvents);
+
+    /// <summary>The last such report: what happened to which package.</summary>
+    internal string? LastPackageEvent { get; private set; }
+
+    /// <summary>The threads Windows reported them on, which the app did not start and cannot name.</summary>
+    internal ICollection<uint> PackageEventThreads => _packageEventThreads.Keys;
+
+    private int _packageEvents;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> _packageEventThreads = new();
+
     /// <summary>The last reading of Start's app list, every entry, and the apps among them handed to the core.</summary>
     internal (IReadOnlyList<ShellApp> Entries, IReadOnlyList<Item> Apps) AppList { get; private set; } = ([], []);
 
@@ -582,10 +594,10 @@ public partial class App : Application
         try
         {
             var catalog = PackageCatalog.OpenForCurrentUser();
-            catalog.PackageInstalling += (_, args) => { if (args.IsComplete) _apps?.Signal(); };
-            catalog.PackageUninstalling += (_, args) => { if (args.IsComplete) _apps?.Signal(); };
-            catalog.PackageUpdating += (_, args) => { if (args.IsComplete) _apps?.Signal(); };
-            catalog.PackageStatusChanged += (_, _) => _apps?.Signal();
+            catalog.PackageInstalling += (_, args) => Heard($"installing {args.Package?.Id.Name} {args.Progress:0}%", args.IsComplete);
+            catalog.PackageUninstalling += (_, args) => Heard($"uninstalling {args.Package?.Id.Name} {args.Progress:0}%", args.IsComplete);
+            catalog.PackageUpdating += (_, args) => Heard($"updating {args.TargetPackage?.Id.Name} {args.Progress:0}%", args.IsComplete);
+            catalog.PackageStatusChanged += (_, args) => Heard($"status of {args.Package?.Id.Name} changed", true);
             _packages = catalog;
             return true;
         }
@@ -593,6 +605,18 @@ public partial class App : Application
         {
             Log.Error($"Windows does not report Store apps installed or removed ({exception.Message}); watching their folder instead.");
             return false;
+        }
+    }
+
+    /// <summary>A Store package changed, or took a step towards it: counted, and the list read again once it is done. On one of Windows' threads.</summary>
+    private void Heard(string what, bool done)
+    {
+        Interlocked.Increment(ref _packageEvents);
+        _packageEventThreads.TryAdd(Foreground.CurrentThreadId, 0);
+        LastPackageEvent = what;
+        if (done)
+        {
+            _apps?.Signal();
         }
     }
 
