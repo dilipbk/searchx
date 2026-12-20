@@ -29,6 +29,18 @@ public sealed record IdleReading(TimeSpan Used, TimeSpan Length)
     public static TimeSpan Window { get; } =
         TimeSpan.FromSeconds(Math.Floor((Tick * StrayTicks * 1000).TotalSeconds) + 1);
 
+    /// <summary>
+    /// How long after a reading of the app list the shell may still work inside
+    /// the app, on a thread of its own (#219). A window that starts sooner
+    /// counts that work as idle. Measured, it had stopped 1 s after the list's
+    /// last reading; 10 s leaves room for a slower runner.
+    /// </summary>
+    public static TimeSpan ShellSettles { get; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long to wait before a window, the list having been read <paramref name="sinceRead"/> ago.</summary>
+    public static TimeSpan WaitBefore(TimeSpan sinceRead) =>
+        sinceRead >= ShellSettles ? TimeSpan.Zero : ShellSettles - sinceRead;
+
     /// <summary>Whether the app used under 0.1% of one core.</summary>
     public bool Passes => Used.Ticks * 1000 < Length.Ticks;
 
