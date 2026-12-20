@@ -19,6 +19,12 @@ swift run Ferrolight --self-check
 # Render each screen state, light and dark, to PNG files.
 swift run FerrolightSnapshots /tmp/ferrolight-screens
 
+# The real Panel on screen over its glass: over a striped backdrop, and over
+# black, mid-grey and white, measuring what the glass lets through into
+# /tmp/ferrolight-glass/glass-measurement.txt (rule C4, #217). Needs Screen
+# Recording for the terminal, and Reduce Transparency off.
+swift run FerrolightSnapshots --glass /tmp/ferrolight-glass
+
 # Assemble macos/build/Ferrolight.app (arm64 and x86_64), signed ad hoc.
 # Its version is 0.0.0 unless FERROLIGHT_VERSION is set (FERROLIGHT_VERSION=0.1.0).
 cd ..

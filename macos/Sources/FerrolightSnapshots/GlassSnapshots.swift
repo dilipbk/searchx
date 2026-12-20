@@ -1,5 +1,6 @@
 import AppKit
 import FerrolightKit
+import ImageIO
 import SwiftUI
 
 // Screenshots of the real panel on screen, its Liquid Glass and all, over a
@@ -180,20 +181,16 @@ func measureGlass(over backdrop: BackdropView, core: Core?, home: String, to dir
             appsToOpen: { _ in sampleOpenWithApps })
         model.query = "notes"
         let panel = SearchPanel(model: model, icons: .placeholder, home: home)
-        var captures: [NSBitmapImageRep] = []
+        var captures: [Greys] = []
         for wallpaper in measuredWallpapers {
             let level = CGFloat(wallpaper.level) / 255
             backdrop.solid = NSColor(srgbRed: level, green: level, blue: level, alpha: 1)
             panel.show(selectingQuery: false)
             panel.orderFrontRegardless()
             RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-            // Inside the corners, so nothing outside the glass is measured.
-            let inside = panel.frame.insetBy(dx: SearchView.cornerRadius, dy: SearchView.cornerRadius)
             let file = directory.appendingPathComponent("glass-over-\(wallpaper.name)-\(appearanceName).png")
-            if screenshot(inside, to: file), let data = try? Data(contentsOf: file),
-                let bitmap = NSBitmapImageRep(data: data)
-            {
-                captures.append(bitmap)
+            if screenshot(panel.frame, to: file), let greys = Greys(png: file) {
+                captures.append(greys)
             } else {
                 failures += 1
             }
@@ -202,7 +199,7 @@ func measureGlass(over backdrop: BackdropView, core: Core?, home: String, to dir
         }
         backdrop.solid = nil
         guard captures.count == measuredWallpapers.count else { continue }
-        lines.append("\(appearanceName): " + glassReading(captures))
+        lines.append("\(appearanceName): " + glassReading(captures, cornerRadius: SearchView.cornerRadius / panel.frame.width))
     }
     let text = lines.joined(separator: "\n") + "\n"
     print("glass measured over black, mid grey (119) and white:\n" + text, terminator: "")
@@ -215,20 +212,57 @@ func measureGlass(over backdrop: BackdropView, core: Core?, home: String, to dir
     return failures
 }
 
-/// What the clearest glass shows over each wallpaper, from captures over
-/// black, mid grey and white of the same region: the pixels whose captures
-/// over black and white differ by at least nine tenths of the most any do.
-func glassReading(_ captures: [NSBitmapImageRep]) -> String {
-    let width = captures.map(\.pixelsWide).min() ?? 0
-    let height = captures.map(\.pixelsHigh).min() ?? 0
-    func grey(_ bitmap: NSBitmapImageRep, _ x: Int, _ y: Int) -> Double {
-        guard let colour = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return 0 }
-        return Double(colour.redComponent + colour.greenComponent + colour.blueComponent) / 3 * 255
+/// A picture's pixels as greys from 0 to 255, the mean of red, green and
+/// blue in sRGB, top row first.
+struct Greys {
+    let width: Int
+    let height: Int
+    let values: [Double]
+
+    init?(png file: URL) {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                bytesPerRow: image.width * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let bytes = context.data?.assumingMemoryBound(to: UInt8.self)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        width = image.width
+        height = image.height
+        values = (0..<(width * height)).map { pixel in
+            (Double(bytes[pixel * 4]) + Double(bytes[pixel * 4 + 1]) + Double(bytes[pixel * 4 + 2])) / 3
+        }
     }
+
+    /// Whether pixel `x`, `y` is on the glass: inside the Panel's rounded
+    /// outline, `cornerRadius` a fraction of its width, two pixels in.
+    func onGlass(_ x: Int, _ y: Int, cornerRadius: Double) -> Bool {
+        let inset = 2.0
+        let radius = cornerRadius * Double(width)
+        let px = Double(x) + 0.5, py = Double(y) + 0.5
+        let left = inset, right = Double(width) - inset, top = inset, bottom = Double(height) - inset
+        guard px >= left, px <= right, py >= top, py <= bottom else { return false }
+        let cx = min(max(px, left + radius), right - radius)
+        let cy = min(max(py, top + radius), bottom - radius)
+        return (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius
+    }
+}
+
+/// What the clearest glass shows over each wallpaper, from captures of the
+/// Panel over black, mid grey and white: of the pixels on the glass, those
+/// whose captures over black and white differ by at least nine tenths of the
+/// most any do. Its edges included, where the glass bends what is behind it.
+func glassReading(_ captures: [Greys], cornerRadius: Double) -> String {
+    let width = captures.map(\.width).min() ?? 0
+    let height = captures.map(\.height).min() ?? 0
     var pixels: [(black: Double, grey: Double, white: Double)] = []
     for y in 0..<height {
-        for x in 0..<width {
-            pixels.append((grey(captures[0], x, y), grey(captures[1], x, y), grey(captures[2], x, y)))
+        for x in 0..<width where captures[0].onGlass(x, y, cornerRadius: cornerRadius) {
+            let at = { (greys: Greys) in greys.values[y * greys.width + x] }
+            pixels.append((at(captures[0]), at(captures[1]), at(captures[2])))
         }
     }
     let most = pixels.map { $0.white - $0.black }.max() ?? 0
@@ -240,39 +274,7 @@ func glassReading(_ captures: [NSBitmapImageRep]) -> String {
     return "the clearest glass (\(clearest.count) of \(pixels.count) pixels) lets through "
         + "\(Int((most / 255 * 100).rounded()))% of the difference between black and white; "
         + "it shows \(median(clearest.map { $0.black })) over black, \(median(clearest.map { $0.grey })) over mid grey (119), "
-        + "\(median(clearest.map { $0.white })) over white, "
-        + "darkest \(Int((clearest.map { $0.black }.min() ?? -1).rounded())) over black, "
-        + "lightest \(Int((clearest.map { $0.white }.max() ?? -1).rounded())) over white"
-}
-
-/// The screen states also drawn over `ClearGlassStandIn`.
-let clearGlassStates: Set<String> = [
-    "empty-query", "files-query-notes", "answer-percentage", "answer-recall",
-]
-
-/// What clear glass over the backdrop looks like on a Mac that draws it: the
-/// stripes blurred, a fifth darker in dark appearance, as measured on a
-/// person's screenshot of the panel over a bright photo, with the veil inside
-/// the glass over them. The runners' glass comes out almost solid, so it
-/// cannot show this itself.
-struct ClearGlassStandIn: View {
-    let appearance: NSAppearance
-
-    var body: some View {
-        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        ZStack {
-            HStack(spacing: 0) {
-                ForEach(0..<16, id: \.self) { index in
-                    Rectangle()
-                        .fill(Color(nsColor: backdropStripes[index % backdropStripes.count]))
-                        .frame(width: backdropStripeWidth)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .blur(radius: 10, opaque: true)
-            if isDark { Color.black.opacity(0.2) }
-            if let veil = Legibility.veilColor(for: appearance) { Color(nsColor: veil) }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: SearchView.cornerRadius, style: .continuous))
-    }
+        + "\(median(clearest.map { $0.white })) over white; "
+        + "the commonest glass shows \(median(pixels.map { $0.black })) over black, \(median(pixels.map { $0.grey })) over mid grey, "
+        + "\(median(pixels.map { $0.white })) over white"
 }
