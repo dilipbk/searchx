@@ -13,6 +13,15 @@ public class IdleReadingTests
     private static TimeSpan Ticks(int count) => IdleReading.Tick * count;
 
     [Fact]
+    public void A_window_starts_only_once_the_shell_has_settled_after_the_list_was_read()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(10), IdleReading.ShellSettles);
+        Assert.Equal(TimeSpan.FromSeconds(9), IdleReading.WaitBefore(TimeSpan.FromSeconds(1)));
+        Assert.Equal(TimeSpan.Zero, IdleReading.WaitBefore(IdleReading.ShellSettles));
+        Assert.Equal(TimeSpan.Zero, IdleReading.WaitBefore(TimeSpan.FromSeconds(33)));
+    }
+
+    [Fact]
     public void A_tick_is_Windows_default_clock_interval()
     {
         Assert.Equal(TimeSpan.FromMilliseconds(15.625), IdleReading.Tick);

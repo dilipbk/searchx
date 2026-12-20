@@ -49,7 +49,16 @@ public class OwnIconCloudTests
         File.Move(path + ".writing", path);
     }
 
-    internal static string[] Fetches(string log) => File.Exists(log) ? File.ReadAllLines(log) : [];
+    /// <summary>What the sync app logged as fetched. Read while it may be appending, which File.ReadAllLines refuses.</summary>
+    internal static string[] Fetches(string log)
+    {
+        if (!File.Exists(log))
+        {
+            return [];
+        }
+        using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+    }
 
     /// <summary>
     /// Starts <see cref="Cloud_sync_app"/> as a process of its own, keeping a file

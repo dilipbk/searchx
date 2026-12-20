@@ -35,6 +35,7 @@ public sealed unsafe class AppWatcher : IDisposable
     private readonly Thread _thread;
     private int _readings;
     private long _quietAt;
+    private long _lastReadAt;
 
     /// <summary>
     /// Watches <paramref name="folders"/> (subfolders too) and calls
@@ -73,6 +74,9 @@ public sealed unsafe class AppWatcher : IDisposable
 
     /// <summary>How many times the list has been read.</summary>
     public int Readings => Volatile.Read(ref _readings);
+
+    /// <summary>When the list was last read, in <see cref="Environment.TickCount64"/>'s milliseconds; zero before the first reading.</summary>
+    public long LastReadAt => Volatile.Read(ref _lastReadAt);
 
     /// <summary>How long until the last reading due after a change, if nothing else changes; zero when none is pending.</summary>
     public TimeSpan QuietIn => TimeSpan.FromMilliseconds(Math.Max(0, Volatile.Read(ref _quietAt) - Environment.TickCount64));
@@ -178,6 +182,7 @@ public sealed unsafe class AppWatcher : IDisposable
         try
         {
             var apps = AppsFolder.Read();
+            Volatile.Write(ref _lastReadAt, Environment.TickCount64);
             Interlocked.Increment(ref _readings);
             _listed(apps);
         }

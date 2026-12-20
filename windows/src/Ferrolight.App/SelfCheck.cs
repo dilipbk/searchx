@@ -1311,7 +1311,9 @@ internal static partial class SelfCheck
     /// list's follow-up reading to pass. Something else on the machine can
     /// change the Start menu meanwhile, and reading the list again then is the
     /// app working, not idling, so a window in which the list was read is tried
-    /// again, up to four times, naming what changed. If the machine never goes
+    /// again, up to four times, naming what changed. Each window starts only
+    /// once the shell has settled after the list's last reading, as it works on
+    /// inside the app for a moment after each (#219). If the machine never goes
     /// quiet, the report says idle could not be measured, rather than passing it.
     /// Windows charges processor time in whole ticks of 15.6 ms, so the window is
     /// long enough that two stray ticks stay under 0.1% of it, and steady work
@@ -1336,14 +1338,18 @@ internal static partial class SelfCheck
         var logsBefore = logs.Select(File.GetLastWriteTimeUtc).ToArray();
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
+            // The shell works on inside the app for a moment after each reading of the list (#219).
+            await Task.Delay(IdleReading.WaitBefore(TimeSpan.FromMilliseconds(Environment.TickCount64 - app.Apps.LastReadAt)));
             var me = Process.GetCurrentProcess();
             var before = me.TotalProcessorTime;
             var threadsBefore = ThreadTimes(me);
             var readings = app.Apps.Readings;
+            var packageEvents = app.PackageEvents;
             await Task.Delay(idleFor);
             me.Refresh();
             var used = me.TotalProcessorTime - before;
             var read = app.Apps.Readings - readings;
+            var heard = app.PackageEvents - packageEvents;
             // Which threads used it, to find what runs while nothing should.
             // The core's threads carry the names Rust gave them, such as the index's and its watcher's.
             var names = new Dictionary<int, string>
@@ -1352,6 +1358,10 @@ internal static partial class SelfCheck
                 [(int)app.Apps.ThreadId] = "apps",
                 [(int)app.Icons.ThreadId] = "icons",
             };
+            foreach (var thread in app.PackageEventThreads)
+            {
+                names.TryAdd((int)thread, $"thread {thread} (Store package events)");
+            }
             var running = ThreadTimes(me)
                 .Select(t => (t.Key, Used: t.Value - threadsBefore.GetValueOrDefault(t.Key)))
                 .ToList();
@@ -1359,8 +1369,9 @@ internal static partial class SelfCheck
             var busy = running
                 .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
                 .OrderByDescending(t => t.Used)
-                .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key}"} {t.Used.TotalMilliseconds:0} ms");
-            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms");
+                .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key} (started at {ThreadNames.StartOf((uint)t.Key) ?? "?"})"} {t.Used.TotalMilliseconds:0} ms");
+            var sinceRead = TimeSpan.FromMilliseconds(Environment.TickCount64 - app.Apps.LastReadAt);
+            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}, last {sinceRead.TotalSeconds:0} s before the window ended; Windows reported {heard} Store package events{(heard > 0 ? $" (last: {app.LastPackageEvent})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms");
             if (read == 0)
             {
                 var reading = new IdleReading(used, idleFor);

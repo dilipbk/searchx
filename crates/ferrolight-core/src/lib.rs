@@ -387,8 +387,15 @@ pub(crate) const APP_KEY: u64 = 0;
 pub(crate) const AFTER_APPS_KEY: u64 = 1;
 
 impl Core {
-    /// A Core holding no Items.
+    /// A Core holding no Items. The first one made names the threads the
+    /// cores share out their work on, so a reading of the app's threads says
+    /// what ran (#219); the pool is started then rather than at the first
+    /// search.
     pub fn new() -> Self {
+        // Fails only once the pool is running, named by an earlier Core or not.
+        let _ = rayon::ThreadPoolBuilder::new()
+            .thread_name(|index| format!("ferrolight-pool-{index}"))
+            .build_global();
         Self::default()
     }
 
