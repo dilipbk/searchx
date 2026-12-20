@@ -1392,7 +1392,8 @@ internal static partial class SelfCheck
             .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
             .OrderByDescending(t => t.Used)
             .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key} (started at {ThreadNames.StartOf((uint)t.Key) ?? "?"})"} {t.Used.TotalMilliseconds:0} ms");
-        var account = $"{used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}; Windows reported {heard} Store package events{(heard > 0 ? $" (last: {app.LastPackageEvent})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms";
+        var sinceRead = TimeSpan.FromMilliseconds(Environment.TickCount64 - app.Apps.LastReadAt);
+        var account = $"{used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}, last {sinceRead.TotalSeconds:0} s before the window ended; Windows reported {heard} Store package events{(heard > 0 ? $" (last: {app.LastPackageEvent})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms";
         return (used, read, account);
     }
 
@@ -1400,8 +1401,9 @@ internal static partial class SelfCheck
     /// What a Store app changing costs the app while hidden, noted and not judged,
     /// to tell the app's own work from Windows' (#219): one of the Store apps in
     /// the list is registered again, as an update does, by another program, and
-    /// the processor the app uses is read over two idle windows from then on,
-    /// long enough to take in the list's readings after it and what follows.
+    /// the processor the app uses is read over an idle window from then on,
+    /// and over another once the list's readings after it are done: whether
+    /// what runs then follows the app's readings or Windows' own work.
     /// </summary>
     private static async Task NoteStoreAppChangeAsync(App app, CheckReport report)
     {
@@ -1444,11 +1446,11 @@ internal static partial class SelfCheck
         }
         var output = register.StandardOutput.ReadToEndAsync();
         var errors = register.StandardError.ReadToEndAsync();
-        for (var window = 1; window <= 2; window++)
-        {
-            var (_, _, account) = await ReadProcessorAsync(app, IdleReading.Window);
-            report.Note($"Store app registered again, window {window} of {IdleReading.Window.TotalSeconds:0} s: {account}");
-        }
+        var (_, _, changing) = await ReadProcessorAsync(app, IdleReading.Window);
+        report.Note($"Store app registered again, the {IdleReading.Window.TotalSeconds:0} s after: {changing}");
+        await Task.Delay(app.Apps.QuietIn + TimeSpan.FromSeconds(1));
+        var (_, _, settled) = await ReadProcessorAsync(app, IdleReading.Window);
+        report.Note($"Store app registered again, {IdleReading.Window.TotalSeconds:0} s once the list's readings after it were done: {settled}");
         var ended = register.WaitForExit(TimeSpan.FromSeconds(30));
         var said = string.Join(" ", ((await output) + " " + (await errors)).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Trim();
         report.Note($"registering it again {(ended ? $"ended with exit code {register.ExitCode}" : "had not ended after 30 s more")}: {(said.Length > 300 ? said[..300] + "…" : said)}");
