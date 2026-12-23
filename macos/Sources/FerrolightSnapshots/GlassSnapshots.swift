@@ -1,5 +1,6 @@
 import AppKit
 import FerrolightKit
+import ImageIO
 import SwiftUI
 
 // Screenshots of the real panel on screen, its Liquid Glass and all, over a
@@ -28,9 +29,19 @@ let backdropStripes: [NSColor] = [
 /// The width of one stripe, in points.
 let backdropStripeWidth: CGFloat = 80
 
-/// Draws the backdrop's stripes over its whole bounds.
+/// Draws the backdrop's stripes over its whole bounds, or one solid colour.
 final class BackdropView: NSView {
+    /// A wallpaper of one colour in place of the stripes, to measure the glass over.
+    var solid: NSColor? {
+        didSet { needsDisplay = true }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        if let solid {
+            solid.setFill()
+            bounds.fill()
+            return
+        }
         var x: CGFloat = 0
         var index = 0
         while x < bounds.maxX {
@@ -90,7 +101,8 @@ func renderOnGlass(to directory: URL) -> Int {
     }
     let backdrop = NSWindow(
         contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-    backdrop.contentView = BackdropView(frame: NSRect(origin: .zero, size: screen.frame.size))
+    let backdropView = BackdropView(frame: NSRect(origin: .zero, size: screen.frame.size))
+    backdrop.contentView = backdropView
     backdrop.level = .normal
     backdrop.isReleasedWhenClosed = false
     backdrop.orderFrontRegardless()
@@ -112,35 +124,159 @@ func renderOnGlass(to directory: URL) -> Int {
             panel.orderFrontRegardless()
             // The glass settles, and the window server composites it.
             RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-            let margin: CGFloat = 24
-            let frame = panel.frame.insetBy(dx: -margin, dy: -margin)
-            // screencapture counts from the top of the main screen.
-            let top = (NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY) - frame.maxY
-            let region = "\(Int(frame.minX)),\(Int(top)),\(Int(frame.width)),\(Int(frame.height))"
-            let capture = Process()
-            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-R", region, file.path]
-            do {
-                try capture.run()
-                capture.waitUntilExit()
-                if capture.terminationStatus == 0,
-                    FileManager.default.fileExists(atPath: file.path)
-                {
-                    print("wrote \(file.path) (region \(region))")
-                } else {
-                    failures += 1
-                    print("FAILED \(file.lastPathComponent): screencapture exited \(capture.terminationStatus)")
-                }
-            } catch {
-                failures += 1
-                print("FAILED \(file.lastPathComponent): \(error)")
-            }
+            if !screenshot(panel.frame.insetBy(dx: -24, dy: -24), to: file) { failures += 1 }
             panel.hide()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
     }
+    failures += measureGlass(over: backdropView, core: cores[.files], home: home, to: directory)
     backdrop.orderOut(nil)
     return failures
+}
+
+/// Captures `frame`, in screen points, to `file` with screencapture; false,
+/// said why, if it could not.
+@MainActor
+func screenshot(_ frame: NSRect, to file: URL) -> Bool {
+    // screencapture counts from the top of the main screen.
+    let top = (NSScreen.screens.first?.frame.maxY ?? frame.maxY) - frame.maxY
+    let region = "\(Int(frame.minX)),\(Int(top)),\(Int(frame.width)),\(Int(frame.height))"
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "-R", region, file.path]
+    do {
+        try capture.run()
+        capture.waitUntilExit()
+        if capture.terminationStatus == 0, FileManager.default.fileExists(atPath: file.path) {
+            print("wrote \(file.path) (region \(region))")
+            return true
+        }
+        print("FAILED \(file.lastPathComponent): screencapture exited \(capture.terminationStatus)")
+    } catch {
+        print("FAILED \(file.lastPathComponent): \(error)")
+    }
+    return false
+}
+
+/// The wallpapers the glass is measured over (#217): black, a mid grey of
+/// L* 50, the worst ground for Ember, and white.
+let measuredWallpapers: [(name: String, level: Int)] = [("black", 0), ("mid-grey", 119), ("white", 255)]
+
+/// Measures how much of the wallpaper the Panel's glass lets through, in each
+/// appearance, as rule C4 needs (#217): the Panel holding Results is captured
+/// over each of `measuredWallpapers`, and its clearest glass found where the
+/// captures over black and over white differ most, which text and icons,
+/// letting little through, never are. What the clearest glass shows over each
+/// wallpaper is written beside the pictures, and printed; returns how many
+/// captures failed.
+@MainActor
+func measureGlass(over backdrop: BackdropView, core: Core?, home: String, to directory: URL) -> Int {
+    guard let core else { return 1 }
+    var failures = 0
+    var lines: [String] = []
+    for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        NSApplication.shared.appearance = NSAppearance(named: appearance)
+        let model = SearchModel(
+            core: core, open: { _ in }, copy: { _ in }, run: { _ in },
+            appsToOpen: { _ in sampleOpenWithApps })
+        model.query = "notes"
+        let panel = SearchPanel(model: model, icons: .placeholder, home: home)
+        var captures: [Greys] = []
+        for wallpaper in measuredWallpapers {
+            let level = CGFloat(wallpaper.level) / 255
+            backdrop.solid = NSColor(srgbRed: level, green: level, blue: level, alpha: 1)
+            panel.show(selectingQuery: false)
+            panel.orderFrontRegardless()
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            let file = directory.appendingPathComponent("glass-over-\(wallpaper.name)-\(appearanceName).png")
+            if screenshot(panel.frame, to: file), let greys = Greys(png: file) {
+                captures.append(greys)
+            } else {
+                failures += 1
+            }
+            panel.hide()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
+        backdrop.solid = nil
+        guard captures.count == measuredWallpapers.count else { continue }
+        lines.append("\(appearanceName): " + glassReading(captures, cornerRadius: SearchView.cornerRadius / panel.frame.width))
+    }
+    let text = lines.joined(separator: "\n") + "\n"
+    print("glass measured over black, mid grey (119) and white:\n" + text, terminator: "")
+    do {
+        try text.write(to: directory.appendingPathComponent("glass-measurement.txt"), atomically: true, encoding: .utf8)
+    } catch {
+        failures += 1
+        print("FAILED glass-measurement.txt: \(error)")
+    }
+    return failures
+}
+
+/// A picture's pixels as greys from 0 to 255, the mean of red, green and
+/// blue in sRGB, top row first.
+struct Greys {
+    let width: Int
+    let height: Int
+    let values: [Double]
+
+    init?(png file: URL) {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                bytesPerRow: image.width * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let bytes = context.data?.assumingMemoryBound(to: UInt8.self)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        width = image.width
+        height = image.height
+        values = (0..<(width * height)).map { pixel in
+            (Double(bytes[pixel * 4]) + Double(bytes[pixel * 4 + 1]) + Double(bytes[pixel * 4 + 2])) / 3
+        }
+    }
+
+    /// Whether pixel `x`, `y` is on the glass: inside the Panel's rounded
+    /// outline, `cornerRadius` a fraction of its width, two pixels in.
+    func onGlass(_ x: Int, _ y: Int, cornerRadius: Double) -> Bool {
+        let inset = 2.0
+        let radius = cornerRadius * Double(width)
+        let px = Double(x) + 0.5, py = Double(y) + 0.5
+        let left = inset, right = Double(width) - inset, top = inset, bottom = Double(height) - inset
+        guard px >= left, px <= right, py >= top, py <= bottom else { return false }
+        let cx = min(max(px, left + radius), right - radius)
+        let cy = min(max(py, top + radius), bottom - radius)
+        return (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius
+    }
+}
+
+/// What the clearest glass shows over each wallpaper, from captures of the
+/// Panel over black, mid grey and white: of the pixels on the glass, those
+/// whose captures over black and white differ by at least nine tenths of the
+/// most any do. Its edges included, where the glass bends what is behind it.
+func glassReading(_ captures: [Greys], cornerRadius: Double) -> String {
+    let width = captures.map(\.width).min() ?? 0
+    let height = captures.map(\.height).min() ?? 0
+    var pixels: [(black: Double, grey: Double, white: Double)] = []
+    for y in 0..<height {
+        for x in 0..<width where captures[0].onGlass(x, y, cornerRadius: cornerRadius) {
+            let at = { (greys: Greys) in greys.values[y * greys.width + x] }
+            pixels.append((at(captures[0]), at(captures[1]), at(captures[2])))
+        }
+    }
+    let most = pixels.map { $0.white - $0.black }.max() ?? 0
+    let clearest = pixels.filter { $0.white - $0.black >= most * 0.9 }
+    func median(_ values: [Double]) -> Int {
+        let sorted = values.sorted()
+        return sorted.isEmpty ? -1 : Int(sorted[sorted.count / 2].rounded())
+    }
+    return "the clearest glass (\(clearest.count) of \(pixels.count) pixels) lets through "
+        + "\(Int((most / 255 * 100).rounded()))% of the difference between black and white; "
+        + "it shows \(median(clearest.map { $0.black })) over black, \(median(clearest.map { $0.grey })) over mid grey (119), "
+        + "\(median(clearest.map { $0.white })) over white; "
+        + "the commonest glass shows \(median(pixels.map { $0.black })) over black, \(median(pixels.map { $0.grey })) over mid grey, "
+        + "\(median(pixels.map { $0.white })) over white"
 }
 
 /// The screen states also drawn over `ClearGlassStandIn`.

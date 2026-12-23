@@ -430,7 +430,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-screenshots
-          path: ${{ runner.temp }}/screenshots/*.png
+          path: |
+            ${{ runner.temp }}/screenshots/*.png
+            ${{ runner.temp }}/screenshots/glass-measurement.txt
           if-no-files-found: error
       - name: Bundle the app
         run: scripts/bundle-macos-app.sh
