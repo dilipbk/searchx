@@ -877,14 +877,20 @@ public final class QueryTextField: NSTextField {
         editor.undoManager?.removeAllActions()
     }
 
+    /// The Completion as it is drawn in `appearance`.
+    static func completionText(
+        _ completion: String, font: NSFont, in appearance: NSAppearance
+    ) -> NSAttributedString {
+        NSAttributedString(
+            string: completion, attributes: [.font: font, .foregroundColor: Legibility.faintText])
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let font, let end = queryEnd(font: font) else { return }
         guard let answer = inlineAnswer else {
             if drawsCompletion {
-                let shown = NSAttributedString(
-                    string: completion,
-                    attributes: [.font: font, .foregroundColor: Legibility.faintText])
+                let shown = Self.completionText(completion, font: font, in: effectiveAppearance)
                 drawLine(shown, from: end.x, baseline: end.baseline, font: font)
             }
             return
