@@ -113,8 +113,8 @@
     },
     "veil": {
       "light": {
-        "$value": 0.6,
-        "$description": "White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency."
+        "$value": 0.67,
+        "$description": "White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency."
       },
       "dark": {
         "$value": 0.55,

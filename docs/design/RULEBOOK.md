@@ -189,14 +189,14 @@ Each platform's own font at every size: SF Pro on the Mac, Segoe UI Variable on 
 
 ### 3.6 Colour and contrast
 
-WCAG 2's contrast ratio is `(L1 + 0.05) / (L2 + 0.05)`, where L is each colour's relative luminance. Text needs 4.5:1, large text 3:1, and the parts of a control or state needed to see it 3:1 (`design_systems_and_tokens.md` §5). The **Panel** is translucent, so its contrast is computed against the worst wallpaper the glass can let through, with the veil laid inside the glass between them, as the Mac's `LegibilityTests` do: in dark appearance up to 80% of white comes through, measured on a screenshot; in light appearance anything is assumed. WCAG 2's formula is the one checked: APCA, the candidate for WCAG 3, is licensed for web content only and WCAG 3's own measure is still to be decided, so APCA may be quoted beside it but never decides a check (`design_systems_and_tokens.md` §5).
+WCAG 2's contrast ratio is `(L1 + 0.05) / (L2 + 0.05)`, where L is each colour's relative luminance. Text needs 4.5:1, large text 3:1, and the parts of a control or state needed to see it 3:1 (`design_systems_and_tokens.md` §5). The **Panel** is translucent, so its contrast is computed against the worst wallpaper the glass can let through, with the veil laid inside the glass between them, as the Mac's `LegibilityTests` do: in dark appearance up to 80% of white comes through, measured on a screenshot; in light appearance the glass itself whitens what is behind it, so a wallpaper comes through as a grey from 150 over black to white, measured on a Mac with `FerrolightSnapshots --glass` (#217). WCAG 2's formula is the one checked: APCA, the candidate for WCAG 3, is licensed for web content only and WCAG 3's own measure is still to be decided, so APCA may be quoted beside it but never decides a check (`design_systems_and_tokens.md` §5).
 
 | ID | Rule | Checked by |
 |---|---|---|
-| C1 | Names and secondary text keep 4.5:1 over the worst wallpaper, in light and dark. Today: primary 6.30 and 5.40, secondary 5.29 and 4.62. | tokens.py, LegibilityTests |
-| C2 | Faint text (the placeholder, the **Completion**, a note) keeps 3:1 over the worst wallpaper: faint on purpose, still readable. Today: 3.37 and 3.29. | tokens.py, LegibilityTests |
+| C1 | Names and secondary text keep 4.5:1 over the worst wallpaper, in light and dark. Today: primary 11.77 and 5.40, secondary 8.70 and 4.62. | tokens.py, LegibilityTests |
+| C2 | Faint text (the placeholder, the **Completion**, a note) keeps 3:1 over the worst wallpaper: faint on purpose, still readable. Today: 4.39 and 3.29. | tokens.py, LegibilityTests |
 | C3 | Heat keeps 3:1 on the grounds it is drawn on: Ember on near-white 3.94, on white 4.29; Molten on near-black 9.28, on black 10.29. | tokens.py |
-| C4 | *Open:* Heat over the glass at its worst falls below 3:1 in light appearance: the caret and the drop's edge reach 1.51. Ember is below 3:1 on any ground between L\* 20.7 and 86.2, so a mid-grey wallpaper is the case to measure. Dark passes at 3.29. See section 12. | tokens.py (watch) |
+| C4 | Heat as the caret and the drop's edge keeps 3:1 over the worst wallpaper: 3.14 in light appearance and 3.29 in dark. In light the worst is a black wallpaper, which the glass and the veil turn to a ground of 220; Ember is below 3:1 on any ground between L\* 20.7 and 86.2, so the light veil is 0.67, not 0.6, which left 213 and 2.92 (ADR 0015). | tokens.py, LegibilityTests |
 | C8 | The drop's tint alone cannot show the selection (it differs from the **Panel** by under 1.5:1), so its 1 px edge is Heat at full strength, keeping 3:1 against both the **Panel** and its own fill: 3.94 and 3.11 on near-white, 9.28 and 6.69 on near-black. The tint stays at or under 18% in light appearance, or the edge loses its 3:1 against it. | tokens.py |
 | C5 | Colour is never the only sign of anything. The **Selected Result** is shown by the drop *and* its **Key Hint**; a **Scope** by its chip *and* its word. | review |
 | C6 | Text is never drawn in Heat (ADR 0010). Text strength comes from three levels only: primary, secondary and faint (`opacity.text.*`). | review |
@@ -395,7 +395,7 @@ Ferrolight writes like a colleague who knows the keys: plainly, briefly, and spe
 
 Found by reading the code on 2026-12-18 and computing with `tokens.py`. Each is a change to propose, for the owner to accept, before the interfaces take their values from the tokens (ADR 0014).
 
-On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12 and 13 are fixed: the **Panel** takes its values from `Tokens.swift`, and the owner chose a **Panel** of 28 and a drop of 20 (row 1). On Windows, rows 3, 5, 6, 7, 9 and 13 are fixed, and its columns line up as row 2 asks: the **Panel** takes its values from `Tokens.cs` and `Tokens.xaml`, and its drop is 40 high in its 44 row, as on the Mac. Row 10 is still to measure.
+On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12 and 13 are fixed: the **Panel** takes its values from `Tokens.swift`, and the owner chose a **Panel** of 28 and a drop of 20 (row 1). On Windows, rows 3, 5, 6, 7, 9 and 13 are fixed, and its columns line up as row 2 asks: the **Panel** takes its values from `Tokens.cs` and `Tokens.xaml`, and its drop is 40 high in its 44 row, as on the Mac. Row 10 is fixed on the Mac by a stronger light veil (ADR 0015); Windows lays no veil, and what its acrylic lets through is still to measure.
 
 | # | Rule | Today | Proposed |
 |---|---|---|---|

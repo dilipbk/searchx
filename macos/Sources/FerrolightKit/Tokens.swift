@@ -24,8 +24,8 @@ public enum Tokens {
             public static let faint: Double = 0.55
         }
         public enum Veil {
-            /// White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency. (`opacity.veil.light`)
-            public static let light: Double = 0.6
+            /// White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency. (`opacity.veil.light`)
+            public static let light: Double = 0.67
             /// Black laid inside the glass in dark appearance. (`opacity.veil.dark`)
             public static let dark: Double = 0.55
         }
