@@ -744,8 +744,8 @@ extension CoreTests {
             core.lookUp("/file report", limit: 50).scope,
             ChosenScope(label: "Files", prefix: "/file "))
         XCTAssertEqual(
-            core.lookUp("  /stg  disp", limit: 50).scope,
-            ChosenScope(label: "Settings pages", prefix: "  /stg  "))
+            core.lookUp("  /set  disp", limit: 50).scope,
+            ChosenScope(label: "Settings pages", prefix: "  /set  "))
         // Words in any script start where the core says, between characters.
         XCTAssertEqual(
             core.lookUp("/app café", limit: 50).scope, ChosenScope(label: "Apps", prefix: "/app "))

@@ -129,11 +129,14 @@ struct ResultTable: NSViewRepresentable {
             }
             let oldChosen = table.chosenRow
             table.chosenRow = new.firstIndex(where: \.isSelected)
-            // The drop slides from the row it was on to the Selected Result;
-            // it appears at once when the list or the Selected Result's row
-            // had none before.
+            // The drop slides from the row it was on to the Selected Result of
+            // the same list. It is put in place at once when other Results are
+            // listed, as when a Scope offered pushes them down a row while
+            // typing, and when the Selected Result had no row before.
+            let sameList =
+                old.count == new.count && zip(old, new).allSatisfy { $0.title == $1.title }
             table.placeDrop(
-                animated: !old.isEmpty && oldChosen != nil && table.chosenRow != oldChosen)
+                animated: sameList && oldChosen != nil && table.chosenRow != oldChosen)
 
             // Rows shown where there were none start at the top, whichever is
             // selected, as the SwiftUI list did, made afresh each time.

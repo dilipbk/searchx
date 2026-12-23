@@ -217,7 +217,7 @@ final class ResultTableTests: XCTestCase {
         XCTAssertEqual(table.drop.frame, SelectionDrop.rect(forRow: table.rect(ofRow: 1)))
     }
 
-    func testTypingMovesNoRowAndLeavesTheDropOnTheFirstRow() throws {
+    func testTypingPutsTheDropOnTheSelectedResultAtOnce() throws {
         let (panel, model) = try makePanel()
         model.query = "ap"
         update(panel)
@@ -225,11 +225,12 @@ final class ResultTableTests: XCTestCase {
         table.drop.reducesMotion = { false }
         table.drop.now = { 500 }
 
-        for query in ["app ", "app 1", "app 1"] {
+        // "app" also offers the Scope Apps, above the Result still selected.
+        for (query, row) in [("app", 1), ("app 1", 0), ("app 1", 0)] {
             model.query = query
             update(panel)
             XCTAssertFalse(table.drop.isMoving, query)
-            XCTAssertEqual(table.drop.frame, SelectionDrop.rect(forRow: table.rect(ofRow: 0)), query)
+            XCTAssertEqual(table.drop.frame, SelectionDrop.rect(forRow: table.rect(ofRow: row)), query)
             table.enumerateAvailableRowViews { rowView, row in
                 XCTAssertNil(rowView.layer?.animationKeys(), "row \(row) animates")
             }

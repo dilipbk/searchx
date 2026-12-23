@@ -200,10 +200,10 @@ A Scope can be typed with a slash too: `/app`, `/file`,
 `/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings` or `/clipboard`,
 or one of their aliases (`/apps`, `/files`, `/folders`, `/dir`, `/docs`,
 `/documents`, `/images`, `/photos`, `/pictures`, `/videos`, `/movies`, `/music`,
-`/prefs`, `/clip`, `/cb`). A
-beginning only one Scope has (`/se`) works too, and so do letters in order in
-only one Scope's name (`/stgs`); a beginning several share (`/f`) offers each
-of them. A space enters the first one offered.
+`/prefs`, `/clip`, `/cb`), or a beginning of one (`/se`). A beginning several
+share (`/f`) offers each of them, and a space enters the first. Letters in
+order in a name (`/stgs`) offer the Scope too, but as they are only a guess, a
+space does not enter it.
 
 Once a Scope is entered, its icon takes the magnifying glass's place and the
 field holds only the words after it, which filter what the Scope lists; with
@@ -333,9 +333,9 @@ so a rebuilt app may make macOS ask once whether Ferrolight may use the item.
 Type `clip` and Tab to list the history, or `/clipboard` and a space: pinned entries first, then the others,
 newest first, at most 50. Words after a space filter it (`/clipboard invoice`);
 the source app's name is searched too. You need not remember the exact name of
-a Scope: `/clip` and `/cb` are aliases, any beginning of a name or alias that
-only one Scope starts with works (`/c`, `/cl`), and so do letters that appear
-in order in only one Scope's name (`/clpbrd`). Anything else after a slash, such as `/usr/local`, is searched as
+a Scope: `/clip` and `/cb` are aliases, any beginning of a name or alias works
+(`/c`, `/cl`), and letters that appear in order in the name (`/clpbrd`) offer
+it. Anything else after a slash, such as `/usr/local`, is searched as
 typed. "Show clipboard history" in the menu-bar menu opens the panel with
 `/clipboard ` typed. Each row shows what was copied on one line (an image as
 "Image 1200 × 800" with a small thumbnail; files by their names with the first
@@ -644,8 +644,8 @@ Scopes, Completion and Suggestions:
   first and App Store selected under it: Return opens App Store, Tab enters
   Apps.
 - `/app`, `/file`, `/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings`
-  and `/clipboard`, each with a space, show their own icons; `/dir `, `/se ` and
-  `/stgs ` too. `/f` offers Files and Folders as rows; Return on one enters it
+  and `/clipboard`, each with a space, show their own icons; `/dir ` and `/se `
+  too. `/stgs` offers Settings pages, which Tab enters and a space does not. `/f` offers Files and Folders as rows; Return on one enters it
   and keeps the panel open. `/usr/local` offers no Scope.
 - With VoiceOver, the row reads "Clipboard history, Command", and the field,
   once entered, "Search clipboard history".
@@ -726,7 +726,7 @@ reset Accessibility io.github.dilipbk.ferrolight`):
   Control-Shift-Command-4) and two files in Finder. `/clipboard ` lists them
   newest first, each with its app and "just now" or "1 min ago": the files by
   their names with the first file's icon, the image as "Image" and its size
-  with a thumbnail. `/c`, `/cl`, `/clip`, `/cb` and `/clpbrd`, each with a space, list the same;
+  with a thumbnail. `/c`, `/cl`, `/clip` and `/cb`, each with a space, list the same;
   `/clipboard` followed by a word of one entry, or `/c finder`, lists only the
   entries that match; `/usr/local` is still an ordinary search.
 - In TextEdit, with the caret in a document, open Ferrolight, type `clip`, Tab and
