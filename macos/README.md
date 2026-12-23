@@ -224,7 +224,8 @@ When the first row was chosen before and its name starts with what was typed,
 the rest of its name is drawn in grey after the Query ("ter" then "minal"): the
 Completion. It is drawn only after the caret: with the caret after the last
 letter, nothing selected and no input method composing. Tab, or Shift-Tab, types
-it, and only while it is drawn. There is none once a space ends what was typed,
+it, and only while it is drawn. With Increase Contrast it is underlined, as its
+grey is then close to the typed text. There is none once a space ends what was typed,
 and none when an Instant Answer is first.
 
 Each Query something is chosen for (an app, file, folder or settings page

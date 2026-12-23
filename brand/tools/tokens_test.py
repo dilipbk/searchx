@@ -82,6 +82,12 @@ class TokensTest(unittest.TestCase):
         tree["opacity"]["text"]["faint"]["$value"] = 0.4
         self.assertIn("C2", failing(tree))
 
+    def test_faint_text_too_faint_for_increase_contrast_fails(self):
+        # There faint text is drawn at the secondary strength, and needs 7:1.
+        tree = copy.deepcopy(self.tree)
+        tree["opacity"]["text"]["secondary"]["$value"] = 0.6
+        self.assertIn("C9", failing(tree))
+
     def test_a_faint_drop_edge_fails(self):
         # At 60%, as the drop was first drawn, its edge reads 2.3:1 on a light
         # ground, under the 3:1 a state's indicator needs (WCAG 1.4.11).

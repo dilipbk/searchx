@@ -576,6 +576,9 @@ internal static partial class Snapshots
                 if (panel.CompletionShown.Length > 0)
                 {
                     report.Check(!panel.ShowsAnswerInField, $"search-{name}: no Completion is drawn beside an answer");
+                    // Rule C5: in a contrast theme its grey alone would tell it from what was typed.
+                    report.Check(panel.CompletionUnderlined == (theme == PanelTheme.Contrast),
+                        $"search-{name}: the Completion is {(theme == PanelTheme.Contrast ? "underlined" : "not underlined")}");
                     report.Note($"search-{name}: the field draws \"{panel.FieldShows}\" then \"{panel.CompletionShown}\" in grey; {panel.CompletionPlacement}");
                 }
             }

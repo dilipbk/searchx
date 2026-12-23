@@ -23,11 +23,11 @@ public static class Tokens
     {
         public static class Text
         {
-            /// <summary>Names, titles and what was typed. The system's label colour: black or white at this strength. (<c>opacity.text.primary</c>)</summary>
+            /// <summary>Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. (<c>opacity.text.primary</c>)</summary>
             public const double Primary = 0.85;
             /// <summary>Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. (<c>opacity.text.secondary</c>)</summary>
             public const double Secondary = 0.75;
-            /// <summary>Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. (<c>opacity.text.faint</c>)</summary>
+            /// <summary>Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. (<c>opacity.text.faint</c>)</summary>
             public const double Faint = 0.55;
         }
         public static class Veil

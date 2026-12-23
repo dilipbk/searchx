@@ -23,6 +23,7 @@ final class LegibilityTests: XCTestCase {
     private static let appearances: [NSAppearance.Name] = [.aqua, .darkAqua]
 
     private var savedReducesTransparency: (() -> Bool)!
+    private var savedIncreasesContrast: (() -> Bool)!
 
     // The glass lets the wallpaper through, as it does unless Reduce
     // Transparency is on, as it is on the runners.
@@ -30,10 +31,13 @@ final class LegibilityTests: XCTestCase {
         super.setUp()
         savedReducesTransparency = Legibility.reducesTransparency
         Legibility.reducesTransparency = { false }
+        savedIncreasesContrast = Heat.increasesContrast
+        Heat.increasesContrast = { false }
     }
 
     override func tearDown() {
         Legibility.reducesTransparency = savedReducesTransparency
+        Heat.increasesContrast = savedIncreasesContrast
         super.tearDown()
     }
 
@@ -155,5 +159,68 @@ final class LegibilityTests: XCTestCase {
         XCTAssertEqual(
             placeholder.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
             Legibility.faintText)
+    }
+
+    // MARK: Increase Contrast
+
+    // Names and typed text turn solid with the greys: at the system label
+    // colour's 85%, they would be drawn lighter than the paths and the
+    // Completion beside them.
+    func testTextTurnsSolidUnderIncreaseContrast() throws {
+        Heat.increasesContrast = { true }
+        for (name, level) in [(NSAppearance.Name.aqua, 0.0), (.darkAqua, 1.0)] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            for text in [Legibility.primaryText, Legibility.secondaryText] {
+                let ink = try resolved(text, in: appearance)
+                XCTAssertEqual(ink.alpha, 1, accuracy: 0.001, name.rawValue)
+                XCTAssertEqual(ink.rgb, [level, level, level], name.rawValue)
+            }
+        }
+    }
+
+    // Faint text grows stronger, but not as strong as what was typed. Increase
+    // Contrast also turns on Reduce Transparency, so its ground is the window's
+    // own; 7:1 is WCAG's enhanced contrast.
+    func testFaintTextStaysFainterThanTypedTextUnderIncreaseContrast() throws {
+        Heat.increasesContrast = { true }
+        for name in Self.appearances {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            let ground = try resolved(.windowBackgroundColor, in: appearance).rgb
+            func ratio(_ text: NSColor) throws -> Double {
+                let ink = try resolved(text, in: appearance)
+                let drawn = (0..<3).map { ink.rgb[$0] * ink.alpha + ground[$0] * (1 - ink.alpha) }
+                return Self.contrast(drawn, ground)
+            }
+            XCTAssertGreaterThanOrEqual(try ratio(Legibility.faintText), 7, name.rawValue)
+            XCTAssertGreaterThan(
+                try ratio(Legibility.primaryText), try ratio(Legibility.faintText), name.rawValue)
+        }
+    }
+
+    // Rule C5: strength alone does not tell the Completion from the typed text
+    // it touches, so there it is underlined.
+    func testTheCompletionIsUnderlinedOnlyUnderIncreaseContrast() throws {
+        for name in Self.appearances {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            for contrast in [false, true] {
+                Heat.increasesContrast = { contrast }
+                let text = QueryTextField.completionText(
+                    "minal", font: SearchView.fieldFont, in: appearance)
+                let underline = text.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int
+                XCTAssertEqual(
+                    underline, contrast ? NSUnderlineStyle.single.rawValue : nil, name.rawValue)
+                XCTAssertEqual(
+                    text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
+                    Legibility.faintText)
+            }
+        }
+    }
+
+    func testTheFieldDrawsWhatIsTypedInTheTypedTextColour() throws {
+        let core = try XCTUnwrap(Core())
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(try XCTUnwrap(panel.queryField).textColor, Legibility.primaryText)
     }
 }

@@ -221,6 +221,16 @@ def checks(tokens):
                              f"{role} text over the glass, {appearance}, worst wallpaper",
                              f"{value:.2f}", f"{limit:g}", value >= limit))
 
+    # Increase Contrast turns on Reduce Transparency, so its grounds are solid.
+    # Faint text takes the secondary strength there, and needs WCAG's enhanced contrast.
+    alpha = number(tokens, "opacity.text.secondary")
+    for ink, grounds in ((black, ("color.paper", "color.white")), (white, ("color.ink", "color.black"))):
+        for ground in grounds:
+            below = rgb(tokens, ground)
+            value = contrast(over(ink, alpha, below), below)
+            out.append(Check("C9", "must", f"faint text under Increase Contrast, on `{ground}`",
+                             f"{value:.2f}", "7", value >= 7))
+
     heat = {"light": rgb(tokens, "color.ember"), "dark": rgb(tokens, "color.molten")}
     for appearance, grounds in (("light", ("color.paper", "color.white")), ("dark", ("color.ink", "color.black"))):
         for ground in grounds:

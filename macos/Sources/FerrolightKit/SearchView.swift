@@ -463,7 +463,7 @@ public struct SearchView: View {
     private func correctionLine(_ correction: String) -> some View {
         let corrected = Text(correction)
             .fontWeight(Font.Weight(Tokens.Weight.emphasis))
-            .foregroundStyle(.primary)
+            .foregroundStyle(Legibility.primary)
         return Text("Showing results for \(corrected)")
             .font(.system(size: Tokens.Font.secondary))
             .foregroundStyle(Legibility.secondary)
@@ -595,7 +595,7 @@ private struct ActionRowView: View {
     /// Increase Contrast, as the Selected Result is.
     private var onFill: Bool { isSelected && Heat.increasesContrast() }
     private var strong: Color {
-        onFill ? Color(nsColor: .alternateSelectedControlTextColor) : .primary
+        onFill ? Color(nsColor: .alternateSelectedControlTextColor) : Legibility.primary
     }
     private var quiet: Color {
         onFill ? Color(nsColor: .alternateSelectedControlTextColor) : Legibility.secondary
@@ -713,7 +713,7 @@ struct QueryField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = SearchView.fieldFont
-        field.textColor = .labelColor
+        field.textColor = Legibility.primaryText
         field.placeholderAttributedString = Self.placeholder(
             SearchView.placeholder(chip: model.chip))
         field.usesSingleLineMode = true
@@ -892,14 +892,27 @@ public final class QueryTextField: NSTextField {
         editor.undoManager?.removeAllActions()
     }
 
+    /// The Completion as it is drawn in `appearance`: underlined under Increase
+    /// Contrast, where its grey is too near what was typed to tell them apart
+    /// (rule C9).
+    static func completionText(
+        _ completion: String, font: NSFont, in appearance: NSAppearance
+    ) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: Legibility.faintText,
+        ]
+        if Legibility.increasesContrast(appearance) {
+            attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
+        return NSAttributedString(string: completion, attributes: attributes)
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let font, let end = queryEnd(font: font) else { return }
         guard let answer = inlineAnswer else {
             if drawsCompletion {
-                let shown = NSAttributedString(
-                    string: completion,
-                    attributes: [.font: font, .foregroundColor: Legibility.faintText])
+                let shown = Self.completionText(completion, font: font, in: effectiveAppearance)
                 // Not over the Scope's name at the field's right.
                 NSGraphicsContext.saveGraphicsState()
                 bounds.clip()

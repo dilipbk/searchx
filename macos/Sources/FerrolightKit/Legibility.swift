@@ -27,27 +27,41 @@ public enum Legibility {
             : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: Tokens.Opacity.Veil.light)
     }
 
-    /// Names, titles and what was typed: the system's own label colour.
-    static let primaryText = NSColor.labelColor
+    /// Names, titles and what was typed: the system's own label colour; under
+    /// Increase Contrast, solid, so it is never drawn lighter than the greys.
+    static let primaryText = NSColor(name: "LegiblePrimaryText") { appearance in
+        increasesContrast(appearance) ? ink(appearance, strength: 1) : .labelColor
+    }
+
+    /// `primaryText` for SwiftUI views.
+    static let primary = Color(nsColor: primaryText)
 
     /// Paths, Key Hints, the shortcut column, the grey symbols and headings.
-    static let secondaryText = grey(named: "LegibleSecondaryText", alpha: Tokens.Opacity.Text.secondary)
+    static let secondaryText = grey(
+        named: "LegibleSecondaryText", alpha: Tokens.Opacity.Text.secondary, contrastAlpha: 1)
 
     /// `secondaryText` for SwiftUI views.
     static let secondary = Color(nsColor: secondaryText)
 
     /// What is fainter on purpose, so it does not read as typed: the
-    /// placeholder, the Completion, an answer's note.
-    static let faintText = grey(named: "LegibleFaintText", alpha: Tokens.Opacity.Text.faint)
+    /// placeholder, the Completion, an answer's note. Under Increase Contrast it
+    /// takes the secondary strength, over 7:1 there and still under solid (rule C9).
+    static let faintText = grey(
+        named: "LegibleFaintText", alpha: Tokens.Opacity.Text.faint,
+        contrastAlpha: Tokens.Opacity.Text.secondary)
 
-    /// White in dark appearance and black in light, at `alpha`; under Increase
-    /// Contrast, solid, as the system's own greys grow stronger there.
-    private static func grey(named name: String, alpha: CGFloat) -> NSColor {
+    /// White in dark appearance and black in light, at `alpha`, or at
+    /// `contrastAlpha` under Increase Contrast, as the system's own greys grow
+    /// stronger there.
+    private static func grey(named name: String, alpha: CGFloat, contrastAlpha: CGFloat) -> NSColor {
         NSColor(name: NSColor.Name(name)) { appearance in
-            let level: CGFloat = isDark(appearance) ? 1 : 0
-            let strength = isHighContrast(appearance) ? 1 : alpha
-            return NSColor(srgbRed: level, green: level, blue: level, alpha: strength)
+            ink(appearance, strength: increasesContrast(appearance) ? contrastAlpha : alpha)
         }
+    }
+
+    private static func ink(_ appearance: NSAppearance, strength: CGFloat) -> NSColor {
+        let level: CGFloat = isDark(appearance) ? 1 : 0
+        return NSColor(srgbRed: level, green: level, blue: level, alpha: strength)
     }
 
     private static func isDark(_ appearance: NSAppearance) -> Bool {
@@ -56,7 +70,8 @@ public enum Legibility {
         ]).map { $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua } ?? false
     }
 
-    private static func isHighContrast(_ appearance: NSAppearance) -> Bool {
+    /// Whether Increase Contrast is on for what is drawn in `appearance`.
+    static func increasesContrast(_ appearance: NSAppearance) -> Bool {
         if Heat.increasesContrast() { return true }
         let match = appearance.bestMatch(from: [
             .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,

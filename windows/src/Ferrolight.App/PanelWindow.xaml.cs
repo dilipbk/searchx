@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Shapes;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.System;
+using Windows.UI.Text;
 using Windows.UI.ViewManagement;
 using WinRT;
 
@@ -461,6 +462,9 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>The Completion drawn after the field's text, such as "minal"; empty when none is.</summary>
     public string CompletionShown => CompletionText.Visibility == Visibility.Visible ? CompletionText.Text : "";
+
+    /// <summary>Whether the Completion is underlined, as in a contrast theme; for the screenshots' checks.</summary>
+    internal bool CompletionUnderlined => CompletionText.TextDecorations.HasFlag(TextDecorations.Underline);
 
     /// <summary>Where the Completion drawn after the text was placed, in words for the screenshots' notes; empty when none is.</summary>
     public string CompletionPlacement => _completionPlacement is { } at && CompletionShown.Length > 0
@@ -927,6 +931,8 @@ public sealed partial class PanelWindow : Window
 
     private void ShowCompletion()
     {
+        // In a contrast theme only its grey would tell it from what was typed (rules C5 and C9).
+        CompletionText.TextDecorations = _accessibility.HighContrast ? TextDecorations.Underline : TextDecorations.None;
         CompletionText.Visibility = Visibility.Visible;
         ShowTabHelp();
     }
