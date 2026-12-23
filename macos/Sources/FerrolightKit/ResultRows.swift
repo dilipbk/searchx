@@ -99,7 +99,7 @@ enum ResultRows {
     /// field. A Scope this interface does not know yet takes the magnifying glass.
     static func scopeSymbol(_ label: String) -> String {
         switch label {
-        case "Apps": return "app.grid"
+        case "Apps": return "square.grid.2x2"
         case "Files": return "doc"
         case "Folders": return "folder"
         case "Documents": return "doc.text"

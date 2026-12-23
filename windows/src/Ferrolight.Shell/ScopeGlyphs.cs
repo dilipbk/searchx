@@ -19,8 +19,8 @@ public static class ScopeGlyphs
         "Files" => "\uE7C3",
         // Folder
         "Folders" => "\uE8B7",
-        // Document
-        "Documents" => "\uE8A5",
+        // KnowledgeArticle, a page with text; Document is drawn as Page is.
+        "Documents" => "\uF000",
         // Photo2
         "Images" => "\uEB9F",
         // Movies
