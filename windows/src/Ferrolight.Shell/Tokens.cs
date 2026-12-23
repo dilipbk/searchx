@@ -32,8 +32,8 @@ public static class Tokens
         }
         public static class Veil
         {
-            /// <summary>White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency. (<c>opacity.veil.light</c>)</summary>
-            public const double Light = 0.6;
+            /// <summary>White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency. (<c>opacity.veil.light</c>)</summary>
+            public const double Light = 0.67;
             /// <summary>Black laid inside the glass in dark appearance. (<c>opacity.veil.dark</c>)</summary>
             public const double Dark = 0.55;
         }

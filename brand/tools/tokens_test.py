@@ -96,6 +96,20 @@ class TokensTest(unittest.TestCase):
         tree["opacity"]["veil"]["dark"]["$value"] = 0
         self.assertIn("C1", failing(tree))
 
+    def test_heat_needs_the_stronger_light_veil(self):
+        # At 0.6, the veil first laid, the glass over a black wallpaper leaves a
+        # ground of 213 on a Mac, where Ember reads 2.92:1 (#217, ADR 0015).
+        tree = copy.deepcopy(self.tree)
+        tree["opacity"]["veil"]["light"]["$value"] = 0.6
+        self.assertIn("C4", failing(tree))
+
+    def test_the_glass_lets_through_what_was_measured(self):
+        # On a Mac in light appearance the glass alone turns a black wallpaper
+        # to 150, so with the 0.6 veil the Panel showed 213 over black.
+        light = [step / 255 for step in tokens.through("light")]
+        self.assertEqual(round(tokens.over([1.0], 0.6, [light[0]])[0] * 255), 213)
+        self.assertEqual(light[-1], 1.0)
+
     def test_colour_components_must_match_hex(self):
         tree = copy.deepcopy(self.tree)
         tree["color"]["ember"]["$value"]["components"][0] = 0.5

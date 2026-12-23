@@ -6,15 +6,19 @@ import XCTest
 
 /// The Panel's text must read over whatever wallpaper is behind its glass.
 ///
-/// The glass is modelled as letting through anything behind it: in dark
+/// The glass is modelled as letting through a range of greys: in dark
 /// appearance up to 80% of a white wallpaper's brightness, as measured on a
-/// person's screenshot over a bright beach photo, and in light appearance
-/// anything from black to white. The veil inside the glass is laid over that,
-/// and the text over the veil, each blended as the screen blends them.
+/// person's screenshot over a bright beach photo, and in light appearance from
+/// 150 over black to white, as `FerrolightSnapshots --glass` measured on a Mac
+/// (#217). The veil inside the glass is laid over that, and the text over the
+/// veil, each blended as the screen blends them.
 @MainActor
 final class LegibilityTests: XCTestCase {
-    /// The brightest the glass lets a wallpaper through, from 0 to 255, in each appearance.
-    private static let brightestThrough: [NSAppearance.Name: Int] = [.aqua: 255, .darkAqua: 204]
+    /// The greys, 0 to 255, the glass shows a wallpaper as in each appearance,
+    /// as `brand/tools/tokens.py` models them.
+    private static let through: [NSAppearance.Name: ClosedRange<Int>] = [
+        .aqua: 150...255, .darkAqua: 0...204,
+    ]
 
     private static let appearances: [NSAppearance.Name] = [.aqua, .darkAqua]
 
@@ -41,7 +45,7 @@ final class LegibilityTests: XCTestCase {
         let ink = try resolved(text, in: appearance)
         let wash = try resolved(veil, in: appearance)
         var worst = Double.infinity
-        for through in 0...(Self.brightestThrough[name] ?? 255) {
+        for through in Self.through[name] ?? 0...255 {
             let wallpaper = Double(through) / 255
             let behind = (0..<3).map { wash.rgb[$0] * wash.alpha + wallpaper * (1 - wash.alpha) }
             let drawn = (0..<3).map { ink.rgb[$0] * ink.alpha + behind[$0] * (1 - ink.alpha) }
@@ -97,6 +101,14 @@ final class LegibilityTests: XCTestCase {
         for name in Self.appearances {
             XCTAssertGreaterThanOrEqual(
                 try worstContrast(Legibility.faintText, in: name), 3, name.rawValue)
+        }
+    }
+
+    // The caret and the drop's edge are Heat at full strength: a state's
+    // indicator needs 3:1 (C4, ADR 0015).
+    func testHeatShowsOverAnyWallpaper() throws {
+        for name in Self.appearances {
+            XCTAssertGreaterThanOrEqual(try worstContrast(Heat.color, in: name), 3, name.rawValue)
         }
     }
 

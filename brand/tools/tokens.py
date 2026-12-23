@@ -33,10 +33,18 @@ NS = "io.github.dilipbk.ferrolight"
 # Title Large, Display (docs/research/notes/design_systems_and_tokens.md).
 FLUENT_RAMP = (12, 14, 18, 20, 28, 40, 68)
 
-# The brightest grey, 0 to 1, the Panel's glass lets a wallpaper through, as
-# LegibilityTests models it: in dark appearance 80% of white, measured on a
-# screenshot over a bright beach photo; in light appearance anything, unmeasured.
-GLASS = {"light": 1.0, "dark": 0.8}
+# The greys, 0 to 255, the Panel's glass shows a wallpaper as before the veil, as
+# LegibilityTests models them. Dark: up to 80% of white, measured on a screenshot
+# over a bright beach photo. Light: from 150 over black to white, measured with
+# `FerrolightSnapshots --glass` on a Mac (glass-over-black-light.png showed 213
+# under the 0.6 veil, #217): the glass itself whitens what is behind it.
+GLASS = {"light": (150, 255), "dark": (0, 204)}
+
+
+def through(appearance):
+    """Every grey, 0 to 255, the glass can show a wallpaper as in `appearance`."""
+    darkest, brightest = GLASS[appearance]
+    return range(darkest, brightest + 1)
 
 # The groups whose dimensions are layout and must sit on the grid (rule G1).
 GRID_GROUPS = ("space.", "panel.", "macos.field.", "macos.radius.", "windows.radius.")
@@ -150,7 +158,7 @@ def worst_over_glass(tokens, ink, alpha, appearance):
     veil = [1.0] * 3 if appearance == "light" else [0.0] * 3
     strength = number(tokens, f"opacity.veil.{appearance}")
     worst = float("inf")
-    for step in range(round(GLASS[appearance] * 255) + 1):
+    for step in through(appearance):
         behind = over(veil, strength, [step / 255] * 3)
         worst = min(worst, contrast(over(ink, alpha, behind), behind))
     return worst
@@ -223,7 +231,7 @@ def checks(tokens):
     for appearance in ("light", "dark"):
         for what, alpha in (("the caret", 1.0), ("the drop's edge", edge)):
             value = worst_over_glass(tokens, heat[appearance], alpha, appearance)
-            out.append(Check("C4", "watch", f"Heat as {what} over the glass, {appearance}, worst wallpaper",
+            out.append(Check("C4", "must", f"Heat as {what} over the glass, {appearance}, worst wallpaper",
                              f"{value:.2f}", "3", value >= 3))
 
     fill = number(tokens, "opacity.drop.top")
