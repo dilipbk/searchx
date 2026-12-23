@@ -200,7 +200,8 @@ WCAG 2's contrast ratio is `(L1 + 0.05) / (L2 + 0.05)`, where L is each colour's
 | C8 | The drop's tint alone cannot show the selection (it differs from the **Panel** by under 1.5:1), so its 1 px edge is Heat at full strength, keeping 3:1 against both the **Panel** and its own fill: 3.94 and 3.11 on near-white, 9.28 and 6.69 on near-black. The tint stays at or under 18% in light appearance, or the edge loses its 3:1 against it. | tokens.py |
 | C5 | Colour is never the only sign of anything. The **Selected Result** is shown by the drop *and* its **Key Hint**; a **Scope** by its chip *and* its word. | review |
 | C6 | Text is never drawn in Heat (ADR 0010). Text strength comes from three levels only: primary, secondary and faint (`opacity.text.*`). | review |
-| C7 | Under Increase Contrast or a contrast theme, the system's colours replace Heat and the greys turn solid; the drop is drawn as a 2 px edge in the system highlight. | screenshots |
+| C7 | Under Increase Contrast or a contrast theme, the system's colours replace Heat; on the Mac, primary and secondary text turn solid and faint text takes the secondary strength; the drop is drawn as a 2 px edge in the system highlight. | LegibilityTests, screenshots |
+| C9 | Under Increase Contrast or a contrast theme, the **Completion** is underlined: its grey is too near the typed text it touches to be the only sign (C5). On the Mac, faint text keeps 7:1 there, WCAG's enhanced contrast, on the solid ground Reduce Transparency gives: 9.94 on near-white, 10.79 on near-black. The placeholder is not underlined: it is never beside typed text, and the caret stands before it. An answer has its gap and equals sign. | tokens.py, LegibilityTests, screenshots |
 
 ---
 
@@ -249,7 +250,7 @@ The Design Tokens Community Group format, 2025.10: each token has a `$value` and
 
 - The **Query** in the query style (T1), primary strength. The placeholder, "Apps, files, answers…", in faint.
 - The caret in Heat, the one coloured thing in the field.
-- A **Completion** is faint text after the caret; Tab accepts it. It is never shown when an **Instant Answer** is first.
+- A **Completion** is faint text after the caret; Tab accepts it. Under Increase Contrast or a contrast theme it is underlined (C9). It is never shown when an **Instant Answer** is first.
 - An **Instant Answer** that fits is drawn after the **Query** as `  = 138`, faint, with its note in caption size at the right when there is room (`panel.noteGap` clear of it).
 - A **Scope** is a capsule chip before the field: its word in body semibold, primary strength, on a Heat tint at 16% with a 1 px Heat edge (`opacity.chip`). Backspace at the start of the field removes it.
 
@@ -350,7 +351,7 @@ Ferrolight meets WCAG 2.2 level AA for what applies to a desktop app, and the pl
 | A4 | Decoration (Flick, the drop's tint, the glow) is hidden from screen readers. A **Tip** reads as one element, "Tip:", its title and text; it is not announced when it changes. | UI tests |
 | A5 | **Reduce Motion** (macOS) or animations off (Windows): the drop jumps, the material does not settle, Flick is still and the **Tip** does not change while the **Panel** shows. | screenshots |
 | A6 | **Reduce Transparency:** the glass turns solid, and no veil is laid. | screenshots, LegibilityTests |
-| A7 | **Increase Contrast** or a contrast theme: system colours, solid greys, a 2 px edge on the drop, no Flick and no glow. | screenshots |
+| A7 | **Increase Contrast** or a contrast theme: system colours, stronger greys (C7), an underlined **Completion** (C9), a 2 px edge on the drop, no Flick and no glow. | screenshots |
 | A8 | Pointer targets are at least 24 × 24 (WCAG 2.5.8); rows are 44 tall and full width. | tokens.py (`panel.rowPitch`) |
 | A9 | Larger text: on Windows the words follow the text-size setting while icons keep their size, and the rows grow with them. | screenshots at 150% text |
 | A10 | Anything that moves for more than 5 seconds beside other content can be stopped: Flick stops under Reduce Motion, and ⌘Y (Alt+P) hides the **Preview** with it (WCAG 2.2.2). | review |
@@ -395,7 +396,7 @@ Ferrolight writes like a colleague who knows the keys: plainly, briefly, and spe
 
 Found by reading the code on 2026-12-18 and computing with `tokens.py`. Each is a change to propose, for the owner to accept, before the interfaces take their values from the tokens (ADR 0014).
 
-On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12 and 13 are fixed: the **Panel** takes its values from `Tokens.swift`, and the owner chose a **Panel** of 28 and a drop of 20 (row 1). On Windows, rows 3, 5, 6, 7, 9 and 13 are fixed, and its columns line up as row 2 asks: the **Panel** takes its values from `Tokens.cs` and `Tokens.xaml`, and its drop is 40 high in its 44 row, as on the Mac. Row 10 is still to measure.
+On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12, 13 and 14 are fixed: the **Panel** takes its values from `Tokens.swift`, and the owner chose a **Panel** of 28 and a drop of 20 (row 1). On Windows, rows 3, 5, 6, 7, 9, 13 and 14 are fixed, and its columns line up as row 2 asks: the **Panel** takes its values from `Tokens.cs` and `Tokens.xaml`, and its drop is 40 high in its 44 row, as on the Mac. Row 10 is still to measure.
 
 | # | Rule | Today | Proposed |
 |---|---|---|---|
@@ -412,6 +413,7 @@ On the Mac, rows 1, 2, 3, 4, 6, 8, 9, 11, 12 and 13 are fixed: the **Panel** tak
 | 11 | G1 | The action list's heading is 30 tall. | 32. |
 | 12 | T4 | A **Notice** is drawn in medium weight on the Mac, a third weight. | Regular, in secondary strength. |
 | 13 | P10 | Heat's tints and Flick's glow are copied by hand into Swift, XAML and `flick.py`. They agree today. | Generated from the tokens (ADR 0014). |
+| 14 | C5, C9 | Under Increase Contrast the Mac draws the **Completion** solid and typed text at 85%, so "ter" and "minal" read as one word; in a Windows contrast theme only grey tells them apart. | The **Completion** underlined on both; on the Mac, typed text solid and faint text at the secondary strength. |
 
 ---
 

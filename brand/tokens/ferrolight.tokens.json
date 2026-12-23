@@ -100,7 +100,7 @@
     "text": {
       "primary": {
         "$value": 0.85,
-        "$description": "Names, titles and what was typed. The system's label colour: black or white at this strength."
+        "$description": "Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast."
       },
       "secondary": {
         "$value": 0.75,
@@ -108,7 +108,7 @@
       },
       "faint": {
         "$value": 0.55,
-        "$description": "Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note."
+        "$description": "Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast."
       }
     },
     "veil": {

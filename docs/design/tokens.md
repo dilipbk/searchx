@@ -26,9 +26,9 @@ A px is a point on macOS and an effective pixel on Windows.
 
 | Token | Value | Use |
 |---|---|---|
-| `opacity.text.primary` | 0.85 | Names, titles and what was typed. The system's label colour: black or white at this strength. |
+| `opacity.text.primary` | 0.85 | Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. |
 | `opacity.text.secondary` | 0.75 | Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast. |
-| `opacity.text.faint` | 0.55 | Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. |
+| `opacity.text.faint` | 0.55 | Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. |
 | `opacity.veil.light` | 0.6 | White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency. |
 | `opacity.veil.dark` | 0.55 | Black laid inside the glass in dark appearance. |
 | `opacity.drop.top` | 0.18 | Heat at the top of the drop's fill. |
@@ -225,6 +225,10 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | C1 | must | secondary text over the glass, dark, worst wallpaper | 4.62 | 4.5 | pass |
 | C2 | must | faint text over the glass, light, worst wallpaper | 3.37 | 3 | pass |
 | C2 | must | faint text over the glass, dark, worst wallpaper | 3.29 | 3 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.paper` | 9.94 | 7 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.white` | 10.41 | 7 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.ink` | 10.79 | 7 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.black` | 11.45 | 7 | pass |
 | C3 | must | Heat on `color.paper`, light | 3.94 | 3 | pass |
 | C3 | must | Heat on `color.white`, light | 4.29 | 3 | pass |
 | C3 | must | Heat on `color.ink`, dark | 9.28 | 3 | pass |

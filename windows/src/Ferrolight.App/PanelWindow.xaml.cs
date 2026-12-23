@@ -917,6 +917,8 @@ public sealed partial class PanelWindow : Window
 
     private void ShowCompletion()
     {
+        // In a contrast theme only its grey would tell it from what was typed (rules C5 and C9).
+        CompletionText.TextDecorations = _accessibility.HighContrast ? TextDecorations.Underline : TextDecorations.None;
         CompletionText.Visibility = Visibility.Visible;
         AutomationProperties.SetHelpText(SearchBox, SearchField.CompletionHelp(SearchBox.Text, _model.Completion));
     }

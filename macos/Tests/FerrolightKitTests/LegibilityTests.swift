@@ -211,28 +211,4 @@ final class LegibilityTests: XCTestCase {
         panel.contentView?.layoutSubtreeIfNeeded()
         XCTAssertEqual(try XCTUnwrap(panel.queryField).textColor, Legibility.primaryText)
     }
-
-    // TEMPORARY: what a Mac's own Increase Contrast gives the system's colours.
-    func testPrintTheSystemsLabelColourUnderHighContrast() throws {
-        Heat.increasesContrast = { false }
-        for name in [
-            NSAppearance.Name.aqua, .accessibilityHighContrastAqua, .darkAqua,
-            .accessibilityHighContrastDarkAqua,
-        ] {
-            guard let appearance = NSAppearance(named: name) else {
-                print("LABEL \(name.rawValue): no such appearance")
-                continue
-            }
-            let match = appearance.bestMatch(from: [
-                .aqua, .darkAqua, .accessibilityHighContrastAqua,
-                .accessibilityHighContrastDarkAqua,
-            ])
-            print(
-                "LABEL \(name.rawValue) matches \(match?.rawValue ?? "none"):",
-                "label", try resolved(.labelColor, in: appearance),
-                "secondary", try resolved(.secondaryLabelColor, in: appearance),
-                "placeholder", try resolved(.placeholderTextColor, in: appearance),
-                "window", try resolved(.windowBackgroundColor, in: appearance))
-        }
-    }
 }

@@ -16,11 +16,11 @@ public enum Tokens {
     }
     public enum Opacity {
         public enum Text {
-            /// Names, titles and what was typed. The system's label colour: black or white at this strength. (`opacity.text.primary`)
+            /// Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. (`opacity.text.primary`)
             public static let primary: Double = 0.85
             /// Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast. (`opacity.text.secondary`)
             public static let secondary: Double = 0.75
-            /// Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. (`opacity.text.faint`)
+            /// Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. (`opacity.text.faint`)
             public static let faint: Double = 0.55
         }
         public enum Veil {
