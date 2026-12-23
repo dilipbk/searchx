@@ -62,7 +62,7 @@ final class ResultTableTests: XCTestCase {
 
     func testListsEveryRowTheModelListsInItsOrder() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
 
@@ -75,7 +75,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTheRowsOnScreenHoldANewQuerysResultsAsSoonAsItIsLaidOut() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
 
@@ -90,7 +90,7 @@ final class ResultTableTests: XCTestCase {
 
     func testHasNoRowsWithNothingFoundOrWhileTheCommandKListIsOpen() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
 
@@ -112,7 +112,7 @@ final class ResultTableTests: XCTestCase {
 
     func testMovingTheSelectionUpdatesExactlyTwoRows() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
         let coordinator = try coordinator(of: table)
@@ -128,7 +128,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTheSameRowsAgainUpdateNothing() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let coordinator = try coordinator(of: try table(in: panel))
         let before = coordinator.rowsUpdated
@@ -143,7 +143,7 @@ final class ResultTableTests: XCTestCase {
 
     func testScrollsToTheRowSelectedWithTheKeyboardAndShowsNoScroller() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
 
@@ -164,7 +164,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTheListStartsAtItsTopWhicheverRowIsSelectedWhenItIsFirstShown() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         for _ in 0..<3 { model.selectNext() }
         update(panel)
         let table = try table(in: panel)
@@ -176,7 +176,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTheDropSitsUnderTheSelectedRowBelowEveryRow() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
 
@@ -188,7 +188,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTheDropSlidesToTheRowTheArrowSelects() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
         table.drop.reducesMotion = { false }
@@ -205,7 +205,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTheDropJumpsUnderReduceMotion() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
         table.drop.reducesMotion = { true }
@@ -219,7 +219,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTypingMovesNoRowAndLeavesTheDropOnTheFirstRow() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
         table.drop.reducesMotion = { false }
@@ -238,7 +238,7 @@ final class ResultTableTests: XCTestCase {
 
     func testTheDropHidesWhileTheCommandKListIsOpen() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
 
@@ -255,7 +255,7 @@ final class ResultTableTests: XCTestCase {
 
     func testThePointerSelectsTheRowItMovesOntoButAStillPointerSelectsNothing() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
         table.pointerLocation = { NSPoint(x: 100, y: 100) }
@@ -277,7 +277,7 @@ final class ResultTableTests: XCTestCase {
 
     func testASelectionThePointerMadeDoesNotScrollTheList() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
         let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
@@ -294,7 +294,7 @@ final class ResultTableTests: XCTestCase {
 
     func testAClickOnARowOpensItAndTheSearchFieldKeepsTheKeyboard() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
         let field = try XCTUnwrap(panel.queryField)
@@ -312,7 +312,7 @@ final class ResultTableTests: XCTestCase {
 
     func testAPressReleasedOverAnotherRowOpensNothing() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         update(panel)
         let table = try table(in: panel)
 
@@ -326,7 +326,7 @@ final class ResultTableTests: XCTestCase {
 
     func testEachRowSaysWhatItShowsAndTheSelectedRowIsSelected() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         model.selectNext()
         update(panel)
         let table = try table(in: panel)
@@ -393,7 +393,7 @@ final class ResultTableTests: XCTestCase {
 
     func testDrawsTheDropAndTheTitlesInLightAndDarkAndFollowsTheAppearance() throws {
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         model.selectNext()
         var backgrounds: [Int] = []
         for name in [NSAppearance.Name.aqua, .darkAqua] {
@@ -456,7 +456,7 @@ final class ResultTableTests: XCTestCase {
         Heat.increasesContrast = { true }
         defer { Heat.increasesContrast = setting }
         let (panel, model) = try makePanel()
-        model.query = "app"
+        model.query = "ap"
         model.selectNext()
         panel.appearance = NSAppearance(named: .aqua)
         update(panel)

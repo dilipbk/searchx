@@ -190,18 +190,28 @@ about 100 days unused.
 
 ### Scopes, Completion and Suggestions
 
-Type a slash and a Scope's name to search one kind of thing: `/app`, `/file`,
+Type the first three letters or more of a Scope's name to be offered it as the
+first row, above every other Result: `clip` offers "Clipboard history", with
+"⇥ Search in it" at its right and the rest of the name in grey after the text.
+Tab enters it. Return still opens the best Result found, which stays selected;
+the Scope is selected, and Return enters it, only when nothing fits better.
+
+A Scope can be typed with a slash too: `/app`, `/file`,
 `/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings` or `/clipboard`,
 or one of their aliases (`/apps`, `/files`, `/folders`, `/dir`, `/docs`,
 `/documents`, `/images`, `/photos`, `/pictures`, `/videos`, `/movies`, `/music`,
 `/prefs`, `/clip`, `/cb`). A
 beginning only one Scope has (`/se`) works too, and so do letters in order in
 only one Scope's name (`/stgs`); a beginning several share (`/f`) offers each
-of them as a row, and Return on one types it. Once a space ends the Scope, it
-becomes a chip before the search field, such as "Files", and the field holds
-only the words after it, which filter what the Scope lists; with nothing after
-it, the field says "Search files" and the Scope lists everything in it.
-Backspace at the start of the field removes the chip and keeps the words.
+of them. A space enters the first one offered.
+
+Once a Scope is entered, its icon takes the magnifying glass's place and the
+field holds only the words after it, which filter what the Scope lists; with
+nothing after it, the field says "Search files" and the Scope lists everything
+in it, and with words, "Files" stands at the right of the field. Backspace at
+the start of the field leaves the Scope and puts back what was typed to enter
+it, before the words. Esc goes back to what was typed to enter it, and pressed
+again closes the panel.
 Anything else after a slash, such as `/usr/local`, is searched as typed.
 
 `/settings` lists the pages of System Settings and the panes other apps add to
@@ -227,7 +237,7 @@ forgets them all.
 
 Shown again within a minute, the panel still holds the last Query, selected so
 that typing replaces it; a Scope is then written out in the field instead of
-shown as a chip, so typing replaces it too. Shown later, the panel starts empty.
+shown as its icon, so typing replaces it too. Shown later, the panel starts empty.
 
 ### Settings
 
@@ -320,7 +330,7 @@ key, and the log says so; if the keychain cannot be read at all, nothing is
 erased and the menu says the history is unavailable. The app is signed ad hoc,
 so a rebuilt app may make macOS ask once whether Ferrolight may use the item.
 
-Type `/clipboard` to list the history: pinned entries first, then the others,
+Type `clip` and Tab to list the history, or `/clipboard` and a space: pinned entries first, then the others,
 newest first, at most 50. Words after a space filter it (`/clipboard invoice`);
 the source app's name is searched too. You need not remember the exact name of
 a Scope: `/clip` and `/cb` are aliases, any beginning of a name or alias that
@@ -392,8 +402,9 @@ folder (the hotkey Command-Shift-K, the dark theme, Kagi) and changes the theme
 through the core, keeping the rest of the file, then has the settings window's
 model record a hotkey the core refuses (K alone) and one it takes (⌃⌥K); it
 lists this Mac's settings pages, prints their names, and checks
-that `/settings keyboard` shows "Settings pages" as a chip with the Keyboard
-page first and that Backspace leaves "keyboard"; then it indexes a small
+that `/settings keyboard` enters "Settings pages" with the Keyboard page first
+and that Backspace leaves "keyboard", and that `clip` offers the clipboard
+history, Tab enters it and Esc goes back to `clip`; then it indexes a small
 temporary folder tree (never the home folder) and checks what is found in it,
 and saves that index; with what is learned kept in a temporary folder, it opens
 Terminal for "term" and checks that "ter" is completed "minal", that Tab types
@@ -621,16 +632,24 @@ Instant Answers:
 
 Scopes, Completion and Suggestions:
 
-- `/file ` (with the space) turns into a "Files" chip before an empty field
-  that says "Search files"; typing then filters files only. The caret stays in
-  the field, after the chip. Backspace in the empty field removes the chip;
-  typing `/file notes` and pressing Backspace with the caret before "notes"
-  (Command-Left Arrow) leaves "notes" without the chip.
-- `/app`, `/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings` and
-  `/clipboard`, each with a space, show their own chips; `/dir `, `/se ` and
-  `/stgs ` too. `/f` offers Files and Folders as rows; Return on one makes it
-  the chip and keeps the panel open. `/usr/local` makes no chip.
-- `/settings` lists the pages System Settings shows, in the Mac's language
+- `clip` lists "Clipboard history" first, with "⇥ Search in it" at its right,
+  and "board" in grey after the text. Tab puts its icon in the magnifying
+  glass's place, takes the row out of the list and leaves an empty field that
+  says "Search clipboard history"; nothing else in the field moves. Typing
+  shows "Clipboard history" at the field's right.
+- Backspace in that empty field brings back `clip` and its row. With `inv`
+  typed after Tab, Backspace with the caret before it (Command-Left Arrow)
+  leaves `clip inv`, and Esc leaves `clip`; Esc again closes the panel.
+- With an app whose name starts with "app" (App Store), `app` lists "Apps"
+  first and App Store selected under it: Return opens App Store, Tab enters
+  Apps.
+- `/app`, `/file`, `/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings`
+  and `/clipboard`, each with a space, show their own icons; `/dir `, `/se ` and
+  `/stgs ` too. `/f` offers Files and Folders as rows; Return on one enters it
+  and keeps the panel open. `/usr/local` offers no Scope.
+- With VoiceOver, the row reads "Clipboard history, Command", and the field,
+  once entered, "Search clipboard history".
+- `/settings ` lists the pages System Settings shows, in the Mac's language
   (compare with System Settings' sidebar, and note any missing or extra);
   Return on one, such as Keyboard or Displays, opens System Settings at that
   page. Typing "displays" without the Scope also finds it. A pane another app
@@ -652,7 +671,7 @@ Scopes, Completion and Suggestions:
   query history" shows a checkmark, and Queries chosen while it is checked are
   not offered; "Clear query history" removes every such row.
 - With `/file notes` typed, hide the panel and show it again within a minute:
-  the whole Query, `/file notes`, is in the field, selected, with no chip;
+  the whole Query, `/file notes`, is in the field, selected, with no icon of its own;
   typing replaces all of it. Hide it for more than a minute: the panel starts
   empty.
 
@@ -696,7 +715,7 @@ reset Accessibility io.github.dilipbk.ferrolight`):
 
 - First-run setup asks "Keep a history of what you copy?"; no separate
   pop-up appears. "Don't keep a history" keeps nothing (copy something, then
-  `/clipboard` says "Clipboard history is off"). "Clipboard history" in the
+  `/clipboard ` says "Clipboard history is off"). "Clipboard history" in the
   menu turns it on; it then shows a checkmark.
 - With it on, Keychain Access shows "Ferrolight clipboard history" (where:
   `io.github.dilipbk.ferrolight`, account `clipboard-history-key`), and the
@@ -704,13 +723,13 @@ reset Accessibility io.github.dilipbk.ferrolight`):
   editor or `strings` shows none of what you copied.
 - Copy a sentence in TextEdit, a paragraph with bold text from Safari or Pages,
   an image (Preview: Edit, Copy; or a screenshot to the clipboard with
-  Control-Shift-Command-4) and two files in Finder. `/clipboard` lists them
+  Control-Shift-Command-4) and two files in Finder. `/clipboard ` lists them
   newest first, each with its app and "just now" or "1 min ago": the files by
   their names with the first file's icon, the image as "Image" and its size
-  with a thumbnail. `/c`, `/cl`, `/clip`, `/cb` and `/clpbrd` list the same;
+  with a thumbnail. `/c`, `/cl`, `/clip`, `/cb` and `/clpbrd`, each with a space, list the same;
   `/clipboard` followed by a word of one entry, or `/c finder`, lists only the
   entries that match; `/usr/local` is still an ordinary search.
-- In TextEdit, with the caret in a document, open Ferrolight, type `/c` and
+- In TextEdit, with the caret in a document, open Ferrolight, type `clip`, Tab and
   press Return on the sentence: the panel hides and the sentence is pasted
   where the caret was. The first time, macOS asks to allow Ferrolight in
   Accessibility instead; if it is not allowed, nothing is pasted, the sentence
@@ -734,7 +753,7 @@ reset Accessibility io.github.dilipbk.ferrolight`):
 - "Keep for" shows 1 day, 7 days, 30 days (checked at first) and 90 days;
   choosing 1 day forgets unpinned entries copied more than a day ago at once.
 - "Clear clipboard history" leaves only the pinned entries.
-- Turning "Clipboard history" off: `/clipboard` says it is off and nothing is
+- Turning "Clipboard history" off: `/clipboard ` says it is off and nothing is
   recorded; turning it on again shows what was there.
 - Quitting and reopening keeps the history, its pins and the pause.
 - Turn off clipboard access for Ferrolight in System Settings, Privacy &

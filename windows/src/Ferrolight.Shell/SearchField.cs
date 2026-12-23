@@ -61,10 +61,12 @@ public static class SearchField
         : ChipRemovedAnnouncement;
 
     /// <summary>
-    /// What Narrator can read about the field while <paramref name="completion"/>
-    /// is drawn after <paramref name="text"/>: what Tab would make it. Empty with
-    /// no Completion.
+    /// What Narrator can read about the field: what Tab would do. It enters
+    /// <paramref name="scope"/>, the name of the Scope offered, if any; or types
+    /// <paramref name="completion"/> while that is drawn after
+    /// <paramref name="text"/>. Empty with neither.
     /// </summary>
-    public static string CompletionHelp(string text, string completion) =>
-        completion.Length == 0 ? "" : $"Tab completes it to {text}{completion}";
+    public static string TabHelp(string text, string completion, string? scope) =>
+        scope is not null ? $"Tab searches in {scope}"
+        : completion.Length == 0 ? "" : $"Tab completes it to {text}{completion}";
 }

@@ -5,8 +5,8 @@ import SwiftUI
 /// under it. It shows the model's Results in the order the core gave them and
 /// decides nothing about them (ADR 0004), only how to draw them: an Instant
 /// Answer that fits is drawn in the field after the Query, the rest as rows; a
-/// Scope the core chose is drawn as a chip before the field, which then holds
-/// only the words after it; and the Completion is drawn in grey after the Query,
+/// Scope entered is drawn as its icon in the magnifying glass's place, and the
+/// field then holds only the words after it; and the Completion is drawn in grey after the Query,
 /// only while the caret ends it.
 public struct SearchView: View {
     // Every measure is a design token (ADR 0014), and follows the rulebook's
@@ -42,8 +42,6 @@ public struct SearchView: View {
     static let glassSpacing = Tokens.Panel.iconTextGap - Tokens.Field.textInset
     /// Where what is typed, and the names under it, start.
     static let textColumn = fieldPadding + glassWidth + glassSpacing + fieldTextInset
-    /// The space between a Scope's chip and the field after it.
-    static let chipSpacing = Tokens.Panel.chipGap
     /// The width of the Query field: the window less the space at both ends,
     /// the magnifying glass and the space after it. The field is wider while
     /// the Preview is on, but an answer is still drawn in it only if it fits
@@ -98,11 +96,13 @@ public struct SearchView: View {
     /// answer, its note, such as the date of the exchange rates; for a clipboard
     /// entry, the app it was copied from and how long before `now` ("Mail · 5
     /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; for
-    /// the web search, its search engine; nil for an app and a Command.
+    /// the web search, its search engine; "Command" for a Scope offered; nil for
+    /// an app and a Command.
     static func subtitle(for result: SearchResult, home: String, now: Date = Date()) -> String? {
         switch result.kind {
         case .app, .settingsPage, .command: return nil
         case .answer, .suggestion, .webSearch: return result.note
+        case .scope: return result.kind.label
         case .clipboard:
             guard let entry = result.clipboard else { return result.note }
             return clipboardSubtitle(entry, now: now)
@@ -190,8 +190,8 @@ public struct SearchView: View {
         return (min(width, max(widest - preview, 0)), preview)
     }
 
-    /// What the empty search field says: what can be searched, which a Scope's
-    /// chip narrows ("Search files").
+    /// What the empty search field says: what can be searched, which the Scope
+    /// entered narrows ("Search files").
     static func placeholder(chip: ChosenScope?) -> String {
         guard let chip else { return "Apps, files, answers…" }
         return "Search " + chip.label.lowercased()
@@ -328,19 +328,28 @@ public struct SearchView: View {
             showsPreview: model.showsPreview, widest: model.widestPanel)
         VStack(spacing: 0) {
             HStack(spacing: Self.glassSpacing) {
-                Image(systemName: "magnifyingglass")
-                    .font(
-                        .system(
-                            size: Self.glassWidth - 2 * Tokens.Panel.symbolInset, weight: .medium))
-                    .foregroundStyle(Legibility.secondary)
-                    .frame(width: Self.glassWidth)
-                HStack(spacing: Self.chipSpacing) {
-                    if let chip = model.chip {
-                        ScopeChip(label: chip.label)
-                    }
-                    QueryField(
-                        model: model, inlineAnswer: fieldAnswer(answer),
-                        completion: answer == nil ? model.completion : "")
+                if let chip = model.chip {
+                    ScopeTile(label: chip.label)
+                } else {
+                    Image(systemName: "magnifyingglass")
+                        .font(
+                            .system(
+                                size: Self.glassWidth - 2 * Tokens.Panel.symbolInset,
+                                weight: .medium)
+                        )
+                        .foregroundStyle(Legibility.secondary)
+                        .frame(width: Self.glassWidth)
+                }
+                QueryField(
+                    model: model, inlineAnswer: fieldAnswer(answer),
+                    completion: answer == nil ? model.completion : "")
+                // Once words typed hide the placeholder, which says it.
+                if let chip = model.chip, !model.fieldText.isEmpty {
+                    Text(chip.label)
+                        .font(.system(size: Tokens.Font.secondary))
+                        .foregroundStyle(Legibility.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
             .padding(.horizontal, Self.fieldPadding)
@@ -529,24 +538,29 @@ public struct SearchView: View {
     }
 }
 
-/// A Scope the Query is narrowed to, drawn before the search field: what it
-/// lists, on a capsule tinted and edged in Heat, which is never used for text.
-/// Backspace at the start of the field removes it.
-private struct ScopeChip: View {
+/// The Scope the Query is narrowed to, drawn in the magnifying glass's place:
+/// its symbol on a neutral tile the size of the glass's box, so what is typed
+/// does not move. Backspace at the start of the field leaves it. Hidden from
+/// VoiceOver: the field, or the name at its right, says what is searched.
+private struct ScopeTile: View {
     let label: String
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Text(label)
-            .font(.system(size: Tokens.Font.body, weight: Font.Weight(Tokens.Weight.emphasis)))
-            .foregroundStyle(.primary)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, Tokens.Panel.chipPaddingX)
-            .padding(.vertical, Tokens.Panel.chipPaddingY)
+        Image(systemName: ResultRows.scopeSymbol(label))
+            .resizable()
+            .scaledToFit()
+            .padding(Tokens.Panel.symbolInset)
+            .foregroundStyle(Legibility.secondary)
+            .frame(width: SearchView.glassWidth, height: SearchView.glassWidth)
             .background(
-                Capsule()
-                    .fill(Color(nsColor: Heat.color).opacity(Tokens.Opacity.chip))
-                    .strokeBorder(Color(nsColor: Heat.color), lineWidth: Tokens.Panel.edge))
+                RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
+                    .fill(
+                        colorScheme == .dark
+                            ? Color.white.opacity(Tokens.Opacity.Tile.dark)
+                            : Color.black.opacity(Tokens.Opacity.Tile.light))
+            )
+            .accessibilityHidden(true)
     }
 }
 
@@ -642,8 +656,8 @@ private struct ActionRowView: View {
             Text(word)
                 .font(.system(size: Tokens.Font.secondary))
                 .foregroundStyle(quiet)
-                .padding(.horizontal, Tokens.Panel.chipPaddingX)
-                .padding(.vertical, Tokens.Panel.chipPaddingY)
+                .padding(.horizontal, Tokens.Panel.tagPaddingX)
+                .padding(.vertical, Tokens.Panel.tagPaddingY)
                 .background(Capsule().fill(Color(nsColor: .separatorColor)))
                 .layoutPriority(1)
         case nil:
@@ -668,7 +682,7 @@ struct DropShape: NSViewRepresentable {
 /// The editable Query field: an AppKit text field, so it takes the keyboard the
 /// way every Mac text field does, with the arrow keys, Return, Esc, Tab and a
 /// Backspace at its start passed to the model. It holds the model's field text:
-/// the Query, or the words after a Scope shown as a chip.
+/// the Query, or the words typed in the Scope entered.
 struct QueryField: NSViewRepresentable {
     @ObservedObject var model: SearchModel
     /// The Instant Answer drawn after the Query, if any.
@@ -751,16 +765,17 @@ struct QueryField: NSViewRepresentable {
             _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector
         ) -> Bool {
             switch selector {
-            // Backspace with the caret at the start removes a Scope's chip;
-            // anywhere else it deletes as usual.
+            // Backspace with the caret at the start leaves the Scope; anywhere
+            // else it deletes as usual.
             case #selector(NSResponder.deleteBackward(_:)):
                 let atStart = textView.selectedRange() == NSRange(location: 0, length: 0)
                 return atStart && model.removeScope()
-            // Tab, or Shift-Tab, types the Completion drawn after the caret, and
-            // only one that is drawn; either way the field keeps the keyboard.
+            // Tab, or Shift-Tab, enters the Scope offered, or else types the
+            // Completion drawn after the caret, and only one that is drawn;
+            // either way the field keeps the keyboard.
             case #selector(NSResponder.insertTab(_:)),
                 #selector(NSResponder.insertBacktab(_:)):
-                if (control as? QueryTextField)?.drawsCompletion == true {
+                if !model.enterScope(), (control as? QueryTextField)?.drawsCompletion == true {
                     model.acceptCompletion()
                 }
             case #selector(NSResponder.moveUp(_:)):
@@ -868,7 +883,7 @@ public final class QueryTextField: NSTextField {
     }
 
     /// Puts `text` in the field in place of what it holds, with the caret after
-    /// it, as when a Scope becomes a chip or a Completion is typed. What the
+    /// it, as when a Scope is entered or a Completion is typed. What the
     /// field held cannot be brought back with Undo: it is no longer the Query.
     func replaceText(with text: String) {
         stringValue = text
@@ -885,7 +900,11 @@ public final class QueryTextField: NSTextField {
                 let shown = NSAttributedString(
                     string: completion,
                     attributes: [.font: font, .foregroundColor: Legibility.faintText])
+                // Not over the Scope's name at the field's right.
+                NSGraphicsContext.saveGraphicsState()
+                bounds.clip()
                 drawLine(shown, from: end.x, baseline: end.baseline, font: font)
+                NSGraphicsContext.restoreGraphicsState()
             }
             return
         }

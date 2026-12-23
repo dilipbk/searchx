@@ -47,7 +47,7 @@ public sealed partial class PanelWindow : Window
     /// <summary>The rows, in the order of their Results: one for each Result listed, but the answer drawn in the field.</summary>
     private readonly List<RowView> _rows = [];
     private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
-    private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowAnswerStyle, _rowSubtitleStyle, _keyHintStyle;
+    private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowAnswerStyle, _rowSubtitleStyle, _keyHintStyle, _scopeTileStyle;
     private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle, _previewGlyphStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
@@ -188,6 +188,7 @@ public sealed partial class PanelWindow : Window
         _rowAnswerStyle = Resource<Style>(styles, "RowAnswerStyle");
         _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
         _keyHintStyle = Resource<Style>(styles, "KeyHintStyle");
+        _scopeTileStyle = Resource<Style>(styles, "ScopeTileStyle");
         // Their theme resources follow the theme as it changes, so they are looked up once.
         _inlineAnswerStyle = Resource<Style>(styles, "InlineAnswerStyle");
         _inlineAnswerSelectedStyle = Resource<Style>(styles, "InlineAnswerSelectedStyle");
@@ -222,8 +223,6 @@ public sealed partial class PanelWindow : Window
         InlineAnswerText.Tapped += (_, _) => _model.Activate(0);
         // The field's width decides whether an answer fits: drawn again once it is known, and when it changes.
         FieldArea.SizeChanged += (_, _) => Render();
-        // The Scope chip is a capsule, as on the Mac (rule S1), whatever the text size makes its height.
-        ScopeChip.SizeChanged += (_, args) => ScopeChipShape.CornerRadius = new CornerRadius(args.NewSize.Height / 2);
         // The Completion is drawn only while the caret ends the text, with nothing selected.
         SearchBox.SelectionChanged += (_, _) => DrawCompletion();
         Activated += OnActivated;
@@ -442,8 +441,14 @@ public sealed partial class PanelWindow : Window
     /// <summary>How wide the gap left between the Query and the answer drawn after it is; 0 when none is drawn. For the screenshots' checks.</summary>
     internal double AnswerGap => _placement?.Gap ?? 0;
 
-    /// <summary>What the chip before the field says, such as "Files"; empty when there is none.</summary>
-    public string ChipText => ScopeChip.Visibility == Visibility.Visible ? ScopeChipText.Text : "";
+    /// <summary>The Scope whose glyph is drawn before the field, such as "Files"; empty while the magnifying glass is.</summary>
+    public string ChipText => _shownChip?.Label ?? "";
+
+    /// <summary>The glyph drawn before the field: the Scope's, or the magnifying glass.</summary>
+    internal string FieldGlyphShown => FieldGlyph.Glyph;
+
+    /// <summary>The Scope's name drawn at the field's right, once words are typed; empty while none is.</summary>
+    internal string ScopeNameShown => ScopeName.Visibility == Visibility.Visible ? ScopeName.Text : "";
 
     /// <summary>What the search field holds now.</summary>
     public string FieldShows => SearchBox.Text;
@@ -789,23 +794,32 @@ public sealed partial class PanelWindow : Window
     }
 
     /// <summary>
-    /// Shows the Scope the Query is narrowed to as the chip before the field, or
-    /// none; the empty field then says what it searches ("Search files"), which is
-    /// also the field's name to Narrator. Narrator is told when a chip is made or
+    /// Shows the Scope the Query is narrowed to as its own glyph on a tile before
+    /// the field, in the magnifying glass's place; the empty field then says what it searches ("Search files"), which is
+    /// also the field's name to Narrator, and once words are typed the Scope's name
+    /// is drawn at the field's right. Narrator is told when a chip is made or
     /// removed while the panel is shown, not when only the spaces around the
     /// Scope's name change.
     /// </summary>
     private void DrawChip()
     {
         var chip = _model.Chip;
+        var name = SearchBox.Text.Length > 0 && chip is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (ScopeName.Visibility != name)
+        {
+            ScopeName.Visibility = name;
+            // The field is narrower or wider now.
+            ForgetWhatFitted();
+        }
         if (chip == _shownChip)
         {
             return;
         }
         var before = _shownChip;
         _shownChip = chip;
-        ScopeChipText.Text = chip?.Label ?? "";
-        ScopeChip.Visibility = chip is null ? Visibility.Collapsed : Visibility.Visible;
+        ScopeName.Text = chip?.Label ?? "";
+        FieldGlyph.Glyph = chip is null ? ScopeGlyphs.Unknown : ScopeGlyphs.For(chip.Label);
+        ScopeTile.Style = chip is null ? null : _scopeTileStyle;
         ShowPlaceholder(chip);
         // The field is narrower or wider now: the answer and the Completion are measured again.
         ForgetWhatFitted();
@@ -914,15 +928,22 @@ public sealed partial class PanelWindow : Window
     private void ShowCompletion()
     {
         CompletionText.Visibility = Visibility.Visible;
-        AutomationProperties.SetHelpText(SearchBox, SearchField.CompletionHelp(SearchBox.Text, _model.Completion));
+        ShowTabHelp();
     }
 
     private void HideCompletion()
     {
-        if (CompletionText.Visibility == Visibility.Visible)
+        CompletionText.Visibility = Visibility.Collapsed;
+        ShowTabHelp();
+    }
+
+    /// <summary>Has the field's help text, which Narrator reads, say what Tab would do: enter the Scope offered, or type the Completion drawn.</summary>
+    private void ShowTabHelp()
+    {
+        var help = SearchField.TabHelp(SearchBox.Text, CompletionShown, _model.ScopeForTab?.Name);
+        if (help != AutomationProperties.GetHelpText(SearchBox))
         {
-            CompletionText.Visibility = Visibility.Collapsed;
-            AutomationProperties.SetHelpText(SearchBox, "");
+            AutomationProperties.SetHelpText(SearchBox, help);
         }
     }
 
@@ -1178,6 +1199,19 @@ public sealed partial class PanelWindow : Window
         {
             RowOf(selected)?.Select(true);
         }
+        ShowScopeHints();
+    }
+
+    /// <summary>Has the rows of the Scopes offered show their Key Hint again: the one Tab would enter has one, selected or not.</summary>
+    private void ShowScopeHints()
+    {
+        for (var i = 0; i < _model.Results.Count; i++)
+        {
+            if (_model.Results[i].Kind == Kind.Scope)
+            {
+                RowOf(i)?.Select(i == _selectedRow);
+            }
+        }
     }
 
     /// <summary>How many rows show their shortcut now; for the pictures' and the self-check's checks.</summary>
@@ -1206,6 +1240,8 @@ public sealed partial class PanelWindow : Window
             RowOf(selected)?.Select(true);
             BringSelectedIntoView();
         }
+        ShowScopeHints();
+        ShowTabHelp();
         PlaceDrop(_selectedRow is int row && ResultText.RowPosition(row, _answerInField) is var at && at >= 0 && at < _rows.Count ? at : null);
         // The answer in the field, selected, is drawn in the accent colour and underlined: Enter copies it.
         var answerSelected = _answerInField && _selectedRow == 0;
@@ -1436,9 +1472,10 @@ public sealed partial class PanelWindow : Window
         root.PointerEntered += (_, _) => _model.Select(index);
         root.Tapped += (_, _) => _model.Activate(index);
         // What Ctrl+K lists for it is asked for only once it is selected, so typing makes no more work per row.
-        return new RowView(root, hint, selected => selected
-            ? ResultText.RowKeyHint(result, _model.ActionsFor(result), selected, _shortcutsShown, asking is not null)
-            : null);
+        return new RowView(root, hint, selected =>
+            ReferenceEquals(_model.ScopeForTab, result) is var tabEnters && (selected || tabEnters)
+                ? ResultText.RowKeyHint(result, _model.ActionsFor(result), selected, _shortcutsShown, asking is not null, tabEnters)
+                : null);
     }
 
     /// <summary>
@@ -1764,15 +1801,16 @@ public sealed partial class PanelWindow : Window
                 _model.Cancel();
                 break;
             case VirtualKey.Tab:
-                // Tab, or Shift+Tab as on the Mac, types the Completion drawn after the
-                // caret, and only one that is drawn; either way the keyboard stays in the field.
-                if (CompletionShown.Length > 0 && (HeldModifiers() & ~Modifiers.Shift) == Modifiers.None)
+                // Tab, or Shift+Tab as on the Mac, enters the Scope offered, or else types the
+                // Completion drawn after the caret, and only one that is drawn; either way the
+                // keyboard stays in the field.
+                if ((HeldModifiers() & ~Modifiers.Shift) == Modifiers.None && !_model.EnterScope() && CompletionShown.Length > 0)
                 {
                     _model.AcceptCompletion();
                 }
                 break;
             case VirtualKey.Back when SearchBox.SelectionStart == 0 && SearchBox.SelectionLength == 0 && _model.Chip is not null:
-                // At the start of the field, with nothing selected: removes the chip, keeping the words.
+                // At the start of the field, with nothing selected: leaves the Scope, putting back what was typed to enter it.
                 _model.RemoveScope();
                 break;
             case VirtualKey.Delete when ForgetKey.Read(HeldModifiers(), e.KeyStatus.WasKeyDown) is var press && press != ForgetPress.NotForget:

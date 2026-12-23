@@ -162,8 +162,8 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 }
 
 #[test]
-fn reports_abi_version_nineteen() {
-    assert_eq!(ferrolight_abi_version(), 21);
+fn reports_the_abi_version() {
+    assert_eq!(ferrolight_abi_version(), 22);
 }
 
 #[test]
@@ -825,6 +825,7 @@ fn header_declares_every_exported_function_and_code() {
         "const uint8_t *ferrolight_results_completion(const FerrolightResults *results, size_t *len);",
         "const uint8_t *ferrolight_results_correction(const FerrolightResults *results, size_t *len);",
         "const uint8_t *ferrolight_results_scope(const FerrolightResults *results, size_t *len, size_t *words_start);",
+        "size_t ferrolight_results_selected(const FerrolightResults *results);",
         "bool ferrolight_core_clear_query_history(FerrolightCore *core);",
         "bool ferrolight_core_set_query_history_paused(FerrolightCore *core, bool paused);",
         "bool ferrolight_core_query_history_paused(const FerrolightCore *core);",
@@ -947,6 +948,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_KIND_FILE 1u",
         "#define FERROLIGHT_KIND_FOLDER 2u",
         "#define FERROLIGHT_KIND_ANSWER 3u",
+        "#define FERROLIGHT_KIND_SCOPE 9u",
         "#define FERROLIGHT_TIER_NONE 0xFFFFFFFFu",
         "#define FERROLIGHT_TIER_EXACT_NAME 0u",
         "#define FERROLIGHT_TIER_NAME_PREFIX 1u",
@@ -980,7 +982,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 76, "every exported function was checked");
+    assert_eq!(exported, 77, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

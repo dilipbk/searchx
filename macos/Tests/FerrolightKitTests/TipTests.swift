@@ -16,7 +16,7 @@ final class TipTests: XCTestCase {
             Tip(
                 title: "Narrow with /",
                 text:
-                    "Type / to see every Scope. /app, /file, /clip and the rest search one kind of thing.",
+                    "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.",
                 sign: .slash))
         XCTAssertEqual(
             tips.map(\.sign),

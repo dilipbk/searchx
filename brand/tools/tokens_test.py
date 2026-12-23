@@ -124,7 +124,7 @@ class CodeTest(unittest.TestCase):
     def test_primitives_are_the_grid_and_the_raw_colours(self):
         for path in ("base.unit", "space.u2", "space.half", "color.ember", "color.paper"):
             self.assertTrue(tokens.primitive(self.tokens, path), path)
-        for path in ("color.heat", "panel.inset", "opacity.chip", "macos.radius.drop", "budget.core"):
+        for path in ("color.heat", "panel.inset", "opacity.tile.light", "macos.radius.drop", "budget.core"):
             self.assertFalse(tokens.primitive(self.tokens, path), path)
 
     def test_every_semantic_and_platform_token_is_written_and_no_primitive(self):

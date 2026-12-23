@@ -42,7 +42,7 @@ public enum ResultAction: Hashable, Sendable {
             if result.clipboard?.content == .richText { actions.append(.pasteWithFormatting) }
             actions += [.togglePin, .delete]
             return actions
-        case .settingsPage, .command, .answer, .suggestion, .webSearch:
+        case .settingsPage, .command, .answer, .suggestion, .webSearch, .scope:
             return [.choose]
         }
     }
@@ -64,7 +64,8 @@ public enum ResultAction: Hashable, Sendable {
     }
 
     /// What Return does to `result`, in the one word its Key Hint gives it:
-    /// "Open", "Run", "Copy", "Paste", "Use" or "Search".
+    /// "Open", "Run", "Copy", "Paste", "Use" or "Search"; for a Scope offered,
+    /// "Search in it".
     static func keyHintWord(for result: SearchResult) -> String {
         switch result.kind {
         case .app, .file, .folder, .settingsPage: return "Open"
@@ -73,6 +74,7 @@ public enum ResultAction: Hashable, Sendable {
         case .clipboard: return "Paste"
         case .suggestion: return "Use"
         case .webSearch: return "Search"
+        case .scope: return "Search in it"
         }
     }
 
@@ -86,6 +88,7 @@ public enum ResultAction: Hashable, Sendable {
         case .clipboard: return "Paste"
         case .suggestion: return "Use Suggestion"
         case .webSearch: return "Search the Web"
+        case .scope: return "Search in It"
         }
     }
 

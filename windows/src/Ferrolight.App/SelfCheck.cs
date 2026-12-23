@@ -276,10 +276,11 @@ internal static partial class SelfCheck
 
     /// <summary>
     /// Scopes, Completion and Suggestions (#54), typed and pressed as a person
-    /// does: a Scope ended by a space becomes a chip before the field, which
-    /// Backspace at the start removes, keeping the words, and which a second
-    /// space joins; several Scopes that fit are offered as Suggestions, and
-    /// Enter on one makes its chip; a path makes none. The Completion of a Query whose first Result was chosen before is
+    /// does: the letters of a Scope's name offer it first, Tab enters it, Esc
+    /// goes back to what was typed, and Backspace at the start puts that back
+    /// before the words; a Scope named with "/" is entered by a space, which a
+    /// second joins; several that fit are offered, and Enter on one enters it; a
+    /// path enters none. The Completion of a Query whose first Result was chosen before is
     /// drawn after it, Tab types it, and neither Tab nor Shift+Tab takes the
     /// keyboard out of the field. A past Query is offered as a Suggestion until
     /// the Query History is cleared, as the menu clears it. Shown again within a
@@ -293,11 +294,8 @@ internal static partial class SelfCheck
         // Shown as after a minute hidden, so nothing typed before is kept.
         async Task ShowEmptyAsync()
         {
-            if (panel.IsShown)
-            {
-                Keyboard.Press(Key.Escape);
-                await Task.Delay(Settle);
-            }
+            panel.HidePanel();
+            await Task.Delay(Settle);
             model.PanelHidden(DateTimeOffset.Now - SearchModel.KeepsQueryFor - TimeSpan.FromSeconds(1));
             await ShowInFrontAsync(app);
         }
@@ -310,9 +308,32 @@ internal static partial class SelfCheck
         }
 
         await ShowEmptyAsync();
+        await TypeAsync("clip", "clip");
+        report.Check(panel.ChipText.Length == 0 && panel.FieldShows == "clip" && model.Results is [{ Kind: Kind.Scope, Name: "Clipboard history" }, ..],
+            $"typing \"clip\" stays in the field and offers Clipboard history first (field \"{panel.FieldShows}\", {string.Join(", ", model.Results.Take(3).Select(r => r.Name))}; \"{model.Selected?.Name}\" selected)");
+        Keyboard.Press(Key.Tab);
+        await Until(() => panel.ChipText.Length > 0, TimeSpan.FromSeconds(2));
+        await Task.Delay(Settle);
+        report.Check(panel.ChipText == "Clipboard history" && panel.FieldShows.Length == 0 && panel.SearchFieldHasKeyboard && model.Results.All(r => r.Kind != Kind.Scope),
+            $"Tab enters it, empties the field and keeps the keyboard in it (\"{panel.ChipText}\", field \"{panel.FieldShows}\", \"{panel.PlaceholderShown}\")");
+        Keyboard.Press(Key.Escape);
+        await Until(() => model.Query == "clip", TimeSpan.FromSeconds(2));
+        await Task.Delay(Settle);
+        report.Check(panel.IsShown && panel.ChipText.Length == 0 && panel.FieldShows == "clip",
+            $"Esc goes back to \"clip\" and keeps the panel (\"{panel.ChipText}\", field \"{panel.FieldShows}\")");
+        Keyboard.Press(Key.Tab);
+        await Until(() => panel.ChipText.Length > 0, TimeSpan.FromSeconds(2));
+        await Task.Delay(Settle);
+        Keyboard.Press(Key.Backspace);
+        await Until(() => model.Query == "clip", TimeSpan.FromSeconds(2));
+        await Task.Delay(Settle);
+        report.Check(panel.ChipText.Length == 0 && panel.FieldShows == "clip",
+            $"Backspace in the empty field puts \"clip\" back too (\"{panel.ChipText}\", field \"{panel.FieldShows}\")");
+
+        await ShowEmptyAsync();
         await TypeAsync("/settings bluetooth", "/settings bluetooth");
         report.Check(panel.ChipText == "Settings pages" && panel.FieldShows == "bluetooth",
-            $"typing \"/settings bluetooth\" shows the Settings pages chip before \"bluetooth\" (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
+            $"typing \"/settings bluetooth\" enters Settings pages before \"bluetooth\" (Scope \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
         report.Check(model.Selected is { Name: "Bluetooth & devices" } && model.Results.All(r => r.Kind == Kind.Settings),
             $"and lists only Settings pages, Bluetooth & devices first ({model.Selected?.Name ?? "nothing"})");
         Keyboard.Press(Key.Home);
@@ -320,33 +341,33 @@ internal static partial class SelfCheck
         await Until(() => panel.ChipText.Length == 0, TimeSpan.FromSeconds(2));
         await Task.Delay(Settle);
         report.Check(panel.ChipText.Length == 0 && model.Query == "bluetooth" && panel.FieldShows == "bluetooth",
-            $"Home then Backspace removes the chip and keeps \"bluetooth\" (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
+            $"Home then Backspace leaves the Scope and keeps \"bluetooth\" (Scope \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
 
         await ShowEmptyAsync();
         await TypeAsync("/f", "/f");
         report.Check(Snapshots.OffersFileAndFolderFirst(model.Results),
-            $"\"/f\" offers /file and /folder first, as Suggestions ({string.Join(", ", model.Results.Take(3).Select(r => r.Name))})");
+            $"\"/f\" offers Files and Folders first ({string.Join(", ", model.Results.Take(3).Select(r => r.Name))})");
         Keyboard.Press(Key.Enter);
         await Until(() => panel.ChipText.Length > 0, TimeSpan.FromSeconds(2));
         await Task.Delay(Settle);
         report.Check(panel.IsShown && panel.ChipText == "Files" && panel.FieldShows.Length == 0 && panel.PlaceholderShown == "Search files",
-            $"Enter on /file keeps the panel and shows the Files chip, the field empty and saying \"Search files\" (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\", \"{panel.PlaceholderShown}\")");
+            $"Enter on Files keeps the panel and enters it, the field empty and saying \"Search files\" (Scope \"{panel.ChipText}\", field \"{panel.FieldShows}\", \"{panel.PlaceholderShown}\")");
 
         await ShowEmptyAsync();
         await TypeAsync("/usr/local", "/usr/local");
         report.Check(panel.ChipText.Length == 0 && panel.FieldShows == "/usr/local",
-            $"a path makes no chip (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\")");
+            $"a path enters no Scope (Scope \"{panel.ChipText}\", field \"{panel.FieldShows}\")");
 
-        // A second space after the chip joins the text that names the Scope: the
+        // A second space after the Scope joins the text that names the Scope: the
         // field stays empty and takes what is typed next.
         await ShowEmptyAsync();
         await TypeAsync("/app ", "/app ");
         await TypeAsync(" ", "/app  ");
         report.Check(panel.ChipText == "Apps" && panel.FieldShows.Length == 0,
-            $"a second space after \"/app \" keeps the Apps chip and the field empty (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
+            $"a second space after \"/app \" keeps Apps entered and the field empty (Scope \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
         await TypeAsync("calc", "/app  calc");
         report.Check(panel.ChipText == "Apps" && panel.FieldShows == "calc",
-            $"and \"calc\" typed after it is in the field (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
+            $"and \"calc\" typed after it is in the field (Scope \"{panel.ChipText}\", field \"{panel.FieldShows}\", Query \"{model.Query}\")");
 
         // Bluetooth & devices chosen for "bluet", as Enter records a Pick: "blu" is then completed, and "bluet" suggested.
         var bluetooth = app.Core.Search("bluetooth", 5).FirstOrDefault(r => r.Name == "Bluetooth & devices");
@@ -381,11 +402,11 @@ internal static partial class SelfCheck
 
         await ShowEmptyAsync();
         await TypeAsync("/settings blue", "/settings blue");
-        Keyboard.Press(Key.Escape);
+        panel.HidePanel();
         await Task.Delay(Settle);
         await ShowInFrontAsync(app);
         report.Check(panel.ChipText.Length == 0 && panel.FieldShows == "/settings blue",
-            $"shown again within a minute, the whole Query is written out with no chip (chip \"{panel.ChipText}\", field \"{panel.FieldShows}\")");
+            $"shown again within a minute, the whole Query is written out with no Scope before it (Scope \"{panel.ChipText}\", field \"{panel.FieldShows}\")");
         await TypeAsync("calc", "calc");
         report.Check(model.Query == "calc" && panel.ChipText.Length == 0, $"and typing replaces all of it (\"{model.Query}\")");
         Keyboard.Press(Key.Escape);

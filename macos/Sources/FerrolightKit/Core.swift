@@ -21,8 +21,8 @@ public enum Kind: Sendable, Hashable {
     /// A page of System Settings, such as Displays. Its locator is the URL
     /// that opens it.
     case settingsPage
-    /// A Suggestion: a past Query, or a Scope to pick, whose locator is the
-    /// text to put in the search field when it is chosen.
+    /// A Suggestion: a past Query, whose locator is the text to put in the
+    /// search field when it is chosen.
     case suggestion
     /// A Command, such as Lock Screen, which the app performs when it is
     /// chosen. Its locator is the raw value of its `SystemCommand`.
@@ -32,6 +32,10 @@ public enum Kind: Sendable, Hashable {
     /// address that searches for it, its lead the words shown before the Query
     /// and its note the search engine. Nothing is sent until it is chosen.
     case webSearch
+    /// A Scope offered for what is typed, first among the Results. Its name is
+    /// the Scope's, and its locator the Query that narrows to it. Not an Item,
+    /// so nothing is learned from it.
+    case scope
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -45,6 +49,8 @@ public enum Kind: Sendable, Hashable {
         case .suggestion: return "Suggestion"
         case .command: return "Command"
         case .webSearch: return "Web"
+        // "Scope" is never said in the interface (rule W9).
+        case .scope: return "Command"
         }
     }
 
@@ -59,6 +65,7 @@ public enum Kind: Sendable, Hashable {
         case .suggestion: return UInt32(FERROLIGHT_KIND_SUGGESTION)
         case .command: return UInt32(FERROLIGHT_KIND_COMMAND)
         case .webSearch: return UInt32(FERROLIGHT_KIND_WEB_SEARCH)
+        case .scope: return UInt32(FERROLIGHT_KIND_SCOPE)
         }
     }
 
@@ -73,6 +80,7 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_SUGGESTION): self = .suggestion
         case UInt32(FERROLIGHT_KIND_COMMAND): self = .command
         case UInt32(FERROLIGHT_KIND_WEB_SEARCH): self = .webSearch
+        case UInt32(FERROLIGHT_KIND_SCOPE): self = .scope
         default: return nil
         }
     }
@@ -82,7 +90,7 @@ public enum Kind: Sendable, Hashable {
     var isItem: Bool {
         switch self {
         case .app, .file, .folder, .settingsPage, .command: return true
-        case .answer, .clipboard, .suggestion, .webSearch: return false
+        case .answer, .clipboard, .suggestion, .webSearch, .scope: return false
         }
     }
 }
@@ -445,10 +453,10 @@ public struct SearchResult: Sendable, Hashable {
     }
 }
 
-/// The Scope a Query is narrowed to, as the core chose it as soon as the
-/// letters after `/` chose it: what the search field shows as a chip.
+/// The Scope a Query is narrowed to, as the core chose it once a space ended
+/// the letters that name it: what the search field shows as an icon before it.
 public struct ChosenScope: Sendable, Hashable {
-    /// What the Scope lists, as the chip says it: "Files", "Clipboard history".
+    /// What the Scope lists: "Files", "Clipboard history".
     public let label: String
     /// The start of the Query that names the Scope, with any spaces around it
     /// ("/file "), so that the rest of the Query is the words that filter in it.
@@ -467,21 +475,25 @@ public struct Found: Sendable, Hashable {
     /// The Completion of the Query: the text that would finish it as the first
     /// Result's name, or empty.
     public let completion: String
-    /// The Scope the Query is narrowed to, as soon as the letters after `/`
-    /// choose it; nil for an ordinary Query or several Scopes that fit equally.
+    /// The Scope the Query is narrowed to, once a space ends the letters that
+    /// name it; nil for an ordinary Query.
     public let scope: ChosenScope?
     /// The Correction the Query was searched for as, in its place, because as
     /// typed it found nothing solid; empty when there is none (ADR 0009).
     public let correction: String
+    /// The position of the Result to select at first: past the Scopes offered
+    /// above what was found, unless nothing better was.
+    public let selected: Int
 
     public init(
         results: [SearchResult], completion: String = "", scope: ChosenScope? = nil,
-        correction: String = ""
+        correction: String = "", selected: Int = 0
     ) {
         self.results = results
         self.completion = completion
         self.scope = scope
         self.correction = correction
+        self.selected = selected
     }
 }
 
@@ -550,7 +562,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 21
+    public static let expectedABIVersion: UInt32 = 22
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -659,7 +671,9 @@ public final class Core: @unchecked Sendable {
                     isChoosable: result.choosable,
                     mayShowInField: result.may_show_in_field))
         }
-        return Found(results: results, completion: completion, scope: scope, correction: correction)
+        return Found(
+            results: results, completion: completion, scope: scope, correction: correction,
+            selected: ferrolight_results_selected(found))
     }
 
     /// What a clipboard Result says about its entry; nil for a notice.

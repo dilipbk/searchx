@@ -60,7 +60,7 @@ The rules are judged against these jobs, in order of how often they are done. Ea
 | Open an app | `vsc` ↵ | hotkey, 3 letters, Return |
 | Open a file or folder by part of its name | `qrtrly` ↵ | hotkey, 4–6 letters, Return |
 | Get an answer | `120 + 15%` ↵ copies 138 | hotkey, the sum, Return |
-| Paste something copied earlier | `/c rec` ↵ | hotkey, scope, 2–3 letters, Return |
+| Paste something copied earlier | `clip` ⇥ `rec` ↵ | hotkey, 3–4 letters, Tab, 2–3 letters, Return |
 | Run a system **Command** | `lock` ↵ | hotkey, 2–4 letters, Return |
 | Open a settings page | `vpn` ↵ | hotkey, 3 letters, Return |
 | Search the web when nothing local fits | a sentence ↵ on the web row | hotkey, the sentence, arrows, Return |
@@ -158,11 +158,11 @@ The **Panel** is built on a 4 px grid, and its few curves are calculated, not ch
 
 - **The grid (G1).** Every space and size is a whole number of 4 px units (`base.unit`). The only exceptions are the 1 px hairline, the 2 px optical nudge, and measured platform insets, each named in its token with its reason. *Checked by tokens.py.*
 - **Concentric corners (S1).** When one rounded shape sits inside another, the inner radius is the outer radius less the gap between them: `r_inner = r_outer − inset`. Corners that do not follow it look pinched at one end and loose at the other. On the Mac the **Panel** is 28 and the drop sits 8 inside it, so the drop is 20. *Checked by tokens.py.*
-- **Capsules (S2).** A shape whose radius is half its height is a capsule, the shape of Liquid Glass's own controls. The **Panel**'s radius is half the field's height (28 = 56 / 2), so a **Panel** with no **Results** is a capsule; the drop's is half its own height (20 = 40 / 2), so it is a capsule too; so are the **Scope** chip and every tag. *Checked by tokens.py.*
+- **Capsules (S2).** A shape whose radius is half its height is a capsule, the shape of Liquid Glass's own controls. The **Panel**'s radius is half the field's height (28 = 56 / 2), so a **Panel** with no **Results** is a capsule; the drop's is half its own height (20 = 40 / 2), so it is a capsule too; so is every tag. The tile of an entered **Scope** is no capsule: it is a small box around an icon, so it takes the control corner (`macos.radius.control`). *Checked by tokens.py.*
 - **One text column (L1).** What is typed and the names of the **Results** start at the same x: on the Mac, 16 + 28 + 12 = 8 + 8 + 28 + 12 = 56. The eye reads straight down from the **Query** to its matches. *Checked by tokens.py.*
 - **One icon column (L2).** The field's magnifying glass is drawn in a 28 px box, the size of a row's icon, so the glass and the icons share a centre (x = 30). *Checked by tokens.py.*
 - **Even inset (S3).** The drop sits the same 8 px (`panel.inset`) from the **Panel**'s edge on every side.
-- **Windows (S4).** Windows follows Fluent 2's own corners instead of concentric ones: 8 px for the **Panel** (`OverlayCornerRadius`), 4 px for the drop (`ControlCornerRadius`), capsules for the chip and tags.
+- **Windows (S4).** Windows follows Fluent 2's own corners instead of concentric ones: 8 px for the **Panel** (`OverlayCornerRadius`), 4 px for the drop and the tile of an entered **Scope** (`ControlCornerRadius`), capsules for the tags.
 - **Proportion (L3).** The **Preview** is half the width of the **Results** (340 beside 680), and shrinks to no less than 220 on a narrow screen.
 - **Placement (L4).** The **Panel** is centred across the screen the person is working on, its top a fifth of the way down (`panel.topFraction`), so it grows downward and never moves while typing.
 
@@ -183,7 +183,7 @@ Each platform's own font at every size: SF Pro on the Mac, Segoe UI Variable on 
 |---|---|---|---|
 | query | 24 regular | 20 regular | what is typed; an answer drawn after it |
 | answer | 20 bold, tabular | 20 semibold, tabular | an **Instant Answer** as a row |
-| body | 15 regular (semibold for emphasis) | 14 regular (semibold) | names, the **Scope** chip, the action list, titles in the **Preview** and **Tip** |
+| body | 15 regular (semibold for emphasis) | 14 regular (semibold) | names, the action list, titles in the **Preview** and **Tip** |
 | secondary | 12 regular | 12 regular | paths, **Key Hints**, row numbers, a **Tip**'s text, the **Correction** line |
 | caption | 10 regular | 12 regular | an answer's note |
 
@@ -198,7 +198,7 @@ WCAG 2's contrast ratio is `(L1 + 0.05) / (L2 + 0.05)`, where L is each colour's
 | C3 | Heat keeps 3:1 on the grounds it is drawn on: Ember on near-white 3.94, on white 4.29; Molten on near-black 9.28, on black 10.29. | tokens.py |
 | C4 | *Open:* Heat over the glass at its worst falls below 3:1 in light appearance: the caret and the drop's edge reach 1.51. Ember is below 3:1 on any ground between L\* 20.7 and 86.2, so a mid-grey wallpaper is the case to measure. Dark passes at 3.29. See section 12. | tokens.py (watch) |
 | C8 | The drop's tint alone cannot show the selection (it differs from the **Panel** by under 1.5:1), so its 1 px edge is Heat at full strength, keeping 3:1 against both the **Panel** and its own fill: 3.94 and 3.11 on near-white, 9.28 and 6.69 on near-black. The tint stays at or under 18% in light appearance, or the edge loses its 3:1 against it. | tokens.py |
-| C5 | Colour is never the only sign of anything. The **Selected Result** is shown by the drop *and* its **Key Hint**; a **Scope** by its chip *and* its word. | review |
+| C5 | Colour is never the only sign of anything. The **Selected Result** is shown by the drop *and* its **Key Hint**; an entered **Scope** by its icon *and* its word, in the placeholder or at the right of the field. | review |
 | C6 | Text is never drawn in Heat (ADR 0010). Text strength comes from three levels only: primary, secondary and faint (`opacity.text.*`). | review |
 | C7 | Under Increase Contrast or a contrast theme, the system's colours replace Heat and the greys turn solid; the drop is drawn as a 2 px edge in the system highlight. | screenshots |
 
@@ -251,7 +251,9 @@ The Design Tokens Community Group format, 2025.10: each token has a `$value` and
 - The caret in Heat, the one coloured thing in the field.
 - A **Completion** is faint text after the caret; Tab accepts it. It is never shown when an **Instant Answer** is first.
 - An **Instant Answer** that fits is drawn after the **Query** as `  = 138`, faint, with its note in caption size at the right when there is room (`panel.noteGap` clear of it).
-- A **Scope** is a capsule chip before the field: its word in body semibold, primary strength, on a Heat tint at 16% with a 1 px Heat edge (`opacity.chip`). Backspace at the start of the field removes it.
+- A **Scope** offered is a row, first in the list: its icon, what it lists, "Command" under it, and `⇥ Search in it` as its **Key Hint** whether or not it is selected. From the third letter of its name nothing typed is taken out of the field; the rest of the name is drawn as a **Completion** draws it. The **Selected Result** is the best real one, or the **Scope** when nothing fits better, so Return keeps opening what it did.
+- A **Scope** entered (Tab, Return on its row, or a space after `/` and its letters) takes its row out of the list and puts its icon in the magnifying glass's place, on a neutral tile the size of the glass's box (`opacity.tile`): no Heat, no edge, and nothing typed moves. The icon is the operating system's own (SF Symbols, Segoe Fluent Icons). The placeholder says what is searched; once something is typed, the **Scope**'s word stands small and secondary at the right of the field.
+- Backspace at the start of the field leaves the **Scope** and puts back what was typed to enter it, before any words typed since. Esc puts back only what was typed to enter it.
 
 ### A Result row
 
@@ -296,7 +298,7 @@ The Design Tokens Community Group format, 2025.10: each token has a `$value` and
 
 | ID | Rule |
 |---|---|
-| H1 | Heat appears only at the signature moments: the drop, the caret, the **Scope** chip, keyboard focus, Flick and its glow. Nowhere else in the **Panel**, and never on text (ADR 0010). |
+| H1 | Heat appears only at the signature moments: the drop, the caret, keyboard focus, Flick and its glow. Nowhere else in the **Panel**, and never on text (ADR 0010). |
 | H2 | Ordinary controls in Settings and Setup keep the system accent. |
 | H3 | Flick appears only where the **Panel** has nothing else to show: the empty **Preview**. Any other appearance is its own decision (ADR 0013). |
 | H4 | Flick is decoration: hidden from screen readers, never needed to understand anything, and never in the way of a key. |
@@ -327,7 +329,7 @@ Each state below is rendered as a screenshot on GitHub Actions, in light, dark a
 
 | ID | Rule |
 |---|---|
-| I1 | The arrows move the **Selected Result**; Return does what its **Key Hint** says; Esc steps back one level; Tab accepts a **Completion**; ⌘K (Ctrl+K) opens actions; ⌘1–⌘9 (Ctrl+1–9) open a row; ⌘Y (Alt+P) toggles the **Preview**. |
+| I1 | The arrows move the **Selected Result**; Return does what its **Key Hint** says; Esc steps back one level; Tab enters the **Scope** offered, or accepts a **Completion**; ⌘K (Ctrl+K) opens actions; ⌘1–⌘9 (Ctrl+1–9) open a row; ⌘Y (Alt+P) toggles the **Preview**. |
 | I2 | The usual text shortcuts work in the field: select all, copy, cut, paste, undo, redo. Ferrolight never takes a key the platform gives the text field. |
 | I3 | Keys are written as each platform writes them: symbols on the Mac (⌘ ⌥ ⇧ ↵), words on Windows (Ctrl, Alt, Shift, Enter). The core holds both (ADR 0004). |
 | I4 | The selection changes at once on a key; the drop only catches up (M2). Holding an arrow moves as fast as the key repeats. |

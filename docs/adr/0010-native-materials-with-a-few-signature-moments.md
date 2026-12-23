@@ -4,7 +4,7 @@ Ferrolight's look starts from each operating system's own design system, Liquid 
 
 ## Heat
 
-The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance and Molten `#F5A524` in dark. Each passes 3:1 against its background for non-text use. Heat is used only for the signature moments: the **Selected Result**'s drop, the caret, the **Scope** chip, keyboard focus and Flick, who shows a **Tip** in the empty **Preview** (ADR 0013). It is never used for text. Keyboard focus shows only once a key has moved it, Tab or an arrow key, and a click hides it again, so Setup, Settings and the update window open with no ring; Windows' own focus visuals already behave so. Ordinary controls in Settings and Setup keep the system accent. Under Increase Contrast on macOS, or a contrast theme on Windows, the system colours are used. There is no setting to change Heat. The fixed brand marks (the app icon, the wordmark and the website) use the whole range from Ember to Molten.
+The accent is a pair of colours called Heat: Ember `#D9481F` in light appearance and Molten `#F5A524` in dark. Each passes 3:1 against its background for non-text use. Heat is used only for the signature moments: the **Selected Result**'s drop, the caret, keyboard focus and Flick, who shows a **Tip** in the empty **Preview** (ADR 0013). It is never used for text. Keyboard focus shows only once a key has moved it, Tab or an arrow key, and a click hides it again, so Setup, Settings and the update window open with no ring; Windows' own focus visuals already behave so. Ordinary controls in Settings and Setup keep the system accent. Under Increase Contrast on macOS, or a contrast theme on Windows, the system colours are used. There is no setting to change Heat. The fixed brand marks (the app icon, the wordmark and the website) use the whole range from Ember to Molten.
 
 ## The Panel
 
@@ -47,3 +47,5 @@ The macOS look needs Liquid Glass, so the Mac minimum rises to macOS 26 (ADR 001
   - The drop's edge is full Heat, so the selection keeps 3:1.
 
   These are the rulebook's values (ADR 0014), as the owner accepted them for #215 and #216.
+
+A **Scope** used to be a signature moment too, as a chip in Heat before the field. It is now its icon on a neutral tile, so that entering one changes as little as possible in the field.

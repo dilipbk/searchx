@@ -1,8 +1,8 @@
 import AppKit
 
 /// Heat, Ferrolight's accent (ADR 0010): Ember in light appearance and Molten
-/// in dark. It marks only the signature moments, such as the caret and a
-/// Scope's chip, and is never used for text.
+/// in dark. It marks only the signature moments, such as the caret and
+/// the drop behind the Selected Result, and is never used for text.
 public enum Heat {
     /// Ember, #D9481F, and Molten, #F5A524, from the design tokens (ADR 0014).
     static let ember = srgb(Tokens.Color.Heat.light)

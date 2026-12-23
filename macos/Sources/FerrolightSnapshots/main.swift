@@ -201,19 +201,22 @@ let states: [SnapshotState] = [
     SnapshotState("learned-nothing-typed-first-selected", "", 1, .learned),
     SnapshotState("learned-picked", "notes", 0, .learned),
     SnapshotState("learned-unpicked-selected", "notes", 1, .learned),
-    // Suggestions: every Scope for "/" alone; the Scopes "/f" could mean; a
-    // past Query ("saf") right after the first Result; and the settings pages
-    // a Scope lists while it is still being typed, its chip already shown.
+    // Every Scope for "/" alone; the Scopes "/f" could mean; a past Query
+    // ("saf") right after the first Result; and the settings pages a Scope lists.
     SnapshotState("suggestions-every-scope", "/", 0, .learned),
     SnapshotState("suggestions-scopes", "/f", 0, .learned),
     SnapshotState("suggestions-past-query", "sa", 0, .learned),
-    SnapshotState("settings-pages", "/settings", 0, .learned),
-    // A Scope ended by a space is a chip before the field: with words after
-    // it, and with nothing after it, the field saying what it searches.
+    SnapshotState("settings-pages", "/settings ", 0, .learned),
+    // A Scope entered is an icon before the field: with words after it, its
+    // name at the right, and with nothing, the field saying what it searches.
     SnapshotState("scope-chip", "/file notes", 0, .learned),
     SnapshotState("scope-chip-nothing-after", "/settings ", 0, .learned),
-    // Letters that choose one Scope make its chip before any space.
-    SnapshotState("scope-chip-while-typing", "/ap", 0, .learned),
+    // The letters of a Scope's name offer it first and stay in the field: with
+    // nothing else that fits, it is selected; over an app that fits, the app
+    // is, and the Scope still says Tab enters it; and after "/", as before.
+    SnapshotState("scope-offered", "clip", 0, .learned),
+    SnapshotState("scope-offered-over-results", "app", 0, .learned),
+    SnapshotState("scope-offered-with-slash", "/ap", 0, .learned),
     // Terminal was chosen for "term", so "ter" is completed in grey, after the
     // caret only: not with the caret moved back, with text selected, or while
     // an input method is still composing the last letter.

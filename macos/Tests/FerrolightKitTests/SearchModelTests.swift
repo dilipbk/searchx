@@ -68,7 +68,7 @@ final class SearchModelTests: XCTestCase {
     func testAtMostFiftyResultsAreShown() throws {
         let model = try makeModel(apps: (1...60).map { "App \($0)" })
 
-        model.query = "app"
+        model.query = "ap"
 
         XCTAssertEqual(model.results.count, 50)
     }
@@ -606,19 +606,19 @@ final class SearchModelClipboardTests: XCTestCase {
     func testTheClipboardScopeListsTheCoresEntriesNewestFirstWithTheFirstSelected() throws {
         let (model, core, _) = try makeModel()
 
-        model.query = "/clipboard"
+        model.query = "/clipboard "
 
-        XCTAssertEqual(model.results, core.search("/clipboard", limit: SearchModel.resultLimit))
+        XCTAssertEqual(model.results, core.search("/clipboard ", limit: SearchModel.resultLimit))
         XCTAssertEqual(
             model.results.map(\.name), ["call the plumber", "invoice 2291", "wifi password"])
         XCTAssertEqual(model.results.map(\.kind.label), ["Clipboard", "Clipboard", "Clipboard"])
         XCTAssertEqual(model.selectedIndex, 0)
     }
 
-    func testSlashCAloneListsTheClipboardEntries() throws {
+    func testSlashCAndASpaceListsTheClipboardEntries() throws {
         let (model, _, _) = try makeModel(apps: ["Calendar", "Contacts"])
 
-        model.query = "/c"
+        model.query = "/c "
 
         XCTAssertEqual(
             model.results.map(\.name), ["call the plumber", "invoice 2291", "wifi password"])
@@ -635,7 +635,7 @@ final class SearchModelClipboardTests: XCTestCase {
 
     func testReturnOnAnEntryAsksToBeDismissedThenPastesItAsPlainText() throws {
         let (model, _, ids) = try makeModel()
-        model.query = "/clipboard"
+        model.query = "/clipboard "
         model.selectNext()
 
         model.openSelection()
@@ -646,7 +646,7 @@ final class SearchModelClipboardTests: XCTestCase {
 
     func testOptionReturnOnAnEntryPastesItWithItsFormatting() throws {
         let (model, _, ids) = try makeModel()
-        model.query = "/clipboard"
+        model.query = "/clipboard "
 
         model.openSelection(keepingFormatting: true)
 
@@ -655,7 +655,7 @@ final class SearchModelClipboardTests: XCTestCase {
 
     func testClickingAnEntryPastesItAsReturnDoes() throws {
         let (model, _, ids) = try makeModel()
-        model.query = "/clipboard"
+        model.query = "/clipboard "
 
         model.activate(at: 2)
 
@@ -694,7 +694,7 @@ final class SearchModelClipboardTests: XCTestCase {
 
     func testCommandPPinsTheSelectedEntryWhichStaysSelectedAtTheTop() throws {
         let (model, _, _) = try makeModel()
-        model.query = "/clipboard"
+        model.query = "/clipboard "
         model.select(at: 2)
 
         XCTAssertTrue(model.togglePinOfSelection())
@@ -707,7 +707,7 @@ final class SearchModelClipboardTests: XCTestCase {
 
     func testCommandPOnAPinnedEntryUnpinsItWhichStaysSelectedWhereItNowIs() throws {
         let (model, _, _) = try makeModel()
-        model.query = "/clipboard"
+        model.query = "/clipboard "
         model.select(at: 2)
         model.togglePinOfSelection()
 
@@ -721,7 +721,7 @@ final class SearchModelClipboardTests: XCTestCase {
 
     func testCommandDeleteDeletesTheSelectedEntryAndSelectsTheOneThatTookItsPlace() throws {
         let (model, core, ids) = try makeModel()
-        model.query = "/clipboard"
+        model.query = "/clipboard "
         model.select(at: 1)
 
         XCTAssertTrue(model.deleteSelection())
@@ -733,7 +733,7 @@ final class SearchModelClipboardTests: XCTestCase {
 
     func testCommandDeleteOnTheLastEntrySelectsTheNewLast() throws {
         let (model, _, _) = try makeModel()
-        model.query = "/clipboard"
+        model.query = "/clipboard "
         model.select(at: 2)
 
         model.deleteSelection()
@@ -749,7 +749,7 @@ final class SearchModelClipboardTests: XCTestCase {
         XCTAssertFalse(model.togglePinOfSelection())
         XCTAssertFalse(model.deleteSelection())
 
-        XCTAssertEqual(core.search("/clipboard", limit: 50).count, 3)
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).count, 3)
         XCTAssertEqual(model.results.map(\.name), ["Safari"])
     }
 }
@@ -930,10 +930,10 @@ extension SearchModelTests {
 
 // Suggestions and settings pages.
 extension SearchModelTests {
-    func testChoosingASuggestionPutsItsTextInTheFieldAndKeepsThePanel() throws {
+    func testChoosingAScopeOfferedPutsItsQueryInTheFieldAndKeepsThePanel() throws {
         let model = try makeModel(apps: ["Safari", "Notes"])
         model.query = "/f"
-        XCTAssertEqual(model.selectedResult?.kind, .suggestion)
+        XCTAssertEqual(model.selectedResult?.kind, .scope)
 
         model.openSelection()
 
@@ -959,7 +959,7 @@ extension SearchModelTests {
         XCTAssertEqual(model.results.map(\.name), ["Displays"])
     }
 
-    // Scopes shown as chips.
+    // Scopes offered, entered and left.
 
     func testAScopeEndedByASpaceIsAChipAndTheFieldHoldsTheWordsAfterIt() throws {
         let model = try makeModel(apps: ["Safari", "Notes"])
@@ -989,58 +989,138 @@ extension SearchModelTests {
         XCTAssertEqual(
             model.results.prefix(9).map(\.name),
             [
-                "/app", "/file", "/folder", "/doc", "/image", "/video", "/audio", "/settings",
-                "/clipboard",
+                "Apps", "Files", "Folders", "Documents", "Images", "Videos", "Audio",
+                "Settings pages", "Clipboard history",
             ])
-        XCTAssertTrue(model.results.prefix(9).allSatisfy { $0.kind == .suggestion })
+        XCTAssertTrue(model.results.prefix(9).allSatisfy { $0.kind == .scope })
         XCTAssertEqual(model.selectedResult?.locator, "/app ")
     }
 
-    func testLettersThatChooseAScopeMakeAChipBeforeAnySpace() throws {
+    func testLettersThatChooseAScopeStayInTheFieldUntilASpace() throws {
         let model = try makeModel(apps: ["Safari"])
-        model.edit(fieldText: "/a")
-        XCTAssertNil(model.chip)
+        for letters in ["/a", "/ap", "/u", "/us"] {
+            model.edit(fieldText: letters)
+            XCTAssertNil(model.chip, letters)
+            XCTAssertEqual(model.fieldText, letters)
+        }
 
-        model.edit(fieldText: "/ap")
+        model.edit(fieldText: "/ap ")
 
-        XCTAssertEqual(model.chip, ChosenScope(label: "Apps", prefix: "/ap"))
+        XCTAssertEqual(model.chip, ChosenScope(label: "Apps", prefix: "/ap "))
         XCTAssertEqual(model.fieldText, "")
         XCTAssertEqual(model.results.map(\.name), ["Safari"])
-    }
-
-    func testTypingASpaceAfterAScopeKeepsTheChipAndTheEmptyField() throws {
-        let model = try makeModel(apps: ["Safari"])
-        model.edit(fieldText: "/ap")
 
         model.edit(fieldText: " ")
 
         XCTAssertEqual(model.chip?.label, "Apps")
         XCTAssertEqual(model.fieldText, "")
-        XCTAssertEqual(model.query, "/ap ")
     }
 
-    func testALetterThatFitsNoScopeAfterAChipWritesTheQueryOut() throws {
+    func testBackspaceAfterAScopeNamedWithASlashPutsItsLettersBack() throws {
         let model = try makeModel(apps: ["Safari"])
-        // "/u" chooses Audio, but "/us" is the start of a path.
-        model.edit(fieldText: "/u")
-        XCTAssertEqual(model.chip?.label, "Audio")
-
-        model.edit(fieldText: "s")
-
-        XCTAssertNil(model.chip)
-        XCTAssertEqual(model.query, "/us")
-        XCTAssertEqual(model.fieldText, "/us")
-    }
-
-    func testBackspaceOnAChipNoSpaceEndedTakesBackItsLastLetter() throws {
-        let model = try makeModel(apps: ["Safari"])
-        model.edit(fieldText: "/ap")
+        model.edit(fieldText: "/ap ")
 
         XCTAssertTrue(model.removeScope())
 
-        XCTAssertEqual(model.query, "/a")
+        XCTAssertEqual(model.query, "/ap")
         XCTAssertNil(model.chip)
-        XCTAssertEqual(model.fieldText, "/a")
+        XCTAssertEqual(model.fieldText, "/ap")
+    }
+
+    func testTabEntersTheScopeOfferedAndBackspacePutsBackWhatWasTyped() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "clip")
+        XCTAssertNil(model.chip)
+        XCTAssertEqual(model.fieldText, "clip")
+        XCTAssertEqual(model.results.first?.name, "Clipboard history")
+        XCTAssertEqual(model.completion, "board")
+
+        XCTAssertTrue(model.enterScope())
+
+        XCTAssertEqual(model.chip?.label, "Clipboard history")
+        XCTAssertEqual(model.fieldText, "")
+        XCTAssertFalse(model.results.contains { $0.kind == .scope })
+        XCTAssertEqual(dismissals, 0)
+
+        XCTAssertTrue(model.removeScope())
+        XCTAssertEqual(model.query, "clip")
+        XCTAssertNil(model.chip)
+
+        XCTAssertTrue(model.enterScope())
+        model.edit(fieldText: "inv")
+        XCTAssertTrue(model.removeScope())
+        XCTAssertEqual(model.query, "clip inv")
+    }
+
+    func testEscInAScopeGoesBackToWhatWasTypedThenAsksToBeDismissed() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "clip")
+        model.enterScope()
+        model.edit(fieldText: "inv")
+
+        model.cancel()
+        XCTAssertEqual(model.query, "clip")
+        XCTAssertNil(model.chip)
+        XCTAssertEqual(dismissals, 0)
+
+        model.cancel()
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testEscAsksToBeDismissedWhenTheScopeWasNotTyped() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "clip")
+        model.enterScope()
+        model.showClipboardHistory()
+
+        model.cancel()
+
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testAResultThatFitsIsSelectedUnderTheScopeOfferedAndReturnOpensIt() throws {
+        let model = try makeModel(apps: ["Photos"])
+        model.edit(fieldText: "photo")
+
+        XCTAssertEqual(model.results.first?.name, "Images")
+        XCTAssertEqual(model.selectedResult?.name, "Photos")
+
+        model.openSelection()
+        XCTAssertEqual(opened.map(\.name), ["Photos"])
+    }
+
+    func testWithNothingBetterFoundTheScopeIsSelectedAndReturnEntersIt() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "clip")
+        XCTAssertEqual(model.selectedResult?.kind, .scope)
+
+        model.openSelection()
+
+        XCTAssertEqual(model.chip?.label, "Clipboard history")
+        XCTAssertEqual(dismissals, 0)
+        XCTAssertEqual(opened, [])
+    }
+
+    func testTabEntersTheScopeSelectedWithTheArrows() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "/")
+        model.selectNext()
+
+        XCTAssertTrue(model.enterScope())
+
+        XCTAssertEqual(model.chip?.label, "Files")
+        model.edit(fieldText: "rep")
+        XCTAssertTrue(model.removeScope())
+        // "/" only named the Scope, so the words stand alone.
+        XCTAssertEqual(model.query, "rep")
+    }
+
+    func testTabEntersNothingWhenNoScopeIsOffered() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.edit(fieldText: "safa")
+
+        XCTAssertFalse(model.enterScope())
+        XCTAssertEqual(model.query, "safa")
     }
 
     func testEditingTheFieldKeepsTheChip() throws {
@@ -1067,7 +1147,7 @@ extension SearchModelTests {
         XCTAssertEqual(model.query, "saf")
     }
 
-    func testChoosingAScopeOfferedAsASuggestionMakesItAChip() throws {
+    func testReturnOnAScopeOfferedEntersIt() throws {
         let model = try makeModel(apps: ["Safari"])
         model.query = "/f"
         XCTAssertEqual(model.selectedResult?.locator, "/file ")

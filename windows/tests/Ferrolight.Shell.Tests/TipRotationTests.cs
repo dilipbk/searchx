@@ -216,7 +216,7 @@ public sealed class TipRotationCoreTests : IDisposable
         var tips = new TipRotation(model.NextTip, (_, _) => new Timer(_ => { }));
 
         tips.Update(wanted: true);
-        Assert.Equal(new Tip("Narrow with /", "Type / to see every Scope. /app, /file, /clip and the rest search one kind of thing.", TipSign.Slash), tips.Shown);
+        Assert.Equal(new Tip("Narrow with /", "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.", TipSign.Slash), tips.Shown);
         tips.PanelHidden();
         tips.Update(wanted: true);
         Assert.Equal(TipSign.EqualsSign, tips.Shown?.Sign);

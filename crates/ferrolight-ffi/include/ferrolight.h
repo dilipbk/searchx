@@ -83,11 +83,14 @@ extern "C" {
  *
  * FERROLIGHT_KIND_SUGGESTION marks a Suggestion: text for the interface to
  * put in the search field, in place of the Query, when it is chosen; its
- * locator is that text and its name what to show. It is either a past Query
- * from the Query History, which is `forgettable` (see ferrolight_core_forget),
- * or a Scope to pick when several fit what was typed, such as `/file` for
- * `/f`, whose locator ends with a space and whose note says what it lists
- * ("Files").
+ * locator is that text and its name what to show: a past Query from the Query
+ * History, which is `forgettable` (see ferrolight_core_forget).
+ *
+ * FERROLIGHT_KIND_SCOPE marks a Scope that fits what was typed, offered to be
+ * entered (see ferrolight_core_search). Its name says what it lists, the same
+ * label ferrolight_results_scope gives once it is entered ("Files"), and its
+ * locator is the Query that enters it ("/file "), which the interface searches
+ * for in place of the Query when the row is chosen or Tab is pressed.
  */
 #define FERROLIGHT_KIND_APP 0u
 #define FERROLIGHT_KIND_FILE 1u
@@ -98,6 +101,7 @@ extern "C" {
 #define FERROLIGHT_KIND_SUGGESTION 6u
 #define FERROLIGHT_KIND_COMMAND 7u
 #define FERROLIGHT_KIND_WEB_SEARCH 8u
+#define FERROLIGHT_KIND_SCOPE 9u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
@@ -313,7 +317,7 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * the Query as the first Result's name, when that Result is an app, file,
  * folder, settings page or Command chosen before and its name starts with
  * what was typed (within a Scope, with the words after it); none after a
- * space.
+ * space. While one Scope alone is offered, it is the rest of its name instead.
  *
  * Correction. When a Query with no answer finds nothing better than a loose
  * match and was picked for nothing, the core may search for a spelling of it
@@ -327,18 +331,23 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * field keeps what was typed. Choosing one of them is recorded with
  * ferrolight_core_record_pick and the typed Query as usual.
  *
- * Scopes. A Query that starts, after any spaces, with `/` and letters up to the
- * first space (or its end) may be narrowed to a Scope; the words after that
- * space filter within it. Nobody has to remember a Scope's exact name: each
- * has a name and aliases, and the letters choose one, ignoring case, by the
- * first of these that some Scope fits: (1) they are exactly a Scope's name or
- * an alias; (2) they begin a Scope's name or alias and no other Scope's; (3)
- * they appear in order in one Scope's name and in no other's. When nothing
- * fits, the Query is an ordinary one, so a path such as `/usr/local` is
- * searched as typed; no alias is a folder at the root of a Mac or Linux disk.
- * When several Scopes fit equally (`/f` for `/file` and `/folder`), each is
- * first offered as a Suggestion, in the order below, then the Query is
- * searched as an ordinary one.
+ * Scopes. A Query that starts, after any spaces, with `/`, letters and a space
+ * is narrowed to a Scope; the words after that space filter within it. Nobody
+ * has to remember a Scope's exact name: each has a name and aliases, and the
+ * letters choose the first, in the order below, that fits, ignoring case:
+ * (1) they are exactly a Scope's name or an alias; or, when they are none,
+ * (2) they begin one.
+ *
+ * Until that space nothing is narrowed: the Scopes that fit are offered, as
+ * Results of Kind FERROLIGHT_KIND_SCOPE before every other, and the Query is
+ * searched as an ordinary one after them. They are offered for `/` alone; for
+ * `/` and letters that fit as above, or that only appear in order in a name,
+ * which is a guess and stays an offer after a space too; and for a single word
+ * without `/`, of three letters or more, that fits as above (`cli`), unless it
+ * has an answer. ferrolight_results_selected says which Result to select then.
+ * When nothing fits, the Query is an ordinary one, so a path such as
+ * `/usr/local` is searched as typed; no alias is a folder at the root of a Mac
+ * or Linux disk.
  *
  * The Scopes, by name, then aliases: `app` (`apps`) for apps; `file` (`files`)
  * for files and never folders; `folder` (`folders`, `dir`) for folders; `doc`
@@ -394,13 +403,19 @@ const uint8_t *ferrolight_results_correction(const FerrolightResults *results, s
  * such as "Files" or "Clipboard history", valid for as long as the program
  * runs. Writes the label's length to `len` and, to `words_start`, the byte
  * offset in the Query where the words after the Scope start (after the
- * spaces that end it), unless either is null. A Scope is named as soon as
- * the letters after `/` choose it, so `/fi` names Files, its words starting
- * at the end of the Query until a space ends the letters. Returns null,
- * writing 0 to both, when the Query names no Scope, several Scopes fit it
- * equally, or `results` is null.
+ * spaces that end its name), unless either is null. Returns null, writing 0 to
+ * both, when the Query is narrowed to no Scope, also while one is only offered,
+ * or `results` is null.
  */
 const uint8_t *ferrolight_results_scope(const FerrolightResults *results, size_t *len, size_t *words_start);
+
+/*
+ * The position of the Result to select first when something is typed: 0, or
+ * the first after the Scopes offered when it matches well or was chosen for
+ * this Query, so that Return on "photos" still opens the app of that name.
+ * Zero for null or no Results.
+ */
+size_t ferrolight_results_selected(const FerrolightResults *results);
 
 /* Frees Results and their text. Null is ignored. */
 void ferrolight_results_free(FerrolightResults *results);
