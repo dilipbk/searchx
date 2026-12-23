@@ -14,6 +14,7 @@ public class KindLabelTests
     [InlineData(Kind.Clipboard, "Clipboard")]
     [InlineData(Kind.Settings, "Settings")]
     [InlineData(Kind.Suggestion, "Suggestion")]
+    [InlineData(Kind.Scope, "Command")]
     [InlineData(Kind.Command, "Command")]
     [InlineData(Kind.WebSearch, "Web")]
     public void Each_kind_has_its_label(Kind kind, string label) => Assert.Equal(label, KindLabel.For(kind));

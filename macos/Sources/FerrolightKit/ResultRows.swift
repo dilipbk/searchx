@@ -48,8 +48,8 @@ struct ResultRow: Equatable {
         case answerSymbol
         /// A Suggestion's symbol: grey, white when selected.
         case suggestionSymbol
-        /// A symbol in place of an icon, for a Command or the web search: grey,
-        /// white when selected.
+        /// A symbol in place of an icon, for a Command, a Scope offered or the
+        /// web search: grey, white when selected.
         case symbol(String)
         /// A clipboard entry's picture, or `fallback`'s symbol when it has none.
         case clipboard(ClipboardDetails?, fallback: String)
@@ -75,13 +75,13 @@ struct ResultRow: Equatable {
     /// after the ninth row and for a notice that cannot be chosen.
     let shortcut: String?
     /// The Key Hint at the row's right, such as "↵ Open · ⌘K Actions"; only
-    /// the Selected Result has one.
+    /// the Selected Result has one, and the Scope Tab would enter.
     let keyHint: String?
 
     /// What VoiceOver reads for the row: its title, the line under it and its
-    /// Kind.
+    /// Kind, said once where the line under the title is the Kind.
     var accessibilityLabel: String {
-        [title.text, subtitle, kindLabel].compactMap { $0 }.joined(separator: ", ")
+        [title.text, subtitle == kindLabel ? nil : subtitle, kindLabel].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -90,8 +90,30 @@ enum ResultRows {
     /// The symbol beside an answer, as on a calculator's key.
     static let answerSymbol = "equal.circle.fill"
 
-    /// The symbol beside a Suggestion: a past Query, or a Scope, to type again.
+    /// The symbol beside a Suggestion: a past Query to type again.
     static let suggestionSymbol = "arrow.uturn.backward.circle"
+
+    /// The symbol of a Scope, by the name the core gives it: Apple's own for what
+    /// it searches, two pages for the clipboard history, as in Spotlight. The
+    /// same is drawn for the Scope offered as a row and, once entered, before the
+    /// field. A Scope this interface does not know yet takes the magnifying glass.
+    static func scopeSymbol(_ label: String) -> String {
+        switch label {
+        case "Apps": return "square.grid.2x2"
+        case "Files": return "doc"
+        case "Folders": return "folder"
+        case "Documents": return "doc.text"
+        case "Images": return "photo"
+        case "Videos": return "film"
+        case "Audio": return "music.note"
+        case "Settings pages": return "gearshape"
+        case "Clipboard history": return "doc.on.doc"
+        default: return unknownScopeSymbol
+        }
+    }
+
+    /// The magnifying glass, before the field while no Scope is entered.
+    static let unknownScopeSymbol = "magnifyingglass"
 
     /// The symbol beside a clipboard entry with no picture of its own, by what
     /// it holds, or beside a notice about the clipboard history.
@@ -115,6 +137,7 @@ enum ResultRows {
     ) -> [ResultRow] {
         let listed = SearchView.listedRows(results, query: query)
         let first = listed.first?.offset ?? 0
+        let tabEnters = SearchModel.scopeForTab(in: results, selectedIndex: selectedIndex)
         return listed.map { offset, result in
             let question = SearchView.question(for: result, confirming: confirming)
             let isSelected = offset == selectedIndex && result.isChoosable
@@ -129,10 +152,11 @@ enum ResultRows {
                 showsShortcutColumn: showsShortcuts,
                 shortcut: showsShortcuts && result.isChoosable
                     ? SearchView.rowShortcut(position: offset - first) : nil,
-                // Only on the Selected Result; not while a Command asks first,
+                // Only on the Selected Result, and on the Scope Tab would enter;
+                // not while a Command asks first,
                 // which says what Return does under its question, nor while
                 // Command is held and the shortcuts show.
-                keyHint: isSelected && !showsShortcuts && question == nil
+                keyHint: (isSelected || offset == tabEnters) && !showsShortcuts && question == nil
                     ? keyHint(for: result) : nil)
         }
     }
@@ -140,11 +164,13 @@ enum ResultRows {
     /// The keys for what can be done with `result`, as Command-K lists its
     /// actions (ADR 0004: the actions follow from the core's Kind): what
     /// Return does; Command-K when it lists more than that; and, where
-    /// learning put the Result, the key that forgets it. Nil for a notice
+    /// learning put the Result, the key that forgets it. A Scope offered names
+    /// Tab, which enters it whether or not it is selected. Nil for a notice
     /// that cannot be chosen.
     static func keyHint(for result: SearchResult) -> String? {
         let actions = ResultAction.actions(for: result)
         guard actions.first == .choose else { return nil }
+        if result.kind == .scope { return "⇥ " + ResultAction.keyHintWord(for: result) }
         var keys = ["↵ " + ResultAction.keyHintWord(for: result)]
         if actions.count > 1 { keys.append("⌘K Actions") }
         if result.isForgettable { keys.append(SearchView.forgetHint) }
@@ -166,6 +192,7 @@ enum ResultRows {
                 result.clipboard, fallback: clipboardSymbol(result.clipboard?.content))
         case .suggestion: return .suggestionSymbol
         case .webSearch: return .symbol(IconProvider.webSearchSymbolName)
+        case .scope: return .symbol(scopeSymbol(result.name))
         case .command:
             if let command = SystemCommand(result) { return .symbol(command.symbol) }
             return .workspace(result.kind, result.locator)

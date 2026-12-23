@@ -14,8 +14,8 @@ use ferrolight_ffi::{
     ferrolight_core_search, ferrolight_core_set_data_directory,
     ferrolight_core_set_query_history_paused, ferrolight_results_completion,
     ferrolight_results_correction, ferrolight_results_count, ferrolight_results_free,
-    ferrolight_results_get, ferrolight_results_scope, FerrolightCore, FerrolightItem,
-    FerrolightResult,
+    ferrolight_results_get, ferrolight_results_scope, ferrolight_results_selected, FerrolightCore,
+    FerrolightItem, FerrolightResult,
 };
 
 use crate::support::{eventually, TempFolder};
@@ -28,6 +28,7 @@ const KIND_SETTINGS: u32 = 5;
 const KIND_SUGGESTION: u32 = 6;
 const KIND_COMMAND: u32 = 7;
 const KIND_WEB_SEARCH: u32 = 8;
+const KIND_SCOPE: u32 = 9;
 const TIER_NONE: u32 = u32::MAX;
 const INDEX_FOLDER_STARTED: u32 = 0;
 
@@ -219,7 +220,7 @@ fn replacing_the_settings_pages_keeps_the_apps() {
 
     assert!(replace(core, KIND_SETTINGS, &["Battery"]));
 
-    assert_eq!(names(core, "/settings"), ["Battery"]);
+    assert_eq!(names(core, "/settings "), ["Battery"]);
     assert_eq!(names(core, "saf"), ["Safari", "Safari Technology Preview"]);
     free(core);
 }
@@ -251,7 +252,7 @@ fn replacing_the_commands_keeps_the_apps_and_settings_pages() {
     assert!(search(core, "sleep")
         .iter()
         .all(|shown| shown.kind != KIND_COMMAND));
-    assert_eq!(names(core, "/settings"), ["Displays", "Sound", "Wi-Fi"]);
+    assert_eq!(names(core, "/settings "), ["Displays", "Sound", "Wi-Fi"]);
     assert_eq!(names(core, "saf"), ["Safari", "Safari Technology Preview"]);
     free(core);
 }
@@ -294,8 +295,8 @@ fn no_scope_lists_the_commands() {
     for query in [
         "/app s",
         "/settings s",
-        "/app",
-        "/settings",
+        "/app ",
+        "/settings ",
         "/file s",
         "/folder s",
     ] {
@@ -326,9 +327,9 @@ fn a_scope_narrows_the_query_to_its_items_without_answers() {
 fn a_scope_with_nothing_after_it_lists_its_items() {
     let core = sample_core();
 
-    assert_eq!(names(core, "/settings"), ["Displays", "Sound", "Wi-Fi"]);
+    assert_eq!(names(core, "/settings "), ["Displays", "Sound", "Wi-Fi"]);
     assert_eq!(names(core, "/se "), ["Displays", "Sound", "Wi-Fi"]);
-    assert!(search(core, "/se")
+    assert!(search(core, "/se ")
         .iter()
         .all(|shown| shown.kind == KIND_SETTINGS && shown.tier == TIER_NONE));
     free(core);
@@ -337,13 +338,13 @@ fn a_scope_with_nothing_after_it_lists_its_items() {
 #[test]
 fn in_a_scope_listed_with_nothing_typed_only_what_was_opened_is_forgettable() {
     let core = sample_core();
-    assert!(search(core, "/settings")
+    assert!(search(core, "/settings ")
         .iter()
         .all(|shown| !shown.forgettable));
 
     record(core, "", KIND_SETTINGS, &locator(KIND_SETTINGS, "Wi-Fi"));
 
-    let shown = search(core, "/settings");
+    let shown = search(core, "/settings ");
     assert_eq!(shown[0].name, "Wi-Fi");
     assert_eq!(
         shown
@@ -355,11 +356,11 @@ fn in_a_scope_listed_with_nothing_typed_only_what_was_opened_is_forgettable() {
     // Forgetting it there forgets it, as with nothing typed at all.
     assert!(forget(
         core,
-        "/settings",
+        "/settings ",
         KIND_SETTINGS,
         &locator(KIND_SETTINGS, "Wi-Fi")
     ));
-    assert_eq!(names(core, "/settings"), ["Displays", "Sound", "Wi-Fi"]);
+    assert_eq!(names(core, "/settings "), ["Displays", "Sound", "Wi-Fi"]);
     assert!(search(core, "").is_empty());
     free(core);
 }
@@ -393,34 +394,152 @@ fn file_type_scopes_and_the_folder_scope_go_by_the_index() {
     free(core);
 }
 
+/// The labels of the Scopes offered for `query`, which come before its Results.
+fn offered(core: *const FerrolightCore, query: &str) -> Vec<String> {
+    let shown = search(core, query);
+    let scopes: Vec<String> = shown
+        .iter()
+        .take_while(|shown| shown.kind == KIND_SCOPE)
+        .map(|shown| shown.name.clone())
+        .collect();
+    assert!(
+        shown[scopes.len()..]
+            .iter()
+            .all(|shown| shown.kind != KIND_SCOPE),
+        "{query:?}: {shown:?}"
+    );
+    scopes
+}
+
+/// The Result selected first for `query`.
+fn selected(core: *const FerrolightCore, query: &str) -> String {
+    // SAFETY: `query` outlives the call, and the Results are freed once.
+    let at = unsafe {
+        let results = ferrolight_core_search(core, query.as_ptr(), query.len(), 50);
+        let at = ferrolight_results_selected(results);
+        ferrolight_results_free(results);
+        at
+    };
+    search(core, query)[at].name.clone()
+}
+
 #[test]
-fn scopes_that_fit_equally_are_offered_first_then_the_query_is_searched_as_typed() {
+fn scopes_that_fit_what_follows_a_slash_are_offered_and_nothing_is_narrowed_yet() {
     let core = sample_core();
 
     let shown = search(core, "/f");
 
-    let offered: Vec<(&str, &str, &str, u32, bool)> = shown
+    let offered: Vec<(&str, &str, u32, bool)> = shown
         .iter()
-        .take(2)
         .map(|shown| {
             (
                 shown.name.as_str(),
                 shown.locator.as_str(),
-                shown.note.as_str(),
                 shown.kind,
                 shown.forgettable,
             )
         })
         .collect();
+    // Searched as typed, "/f" finds nothing more: no name holds a slash.
     assert_eq!(
         offered,
         [
-            ("/file", "/file ", "Files", KIND_SUGGESTION, false),
-            ("/folder", "/folder ", "Folders", KIND_SUGGESTION, false),
+            ("Files", "/file ", KIND_SCOPE, false),
+            ("Folders", "/folder ", KIND_SCOPE, false),
         ]
     );
-    // Searched as typed, "/f" finds nothing more: no name holds a slash.
-    assert_eq!(shown.len(), 2);
+    assert_eq!(selected(core, "/f"), "Files");
+    free(core);
+}
+
+#[test]
+fn a_plain_word_offers_the_scope_above_every_result_from_its_third_letter() {
+    let core = sample_core();
+    assert!(replace(core, KIND_APP, &["Clip Studio", "Notes"]));
+
+    assert_eq!(offered(core, "cl"), Vec::<String>::new());
+    for query in ["cli", "clip", " CLIP "] {
+        assert_eq!(offered(core, query), ["Clipboard history"], "{query:?}");
+        assert_eq!(names(core, query)[1], "Clip Studio", "{query:?}");
+    }
+    assert_eq!(search(core, "clip")[0].locator, "/clipboard ");
+    // Ignored, it goes away as soon as what is typed fits it no more.
+    assert_eq!(offered(core, "clip s"), Vec::<String>::new());
+    free(core);
+}
+
+#[test]
+fn return_still_opens_what_a_plain_word_finds() {
+    let core = sample_core();
+    assert!(replace(
+        core,
+        KIND_APP,
+        &["Photos", "Music", "Climate Panel"]
+    ));
+
+    assert_eq!(names(core, "photos")[..2], ["Images", "Photos"]);
+    assert_eq!(selected(core, "photos"), "Photos");
+    assert_eq!(selected(core, "mus"), "Music");
+    // A loose match is a guess, and does not take the Scope's place.
+    assert_eq!(names(core, "clip")[1], "Climate Panel");
+    assert_eq!(selected(core, "clip"), "Clipboard history");
+    // Until it was picked for this Query.
+    record(core, "clip", KIND_APP, &locator(KIND_APP, "Climate Panel"));
+    assert_eq!(selected(core, "clip"), "Climate Panel");
+    free(core);
+}
+
+#[test]
+fn with_nothing_else_found_the_scope_is_selected_and_the_web_is_still_offered() {
+    let core = sample_core();
+
+    let kinds: Vec<u32> = search(core, "clipb")
+        .iter()
+        .map(|shown| shown.kind)
+        .collect();
+    assert_eq!(kinds, [KIND_SCOPE, KIND_WEB_SEARCH]);
+    assert_eq!(selected(core, "clipb"), "Clipboard history");
+    free(core);
+}
+
+#[test]
+fn a_guess_after_a_space_keeps_the_words_when_it_is_entered() {
+    let core = sample_core();
+
+    assert_eq!(offered(core, "/stgs dis"), ["Settings pages"]);
+    assert_eq!(search(core, "/stgs dis")[0].locator, "/settings dis");
+    assert_eq!(chip(core, "/stgs dis"), None);
+    free(core);
+}
+
+#[test]
+fn offered_scopes_count_toward_the_limit() {
+    let core = sample_core();
+    assert!(replace(core, KIND_APP, &["Photos", "Photos Helper"]));
+
+    assert_eq!(search_limited(core, "photos", 0).0, []);
+    let kinds = |limit| -> Vec<u32> {
+        search_limited(core, "photos", limit)
+            .0
+            .iter()
+            .map(|shown| shown.kind)
+            .collect()
+    };
+    assert_eq!(kinds(1), [KIND_SCOPE]);
+    assert_eq!(kinds(2), [KIND_SCOPE, KIND_APP]);
+    free(core);
+}
+
+#[test]
+fn an_offered_scopes_name_is_completed() {
+    let core = sample_core();
+
+    assert_eq!(completion(core, "clip"), "board");
+    assert_eq!(completion(core, "/clip"), "board");
+    assert_eq!(completion(core, "pho"), "tos");
+    for query in ["clipboard", "clip ", "/", "/f", "/stgs"] {
+        assert_eq!(completion(core, query), "", "{query:?}");
+    }
     free(core);
 }
 
@@ -429,31 +548,24 @@ fn a_slash_alone_offers_every_scope_in_order() {
     let core = sample_core();
 
     for query in ["/", "  / "] {
-        let names: Vec<String> = search(core, query)
-            .into_iter()
-            .take_while(|shown| shown.kind == KIND_SUGGESTION)
-            .map(|shown| shown.name)
-            .collect();
         assert_eq!(
-            names,
+            offered(core, query),
             [
-                "/app",
-                "/file",
-                "/folder",
-                "/doc",
-                "/image",
-                "/video",
-                "/audio",
-                "/settings",
-                "/clipboard"
+                "Apps",
+                "Files",
+                "Folders",
+                "Documents",
+                "Images",
+                "Videos",
+                "Audio",
+                "Settings pages",
+                "Clipboard history"
             ],
             "{query:?}"
         );
     }
     // A slash and then words is an ordinary Query.
-    assert!(search(core, "/ notes")
-        .iter()
-        .all(|shown| shown.kind != KIND_SUGGESTION));
+    assert!(offered(core, "/ notes").is_empty());
     free(core);
 }
 
@@ -461,9 +573,7 @@ fn a_slash_alone_offers_every_scope_in_order() {
 fn a_path_is_searched_as_typed_with_no_scope_offered() {
     let core = sample_core();
 
-    assert!(search(core, "/usr/local")
-        .iter()
-        .all(|shown| shown.kind != KIND_SUGGESTION));
+    assert!(offered(core, "/usr/local").is_empty());
     free(core);
 }
 
@@ -673,13 +783,10 @@ fn a_scope_ended_by_a_space_is_named_with_where_its_words_start() {
     let core = sample_core();
     assert_eq!(chip(core, "/file report"), Some(("Files".to_string(), 6)));
     assert_eq!(chip(core, "/file "), Some(("Files".to_string(), 6)));
-    // An alias, any case, a beginning only one Scope has, or letters in order.
+    // An alias, any case, or a beginning; the first of several that share it.
     assert_eq!(chip(core, "/DIR taxes"), Some(("Folders".to_string(), 5)));
     assert_eq!(chip(core, "/fo taxes"), Some(("Folders".to_string(), 4)));
-    assert_eq!(
-        chip(core, "/stgs dis"),
-        Some(("Settings pages".to_string(), 6))
-    );
+    assert_eq!(chip(core, "/f taxes"), Some(("Files".to_string(), 3)));
     assert_eq!(
         chip(core, "/c invoice"),
         Some(("Clipboard history".to_string(), 3))
@@ -692,25 +799,16 @@ fn a_scope_ended_by_a_space_is_named_with_where_its_words_start() {
 }
 
 #[test]
-fn a_scope_is_named_as_soon_as_the_letters_choose_it() {
+fn no_scope_is_named_while_its_letters_are_still_being_typed() {
     let core = sample_core();
-    // Before any space, the letters typed so far are its own.
-    assert_eq!(chip(core, "/fi"), Some(("Files".to_string(), 3)));
-    assert_eq!(chip(core, "/file"), Some(("Files".to_string(), 5)));
-    assert_eq!(chip(core, " /ap"), Some(("Apps".to_string(), 4)));
-    // Its Items are listed all the same.
-    assert_eq!(
-        search(core, "/settings")
-            .into_iter()
-            .map(|shown| shown.kind)
-            .collect::<Vec<_>>(),
-        vec![KIND_SETTINGS; 3]
-    );
+    for query in ["/fi", "/file", " /ap", "/c", "clip", "clipboard"] {
+        assert_eq!(chip(core, query), None, "{query:?}");
+    }
     free(core);
 }
 
 #[test]
-fn an_ordinary_query_a_path_or_scopes_that_fit_equally_name_none() {
+fn an_ordinary_query_or_a_path_names_none() {
     let core = sample_core();
     for query in [
         "",
@@ -722,8 +820,6 @@ fn an_ordinary_query_a_path_or_scopes_that_fit_equally_name_none() {
         "/us",
         "/usr/local",
         "/usr local",
-        "/f ",
-        "/d taxes",
     ] {
         assert_eq!(chip(core, query), None, "{query:?}");
     }
@@ -733,6 +829,8 @@ fn an_ordinary_query_a_path_or_scopes_that_fit_equally_name_none() {
     // SAFETY: null is a documented argument, and both out-pointers valid places to write.
     assert!(unsafe { ferrolight_results_scope(ptr::null(), &mut len, &mut words_start) }.is_null());
     assert_eq!((len, words_start), (0, 0));
+    // SAFETY: null is a documented argument.
+    assert_eq!(unsafe { ferrolight_results_selected(ptr::null()) }, 0);
     // SAFETY: null out-pointers are documented arguments.
     assert!(
         unsafe { ferrolight_results_scope(ptr::null(), ptr::null_mut(), ptr::null_mut()) }

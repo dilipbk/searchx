@@ -46,11 +46,21 @@ public final class SearchModel: ObservableObject {
     public static let resultLimit = 50
 
     /// The Query typed so far, a Scope that narrows it included. Setting it
-    /// asks the core and selects the first Result; with nothing typed, none.
+    /// asks the core and selects the Result it says to; with nothing typed,
+    /// none. What names a Scope that has just become one is kept, for Backspace
+    /// and Esc to put back.
     @Published public var query: String = "" {
         didSet {
+            let before = chip
             scopeIsWritten = false
             search()
+            if let scope {
+                if before == nil {
+                    typedBeforeScope = scope.prefix.trimmingCharacters(in: .whitespaces)
+                }
+            } else {
+                typedBeforeScope = ""
+            }
         }
     }
 
@@ -136,23 +146,30 @@ public final class SearchModel: ObservableObject {
     /// (ADR 0009). Empty when the Query was searched as typed.
     @Published public private(set) var correction: String = ""
 
-    /// The Scope the core says the Query is narrowed to, as soon as the letters
-    /// after `/` choose it; nil while there is none.
+    /// The Scope the core says the Query is narrowed to, once a space ends the
+    /// letters that name it; nil while there is none.
     @Published public private(set) var scope: ChosenScope?
 
     /// Whether the Scope is written out in the search field as typed instead of
-    /// shown as a chip: after the panel reopens with the last Query selected,
+    /// shown as its icon: after the panel reopens with the last Query selected,
     /// so that typing replaces all of it, the Scope too. Any change to the
     /// Query ends it.
     @Published public private(set) var scopeIsWritten = false
 
-    /// The Scope shown as a chip before the search field, if any.
+    /// What was typed before the Scope was entered, which leaving it puts back;
+    /// empty when it was not typed, as from the menu.
+    private var typedBeforeScope = ""
+
+    /// The Result the core says to select at first.
+    private var selectedByCore = 0
+
+    /// The Scope shown as its icon before the search field, if any.
     public var chip: ChosenScope? {
         scopeIsWritten ? nil : scope
     }
 
-    /// What the search field holds: the Query after the Scope shown as a chip,
-    /// or the whole Query when there is no chip.
+    /// What the search field holds: the Query after the Scope shown before
+    /// it, or the whole Query when there is none.
     public var fieldText: String {
         guard let chip, query.hasPrefix(chip.prefix) else { return query }
         return String(query.utf8.dropFirst(chip.prefix.utf8.count)) ?? query
@@ -232,8 +249,8 @@ public final class SearchModel: ObservableObject {
 
     /// Asks the core again for the current Query, as after the apps change or
     /// while the file index fills. The selected Result stays selected wherever
-    /// the core now ranks it; if it is gone, the first Result is selected, or
-    /// none with nothing typed.
+    /// the core now ranks it; if it is gone, the one the core says to select is,
+    /// or none with nothing typed.
     public func refresh() {
         let selected = selectedResult
         let found = lookUp()
@@ -245,24 +262,56 @@ public final class SearchModel: ObservableObject {
     }
 
     /// The search field's text was edited to `text`: the Query becomes the
-    /// Scope shown as a chip, if any, followed by `text`; or `text` alone,
-    /// written Scope and all, when there is no chip.
+    /// Scope shown before the field, if any, followed by `text`; or `text` alone,
+    /// written Scope and all, when there is none.
     public func edit(fieldText text: String) {
         query = (chip?.prefix ?? "") + text
     }
 
-    /// Backspace at the start of the search field: removes the Scope shown as
-    /// a chip, keeping the words typed after it; or, while no space has ended
-    /// the letters that name it, takes back the last of them, as Backspace
-    /// would in the text ("/ap" becomes "/a"). Returns false, doing nothing,
-    /// when there is no chip.
+    /// The position in `results` of the Scope Tab enters: the selected Result if
+    /// it is a Scope offered, or else the first Scope offered; nil when none is.
+    nonisolated static func scopeForTab(in results: [SearchResult], selectedIndex: Int?) -> Int? {
+        if let selectedIndex, results.indices.contains(selectedIndex),
+            results[selectedIndex].kind == .scope
+        {
+            return selectedIndex
+        }
+        return results.firstIndex { $0.kind == .scope }
+    }
+
+    /// Tab: searches only in the Scope offered. Returns false, doing nothing,
+    /// when none is, or while the list Command-K opened is shown.
+    @discardableResult
+    public func enterScope() -> Bool {
+        guard actionList == nil,
+            let offered = Self.scopeForTab(in: results, selectedIndex: selectedIndex)
+        else { return false }
+        enter(results[offered])
+        return true
+    }
+
+    /// Narrows to the Scope `offered`, keeping what was typed for Backspace and
+    /// Esc to put back.
+    private func enter(_ offered: SearchResult) {
+        let typed = query
+        query = offered.locator
+        typedBeforeScope = typed
+    }
+
+    /// Backspace at the start of the search field: leaves the Scope, putting
+    /// back what was typed to enter it before the words typed since ("clip
+    /// inv"). What began with `/` is put back only when there are no words, as
+    /// it only named the Scope. Returns false, doing nothing, outside a Scope.
     @discardableResult
     public func removeScope() -> Bool {
-        guard let chip else { return false }
-        if let last = chip.prefix.last, !last.isWhitespace {
-            query = String(chip.prefix.dropLast()) + fieldText
+        guard chip != nil else { return false }
+        let (typed, words) = (typedBeforeScope, fieldText)
+        if words.isEmpty {
+            query = typed
+        } else if typed.isEmpty || typed.hasPrefix("/") {
+            query = words
         } else {
-            query = fieldText
+            query = typed + " " + words
         }
         return true
     }
@@ -349,7 +398,8 @@ public final class SearchModel: ObservableObject {
     /// dismissed, then runs it; one that asks first (Restart, Shut Down and
     /// Empty Trash) only asks, and runs on the next Enter while it is still
     /// selected. On the web search, opens its address, learning nothing, and
-    /// asks to be dismissed. On a clipboard entry, asks to be dismissed
+    /// asks to be dismissed. On a Scope offered, enters it, as Tab does. On a
+    /// clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
     /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
@@ -389,6 +439,9 @@ public final class SearchModel: ObservableObject {
         case .suggestion:
             // Put in the field as if typed; the panel stays.
             query = result.locator
+        case .scope:
+            // Entered, as Tab does; nothing is learned from it.
+            enter(result)
         case .webSearch:
             // Not an Item: there is nothing to learn from it.
             open(result)
@@ -465,7 +518,9 @@ public final class SearchModel: ObservableObject {
     /// Esc: while the list Command-K opened shows the apps Open With offers,
     /// goes back to what can be done, Open With selected; while it shows that,
     /// closes it. While a Command is asking before it runs, stops it asking and
-    /// keeps the panel; otherwise asks to be dismissed without opening anything.
+    /// keeps the panel. While the Query is narrowed to a Scope, goes back to what
+    /// was typed to enter it. Otherwise asks to be dismissed without opening
+    /// anything.
     public func cancel() {
         if var list = actionList {
             if list.isOpenWith {
@@ -479,6 +534,10 @@ public final class SearchModel: ObservableObject {
         }
         if confirming != nil {
             confirming = nil
+            return
+        }
+        if chip != nil, !typedBeforeScope.isEmpty {
+            query = typedBeforeScope
             return
         }
         onDismiss()
@@ -511,6 +570,8 @@ public final class SearchModel: ObservableObject {
     public func showClipboardHistory() {
         hiddenAt = nil
         query = Self.clipboardHistoryQuery
+        // Nothing was typed to enter it, so Esc closes the panel.
+        typedBeforeScope = ""
     }
 
     private func search() {
@@ -522,10 +583,10 @@ public final class SearchModel: ObservableObject {
         selectedIndex = firstSelected(in: results)
     }
 
-    /// What is selected in `found` when nothing was: the first Result, or none
-    /// with nothing typed.
+    /// What is selected in `found` when nothing was: the Result the core says
+    /// to, or none with nothing typed.
     private func firstSelected(in found: [SearchResult]) -> Int? {
-        found.isEmpty || query.isEmpty ? nil : 0
+        found.isEmpty || query.isEmpty ? nil : selectedByCore
     }
 
     /// Asks the core for the Query's Results, keeping its Completion,
@@ -535,6 +596,7 @@ public final class SearchModel: ObservableObject {
         completion = found.completion
         correction = found.correction
         scope = found.scope
+        selectedByCore = found.selected
         return found.results
     }
 

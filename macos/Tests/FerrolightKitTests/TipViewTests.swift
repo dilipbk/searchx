@@ -10,7 +10,7 @@ import XCTest
 final class TipViewTests: XCTestCase {
     private let slash = Tip(
         title: "Narrow with /",
-        text: "Type / to see every Scope. /app, /file, /clip and the rest search one kind of thing.",
+        text: "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.",
         sign: .slash)
 
     override func tearDown() {

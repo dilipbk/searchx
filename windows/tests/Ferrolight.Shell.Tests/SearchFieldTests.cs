@@ -91,7 +91,9 @@ public class SearchFieldTests
     [Fact]
     public void Narrator_can_read_what_Tab_would_complete_the_field_to()
     {
-        Assert.Equal("Tab completes it to terminal", SearchField.CompletionHelp("ter", "minal"));
-        Assert.Equal("", SearchField.CompletionHelp("ter", ""));
+        Assert.Equal("Tab completes it to terminal", SearchField.TabHelp("ter", "minal", scope: null));
+        Assert.Equal("", SearchField.TabHelp("ter", "", scope: null));
+        // Tab enters a Scope offered before it types a Completion.
+        Assert.Equal("Tab searches in Clipboard history", SearchField.TabHelp("clip", "board", "Clipboard history"));
     }
 }

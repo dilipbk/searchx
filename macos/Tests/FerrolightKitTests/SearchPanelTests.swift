@@ -137,7 +137,7 @@ final class SearchPanelTests: XCTestCase {
         let (panel, model) = try makePanel(apps: ["App 1", "App 2", "App 3"])
         let empty = panel.frame.height
 
-        model.query = "app"
+        model.query = "ap"
 
         XCTAssertGreaterThan(panel.frame.height, empty)
     }
@@ -151,7 +151,7 @@ final class SearchPanelTests: XCTestCase {
         }
         let empty = panel.frame.height
 
-        model.query = "app"
+        model.query = "ap"
         XCTAssertEqual(resizes, 1)
         XCTAssertGreaterThan(panel.frame.height, empty)
 
@@ -172,7 +172,7 @@ final class SearchPanelTests: XCTestCase {
             heights.append(panel.frame.height)
         }
 
-        model.query = "app"
+        model.query = "ap"
 
         // Not first to the height that says nothing was found, then to the rows.
         XCTAssertEqual(heights, [SearchView.height(resultCount: 3, showsNoMatches: false)])
@@ -379,7 +379,7 @@ extension SearchPanelTests {
         recordText("newer", in: "Notes", secondsAgo: 10, core: core)
         let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
         let panel = SearchPanel(model: model, icons: .placeholder)
-        model.query = "/clipboard"
+        model.query = "/clipboard "
         model.select(at: 1)
 
         XCTAssertTrue(panel.performKeyEquivalent(with: try keyDown("p", [.command])))

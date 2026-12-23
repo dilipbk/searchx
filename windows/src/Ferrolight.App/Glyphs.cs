@@ -25,13 +25,14 @@ internal static class Glyphs
         _ => "",
     };
 
-    /// <summary>The glyph for <paramref name="result"/>: its Kind's, or for a clipboard entry, what it holds.</summary>
+    /// <summary>The glyph for <paramref name="result"/>: its Kind's, or for a clipboard entry, what it holds, and for a Scope offered, the Scope's.</summary>
     public static string For(Result result) => result.Entry?.Content switch
     {
         ContentKind.Text => "\uE8E4",
         ContentKind.RichText => "\uE8D2",
         ContentKind.Image => "\uEB9F",
         ContentKind.Files => "\uE8A5",
+        _ when result.Kind == Kind.Scope => ScopeGlyphs.For(result.Name),
         _ when SystemCommands.From(result) is SystemCommand command => For(command),
         _ => For(result.Kind),
     };

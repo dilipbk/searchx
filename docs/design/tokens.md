@@ -20,21 +20,22 @@ A px is a point on macOS and an effective pixel on Windows.
 | `color.paper` | #F7F5F2 | Near-white: the light icon tile and the brand's light ground. |
 | `color.black` | #000000 |  |
 | `color.white` | #FFFFFF |  |
-| `color.heat` | #D9481F (`{color.ember}`); dark #F5A524 (`{color.molten}`); contrast: macos `controlAccentColor`, windows `SystemColorHighlightColor` | The accent, for the signature moments only: the Selected Result's drop, the caret, the Scope chip, keyboard focus and Flick. Never text (ADR 0010). |
+| `color.heat` | #D9481F (`{color.ember}`); dark #F5A524 (`{color.molten}`); contrast: macos `controlAccentColor`, windows `SystemColorHighlightColor` | The accent, for the signature moments only: the Selected Result's drop, the caret, keyboard focus and Flick. Never text (ADR 0010). |
 
 ## opacity
 
 | Token | Value | Use |
 |---|---|---|
 | `opacity.text.primary` | 0.85 | Names, titles and what was typed. The system's label colour: black or white at this strength. |
-| `opacity.text.secondary` | 0.75 | Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast. |
+| `opacity.text.secondary` | 0.75 | Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. |
 | `opacity.text.faint` | 0.55 | Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. |
 | `opacity.veil.light` | 0.6 | White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency. |
 | `opacity.veil.dark` | 0.55 | Black laid inside the glass in dark appearance. |
 | `opacity.drop.top` | 0.18 | Heat at the top of the drop's fill. |
 | `opacity.drop.bottom` | 0.1 | Heat at the bottom of the drop's fill. |
 | `opacity.drop.edge` | 1 | Heat in the drop's 1 px edge, at full strength: the fill alone cannot show the selection, so the edge keeps 3:1 against the Panel and the fill (rule C8). |
-| `opacity.chip` | 0.16 | Heat in the Scope chip's fill. |
+| `opacity.tile.light` | 0.06 | Black in the tile behind the icon of the Scope entered, before the field: neutral, never Heat. |
+| `opacity.tile.dark` | 0.1 | White in the same tile in dark appearance. |
 | `opacity.glow.light.centre` | 0.3 | Molten at the centre of Flick's glow. |
 | `opacity.glow.light.middle` | 0.08 | Ember 55% of the way out. |
 | `opacity.glow.dark.centre` | 0.28 | Molten at the centre of Flick's glow in dark appearance. |
@@ -74,9 +75,8 @@ A px is a point on macOS and an effective pixel on Windows.
 | `panel.lineGap` | 2 px (`{space.half}`) | From a Result's name to the folder under it, and between the Preview's lines. |
 | `panel.paragraphGap` | 4 px (`{space.u1}`) | From a title to the text under it, as in the Tip. |
 | `panel.symbolInset` | 4 px (`{space.u1}`) | How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28. |
-| `panel.chipGap` | 8 px (`{space.u2}`) | From the Scope chip to the field after it. |
-| `panel.chipPaddingX` | 8 px (`{space.u2}`) | From the Scope chip's edge to its word, at each side. |
-| `panel.chipPaddingY` | 4 px (`{space.u1}`) | From the Scope chip's edge to its word, above and below. |
+| `panel.tagPaddingX` | 8 px (`{space.u2}`) | From a tag's edge to its word, at each side, as "Default" in the apps Open with lists. |
+| `panel.tagPaddingY` | 4 px (`{space.u1}`) | From a tag's edge to its word, above and below. |
 | `panel.noteGap` | 20 px (`{space.u5}`) | From an answer drawn in the field to its note. |
 | `panel.answerEnd` | 12 px (`{space.u3}`) | Kept clear after an answer drawn in the field. |
 | `panel.shortcutWidth` | 24 px (`{space.u6}`) | The column at a row's right that holds its shortcut while Command is held: as wide as ⌘9. |
@@ -85,7 +85,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `panel.previewIcon` | 112 px | An icon shown large in the Preview: four row icons. |
 | `panel.previewSymbol` | 56 px | A symbol shown in the Preview for a Result with no icon: two row icons. |
 | `panel.separator` | 1 px (`{space.hairline}`) | The line between the field and the Results, and beside the Preview. |
-| `panel.edge` | 1 px (`{space.hairline}`) | The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast. |
+| `panel.edge` | 1 px (`{space.hairline}`) | The width of Heat's edge on the drop. Twice this under Increase Contrast. |
 | `panel.visibleRows` | 8 | The most Results shown before the list scrolls (rule P6). |
 | `panel.topFraction` | 0.2 | The Panel's top sits this far down the screen's visible height. |
 
@@ -97,11 +97,11 @@ A px is a point on macOS and an effective pixel on Windows.
 | `macos.field.textInset` | 0 px | Where the field editor starts the Query in the borderless NSTextField, measured on macOS 26; the gap before the field is iconTextGap less this. |
 | `macos.radius.panel` | 28 px | The Panel: half the field's height, so a Panel with no Results is a capsule. |
 | `macos.radius.drop` | 20 px | The drop: concentric with the Panel, and a capsule. |
-| `macos.radius.control` | 8 px | A keyboard focus ring's outline and other small controls in Setup and Settings. |
+| `macos.radius.control` | 8 px | The tile behind the icon of the Scope entered, a keyboard focus ring's outline and other small controls in Setup and Settings. |
 | `macos.radius.welcomeIcon` | 36 px | The glass tile behind the icon on Setup's welcome page. |
 | `macos.font.caption` | 10 px | macOS Caption: an answer's note. |
 | `macos.font.secondary` | 12 px | macOS Callout: paths, Key Hints, the shortcut column, a Tip's text, a tag. |
-| `macos.font.body` | 15 px | macOS Title 3 size, regular: names, the Scope chip, the action list, a Tip's and the Preview's title. |
+| `macos.font.body` | 15 px | macOS Title 3 size, regular: names, the action list, a Tip's and the Preview's title. |
 | `macos.font.answer` | 20 px | An Instant Answer shown as a row, with monospaced digits. |
 | `macos.font.query` | 24 px | What is typed, and an answer drawn after it in the field. |
 | `macos.weight.regular` | 400 | Regular: names, paths, Key Hints, everything not emphasised. |
@@ -113,9 +113,9 @@ A px is a point on macOS and an effective pixel on Windows.
 | Token | Value | Use |
 |---|---|---|
 | `windows.radius.panel` | 8 px | Fluent's OverlayCornerRadius: a flyout's corners. |
-| `windows.radius.drop` | 4 px | Fluent's ControlCornerRadius: a list item's selection. |
+| `windows.radius.drop` | 4 px | Fluent's ControlCornerRadius: a list item's selection, and the tile behind the icon of the Scope entered. |
 | `windows.font.caption` | 12 px | Fluent Caption: paths, Key Hints, notes, a Tip's text. |
-| `windows.font.body` | 14 px | Fluent Body: names, the Scope chip, the action list; Body Strong for titles. |
+| `windows.font.body` | 14 px | Fluent Body: names, the action list; Body Strong for titles. |
 | `windows.font.answer` | 20 px | Fluent Subtitle, semibold: an Instant Answer shown as a row. |
 | `windows.font.query` | 20 px | Fluent Subtitle: what is typed. |
 | `windows.font.title` | 28 px | Fluent Title: the Setup welcome page. |
@@ -185,9 +185,8 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | G1 | must | `panel.lineGap` is whole units of 4 | 2 | an optical nudge, smaller than the grid | pass |
 | G1 | must | `panel.paragraphGap` is whole units of 4 | 4 | × 4 | pass |
 | G1 | must | `panel.symbolInset` is whole units of 4 | 4 | × 4 | pass |
-| G1 | must | `panel.chipGap` is whole units of 4 | 8 | × 4 | pass |
-| G1 | must | `panel.chipPaddingX` is whole units of 4 | 8 | × 4 | pass |
-| G1 | must | `panel.chipPaddingY` is whole units of 4 | 4 | × 4 | pass |
+| G1 | must | `panel.tagPaddingX` is whole units of 4 | 8 | × 4 | pass |
+| G1 | must | `panel.tagPaddingY` is whole units of 4 | 4 | × 4 | pass |
 | G1 | must | `panel.noteGap` is whole units of 4 | 20 | × 4 | pass |
 | G1 | must | `panel.answerEnd` is whole units of 4 | 12 | × 4 | pass |
 | G1 | must | `panel.shortcutWidth` is whole units of 4 | 24 | × 4 | pass |

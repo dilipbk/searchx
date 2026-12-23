@@ -132,6 +132,43 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(made[1].subtitle, "Google")
     }
 
+    func testEveryScopeTheCoreOffersHasASymbolOfItsOwnThatThisMacHas() throws {
+        let core = try XCTUnwrap(Core())
+        let symbols = core.search("/", limit: 50).filter { $0.kind == .scope }
+            .map { ResultRows.scopeSymbol($0.name) }
+
+        XCTAssertEqual(symbols.count, 9)
+        XCTAssertEqual(Set(symbols).count, 9)
+        XCTAssertFalse(symbols.contains(ResultRows.unknownScopeSymbol))
+        for symbol in symbols {
+            XCTAssertNotNil(
+                NSImage(systemSymbolName: symbol, accessibilityDescription: nil), symbol)
+        }
+    }
+
+    func testAScopeOfferedIsCalledACommandOnceWithItsSymbol() throws {
+        let clipboard = SearchResult(
+            name: "Clipboard history", locator: "/clipboard ", kind: .scope, tier: nil)
+        let row = try XCTUnwrap(rows([clipboard]).first)
+
+        XCTAssertEqual(row.title, .plain("Clipboard history"))
+        XCTAssertEqual(row.subtitle, "Command")
+        XCTAssertEqual(row.icon, .symbol("doc.on.doc"))
+        XCTAssertEqual(row.accessibilityLabel, "Clipboard history, Command")
+    }
+
+    func testTheScopeTabWouldEnterSaysSoWhetherOrNotItIsSelected() {
+        let files = SearchResult(name: "Files", locator: "/file ", kind: .scope, tier: nil)
+        let folders = SearchResult(name: "Folders", locator: "/folder ", kind: .scope, tier: nil)
+        let results = [files, folders, app("Safari")]
+        let tab = "⇥ Search in it"
+
+        XCTAssertEqual(
+            rows(results, selected: 2).map(\.keyHint), [tab, nil, "↵ Open · ⌘K Actions"])
+        XCTAssertEqual(rows(results, selected: 1).map(\.keyHint), [nil, tab, nil])
+        XCTAssertEqual(rows(results, selected: 0).map(\.keyHint), [tab, nil, nil])
+    }
+
     func testAClipboardEntryTakesItsPictureOrElseASymbolForWhatItHolds() {
         let details = ClipboardDetails(
             entryID: 3, copiedAt: now.addingTimeInterval(-300), sourceApp: "Preview",

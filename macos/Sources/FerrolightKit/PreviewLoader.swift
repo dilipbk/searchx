@@ -134,7 +134,7 @@ public final class PreviewLoader: ObservableObject {
                 if self?.loaded?.content == .nothingYet { self?.loaded?.content = .icon }
             }
             tasks.append(Task { [weak self] in await self?.read(result.locator, load: load) })
-        case .settingsPage, .command, .answer, .suggestion, .webSearch, .clipboard:
+        case .settingsPage, .command, .answer, .suggestion, .webSearch, .clipboard, .scope:
             loaded = Loaded(result: result, content: .icon)
         }
     }

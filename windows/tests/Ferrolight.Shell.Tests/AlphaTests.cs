@@ -6,7 +6,7 @@ namespace Ferrolight.Shell.Tests;
 public class AlphaTests
 {
     [Theory]
-    [InlineData(Tokens.Opacity.Chip, 0x29)]
+    [InlineData(Tokens.Opacity.Tile.Light, 0x0F)]
     [InlineData(Tokens.Opacity.Drop.Top, 0x2E)]
     [InlineData(Tokens.Opacity.Drop.Bottom, 0x1A)]
     [InlineData(Tokens.Opacity.Glow.Light.Centre, 0x4D)]

@@ -29,7 +29,7 @@ final class SearchViewTests: XCTestCase {
 
     // What the empty field says.
 
-    func testTheEmptyFieldSaysWhatIsSearchedNarrowedByAScopesChip() {
+    func testTheEmptyFieldSaysWhatIsSearchedNarrowedByTheScopeEntered() {
         XCTAssertEqual(SearchView.placeholder(chip: nil), "Apps, files, answers…")
         XCTAssertEqual(
             SearchView.placeholder(chip: ChosenScope(label: "Files", prefix: "/file ")),
@@ -225,7 +225,7 @@ final class SearchViewTests: XCTestCase {
         XCTAssertEqual(
             SearchView.subtitle(for: notice, home: "/Users/ana"),
             "Turn it on from the Ferrolight menu in the menu bar")
-        XCTAssertNil(SearchView.inlineAnswer(in: [notice], query: "/clipboard"))
+        XCTAssertNil(SearchView.inlineAnswer(in: [notice], query: "/clipboard "))
     }
 
     // A Command, and one asking before it runs.

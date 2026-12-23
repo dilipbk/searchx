@@ -17,7 +17,7 @@ public sealed class TipTests : IDisposable
         var tips = Enumerable.Range(0, 12).Select(_ => core.NextTip()).ToList();
 
         Assert.Equal(
-            new Tip("Narrow with /", "Type / to see every Scope. /app, /file, /clip and the rest search one kind of thing.", TipSign.Slash),
+            new Tip("Narrow with /", "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.", TipSign.Slash),
             tips[0]);
         // Clipboard history is off until chosen.
         Assert.Equal(

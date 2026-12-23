@@ -53,7 +53,8 @@ final class ResultActionsTests: XCTestCase {
             result(.settingsPage, name: "Displays", locator: "x-apple.systempreferences:Displays"),
             result(.command, name: "Restart", locator: "restart"),
             result(.answer, name: "138", locator: "120 + 15%", copied: "138"),
-            result(.suggestion, name: "/file", locator: "/file "),
+            result(.suggestion, name: "saf", locator: "saf"),
+            result(.scope, name: "Files", locator: "/file "),
             result(.webSearch, name: "rust", locator: "https://www.google.com/search?q=rust"),
         ]
         for other in others {
@@ -83,7 +84,8 @@ final class ResultActionsTests: XCTestCase {
             (result(.command, name: "Restart", locator: "restart"), "Run"),
             (result(.answer, name: "138", locator: "120 + 15%", copied: "138"), "Copy Answer"),
             (entry(.text), "Paste"),
-            (result(.suggestion, name: "/file", locator: "/file "), "Use Suggestion"),
+            (result(.suggestion, name: "saf", locator: "saf"), "Use Suggestion"),
+            (result(.scope, name: "Files", locator: "/file "), "Search in It"),
             (result(.webSearch, name: "rust", locator: "https://www.google.com/"), "Search the Web"),
         ]
         for (result, title) in worded {

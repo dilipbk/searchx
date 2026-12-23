@@ -41,8 +41,7 @@ internal static class TokenResources
             ("SeparatorSize", Tokens.Panel.Separator),
             ("FieldRowHeight", new GridLength(Tokens.Panel.FieldHeight)),
             ("FieldPadding", new Thickness(PanelLayout.FieldLeading, 0, PanelLayout.FieldLeading, 0)),
-            ("ChipMargin", new Thickness(0, 0, Tokens.Panel.ChipGap, 0)),
-            ("ChipPadding", new Thickness(Tokens.Panel.ChipPaddingX, Tokens.Panel.ChipPaddingY, Tokens.Panel.ChipPaddingX, Tokens.Panel.ChipPaddingY)),
+            ("ScopeNameMargin", new Thickness(Tokens.Panel.IconTextGap, 0, 0, 0)),
             ("RowContentPadding", new Thickness(Tokens.Panel.RowPadding, 0, Tokens.Panel.RowPadding, 0)),
             ("ListPadding", new Thickness(Tokens.Panel.Inset, PanelLayout.ListPadding, Tokens.Panel.Inset, PanelLayout.ListPadding)),
             ("WordGapBefore", new Thickness(Tokens.Layout.WordGap, 0, 0, 0)),
@@ -60,14 +59,16 @@ internal static class TokenResources
         {
             resources[key] = value;
         }
-        resources.ThemeDictionaries["Light"] = Heat(Tokens.Color.Heat.Light, Tokens.Opacity.Glow.Light.Centre, Tokens.Opacity.Glow.Light.Middle);
-        resources.ThemeDictionaries["Dark"] = Heat(Tokens.Color.Heat.Dark, Tokens.Opacity.Glow.Dark.Centre, Tokens.Opacity.Glow.Dark.Middle);
+        resources.ThemeDictionaries["Light"] = Heat(Tokens.Color.Heat.Light, Colour(Black, Tokens.Opacity.Tile.Light), Tokens.Opacity.Glow.Light.Centre, Tokens.Opacity.Glow.Light.Middle);
+        resources.ThemeDictionaries["Dark"] = Heat(Tokens.Color.Heat.Dark, Colour(White, Tokens.Opacity.Tile.Dark), Tokens.Opacity.Glow.Dark.Centre, Tokens.Opacity.Glow.Dark.Middle);
     }
 
-    /// <summary>Heat's tinted brushes for a theme whose Heat is <paramref name="heat"/>, with Flick's glow at its strengths.</summary>
-    private static ResourceDictionary Heat(uint heat, double glowCentre, double glowMiddle) => new()
+    private const uint Black = 0xFF000000, White = 0xFFFFFFFF;
+
+    /// <summary>Heat's tinted brushes for a theme whose Heat is <paramref name="heat"/>, with Flick's glow at its strengths, and the fill of the neutral <paramref name="tile"/>.</summary>
+    private static ResourceDictionary Heat(uint heat, Color tile, double glowCentre, double glowMiddle) => new()
     {
-        ["HeatChipFillBrush"] = new SolidColorBrush(Colour(heat, Tokens.Opacity.Chip)),
+        ["ScopeTileBrush"] = new SolidColorBrush(tile),
         // More at its top than at its bottom, as on the Mac.
         ["HeatDropTintBrush"] = new LinearGradientBrush
         {

@@ -229,7 +229,7 @@ func checkSetup(_ controller: AppController) -> String? {
 }
 
 /// Lists this Mac's settings pages as the app does, and finds one through the
-/// settings Scope, shown as a chip. Returns what went wrong, or nil.
+/// settings Scope, entered and left. Returns what went wrong, or nil.
 @MainActor
 func checkSettingsPages(_ controller: AppController) -> String? {
     let count = controller.loadSettingsPages()
@@ -257,16 +257,27 @@ func checkSettingsPages(_ controller: AppController) -> String? {
         return "Query \"/settings keyboard\" should have the Keyboard page first: \(model.results)"
     }
     guard model.chip?.label == "Settings pages", model.fieldText == "keyboard" else {
-        return "\"/settings \" should be a chip before \"keyboard\": "
+        return "\"/settings \" should be entered before \"keyboard\": "
             + "\(String(describing: model.chip)), \"\(model.fieldText)\""
     }
     print(
-        "Query \"/settings keyboard\": chip \(model.chip?.label ?? ""),"
+        "Query \"/settings keyboard\": in \(model.chip?.label ?? ""),"
             + " first Result \(first.name) (\(first.locator))")
     guard model.removeScope(), model.query == "keyboard", model.chip == nil else {
-        return "Backspace should leave \"keyboard\" without a chip: \"\(model.query)\""
+        return "Backspace should leave the Scope and keep \"keyboard\": \"\(model.query)\""
     }
-    print("Scope removed: Query \"\(model.query)\"")
+    print("Scope left: Query \"\(model.query)\"")
+    model.query = "clip"
+    guard model.chip == nil, model.fieldText == "clip", model.results.first?.kind == .scope,
+        model.enterScope(), model.chip?.label == "Clipboard history", model.fieldText.isEmpty
+    else {
+        return "\"clip\" should offer the clipboard history and Tab enter it: \(model.results)"
+    }
+    model.cancel()
+    guard model.query == "clip", model.chip == nil else {
+        return "Esc should go back to \"clip\": \"\(model.query)\""
+    }
+    print("Query \"clip\": Tab searches in the clipboard history; Esc goes back")
     return nil
 }
 
@@ -664,9 +675,9 @@ func checkClipboard(_ controller: AppController) -> String? {
         try? files.removeItem(at: folder)
     }
 
-    model.query = "/clipboard"
+    model.query = "/clipboard "
     guard model.results.map(\.name) == ["Clipboard history is off"] else {
-        return "Query \"/clipboard\" should say the history is off before it opens: \(model.results)"
+        return "Query \"/clipboard \" should say the history is off before it opens: \(model.results)"
     }
     let keys = InMemoryKeyStore()
     let history = ClipboardHistory(core: core, directory: folder, keys: keys)
@@ -726,14 +737,14 @@ func checkClipboard(_ controller: AppController) -> String? {
         "FERROPATH invoice.pdf", "Image 40 × 30", "Quarterly FERRORICH review",
         "Invoice FERROPLAIN 2291 for March",
     ]
-    model.query = "/clipboard"
+    model.query = "/clipboard "
     guard model.results.map(\.name) == listed,
         model.results.compactMap(\.clipboard?.content) == [.files, .image, .richText, .text],
         model.results.allSatisfy({ $0.clipboard?.sourceApp == "TextEdit" })
     else {
-        return "Query \"/clipboard\" should list the four kept copies newest first: \(model.results)"
+        return "Query \"/clipboard \" should list the four kept copies newest first: \(model.results)"
     }
-    print("Query \"/clipboard\": \(model.results.map(\.name).joined(separator: " | "))")
+    print("Query \"/clipboard \": \(model.results.map(\.name).joined(separator: " | "))")
 
     model.query = "/c invoice"
     guard model.results.map(\.name) == [listed[0], listed[3]] else {
@@ -741,7 +752,7 @@ func checkClipboard(_ controller: AppController) -> String? {
     }
     print("Query \"/c invoice\": \(model.results.map(\.name).joined(separator: " | "))")
 
-    model.query = "/clipboard"
+    model.query = "/clipboard "
     model.select(at: 3)
     guard model.togglePinOfSelection(), model.selectedIndex == 0,
         model.results.first?.name == listed[3], model.results.first?.clipboard?.isPinned == true
@@ -784,11 +795,11 @@ func checkClipboard(_ controller: AppController) -> String? {
     guard history.open() == .startedOver else {
         return "opening with another key should erase the history and start over"
     }
-    model.query = "/clipboard"
+    model.query = "/clipboard "
     guard model.results.map(\.name) == ["Nothing copied yet"] else {
         return "the history started over should be empty: \(model.results)"
     }
-    print("opened with another key: erased and started over; Query \"/clipboard\": Nothing copied yet")
+    print("opened with another key: erased and started over; Query \"/clipboard \": Nothing copied yet")
     return nil
 }
 

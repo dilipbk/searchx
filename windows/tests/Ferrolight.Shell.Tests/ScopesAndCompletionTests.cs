@@ -4,7 +4,7 @@ using Xunit;
 namespace Ferrolight.Shell.Tests;
 
 /// <summary>
-/// The Scope shown as a chip, the field's text after it, Backspace and Tab, over
+/// The Scope shown before the field, the field's text after it, Backspace and Tab, over
 /// a real core, as the Mac's SearchModelTests for Scopes and Completion.
 /// </summary>
 public sealed class ScopesAndCompletionTests : IDisposable
@@ -55,7 +55,6 @@ public sealed class ScopesAndCompletionTests : IDisposable
 
     [Theory]
     [InlineData("/usr/local")]
-    [InlineData("/f ")]
     [InlineData("/a")]
     [InlineData("/")]
     public void A_path_or_several_scopes_make_no_chip(string query)
@@ -67,64 +66,197 @@ public sealed class ScopesAndCompletionTests : IDisposable
     }
 
     [Fact]
+    public void A_space_after_letters_that_fit_several_scopes_takes_the_first()
+    {
+        _model.EditField("/f ");
+
+        Assert.Equal("Files", _model.Chip?.Label);
+        Assert.Equal("", _model.FieldText);
+    }
+
+    [Fact]
     public void A_slash_alone_offers_every_scope()
     {
         _model.EditField("/");
 
         Assert.Equal(
-            ["/app", "/file", "/folder", "/doc", "/image", "/video", "/audio", "/settings", "/clipboard"],
+            ["Apps", "Files", "Folders", "Documents", "Images", "Videos", "Audio", "Settings pages", "Clipboard history"],
             _model.Results.Take(9).Select(r => r.Name));
-        Assert.All(_model.Results.Take(9), r => Assert.Equal(Kind.Suggestion, r.Kind));
+        Assert.All(_model.Results.Take(9), r => Assert.Equal(Kind.Scope, r.Kind));
+        Assert.Equal(0, _model.SelectedIndex);
+    }
+
+    [Fact]
+    public void Letters_that_begin_a_scopes_name_offer_it_first_and_leave_the_text_alone()
+    {
+        _model.EditField("term");
+        Assert.DoesNotContain(_model.Results, r => r.Kind == Kind.Scope);
+
+        _model.EditField("clip");
+
+        Assert.Null(_model.Chip);
+        Assert.Equal("clip", _model.FieldText);
+        Assert.Equal(("Clipboard history", Kind.Scope), (_model.Results[0].Name, _model.Results[0].Kind));
+        Assert.Equal("board", _model.Completion);
+    }
+
+    [Fact]
+    public void Tab_enters_the_scope_offered_and_backspace_puts_back_what_was_typed()
+    {
+        _model.EditField("clip");
+
+        Assert.True(_model.EnterScope());
+
+        Assert.Equal("Clipboard history", _model.Chip?.Label);
+        Assert.Equal("", _model.FieldText);
+        Assert.DoesNotContain(_model.Results, r => r.Kind == Kind.Scope);
+        Assert.Equal(0, _dismissed);
+
+        Assert.True(_model.RemoveScope());
+        Assert.Null(_model.Chip);
+        Assert.Equal("clip", _model.Query);
+
+        Assert.True(_model.EnterScope());
+        _model.EditField("inv");
+        Assert.True(_model.RemoveScope());
+        Assert.Equal("clip inv", _model.Query);
+    }
+
+    [Fact]
+    public void Esc_in_a_scope_goes_back_to_what_was_typed_then_closes_the_panel()
+    {
+        _model.EditField("clip");
+        _model.EnterScope();
+        _model.EditField("inv");
+
+        _model.Cancel();
+        Assert.Equal("clip", _model.Query);
+        Assert.Null(_model.Chip);
+        Assert.Equal(0, _dismissed);
+
+        _model.Cancel();
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void Esc_closes_the_panel_when_the_scope_was_not_typed()
+    {
+        _model.EditField("clip");
+        _model.EnterScope();
+        _model.ShowClipboardHistory();
+
+        _model.Cancel();
+
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void A_result_that_fits_is_selected_under_the_scope_offered_and_enter_opens_it()
+    {
+        _core.ReplaceItems(Kind.App, [new Item("Clipchamp", @"C:\Clipchamp.exe")]);
+        _model.EditField("clip");
+
+        Assert.Equal("Clipchamp", _model.Selected?.Name);
+        Assert.Equal("Clipboard history", _model.ScopeForTab?.Name);
+
+        _model.OpenSelection();
+        Assert.Equal("Clipchamp", Assert.Single(_opened).Name);
+    }
+
+    [Fact]
+    public void With_nothing_better_found_the_scope_is_selected_and_enter_enters_it()
+    {
+        // Windows has a settings page named Clipboard, which Enter would open.
+        _core.ReplaceItems(Kind.Settings, []);
+        _model.EditField("clip");
+        Assert.Equal(Kind.Scope, _model.Selected?.Kind);
+
+        _model.OpenSelection();
+
+        Assert.Equal("Clipboard history", _model.Chip?.Label);
+        Assert.Equal(0, _dismissed);
+        Assert.Empty(_opened);
+    }
+
+    [Fact]
+    public void Tab_enters_the_scope_selected_with_the_arrows()
+    {
+        _model.EditField("/");
+        _model.SelectNext();
+        Assert.Equal("Files", _model.ScopeForTab?.Name);
+
+        Assert.True(_model.EnterScope());
+
+        Assert.Equal("Files", _model.Chip?.Label);
+        _model.EditField("rep");
+        Assert.True(_model.RemoveScope());
+        // "/" only named the Scope, so the words stand alone.
+        Assert.Equal("rep", _model.Query);
+    }
+
+    [Fact]
+    public void Tab_enters_nothing_when_no_scope_is_offered()
+    {
+        _model.EditField("term");
+
+        Assert.Null(_model.ScopeForTab);
+        Assert.False(_model.EnterScope());
+        Assert.Equal("term", _model.Query);
+    }
+
+    [Fact]
+    public void Asked_again_after_the_selected_result_went_the_scope_is_not_selected_over_what_is_found()
+    {
+        _core.ReplaceItems(Kind.App, [new Item("Clipchamp", @"C:\Clipchamp.exe"), new Item("Clip Studio", @"C:\ClipStudio.exe")]);
+        _model.EditField("clip");
+        var selected = _model.Selected!.Name;
+
+        _core.ReplaceItems(Kind.App, [selected == "Clipchamp" ? new Item("Clip Studio", @"C:\ClipStudio.exe") : new Item("Clipchamp", @"C:\Clipchamp.exe")]);
+        _model.Refresh();
+
+        Assert.Equal(Kind.App, _model.Selected?.Kind);
     }
 
     [Theory]
     [InlineData("/sett")]
     [InlineData("/settings")]
-    public void Letters_that_choose_a_scope_make_a_chip_before_any_space(string query)
+    public void Letters_that_choose_a_scope_stay_in_the_field_until_a_space(string query)
     {
         _model.EditField(query);
 
-        Assert.Equal(new ChosenScope("Settings pages", query), _model.Chip);
+        Assert.Null(_model.Chip);
+        Assert.Equal(query, _model.FieldText);
+        Assert.Equal("Settings pages", _model.ScopeForTab?.Name);
+
+        _model.EditField(query + " ");
+
+        Assert.Equal(new ChosenScope("Settings pages", query + " "), _model.Chip);
         Assert.Equal("", _model.FieldText);
     }
 
     [Fact]
-    public void Typing_a_space_after_a_scope_keeps_the_chip_and_the_empty_field()
+    public void Typing_another_space_after_a_scope_keeps_the_chip_and_the_empty_field()
     {
-        _model.EditField("/ap");
+        _model.EditField("/ap ");
         Assert.Equal("Apps", _model.Chip?.Label);
 
         _model.EditField(" ");
 
         Assert.Equal("Apps", _model.Chip?.Label);
         Assert.Equal("", _model.FieldText);
-        Assert.Equal("/ap ", _model.Query);
+        Assert.Equal("/ap  ", _model.Query);
     }
 
     [Fact]
-    public void A_letter_that_fits_no_scope_after_a_chip_writes_the_query_out()
+    public void Backspace_after_a_scope_typed_with_a_slash_puts_its_letters_back()
     {
-        // "/u" chooses Audio, but "/us" is the start of a path.
-        _model.EditField("/u");
-        Assert.Equal("Audio", _model.Chip?.Label);
-
-        _model.EditField("s");
-
-        Assert.Null(_model.Chip);
-        Assert.Equal("/us", _model.Query);
-        Assert.Equal("/us", _model.FieldText);
-    }
-
-    [Fact]
-    public void Backspace_on_a_chip_no_space_ended_takes_back_its_last_letter()
-    {
-        _model.EditField("/ap");
+        _model.EditField("/ap ");
 
         Assert.True(_model.RemoveScope());
 
-        Assert.Equal("/a", _model.Query);
+        Assert.Equal("/ap", _model.Query);
         Assert.Null(_model.Chip);
-        Assert.Equal("/a", _model.FieldText);
+        Assert.Equal("/ap", _model.FieldText);
     }
 
     [Fact]
@@ -172,11 +304,11 @@ public sealed class ScopesAndCompletionTests : IDisposable
     }
 
     [Fact]
-    public void Choosing_a_scope_offered_as_a_suggestion_makes_it_a_chip_and_keeps_the_panel()
+    public void Choosing_a_scope_offered_enters_it_and_keeps_the_panel()
     {
         _model.Edit("/f");
-        Assert.Equal(["/file", "/folder"], _model.Results.Take(2).Select(r => r.Name));
-        Assert.All(_model.Results.Take(2), r => Assert.Equal(Kind.Suggestion, r.Kind));
+        Assert.Equal(["Files", "Folders"], _model.Results.Take(2).Select(r => r.Name));
+        Assert.All(_model.Results.Take(2), r => Assert.Equal(Kind.Scope, r.Kind));
 
         _model.OpenSelection();
 
