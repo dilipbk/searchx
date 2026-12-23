@@ -1075,7 +1075,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
-        case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch:
+        case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch, .scope:
             break
         }
     }

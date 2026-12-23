@@ -5,7 +5,7 @@ namespace Ferrolight.Shell;
 /// <summary>
 /// What a Result says beyond its name, and what Narrator reads out for it. As on
 /// the Mac, the line under the name is the note of an answer, a Suggestion or
-/// the web search (its search engine), and the folder a file or folder is in:
+/// the web search (its search engine), "Command" for a Scope offered, and the folder a file or folder is in:
 /// inside the user folder from there, as <c>Documents\Taxes</c>, and elsewhere
 /// as its full path (ADR 0010; Windows people do not read the Mac's `~`); for a
 /// clipboard entry, the app it was copied from and how long ago ("Notepad · 5
@@ -24,6 +24,7 @@ public static class ResultText
     {
         { Kind: Kind.Clipboard, Entry: { } entry } => ClipboardSubtitle(entry, now ?? DateTimeOffset.Now),
         { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Clipboard, Note.Length: > 0 } => result.Note,
+        { Kind: Kind.Scope } => KindLabel.For(Kind.Scope),
         { Kind: Kind.File or Kind.Folder } => ShownFolder(result.Locator, userFolder),
         _ => null,
     };
@@ -185,13 +186,18 @@ public static class ResultText
     /// list holds more than that; and, where the core marked it forgettable (a
     /// Pick for this Query, an Item listed with nothing typed, or a past Query
     /// offered as a Suggestion), <see cref="ForgetHint"/>; joined by " · ". Null
-    /// for a notice that cannot be chosen.
+    /// for a notice that cannot be chosen. A Scope offered names Tab, which enters
+    /// it from the field whether or not it is selected ("Tab Search in it").
     /// </summary>
     public static string? KeyHint(Result result, IReadOnlyList<ResultAction> actions)
     {
         if (actions is not [ResultAction.Choose, ..])
         {
             return null;
+        }
+        if (result.Kind == Kind.Scope)
+        {
+            return $"Tab {ResultActions.EnterWord(result)}";
         }
         List<string> keys = [$"Enter {ResultActions.EnterWord(result)}"];
         if (actions.Count > 1)
@@ -207,13 +213,14 @@ public static class ResultText
 
     /// <summary>
     /// The Key Hint the row of <paramref name="result"/> shows: only while it is
-    /// <paramref name="selected"/>; not while Ctrl is held and the rows show
+    /// <paramref name="selected"/>, or it is the Scope Tab would enter
+    /// (<paramref name="tabEnters"/>); not while Ctrl is held and the rows show
     /// their shortcuts in its place (<paramref name="shortcutsShown"/>), nor while
     /// a Command asks before it runs (<paramref name="asking"/>) and says what
     /// Enter does under its question. Null otherwise.
     /// </summary>
-    public static string? RowKeyHint(Result result, IReadOnlyList<ResultAction> actions, bool selected, bool shortcutsShown, bool asking) =>
-        selected && !shortcutsShown && !asking ? KeyHint(result, actions) : null;
+    public static string? RowKeyHint(Result result, IReadOnlyList<ResultAction> actions, bool selected, bool shortcutsShown, bool asking, bool tabEnters = false) =>
+        (selected || tabEnters) && !shortcutsShown && !asking ? KeyHint(result, actions) : null;
 
     /// <summary>
     /// Where the Result at <paramref name="index"/> of the Results is among the rows,
@@ -251,9 +258,19 @@ public static class ResultText
     public static string Spoken(Result result, int index, int count, DateTimeOffset? now = null, string? userFolder = null)
     {
         var title = result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : result.Name;
-        var line = result.Kind is Kind.File or Kind.Folder ? SpokenFolder(result.Locator, userFolder) : Subtitle(result, now);
+        var line = result.Kind switch
+        {
+            Kind.File or Kind.Folder => SpokenFolder(result.Locator, userFolder),
+            // The line under it is its Kind's label, which is read anyway.
+            Kind.Scope => null,
+            _ => Subtitle(result, now),
+        };
         var subtitle = line is not null ? $", {line}" : "";
         var keys = result.Forgettable ? ", Ctrl+Shift+Delete forgets it" : "";
+        if (result.Kind == Kind.Scope)
+        {
+            keys = ", Tab searches in it";
+        }
         if (result.Entry is { } entry)
         {
             var formatted = entry.Content == ContentKind.RichText ? ", Alt+Enter pastes it with its formatting" : "";

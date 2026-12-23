@@ -47,7 +47,7 @@ The class of how well an **Item**'s name matches a **Query**, from exact name do
 _Avoid_: Score, relevance, match quality, rank
 
 **Scope**:
-A filter written as `/name` at the start of a **Query** that narrows which kinds of **Item** are searched, such as `/file` or `/settings`.
+A filter that narrows which kinds of **Item** are searched, such as Files or Settings pages. It is offered as a **Result** while its name is typed (`clip`, or `/clip`), and entered with Tab; in the **Query** it is written `/name` and a space. The interface calls it a "Command", as people do, and names it by what it lists.
 _Avoid_: Slash command, filter, mode, prefix
 
 **Notice**:
@@ -93,11 +93,11 @@ _Avoid_: Type preference, bias, personalisation
 ### Helping while typing
 
 **Completion**:
-Greyed text shown after the caret that would finish the **Query** being typed.
+Greyed text shown after the caret that would finish the **Query** being typed, or the name of the one **Scope** offered.
 _Avoid_: Autocomplete, ghost text, inline suggestion
 
 **Suggestion**:
-A past **Query** offered as a **Result** so it can be run again, or a **Scope** offered as a **Result** when several fit what was typed.
+A past **Query** offered as a **Result** so it can be run again.
 _Avoid_: Recent search, autocomplete
 
 **Correction**:

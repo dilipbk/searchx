@@ -50,7 +50,7 @@ use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 21;
+pub const ABI_VERSION: u32 = 22;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -65,12 +65,14 @@ const KIND_ANSWER: u32 = 3;
 const KIND_CLIPBOARD: u32 = 4;
 /// The Kind code of a settings page.
 const KIND_SETTINGS: u32 = 5;
-/// The Kind code of a Suggestion: a past Query, or a Scope, to type.
+/// The Kind code of a Suggestion: a past Query to type again.
 const KIND_SUGGESTION: u32 = 6;
 /// The Kind code of a Command.
 const KIND_COMMAND: u32 = 7;
 /// The Kind code of the row that offers to search the web for the Query.
 const KIND_WEB_SEARCH: u32 = 8;
+/// The Kind code of a Scope offered to be entered.
+const KIND_SCOPE: u32 = 9;
 
 /// The most past Queries offered as Suggestions, after the top Result.
 const SUGGESTIONS: usize = 2;
@@ -126,10 +128,11 @@ pub struct FerrolightResults {
     /// The spelling the Query was searched for as, in its place, when it found
     /// nothing solid (Correction); empty when there is none.
     correction: String,
-    /// The Scope the Query is narrowed to, as soon as the letters after `/`
-    /// choose it: its label and the byte offset in the Query where the words
-    /// after it start.
+    /// The Scope the Query is narrowed to: its label and the byte offset in the
+    /// Query where the words after it start.
     scope: Option<(&'static str, usize)>,
+    /// The row selected at first: not a Scope offered above a real match.
+    selected: usize,
 }
 
 #[derive(Default)]
@@ -975,6 +978,7 @@ pub unsafe extern "C" fn ferrolight_core_search(
         let core = unsafe { &*core };
         let chosen = scope::choose(&query);
         let scope = named_scope(&query, &chosen);
+        let mut selected = 0;
         let (rows, completion, correction) = match chosen {
             Chosen::One {
                 scope: Scope::Clipboard,
@@ -1001,14 +1005,12 @@ pub unsafe extern "C" fn ferrolight_core_search(
                     found.correction,
                 )
             }
-            // The Scopes that fit are offered to pick from, then the Query is
-            // searched as typed, so a path still finds what it names.
-            Chosen::Several(scopes) => {
-                let mut rows: Vec<Row> = scopes.into_iter().take(limit).map(scope_row).collect();
-                // Scopes are offered for what was typed, so it is not corrected.
-                let (ordinary, _, _) = ordinary_rows(core, &query, limit - rows.len(), false);
-                rows.extend(ordinary);
-                (rows, String::new(), None)
+            // The Scopes that fit are offered, then the Query is searched as
+            // typed, so a path or an app of the same name is still found.
+            Chosen::Offered { scopes, words } => {
+                let offered = offered_rows(core, &query, &scopes, words, limit);
+                selected = offered.selected;
+                (offered.rows, offered.completion, None)
             }
             Chosen::None => {
                 let (rows, completion, correction) = ordinary_rows(core, &query, limit, true);
@@ -1027,14 +1029,74 @@ pub unsafe extern "C" fn ferrolight_core_search(
             completion,
             correction: correction.unwrap_or_default(),
             scope,
+            selected,
         }))
     })
 }
 
+/// The Results of a Query that `scopes` are offered for, and which is selected.
+struct Offered {
+    rows: Vec<Row>,
+    completion: String,
+    selected: usize,
+}
+
+/// The rows of a Query that offers `scopes`: each of them, to be entered with
+/// `words`, then what the Query finds as an ordinary one, never corrected, as
+/// the Scopes are for what was typed. The Completion is the rest of the name of
+/// a Scope offered alone.
+///
+/// The first real match is selected, so Return on "photos" opens the app of
+/// that name; a Scope is selected when nothing solid matches (a loose match
+/// never picked does not count), or after a `/`, which only a Scope is typed
+/// with. A plain word with an answer, such as a currency, offers no Scope: the
+/// answer stays first.
+fn offered_rows(
+    core: &FerrolightCore,
+    query: &str,
+    scopes: &[Scope],
+    words: &str,
+    limit: usize,
+) -> Offered {
+    let slash = query.trim_start().starts_with('/');
+    let (mut found, _, _) = ordinary_rows(core, query, limit, false);
+    let answered = !slash && found.first().is_some_and(|row| row.kind == KIND_ANSWER);
+    let scopes = if answered { &[] } else { scopes };
+    let mut rows: Vec<Row> = scopes
+        .iter()
+        .take(limit)
+        .map(|scope| scope_row(*scope, words))
+        .collect();
+    let room = limit - rows.len();
+    let solid = found
+        .first()
+        .is_some_and(|row| row.tier != tier_code(Tier::Loose) || row.forgettable);
+    let selected = if solid && !slash && room > 0 {
+        rows.len()
+    } else {
+        0
+    };
+    let found_nothing = found.is_empty();
+    found.truncate(room);
+    rows.extend(with_suggestions(core, query, found, room));
+    if found_nothing && !slash && rows.len() < limit {
+        let engine = core.settings.search_engine();
+        rows.extend(web::web_search(query, engine).map(web_search_row));
+    }
+    let typed = query.trim_start().trim_start_matches('/');
+    let completion = match scopes {
+        [scope] if !typed.is_empty() => scope::named(*scope).rest_after(typed).to_string(),
+        _ => String::new(),
+    };
+    Offered {
+        rows,
+        completion,
+        selected,
+    }
+}
+
 /// The label of the Scope `query` is narrowed to, as `chosen` from it, and the
-/// byte offset in `query` where the words after the Scope start: the end of
-/// the Query while the letters that name it are still being typed, so that the
-/// Scope shows as chosen as soon as they choose it.
+/// byte offset in `query` where the words after the Scope start.
 fn named_scope(query: &str, chosen: &Chosen<'_>) -> Option<(&'static str, usize)> {
     let Chosen::One { scope, words } = chosen else {
         return None;
@@ -1157,15 +1219,14 @@ fn suggestion_row(query: String) -> Row {
     }
 }
 
-/// A Scope offered to pick, as `/name`, typed with a space after it, and what
-/// it lists as its note.
-fn scope_row(scope: Scope) -> Row {
+/// A Scope offered to be entered: what it lists, and as its locator the Query
+/// that narrows to it, `words` kept after its name.
+fn scope_row(scope: Scope, words: &str) -> Row {
     let named = scope::named(scope);
     Row {
-        name: format!("/{}", named.name),
-        locator: format!("/{} ", named.name),
-        note: named.label.to_string(),
-        kind: KIND_SUGGESTION,
+        name: named.label.to_string(),
+        locator: format!("/{} {words}", named.name),
+        kind: KIND_SCOPE,
         tier: TIER_NONE,
         ..Row::default()
     }
@@ -1296,11 +1357,10 @@ pub unsafe extern "C" fn ferrolight_results_correction(
 
 /// Returns the label of the Scope the Query the Results were found for is
 /// narrowed to ("Files", "Clipboard history"), valid for as long as the
-/// program runs, as soon as the letters after `/` choose it; writes its length
-/// to `len` and, to `words_start`, the byte offset in the Query where the words
-/// after the Scope start (its end while no space has ended the letters), unless
-/// either is null. Null, writing 0 to both, when the Query names no Scope,
-/// several Scopes fit it equally or `results` is null.
+/// program runs; writes its length to `len` and, to `words_start`, the byte
+/// offset in the Query where the words after the Scope start, unless either is
+/// null. Null, writing 0 to both, when the Query is narrowed to no Scope, also
+/// while one is only offered, or `results` is null.
 ///
 /// # Safety
 ///
@@ -1327,6 +1387,20 @@ pub unsafe extern "C" fn ferrolight_results_scope(
             unsafe { words_start.write(start) };
         }
         start_or_null(label.as_bytes())
+    })
+}
+
+/// The position of the Result to select first: 0, or after the Scopes offered
+/// when a real match follows them. Zero for null or no Results.
+///
+/// # Safety
+///
+/// `results` is null or came from [`ferrolight_core_search`] and has not been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_results_selected(results: *const FerrolightResults) -> usize {
+    guard(0, || {
+        // SAFETY: by this function's contract, `results` is null or live.
+        unsafe { results.as_ref() }.map_or(0, |results| results.selected)
     })
 }
 

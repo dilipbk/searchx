@@ -7,7 +7,7 @@ import AppKit
 /// points, durations seconds, colours 0xRRGGBB.
 public enum Tokens {
     public enum Color {
-        /// The accent, for the signature moments only: the Selected Result's drop, the caret, the Scope chip, keyboard focus and Flick. Never text (ADR 0010). (`color.heat`)
+        /// The accent, for the signature moments only: the Selected Result's drop, the caret, keyboard focus and Flick. Never text (ADR 0010). (`color.heat`)
         public enum Heat {
             public static let light: UInt32 = 0xD9481F
             public static let dark: UInt32 = 0xF5A524
@@ -18,14 +18,14 @@ public enum Tokens {
         public enum Text {
             /// Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. (`opacity.text.primary`)
             public static let primary: Double = 0.85
-            /// Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast. (`opacity.text.secondary`)
+            /// Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. (`opacity.text.secondary`)
             public static let secondary: Double = 0.75
             /// Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. (`opacity.text.faint`)
             public static let faint: Double = 0.55
         }
         public enum Veil {
-            /// White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency. (`opacity.veil.light`)
-            public static let light: Double = 0.6
+            /// White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency. (`opacity.veil.light`)
+            public static let light: Double = 0.67
             /// Black laid inside the glass in dark appearance. (`opacity.veil.dark`)
             public static let dark: Double = 0.55
         }
@@ -37,8 +37,12 @@ public enum Tokens {
             /// Heat in the drop's 1 px edge, at full strength: the fill alone cannot show the selection, so the edge keeps 3:1 against the Panel and the fill (rule C8). (`opacity.drop.edge`)
             public static let edge: Double = 1
         }
-        /// Heat in the Scope chip's fill. (`opacity.chip`)
-        public static let chip: Double = 0.16
+        public enum Tile {
+            /// Black in the tile behind the icon of the Scope entered, before the field: neutral, never Heat. (`opacity.tile.light`)
+            public static let light: Double = 0.06
+            /// White in the same tile in dark appearance. (`opacity.tile.dark`)
+            public static let dark: Double = 0.1
+        }
         public enum Glow {
             public enum Light {
                 /// Molten at the centre of Flick's glow. (`opacity.glow.light.centre`)
@@ -83,12 +87,10 @@ public enum Tokens {
         public static let paragraphGap: CGFloat = 4
         /// How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28. (`panel.symbolInset`)
         public static let symbolInset: CGFloat = 4
-        /// From the Scope chip to the field after it. (`panel.chipGap`)
-        public static let chipGap: CGFloat = 8
-        /// From the Scope chip's edge to its word, at each side. (`panel.chipPaddingX`)
-        public static let chipPaddingX: CGFloat = 8
-        /// From the Scope chip's edge to its word, above and below. (`panel.chipPaddingY`)
-        public static let chipPaddingY: CGFloat = 4
+        /// From a tag's edge to its word, at each side, as "Default" in the apps Open with lists. (`panel.tagPaddingX`)
+        public static let tagPaddingX: CGFloat = 8
+        /// From a tag's edge to its word, above and below. (`panel.tagPaddingY`)
+        public static let tagPaddingY: CGFloat = 4
         /// From an answer drawn in the field to its note. (`panel.noteGap`)
         public static let noteGap: CGFloat = 20
         /// Kept clear after an answer drawn in the field. (`panel.answerEnd`)
@@ -105,7 +107,7 @@ public enum Tokens {
         public static let previewSymbol: CGFloat = 56
         /// The line between the field and the Results, and beside the Preview. (`panel.separator`)
         public static let separator: CGFloat = 1
-        /// The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast. (`panel.edge`)
+        /// The width of Heat's edge on the drop. Twice this under Increase Contrast. (`panel.edge`)
         public static let edge: CGFloat = 1
         /// The most Results shown before the list scrolls (rule P6). (`panel.visibleRows`)
         public static let visibleRows: Int = 8
@@ -123,7 +125,7 @@ public enum Tokens {
         public static let panel: CGFloat = 28
         /// The drop: concentric with the Panel, and a capsule. (`macos.radius.drop`)
         public static let drop: CGFloat = 20
-        /// A keyboard focus ring's outline and other small controls in Setup and Settings. (`macos.radius.control`)
+        /// The tile behind the icon of the Scope entered, a keyboard focus ring's outline and other small controls in Setup and Settings. (`macos.radius.control`)
         public static let control: CGFloat = 8
         /// The glass tile behind the icon on Setup's welcome page. (`macos.radius.welcomeIcon`)
         public static let welcomeIcon: CGFloat = 36
@@ -134,7 +136,7 @@ public enum Tokens {
         public static let caption: CGFloat = 10
         /// macOS Callout: paths, Key Hints, the shortcut column, a Tip's text, a tag. (`macos.font.secondary`)
         public static let secondary: CGFloat = 12
-        /// macOS Title 3 size, regular: names, the Scope chip, the action list, a Tip's and the Preview's title. (`macos.font.body`)
+        /// macOS Title 3 size, regular: names, the action list, a Tip's and the Preview's title. (`macos.font.body`)
         public static let body: CGFloat = 15
         /// An Instant Answer shown as a row, with monospaced digits. (`macos.font.answer`)
         public static let answer: CGFloat = 20

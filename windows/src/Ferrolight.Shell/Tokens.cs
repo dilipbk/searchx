@@ -11,7 +11,7 @@ public static class Tokens
 {
     public static class Color
     {
-        /// <summary>The accent, for the signature moments only: the Selected Result's drop, the caret, the Scope chip, keyboard focus and Flick. Never text (ADR 0010). (<c>color.heat</c>)</summary>
+        /// <summary>The accent, for the signature moments only: the Selected Result's drop, the caret, keyboard focus and Flick. Never text (ADR 0010). (<c>color.heat</c>)</summary>
         public static class Heat
         {
             public const uint Light = 0xFFD9481F;
@@ -25,15 +25,15 @@ public static class Tokens
         {
             /// <summary>Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. (<c>opacity.text.primary</c>)</summary>
             public const double Primary = 0.85;
-            /// <summary>Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast. (<c>opacity.text.secondary</c>)</summary>
+            /// <summary>Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. (<c>opacity.text.secondary</c>)</summary>
             public const double Secondary = 0.75;
             /// <summary>Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. (<c>opacity.text.faint</c>)</summary>
             public const double Faint = 0.55;
         }
         public static class Veil
         {
-            /// <summary>White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency. (<c>opacity.veil.light</c>)</summary>
-            public const double Light = 0.6;
+            /// <summary>White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency. (<c>opacity.veil.light</c>)</summary>
+            public const double Light = 0.67;
             /// <summary>Black laid inside the glass in dark appearance. (<c>opacity.veil.dark</c>)</summary>
             public const double Dark = 0.55;
         }
@@ -46,8 +46,13 @@ public static class Tokens
             /// <summary>Heat in the drop's 1 px edge, at full strength: the fill alone cannot show the selection, so the edge keeps 3:1 against the Panel and the fill (rule C8). (<c>opacity.drop.edge</c>)</summary>
             public const double Edge = 1;
         }
-        /// <summary>Heat in the Scope chip's fill. (<c>opacity.chip</c>)</summary>
-        public const double Chip = 0.16;
+        public static class Tile
+        {
+            /// <summary>Black in the tile behind the icon of the Scope entered, before the field: neutral, never Heat. (<c>opacity.tile.light</c>)</summary>
+            public const double Light = 0.06;
+            /// <summary>White in the same tile in dark appearance. (<c>opacity.tile.dark</c>)</summary>
+            public const double Dark = 0.1;
+        }
         public static class Glow
         {
             public static class Light
@@ -96,12 +101,10 @@ public static class Tokens
         public const double ParagraphGap = 4;
         /// <summary>How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28. (<c>panel.symbolInset</c>)</summary>
         public const double SymbolInset = 4;
-        /// <summary>From the Scope chip to the field after it. (<c>panel.chipGap</c>)</summary>
-        public const double ChipGap = 8;
-        /// <summary>From the Scope chip's edge to its word, at each side. (<c>panel.chipPaddingX</c>)</summary>
-        public const double ChipPaddingX = 8;
-        /// <summary>From the Scope chip's edge to its word, above and below. (<c>panel.chipPaddingY</c>)</summary>
-        public const double ChipPaddingY = 4;
+        /// <summary>From a tag's edge to its word, at each side, as "Default" in the apps Open with lists. (<c>panel.tagPaddingX</c>)</summary>
+        public const double TagPaddingX = 8;
+        /// <summary>From a tag's edge to its word, above and below. (<c>panel.tagPaddingY</c>)</summary>
+        public const double TagPaddingY = 4;
         /// <summary>From an answer drawn in the field to its note. (<c>panel.noteGap</c>)</summary>
         public const double NoteGap = 20;
         /// <summary>Kept clear after an answer drawn in the field. (<c>panel.answerEnd</c>)</summary>
@@ -118,7 +121,7 @@ public static class Tokens
         public const double PreviewSymbol = 56;
         /// <summary>The line between the field and the Results, and beside the Preview. (<c>panel.separator</c>)</summary>
         public const double Separator = 1;
-        /// <summary>The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast. (<c>panel.edge</c>)</summary>
+        /// <summary>The width of Heat's edge on the drop. Twice this under Increase Contrast. (<c>panel.edge</c>)</summary>
         public const double Edge = 1;
         /// <summary>The most Results shown before the list scrolls (rule P6). (<c>panel.visibleRows</c>)</summary>
         public const int VisibleRows = 8;
@@ -129,7 +132,7 @@ public static class Tokens
     {
         /// <summary>Fluent's OverlayCornerRadius: a flyout's corners. (<c>windows.radius.panel</c>)</summary>
         public const double Panel = 8;
-        /// <summary>Fluent's ControlCornerRadius: a list item's selection. (<c>windows.radius.drop</c>)</summary>
+        /// <summary>Fluent's ControlCornerRadius: a list item's selection, and the tile behind the icon of the Scope entered. (<c>windows.radius.drop</c>)</summary>
         public const double Drop = 4;
     }
     /// <summary>Fluent 2's type ramp only (rule T3). Segoe UI Variable, the system font, at every size.</summary>
@@ -137,7 +140,7 @@ public static class Tokens
     {
         /// <summary>Fluent Caption: paths, Key Hints, notes, a Tip's text. (<c>windows.font.caption</c>)</summary>
         public const double Caption = 12;
-        /// <summary>Fluent Body: names, the Scope chip, the action list; Body Strong for titles. (<c>windows.font.body</c>)</summary>
+        /// <summary>Fluent Body: names, the action list; Body Strong for titles. (<c>windows.font.body</c>)</summary>
         public const double Body = 14;
         /// <summary>Fluent Subtitle, semibold: an Instant Answer shown as a row. (<c>windows.font.answer</c>)</summary>
         public const double Answer = 20;

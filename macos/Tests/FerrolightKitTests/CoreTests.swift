@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 21)
+        XCTAssertEqual(Core.abiVersion, 22)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -383,10 +383,10 @@ extension CoreTests {
 
         guard case .added(let id) = recorded else { return XCTFail("not added: \(recorded)") }
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50),
+            core.search("/clipboard ", limit: 50),
             [entry("Meet at the north entrance", id: id, app: "Mail", at: time, content: .text)])
         XCTAssertEqual(Kind.clipboard.label, "Clipboard")
-        XCTAssertTrue(try XCTUnwrap(core.search("/c", limit: 50).first).isChoosable)
+        XCTAssertTrue(try XCTUnwrap(core.search("/c ", limit: 50).first).isChoosable)
     }
 
     func testEachKindOfContentComesBackWholeFromTheCore() throws {
@@ -413,10 +413,10 @@ extension CoreTests {
             XCTAssertEqual(whole.copiedAt, copy.copiedAt)
         }
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50).map(\.name),
+            core.search("/clipboard ", limit: 50).map(\.name),
             ["report.pdf, Café", "Image 3 × 2", "Quarterly summary", "Meet at the north entrance"])
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50).compactMap(\.clipboard?.content),
+            core.search("/clipboard ", limit: 50).compactMap(\.clipboard?.content),
             [.files, .image, .richText, .text])
     }
 
@@ -432,7 +432,7 @@ extension CoreTests {
             .refusedTransient)
         XCTAssertEqual(core.recordClipboard(copying(.text(""), in: "Notes")), .refusedEmpty)
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+            core.search("/clipboard ", limit: 50).map(\.name), ["Nothing copied yet"])
     }
 
     func testCopyingTheSameAgainMovesItsEntryToTheTop() throws {
@@ -445,7 +445,7 @@ extension CoreTests {
             core.recordClipboard(copying(.text("copied twice"), in: "Safari", secondsAgo: 10)),
             .movedToTop(first))
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50).map(\.name), ["copied twice", "copied once"])
+            core.search("/clipboard ", limit: 50).map(\.name), ["copied twice", "copied once"])
     }
 
     func testTheClipboardScopeSaysTheHistoryIsOffWhileNoneIsOpen() throws {
@@ -454,7 +454,7 @@ extension CoreTests {
         let notice = SearchResult(
             name: "Clipboard history is off", locator: "", kind: .clipboard, tier: nil,
             note: "Turn it on from the Ferrolight menu in the menu bar", isChoosable: false)
-        XCTAssertEqual(core.search("/clipboard", limit: 50), [notice])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50), [notice])
         XCTAssertFalse(notice.isChoosable)
         XCTAssertEqual(core.recordClipboard(copying(.text("not kept"), in: "Notes")), .off)
     }
@@ -472,7 +472,7 @@ extension CoreTests {
         XCTAssertTrue(core.eraseClipboard(directory: folder.path))
         XCTAssertEqual(core.openClipboard(directory: folder.path, key: otherKey), .opened)
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+            core.search("/clipboard ", limit: 50).map(\.name), ["Nothing copied yet"])
     }
 
     func testPinningDeletingClearingPausingAndRetentionCrossTheBoundary() throws {
@@ -486,14 +486,14 @@ extension CoreTests {
 
         XCTAssertTrue(core.pinClipboardEntry(password, pinned: true))
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50).map { "\($0.name) \($0.clipboard!.isPinned)" },
+            core.search("/clipboard ", limit: 50).map { "\($0.name) \($0.clipboard!.isPinned)" },
             ["wifi password true", "wifi name false", "old note false"])
         XCTAssertTrue(core.deleteClipboardEntry(name))
         XCTAssertNil(core.clipboardEntry(name))
         XCTAssertFalse(core.deleteClipboardEntry(name))
         XCTAssertTrue(core.setClipboardRetention(days: 7))
         XCTAssertFalse(core.setClipboardRetention(days: 0))
-        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["wifi password"])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).map(\.name), ["wifi password"])
 
         XCTAssertTrue(core.setClipboardPaused(true))
         XCTAssertTrue(core.clipboardIsPaused)
@@ -502,10 +502,10 @@ extension CoreTests {
         XCTAssertTrue(core.setClipboardPaused(false))
         recordText("after resuming", in: "Notes", secondsAgo: 0, core: core)
         XCTAssertTrue(core.clearClipboard())
-        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["wifi password"])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).map(\.name), ["wifi password"])
         XCTAssertTrue(core.clearClipboardEverything())
         XCTAssertEqual(
-            core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+            core.search("/clipboard ", limit: 50).map(\.name), ["Nothing copied yet"])
     }
 }
 
@@ -630,7 +630,7 @@ extension CoreTests {
         XCTAssertEqual(first.kind, .settingsPage)
         XCTAssertEqual(first.name, "Wi-Fi")
         XCTAssertEqual(first.locator, "x-apple.systempreferences:Wi-Fi")
-        XCTAssertEqual(core.search("/settings", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
+        XCTAssertEqual(core.search("/settings ", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
         XCTAssertEqual(Kind.settingsPage.label, "Settings")
     }
 
@@ -649,7 +649,7 @@ extension CoreTests {
         XCTAssertEqual(first.kind, .command)
         XCTAssertEqual(first.name, "Lock Screen")
         XCTAssertEqual(first.locator, "lock-screen")
-        XCTAssertEqual(core.search("/settings", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
+        XCTAssertEqual(core.search("/settings ", limit: 50).map(\.name), ["Displays", "Wi-Fi"])
         XCTAssertFalse(core.search("/app s", limit: 50).contains { $0.kind == .command })
         XCTAssertEqual(Kind.command.label, "Command")
         XCTAssertTrue(first.isChoosable)
@@ -678,15 +678,28 @@ extension CoreTests {
         XCTAssertFalse(core.search("/settings rust", limit: 50).contains { $0.kind == .webSearch })
     }
 
-    func testScopesThatFitEquallyAreOfferedAsSuggestions() throws {
+    func testScopesThatFitEquallyAreOffered() throws {
         let core = try coreWithSettingsPages()
 
         let offered = core.search("/f", limit: 50).prefix(2)
 
-        XCTAssertEqual(offered.map(\.kind), [.suggestion, .suggestion])
-        XCTAssertEqual(offered.map(\.name), ["/file", "/folder"])
+        XCTAssertEqual(offered.map(\.kind), [.scope, .scope])
+        XCTAssertEqual(offered.map(\.name), ["Files", "Folders"])
         XCTAssertEqual(offered.map(\.locator), ["/file ", "/folder "])
-        XCTAssertEqual(offered.map(\.note), ["Files", "Folders"])
+        XCTAssertEqual(Kind.scope.label, "Command")
+    }
+
+    func testTheResultToSelectIsPastTheScopeOfferedWhenOneFits() throws {
+        let core = try XCTUnwrap(Core())
+        XCTAssertEqual(core.lookUp("clip", limit: 50).results.first?.name, "Clipboard history")
+        XCTAssertEqual(core.lookUp("clip", limit: 50).selected, 0)
+
+        core.replaceItems(
+            kind: .app, items: [Item(name: "Clipper", locator: "/Applications/Clipper.app")])
+        let found = core.lookUp("clip", limit: 50)
+
+        XCTAssertEqual(found.results.first?.kind, .scope)
+        XCTAssertEqual(found.results[found.selected].name, "Clipper")
     }
 
     func testPastQueriesAreSuggestedAfterTheFirstResultAndCanBeForgotten() throws {
@@ -731,8 +744,8 @@ extension CoreTests {
             core.lookUp("/file report", limit: 50).scope,
             ChosenScope(label: "Files", prefix: "/file "))
         XCTAssertEqual(
-            core.lookUp("  /stg  disp", limit: 50).scope,
-            ChosenScope(label: "Settings pages", prefix: "  /stg  "))
+            core.lookUp("  /set  disp", limit: 50).scope,
+            ChosenScope(label: "Settings pages", prefix: "  /set  "))
         // Words in any script start where the core says, between characters.
         XCTAssertEqual(
             core.lookUp("/app café", limit: 50).scope, ChosenScope(label: "Apps", prefix: "/app "))
@@ -741,19 +754,21 @@ extension CoreTests {
             ChosenScope(label: "Clipboard history", prefix: "/clipboard "))
     }
 
-    func testAScopeStillBeingTypedComesWithTheLettersTypedSoFar() throws {
+    func testAScopeStillBeingTypedIsOfferedAndNarrowsNothing() throws {
         let core = try coreWithSettingsPages()
 
-        XCTAssertEqual(
-            core.lookUp("/fi", limit: 50).scope, ChosenScope(label: "Files", prefix: "/fi"))
-        XCTAssertEqual(
-            core.lookUp("/file", limit: 50).scope, ChosenScope(label: "Files", prefix: "/file"))
+        for query in ["/fi", "/file", "fil"] {
+            let found = core.lookUp(query, limit: 50)
+            XCTAssertNil(found.scope, query)
+            XCTAssertEqual(found.results.first?.kind, .scope, query)
+            XCTAssertEqual(found.results.first?.locator, "/file ", query)
+        }
     }
 
-    func testAPathOrSeveralScopesComeWithNone() throws {
+    func testAPathOrASlashAloneComesWithNoScope() throws {
         let core = try coreWithSettingsPages()
 
-        for query in ["/usr/local", "/f ", "/", "safari", ""] {
+        for query in ["/usr/local", "/", "safari", ""] {
             XCTAssertNil(core.lookUp(query, limit: 50).scope, query)
         }
     }

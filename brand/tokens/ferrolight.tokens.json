@@ -83,7 +83,7 @@
     },
     "heat": {
       "$value": "{color.ember}",
-      "$description": "The accent, for the signature moments only: the Selected Result's drop, the caret, the Scope chip, keyboard focus and Flick. Never text (ADR 0010).",
+      "$description": "The accent, for the signature moments only: the Selected Result's drop, the caret, keyboard focus and Flick. Never text (ADR 0010).",
       "$extensions": {
         "io.github.dilipbk.ferrolight": {
           "dark": "{color.molten}",
@@ -104,7 +104,7 @@
       },
       "secondary": {
         "$value": 0.75,
-        "$description": "Paths, Key Hints, the shortcut column, headings. Solid under Increase Contrast."
+        "$description": "Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast."
       },
       "faint": {
         "$value": 0.55,
@@ -113,8 +113,8 @@
     },
     "veil": {
       "light": {
-        "$value": 0.6,
-        "$description": "White laid inside the glass in light appearance, so the greys read over any wallpaper. None under Reduce Transparency."
+        "$value": 0.67,
+        "$description": "White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency."
       },
       "dark": {
         "$value": 0.55,
@@ -135,9 +135,15 @@
         "$description": "Heat in the drop's 1 px edge, at full strength: the fill alone cannot show the selection, so the edge keeps 3:1 against the Panel and the fill (rule C8)."
       }
     },
-    "chip": {
-      "$value": 0.16,
-      "$description": "Heat in the Scope chip's fill."
+    "tile": {
+      "light": {
+        "$value": 0.06,
+        "$description": "Black in the tile behind the icon of the Scope entered, before the field: neutral, never Heat."
+      },
+      "dark": {
+        "$value": 0.1,
+        "$description": "White in the same tile in dark appearance."
+      }
     },
     "glow": {
       "light": {
@@ -325,17 +331,13 @@
       "$value": "{space.u1}",
       "$description": "How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28."
     },
-    "chipGap": {
+    "tagPaddingX": {
       "$value": "{space.u2}",
-      "$description": "From the Scope chip to the field after it."
+      "$description": "From a tag's edge to its word, at each side, as \"Default\" in the apps Open with lists."
     },
-    "chipPaddingX": {
-      "$value": "{space.u2}",
-      "$description": "From the Scope chip's edge to its word, at each side."
-    },
-    "chipPaddingY": {
+    "tagPaddingY": {
       "$value": "{space.u1}",
-      "$description": "From the Scope chip's edge to its word, above and below."
+      "$description": "From a tag's edge to its word, above and below."
     },
     "noteGap": {
       "$value": "{space.u5}",
@@ -377,7 +379,7 @@
     },
     "edge": {
       "$value": "{space.hairline}",
-      "$description": "The width of Heat's edge on the drop and the Scope chip. Twice this under Increase Contrast."
+      "$description": "The width of Heat's edge on the drop. Twice this under Increase Contrast."
     },
     "visibleRows": {
       "$type": "number",
@@ -443,7 +445,7 @@
           "value": 8,
           "unit": "px"
         },
-        "$description": "A keyboard focus ring's outline and other small controls in Setup and Settings."
+        "$description": "The tile behind the icon of the Scope entered, a keyboard focus ring's outline and other small controls in Setup and Settings."
       },
       "welcomeIcon": {
         "$value": {
@@ -475,7 +477,7 @@
           "value": 15,
           "unit": "px"
         },
-        "$description": "macOS Title 3 size, regular: names, the Scope chip, the action list, a Tip's and the Preview's title."
+        "$description": "macOS Title 3 size, regular: names, the action list, a Tip's and the Preview's title."
       },
       "answer": {
         "$value": {
@@ -523,7 +525,7 @@
           "value": 4,
           "unit": "px"
         },
-        "$description": "Fluent's ControlCornerRadius: a list item's selection."
+        "$description": "Fluent's ControlCornerRadius: a list item's selection, and the tile behind the icon of the Scope entered."
       }
     },
     "font": {
@@ -541,7 +543,7 @@
           "value": 14,
           "unit": "px"
         },
-        "$description": "Fluent Body: names, the Scope chip, the action list; Body Strong for titles."
+        "$description": "Fluent Body: names, the action list; Body Strong for titles."
       },
       "answer": {
         "$value": {

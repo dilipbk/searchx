@@ -21,6 +21,8 @@ public enum Kind : uint
     Suggestion = Native.FERROLIGHT_KIND_SUGGESTION,
     Command = Native.FERROLIGHT_KIND_COMMAND,
     WebSearch = Native.FERROLIGHT_KIND_WEB_SEARCH,
+    /// <summary>A Scope offered for what is typed: its locator is the Query that narrows to it. Not an Item, so nothing is learned from it.</summary>
+    Scope = Native.FERROLIGHT_KIND_SCOPE,
 }
 
 /// <summary>How a Query matched a Result's name: a FERROLIGHT_TIER_ code.</summary>
@@ -81,8 +83,8 @@ public sealed record Result(
 public sealed record ClipboardEntry(long Id, DateTimeOffset CopiedAt, string SourceApp, ContentKind Content, bool Pinned);
 
 /// <summary>
-/// The Scope a Query is narrowed to, for the panel to show as a chip:
-/// <see cref="Label"/> is what the chip says, such as "Files", and
+/// The Scope a Query is narrowed to, for the panel to show before its field:
+/// <see cref="Label"/> is its name, such as "Files", and
 /// <see cref="Prefix"/> the start of the Query that names it, spaces included,
 /// such as <c>"/file "</c>; the words after it are what the field holds.
 /// </summary>
@@ -93,9 +95,10 @@ public sealed record ChosenScope(string Label, string Prefix);
 /// text that would finish the Query as the first Result's name, empty when there
 /// is none), the Scope it is narrowed to, if the core names one, and the
 /// Correction it was searched for as, in its place, empty when there is none
-/// (ADR 0009).
+/// (ADR 0009). <see cref="Selected"/> is the position of the Result to select at
+/// first: past the Scopes offered above what was found, unless nothing better was.
 /// </summary>
-public sealed record Found(IReadOnlyList<Result> Results, string Completion, ChosenScope? Scope, string Correction = "");
+public sealed record Found(IReadOnlyList<Result> Results, string Completion, ChosenScope? Scope, string Correction = "", int Selected = 0);
 
 /// <summary>What the file index is doing: a FERROLIGHT_INDEX_STATE_ code.</summary>
 public enum IndexState : uint
@@ -155,7 +158,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 21;
+    public const uint ExpectedAbiVersion = 22;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -309,7 +312,7 @@ public sealed unsafe partial class Core : IDisposable
             var scope = label == null || wordsStart > (nuint)text.Length
                 ? null
                 : new ChosenScope(Utf8.Read(label, labelLength), Encoding.UTF8.GetString(text, 0, (int)wordsStart));
-            return new Found(found, Utf8.Read(completion, completionLength), scope, Utf8.Read(correction, correctionLength));
+            return new Found(found, Utf8.Read(completion, completionLength), scope, Utf8.Read(correction, correctionLength), (int)Native.ferrolight_results_selected(results));
         }
         finally
         {

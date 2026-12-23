@@ -136,6 +136,7 @@ public sealed class ResultActionsTests
     [InlineData(Kind.Command, "Run")]
     [InlineData(Kind.Answer, "Copy answer")]
     [InlineData(Kind.Suggestion, "Use suggestion")]
+    [InlineData(Kind.Scope, "Search in it")]
     [InlineData(Kind.WebSearch, "Search the web")]
     public void Everything_else_lists_only_what_enter_does(Kind kind, string title)
     {

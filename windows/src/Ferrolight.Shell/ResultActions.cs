@@ -122,6 +122,7 @@ public static class ResultActions
         Kind.Clipboard => "Paste",
         Kind.Suggestion => "Use",
         Kind.WebSearch => "Search",
+        Kind.Scope => "Search in it",
         _ => "Open",
     };
 
@@ -133,6 +134,7 @@ public static class ResultActions
         Kind.Clipboard => "Paste",
         Kind.Suggestion => "Use suggestion",
         Kind.WebSearch => "Search the web",
+        Kind.Scope => "Search in it",
         _ => "Open",
     };
 

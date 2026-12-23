@@ -25,6 +25,7 @@ use ferrolight_ffi::{
 use crate::support::TempFolder;
 
 const KIND_CLIPBOARD: u32 = 4;
+const KIND_SCOPE: u32 = 9;
 const TIER_NONE: u32 = u32::MAX;
 const CONTENT_NONE: u32 = 0;
 const CONTENT_TEXT: u32 = 1;
@@ -443,7 +444,7 @@ fn a_copied_text_is_listed_by_the_clipboard_scope() {
     );
 
     assert_eq!(
-        search(core, "/clipboard"),
+        search(core, "/clipboard "),
         [entry(
             "Meet at the north entrance",
             id,
@@ -472,11 +473,11 @@ fn the_clipboard_scope_is_chosen_by_its_name_or_an_alias_in_any_case() {
     let listed = vec![("tracking number".to_string(), KIND_CLIPBOARD)];
 
     for query in [
-        "/clipboard",
-        "/clip",
-        "/cb",
-        "/CLIP",
-        "/Clipboard",
+        "/clipboard ",
+        "/clip ",
+        "/cb ",
+        "/CLIP ",
+        "/Clipboard ",
         "  /cb  ",
     ] {
         assert_eq!(names(core, query), listed, "{query:?}");
@@ -491,21 +492,49 @@ fn a_beginning_only_the_clipboard_scopes_names_start_with_chooses_it() {
     added(core, &Copy::text("tracking number", "Mail", now_ms()));
     let listed = vec![("tracking number".to_string(), KIND_CLIPBOARD)];
 
-    for query in ["/c", "/cl", "/cli", "/clipb", "/clipboar", "/C", "/CL"] {
+    for query in [
+        "/c ",
+        "/cl ",
+        "/cli ",
+        "/clipb ",
+        "/clipboar ",
+        "/C ",
+        "/CL ",
+    ] {
         assert_eq!(names(core, query), listed, "{query:?}");
     }
     free(core);
 }
 
 #[test]
-fn letters_that_appear_in_order_in_the_clipboard_scopes_name_choose_it() {
-    let folder = TempFolder::new("clip-loose");
+fn nothing_copied_is_listed_until_the_clipboard_scope_is_entered() {
+    let folder = TempFolder::new("clip-offered");
     let core = core_with_history(&folder);
-    added(core, &Copy::text("tracking number", "Mail", now_ms()));
-    let listed = vec![("tracking number".to_string(), KIND_CLIPBOARD)];
+    added(
+        core,
+        &Copy::text("clip of a tracking number", "Mail", now_ms()),
+    );
 
-    for query in ["/clpbrd", "/cpbd", "/CLPBRD", "/lbd"] {
-        assert_eq!(names(core, query), listed, "{query:?}");
+    for query in [
+        "/c",
+        "/clip",
+        "/clipboard",
+        "/clpbrd",
+        "/clpbrd tracking",
+        "clip",
+        "clipboard",
+    ] {
+        assert_eq!(
+            names(core, query)[0],
+            ("Clipboard history".to_string(), KIND_SCOPE),
+            "{query:?}"
+        );
+        assert!(
+            names(core, query)
+                .iter()
+                .all(|(_, kind)| *kind != KIND_CLIPBOARD),
+            "{query:?}"
+        );
     }
     free(core);
 }
@@ -535,7 +564,7 @@ fn the_words_after_the_first_space_filter_within_the_clipboard_scope() {
         names(core, "/cb messages"),
         [("lunch at noon".to_string(), KIND_CLIPBOARD)]
     );
-    assert_eq!(names(core, "/clpbrd zebra"), []);
+    assert_eq!(names(core, "/cb zebra"), []);
     free(core);
 }
 
@@ -586,7 +615,10 @@ fn a_slash_that_fits_no_scope_starts_an_ordinary_query() {
     }
     assert_eq!(
         names(core, "clipboard"),
-        [("Clipboard Viewer".to_string(), 0)]
+        [
+            ("Clipboard history".to_string(), KIND_SCOPE),
+            ("Clipboard Viewer".to_string(), 0)
+        ]
     );
     free(core);
     free(without_history);
@@ -641,7 +673,7 @@ fn nothing_copied_yet() -> Shown {
 fn the_clipboard_scope_says_the_history_is_off_while_none_is_open() {
     let core = ferrolight_core_new();
 
-    for query in ["/clipboard", "/c", "/clip invoice"] {
+    for query in ["/clipboard ", "/c ", "/clip invoice"] {
         assert_eq!(search(core, query), [history_is_off()], "{query:?}");
     }
     free(core);
@@ -652,7 +684,7 @@ fn the_clipboard_scope_says_nothing_is_copied_yet_while_the_history_is_empty() {
     let folder = TempFolder::new("clip-empty");
     let core = core_with_history(&folder);
 
-    for query in ["/clipboard", "/cb invoice"] {
+    for query in ["/clipboard ", "/cb invoice"] {
         assert_eq!(search(core, query), [nothing_copied_yet()], "{query:?}");
     }
     added(core, &Copy::text("now there is one", "Notes", now_ms()));
@@ -673,7 +705,7 @@ fn close_clipboard(core: *mut FerrolightCore) -> bool {
 
 /// The names of the clipboard entries `/clipboard` lists, without notices.
 fn listed(core: *const FerrolightCore) -> Vec<String> {
-    search(core, "/clipboard")
+    search(core, "/clipboard ")
         .into_iter()
         .filter(|shown| shown.entry_id != 0)
         .map(|shown| shown.name)
@@ -696,7 +728,7 @@ fn a_history_made_with_another_key_is_refused_and_left_alone_until_it_is_erased(
         OPEN_CLIPBOARD_WRONG_KEY
     );
 
-    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(search(core, "/clipboard "), [history_is_off()]);
     assert_eq!(
         record(core, &Copy::text("not kept", "Notes", now_ms())).0,
         RECORD_CLIPBOARD_OFF
@@ -708,12 +740,12 @@ fn a_history_made_with_another_key_is_refused_and_left_alone_until_it_is_erased(
     assert_eq!(listed(core), ["kept with the first key"]);
 
     assert!(erase_clipboard(core, &folder.path));
-    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(search(core, "/clipboard "), [history_is_off()]);
     assert_eq!(
         open_clipboard(core, &folder.path, &[9; 32]),
         OPEN_CLIPBOARD_OPENED
     );
-    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    assert_eq!(search(core, "/clipboard "), [nothing_copied_yet()]);
     free(core);
 }
 
@@ -738,7 +770,7 @@ fn a_damaged_history_is_reported_and_erasing_it_starts_over() {
         open_clipboard(core, &folder.path, &KEY),
         OPEN_CLIPBOARD_OPENED
     );
-    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    assert_eq!(search(core, "/clipboard "), [nothing_copied_yet()]);
     free(core);
 }
 
@@ -802,7 +834,7 @@ fn opening_fails_without_a_32_byte_key_or_a_usable_data_directory() {
             OPEN_CLIPBOARD_FAILED
         );
     }
-    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(search(core, "/clipboard "), [history_is_off()]);
     free(core);
 }
 
@@ -814,7 +846,7 @@ fn closing_the_history_turns_it_off_and_keeps_what_it_holds() {
 
     assert!(close_clipboard(core));
 
-    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(search(core, "/clipboard "), [history_is_off()]);
     assert_eq!(
         record(core, &Copy::text("not kept", "Notes", now_ms())).0,
         RECORD_CLIPBOARD_OFF
@@ -839,7 +871,7 @@ fn erasing_closes_the_history_and_leaves_other_files_in_the_folder_alone() {
 
     assert!(erase_clipboard(core, &folder.path));
 
-    assert_eq!(search(core, "/clipboard"), [history_is_off()]);
+    assert_eq!(search(core, "/clipboard "), [history_is_off()]);
     let left: Vec<_> = fs::read_dir(&folder.path)
         .unwrap()
         .map(|file| file.unwrap().path())
@@ -853,7 +885,7 @@ fn erasing_closes_the_history_and_leaves_other_files_in_the_folder_alone() {
         open_clipboard(core, &folder.path, &KEY),
         OPEN_CLIPBOARD_OPENED
     );
-    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    assert_eq!(search(core, "/clipboard "), [nothing_copied_yet()]);
     free(core);
 }
 
@@ -888,7 +920,7 @@ fn each_kind_of_content_is_listed_and_given_back_whole() {
         .collect();
 
     assert_eq!(
-        search(core, "/clipboard"),
+        search(core, "/clipboard "),
         [
             entry(
                 "report.pdf, Café",
@@ -935,7 +967,7 @@ fn an_image_of_unknown_size_and_blank_text_are_named_by_what_they_are() {
     added(core, &Copy::text(" \n\t ", "Notes", now - 1));
 
     assert_eq!(
-        names(core, "/clipboard"),
+        names(core, "/clipboard "),
         [
             ("Blank text".to_string(), KIND_CLIPBOARD),
             ("Image".to_string(), KIND_CLIPBOARD)
@@ -955,7 +987,7 @@ fn copying_the_same_content_again_moves_its_entry_to_the_top_with_the_new_time()
     let again = record(core, &Copy::text("copied twice", "Safari", now - 1000));
 
     assert_eq!(again, (RECORD_CLIPBOARD_MOVED_TO_TOP, first));
-    let shown = search(core, "/clipboard");
+    let shown = search(core, "/clipboard ");
     assert_eq!(
         shown.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
         ["copied twice", "copied once"]
@@ -996,7 +1028,7 @@ fn concealed_and_transient_copies_are_never_kept_and_need_no_content() {
     ] {
         assert_eq!(record(core, &copy), (refused, -7));
     }
-    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    assert_eq!(search(core, "/clipboard "), [nothing_copied_yet()]);
     free(core);
 }
 
@@ -1042,7 +1074,7 @@ fn what_cannot_be_read_as_a_copy_is_not_recorded() {
             RECORD_CLIPBOARD_FAILED
         );
     }
-    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    assert_eq!(search(core, "/clipboard "), [nothing_copied_yet()]);
     free(core);
 }
 
@@ -1134,7 +1166,7 @@ fn set_retention(core: *mut FerrolightCore, days: u32) -> bool {
 
 /// The names of the entries `/clipboard` lists, each with whether it is pinned.
 fn pinned_and_names(core: *const FerrolightCore) -> Vec<(String, bool)> {
-    search(core, "/clipboard")
+    search(core, "/clipboard ")
         .into_iter()
         .map(|shown| (shown.name, shown.pinned))
         .collect()
@@ -1227,7 +1259,7 @@ fn clearing_keeps_the_pinned_entries_and_clearing_everything_does_not() {
     assert_eq!(pinned_and_names(core), named(&[("wifi password", true)]));
     // SAFETY: `core` is alive.
     assert!(unsafe { ferrolight_core_clear_clipboard_everything(core) });
-    assert_eq!(search(core, "/clipboard"), [nothing_copied_yet()]);
+    assert_eq!(search(core, "/clipboard "), [nothing_copied_yet()]);
     assert!(close_clipboard(core));
     // SAFETY: `core` is alive, and null is a documented argument.
     unsafe {
@@ -1253,7 +1285,7 @@ fn nothing_is_recorded_while_paused_and_the_pause_lasts_until_it_is_resumed() {
         (RECORD_CLIPBOARD_PAUSED, -7)
     );
     assert_eq!(
-        search(core, "/clipboard"),
+        search(core, "/clipboard "),
         [notice("Nothing copied yet", WHERE_IT_IS_RESUMED)]
     );
     free(core);
@@ -1347,7 +1379,7 @@ fn the_limit_caps_the_entries_listed() {
         );
     }
 
-    let shown = search_limited(core, "/clipboard", 50);
+    let shown = search_limited(core, "/clipboard ", 50);
 
     assert_eq!(shown.len(), 50);
     assert_eq!(shown[0].name, "note 59");
@@ -1458,7 +1490,10 @@ fn every_clipboard_call_may_run_on_one_core_at_the_same_time_as_searches() {
     });
 
     // Of each thread's 50 notes, the 8 whose number is a multiple of 7 are deleted.
-    assert_eq!(search_limited(core.get(), "/clipboard", 1000).len(), 2 * 42);
+    assert_eq!(
+        search_limited(core.get(), "/clipboard ", 1000).len(),
+        2 * 42
+    );
     assert!(close_clipboard(core.get()));
     free(core.get());
 }

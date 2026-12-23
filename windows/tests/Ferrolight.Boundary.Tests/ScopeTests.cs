@@ -57,16 +57,30 @@ public sealed class ScopeTests : IDisposable
     }
 
     [Theory]
-    [InlineData("/fi")]
     [InlineData("/file")]
-    public void Letters_that_choose_a_scope_name_it_before_any_space(string query)
+    [InlineData("fil")]
+    public void Letters_that_choose_a_scope_offer_it_first_and_narrow_nothing(string query)
     {
-        Assert.Equal(new ChosenScope("Files", query), _core.Find(query, 10).Scope);
+        var found = _core.Find(query, 10);
+
+        Assert.Null(found.Scope);
+        Assert.Equal(("Files", "/file ", Kind.Scope), (found.Results[0].Name, found.Results[0].Locator, found.Results[0].Kind));
+        Assert.Equal(new ChosenScope("Files", "/file "), _core.Find(found.Results[0].Locator, 10).Scope);
+    }
+
+    [Fact]
+    public void The_first_result_that_fits_is_the_one_to_select_past_the_scope_offered()
+    {
+        Assert.Equal(0, _core.Find("clip", 10).Selected);
+
+        Assert.True(_core.ReplaceItems(Kind.App, [.. Apps, new Item("Clipchamp", @"C:\Clipchamp.exe")]));
+        var found = _core.Find("clip", 10);
+
+        Assert.Equal((1, "Clipchamp"), (found.Selected, found.Results[found.Selected].Name));
     }
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/f ")]
     [InlineData("/usr/local")]
     [InlineData("calc")]
     [InlineData("")]

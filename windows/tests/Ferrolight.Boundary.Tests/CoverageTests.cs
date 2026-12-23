@@ -13,7 +13,7 @@ namespace Ferrolight.Boundary.Tests;
 public partial class CoverageTests
 {
     // crates/ferrolight-ffi/tests/abi.rs checks the same count from the Rust side.
-    private const int FunctionCount = 76;
+    private const int FunctionCount = 77;
 
     private static string Header => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ferrolight.h")).ReplaceLineEndings("\n");
 

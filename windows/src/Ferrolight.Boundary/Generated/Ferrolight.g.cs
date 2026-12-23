@@ -335,6 +335,10 @@ public static unsafe partial class Native
     public static extern byte* ferrolight_results_scope([NativeTypeName("const FerrolightResults *")] FerrolightResults* results, [NativeTypeName("size_t *")] nuint* len, [NativeTypeName("size_t *")] nuint* words_start);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("size_t")]
+    public static extern nuint ferrolight_results_selected([NativeTypeName("const FerrolightResults *")] FerrolightResults* results);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ferrolight_results_free(FerrolightResults* results);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -615,6 +619,9 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_KIND_WEB_SEARCH 8u")]
     public const uint FERROLIGHT_KIND_WEB_SEARCH = 8U;
+
+    [NativeTypeName("#define FERROLIGHT_KIND_SCOPE 9u")]
+    public const uint FERROLIGHT_KIND_SCOPE = 9U;
 
     [NativeTypeName("#define FERROLIGHT_TIER_EXACT_NAME 0u")]
     public const uint FERROLIGHT_TIER_EXACT_NAME = 0U;

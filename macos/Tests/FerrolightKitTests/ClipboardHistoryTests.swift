@@ -31,7 +31,7 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(history.open(), .opened)
 
         XCTAssertEqual(try keys.key()?.count, 32)
-        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).map(\.name), ["Nothing copied yet"])
     }
 
     func testTwoKeysMadeAreNotTheSame() throws {
@@ -51,13 +51,13 @@ final class ClipboardHistoryTests: XCTestCase {
             recordText("kept across launches", in: "Notes", secondsAgo: 5, core: core)
             history.close()
             XCTAssertEqual(
-                core.search("/clipboard", limit: 50).map(\.name), ["Clipboard history is off"])
+                core.search("/clipboard ", limit: 50).map(\.name), ["Clipboard history is off"])
         }
         let (history, core) = try makeHistory(in: folder, keys: keys)
 
         XCTAssertEqual(history.open(), .opened)
 
-        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["kept across launches"])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).map(\.name), ["kept across launches"])
     }
 
     func testAHistoryWhoseKeyIsLostIsErasedAndStartedOverWithANewKey() throws {
@@ -73,7 +73,7 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(history.open(), .startedOver)
 
         XCTAssertEqual(try keys.key()?.count, 32)
-        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["Nothing copied yet"])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).map(\.name), ["Nothing copied yet"])
         recordText("after starting over", in: "Notes", secondsAgo: 1, core: core)
         history.close()
         XCTAssertEqual(history.open(), .opened, "the new key is the one kept")
@@ -94,11 +94,11 @@ final class ClipboardHistoryTests: XCTestCase {
                 return XCTFail("a key that cannot be read should leave the history unavailable")
             }
             XCTAssertEqual(
-                core.search("/clipboard", limit: 50).map(\.name), ["Clipboard history is off"])
+                core.search("/clipboard ", limit: 50).map(\.name), ["Clipboard history is off"])
         }
         let (history, core) = try makeHistory(in: folder, keys: keys)
 
         XCTAssertEqual(history.open(), .opened)
-        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["still there"])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).map(\.name), ["still there"])
     }
 }

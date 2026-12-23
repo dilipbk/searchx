@@ -69,8 +69,9 @@ let glassStates: [GlassState] = [
     GlassState(name: "empty", query: "", downPresses: 0, sample: .apps),
     // An answer drawn in the field, with its note, and files below it.
     GlassState(name: "answer", query: "120 + 15%", downPresses: 0, sample: .files),
-    // A Scope's chip as the screen draws it, beside its offscreen rendering.
+    // A Scope entered, and one offered, as the screen draws them.
     GlassState(name: "scope-chip", query: "/file notes", downPresses: 0, sample: .files),
+    GlassState(name: "scope-offered", query: "app", downPresses: 0, sample: .apps),
 ]
 
 /// Shows the real panel over the backdrop in each appearance and captures it

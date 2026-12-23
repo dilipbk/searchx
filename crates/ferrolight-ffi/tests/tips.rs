@@ -115,7 +115,7 @@ fn each_tip_has_its_text_and_sign() {
         tips[0],
         (
             "Narrow with /".into(),
-            "Type / to see every Scope. /app, /file, /clip and the rest search one kind of thing."
+            "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too."
                 .into(),
             SIGN_SLASH
         )
@@ -128,9 +128,9 @@ fn each_tip_has_its_text_and_sign() {
     };
     assert_eq!(tips[6], ("More than open".into(), menu.into(), SIGN_MENU));
     let clipboard = if mac {
-        "/clip lists your clipboard history. Enter pastes it into the app you were in; ⌥↩ keeps formatting."
+        "Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; ⌥↩ keeps formatting."
     } else {
-        "/clip lists your clipboard history. Enter pastes it into the app you were in; Alt+Enter keeps formatting."
+        "Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; Alt+Enter keeps formatting."
     };
     assert_eq!(tips[8].1, clipboard);
     assert_eq!(tips[8].2, SIGN_CLIPBOARD);

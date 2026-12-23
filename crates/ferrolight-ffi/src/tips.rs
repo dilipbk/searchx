@@ -65,7 +65,7 @@ const fn tip(title: &'static str, text: &'static str, sign: u32) -> Tip {
 const TIPS: [Tip; 13] = [
     tip(
         "Narrow with /",
-        "Type / to see every Scope. /app, /file, /clip and the rest search one kind of thing.",
+        "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.",
         SIGN_SLASH,
     ),
     tip(
@@ -117,8 +117,8 @@ const TIPS: [Tip; 13] = [
         ..tip(
             "What you copied earlier",
             on(
-                "/clip lists your clipboard history. Enter pastes it into the app you were in; ⌥↩ keeps formatting.",
-                "/clip lists your clipboard history. Enter pastes it into the app you were in; Alt+Enter keeps formatting.",
+                "Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; ⌥↩ keeps formatting.",
+                "Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; Alt+Enter keeps formatting.",
             ),
             SIGN_CLIPBOARD,
         )

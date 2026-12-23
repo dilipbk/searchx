@@ -79,18 +79,24 @@ public sealed class SearchModel(
     /// </summary>
     public string Correction { get; private set; } = "";
 
-    /// <summary>The Scope the core says the Query is narrowed to, as soon as the letters after "/" choose it; null while there is none.</summary>
+    /// <summary>The Scope the core says the Query is narrowed to, once a space ends the letters that name it; null while there is none.</summary>
     public ChosenScope? Scope { get; private set; }
 
     /// <summary>
     /// Whether the Scope is written out in the search field as typed instead of
-    /// shown as a chip: after the panel is shown again with the last Query
+    /// shown as its icon before the field: after the panel is shown again with the last Query
     /// selected, so typing replaces all of it, the Scope too. Any edit ends it.
     /// </summary>
     public bool ScopeIsWritten { get; private set; }
 
-    /// <summary>The Scope shown as a chip before the search field, if any.</summary>
+    /// <summary>The Scope shown as its icon before the search field, if any.</summary>
     public ChosenScope? Chip => ScopeIsWritten ? null : Scope;
+
+    /// <summary>What was typed before the Scope was entered, which leaving it puts back; "" when it was not typed, as from the menu.</summary>
+    private string _typedBeforeScope = "";
+
+    /// <summary>The Result the core says to select at first.</summary>
+    private int _firstSelected;
 
     /// <summary>What the search field holds: the Query after the Scope shown as a chip, or the whole Query when there is no chip.</summary>
     public string FieldText =>
@@ -166,15 +172,21 @@ public sealed class SearchModel(
         }
     }
 
-    /// <summary>The Query became <paramref name="query"/>, Scope and all: asks the core and selects the first Result; with nothing typed, none.</summary>
+    /// <summary>
+    /// The Query became <paramref name="query"/>, Scope and all: asks the core and
+    /// selects the Result it says to; with nothing typed, none. What names a Scope
+    /// that has just become one is kept, for Backspace and Esc to put back.
+    /// </summary>
     public void Edit(string query)
     {
+        var before = Chip;
         Query = query;
         ScopeIsWritten = false;
         // Typing stops a Command asking, even if it stays selected, and goes back to the Results.
         Confirming = null;
         ActionList = null;
         Take(core.Find(Query, ResultLimit));
+        _typedBeforeScope = Scope is null ? "" : before is null ? Scope.Prefix.Trim() : _typedBeforeScope;
         SelectedIndex = FirstSelected();
         Changed?.Invoke();
     }
@@ -187,20 +199,50 @@ public sealed class SearchModel(
     public void EditField(string text) => Edit((Chip?.Prefix ?? "") + text);
 
     /// <summary>
-    /// Backspace at the start of the search field: removes the Scope shown as a
-    /// chip, keeping the words typed after it; or, while no space has ended the
-    /// letters that name it, takes back the last of them, as Backspace would in
-    /// the text ("/ap" becomes "/a"). False, doing nothing, when there is no chip.
+    /// The Result Tab enters: the selected one if it is a Scope offered, or else
+    /// the first Scope offered; null when none is, or while the list Ctrl+K opened
+    /// is shown.
     /// </summary>
-    public bool RemoveScope()
+    public Result? ScopeForTab =>
+        ActionList is not null ? null
+        : Selected is { Kind: Kind.Scope } selected ? selected
+        : Results.FirstOrDefault(result => result.Kind == Kind.Scope);
+
+    /// <summary>Tab: searches only in the Scope offered. False, doing nothing, when none is.</summary>
+    public bool EnterScope()
     {
-        if (Chip is not { } chip)
+        if (ScopeForTab is not { } offered)
         {
             return false;
         }
-        Edit(chip.Prefix.Length > 0 && !char.IsWhiteSpace(chip.Prefix[^1])
-            ? chip.Prefix[..^1] + FieldText
-            : FieldText);
+        Enter(offered);
+        return true;
+    }
+
+    /// <summary>Narrows to the Scope <paramref name="offered"/>, keeping what was typed for Backspace and Esc to put back.</summary>
+    private void Enter(Result offered)
+    {
+        var typed = Query;
+        Edit(offered.Locator);
+        _typedBeforeScope = typed;
+    }
+
+    /// <summary>
+    /// Backspace at the start of the search field: leaves the Scope, putting back
+    /// what was typed to enter it before the words typed since ("clip inv"). What
+    /// began with "/" is put back only when there are no words, as it only named
+    /// the Scope. False, doing nothing, when there is no chip.
+    /// </summary>
+    public bool RemoveScope()
+    {
+        if (Chip is null)
+        {
+            return false;
+        }
+        var (typed, words) = (_typedBeforeScope, FieldText);
+        Edit(words.Length == 0 ? typed
+            : typed.Length == 0 || typed[0] == '/' ? words
+            : $"{typed} {words}");
         return true;
     }
 
@@ -220,10 +262,10 @@ public sealed class SearchModel(
 
     /// <summary>
     /// Asks the core again for the same Query, as when the apps it holds changed,
-    /// keeping the selected Result selected if it is still listed, and the first
-    /// one selected otherwise.
+    /// keeping the selected Result selected if it is still listed, and the one
+    /// the core says to select otherwise.
     /// </summary>
-    public void Refresh() => AskAgain(otherwise: 0);
+    public void Refresh() => AskAgain();
 
     /// <summary>The down arrow: selects the next Result, staying on the last, or the first while none is selected; or, while the list Ctrl+K opened is shown, its next entry.</summary>
     public void SelectNext()
@@ -273,7 +315,8 @@ public sealed class SearchModel(
     /// formatting only with Alt+Enter. An app, file,
     /// folder or settings page is first recorded with the core as chosen for the
     /// Query; the web search is not an Item, so nothing is learned from it. A
-    /// Suggestion, a past Query, is put in the field as if typed. An answer is
+    /// Suggestion, a past Query, is put in the field as if typed. A Scope offered
+    /// is entered, as Tab does, and nothing is learned from it. An answer is
     /// copied, and the core keeps the calculation, so <c>=</c> recalls it; if it
     /// could not be copied, nothing is kept and the panel stays. A notice, an
     /// answer with nothing to copy, does nothing. A Command is recorded as chosen,
@@ -335,6 +378,9 @@ public sealed class SearchModel(
             case Kind.Suggestion:
                 // A past Query: put in the field as if typed, and the panel stays.
                 Edit(result.Locator);
+                break;
+            case Kind.Scope:
+                Enter(result);
                 break;
         }
     }
@@ -421,6 +467,8 @@ public sealed class SearchModel(
     {
         _hiddenAt = null;
         Edit(ClipboardHistoryQuery);
+        // Nothing was typed to enter it, so Esc closes the panel.
+        _typedBeforeScope = "";
     }
 
     /// <summary>Whether recording copies in the clipboard history is paused; false while it is off.</summary>
@@ -496,7 +544,8 @@ public sealed class SearchModel(
     /// Esc: while the list Ctrl+K opened shows the apps Open with offers, goes
     /// back to what can be done, Open with selected; while it shows that, closes
     /// it. While a Command is asking before it runs, stops it asking and keeps
-    /// the panel; otherwise asks to be dismissed without opening anything.
+    /// the panel. While the Query is narrowed to a Scope, goes back to what was
+    /// typed to enter it. Otherwise asks to be dismissed without opening anything.
     /// </summary>
     public void Cancel()
     {
@@ -512,6 +561,11 @@ public sealed class SearchModel(
         {
             Confirming = null;
             Changed?.Invoke();
+            return;
+        }
+        if (Chip is not null && _typedBeforeScope.Length > 0)
+        {
+            Edit(_typedBeforeScope);
             return;
         }
         dismiss();
@@ -777,16 +831,17 @@ public sealed class SearchModel(
     /// Asks the core again for the same Query, keeping the selected Result selected
     /// wherever it now ranks; if it is gone, the one at <paramref name="otherwise"/>
     /// is selected, or the last if the list is now shorter. When none was
-    /// selected, the first is, or none with nothing typed.
+    /// selected, or <paramref name="otherwise"/> is null, the one the core says to
+    /// select is, or none with nothing typed.
     /// </summary>
-    private void AskAgain(int otherwise)
+    private void AskAgain(int? otherwise = null)
     {
         var selected = Selected;
         Take(core.Find(Query, ResultLimit));
         var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
         SelectedIndex = kept >= 0 ? kept
-            : selected is null ? FirstSelected()
-            : Results.Count > 0 ? Math.Min(otherwise, Results.Count - 1) : null;
+            : selected is null || otherwise is not int at ? FirstSelected()
+            : Results.Count > 0 ? Math.Min(at, Results.Count - 1) : null;
         KeepConfirmationOnlyWhileSelected();
         Changed?.Invoke();
     }
@@ -802,6 +857,7 @@ public sealed class SearchModel(
         Completion = found.Completion;
         Correction = found.Correction;
         Scope = found.Scope;
+        _firstSelected = found.Selected;
         if (!found.Results.SequenceEqual(Results))
         {
             Results = found.Results;
@@ -818,10 +874,10 @@ public sealed class SearchModel(
     }
 
     /// <summary>
-    /// What is selected when nothing was: the first Result, or none with nothing
-    /// typed, so a panel opened only to look has nothing chosen.
+    /// What is selected when nothing was: the Result the core says to, or none with
+    /// nothing typed, so a panel opened only to look has nothing chosen.
     /// </summary>
-    private int? FirstSelected() => Results.Count > 0 && Query.Length > 0 ? 0 : null;
+    private int? FirstSelected() => Results.Count > 0 && Query.Length > 0 ? _firstSelected : null;
 
     private void SetSelection(int index)
     {

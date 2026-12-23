@@ -45,6 +45,28 @@ public class KeyHintTests
     }
 
     [Fact]
+    public void A_scope_offered_names_tab_also_while_a_result_under_it_is_selected()
+    {
+        var clipboard = new Result("Clipboard history", "/clipboard ", Kind.Scope, Tier.None);
+        var actions = ResultActions.For(clipboard, app: null, powerShellCommand: null);
+
+        Assert.Equal("Tab Search in it", ResultText.RowKeyHint(clipboard, actions, selected: true, shortcutsShown: false, asking: false));
+        Assert.Equal("Tab Search in it", ResultText.RowKeyHint(clipboard, actions, selected: false, shortcutsShown: false, asking: false, tabEnters: true));
+        // Another Scope is the one Tab enters, or the rows show their shortcuts.
+        Assert.Null(ResultText.RowKeyHint(clipboard, actions, selected: false, shortcutsShown: false, asking: false));
+        Assert.Null(ResultText.RowKeyHint(clipboard, actions, selected: false, shortcutsShown: true, asking: false, tabEnters: true));
+    }
+
+    [Fact]
+    public void A_scope_offered_is_called_a_command_once_and_never_a_scope()
+    {
+        var clipboard = new Result("Clipboard history", "/clipboard ", Kind.Scope, Tier.None);
+
+        Assert.Equal("Command", ResultText.Subtitle(clipboard));
+        Assert.Equal("Clipboard history, Command, 1 of 3, Tab searches in it", ResultText.Spoken(clipboard, 0, 3));
+    }
+
+    [Fact]
     public void A_clipboard_entry_pastes_with_enter()
     {
         var entry = new Result("Invoice 42", "", Kind.Clipboard, Tier.None,

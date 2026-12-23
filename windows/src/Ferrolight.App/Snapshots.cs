@@ -89,17 +89,21 @@ internal static partial class Snapshots
             model.OpenSelection();
             model.ShowCalculationHistory();
         }),
-        // Scopes, Completion and Suggestions (#54). Several Scopes fit "/f": each is offered as a Suggestion, then the Query is searched.
+        // Scopes, Completion and Suggestions (#54). Several Scopes fit "/f": each is offered, then the Query is searched.
         ("suggestions-scopes", model => model.Edit("/f")),
         // "/" alone offers every Scope.
         ("suggestions-every-scope", model => model.Edit("/")),
-        // Letters that choose one Scope make its chip before any space.
-        ("scope-chip-while-typing", model => model.Edit("/ap")),
-        // Choosing one makes its chip; the field is empty and says what it searches.
+        // The letters of one Scope's name offer it above what is found, and stay in the field; with "/" too.
+        ("scope-offered", model => model.Edit("clip")),
+        ("scope-offered-with-slash", model => model.Edit("/ap")),
+        // Tab enters it: its glyph takes the magnifying glass's place, and its row leaves the list.
+        ("scope-entered-with-tab", model => { model.Edit("clip"); model.EnterScope(); }),
+        ("scope-left-with-backspace", model => { model.Edit("clip"); model.EnterScope(); model.EditField("inv"); model.RemoveScope(); }),
+        // Enter on one enters it too; the field is empty and says what it searches.
         ("scope-chip-from-suggestion", model => { model.Edit("/f"); model.OpenSelection(); }),
         ("scope-chip", model => model.Edit("/file sample")),
         ("scope-chip-nothing-after", model => model.Edit("/settings ")),
-        // Backspace at the start: the chip goes, the words stay.
+        // Backspace at the start: the Scope is left, the words stay.
         ("scope-removed", model => { model.Edit("/file sample"); model.RemoveScope(); }),
         // Shown again within a minute: the whole Query written out, so typing replaces it.
         ("scope-written-out", model =>
@@ -234,12 +238,12 @@ internal static partial class Snapshots
 
     /// <summary>
     /// Whether the first two <paramref name="results"/> offer the Scopes "/f"
-    /// fits, /file then /folder, as Suggestions; for the pictures' checks and the
+    /// fits, Files then Folders; for the pictures' checks and the
     /// self-check. Compared with an array, as WinRT's check of the app compiled
     /// ahead of time asks.
     /// </summary>
     internal static bool OffersFileAndFolderFirst(IReadOnlyList<Result> results) =>
-        results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual(new[] { ("/file", Kind.Suggestion), ("/folder", Kind.Suggestion) });
+        results.Take(2).Select(r => (r.Name, r.Kind)).SequenceEqual(new[] { ("Files", Kind.Scope), ("Folders", Kind.Scope) });
 
     /// <summary>
     /// What some screen states must show, checked as they are pictured, so a
@@ -249,7 +253,7 @@ internal static partial class Snapshots
     {
         ["empty-query"] = ((panel, model) => panel.ChipText.Length == 0 && panel.PlaceholderShown == SearchField.DefaultPlaceholder
                 && model.Results.Count > 0 && model.SelectedIndex is null,
-            $"the empty field says \"{SearchField.DefaultPlaceholder}\", with no chip, over what was opened before, none of it selected"),
+            $"the empty field says \"{SearchField.DefaultPlaceholder}\", with no Scope, over what was opened before, none of it selected"),
         ["empty-query-first-selected"] = ((_, model) => model.SelectedIndex == 0 && model.Selected!.Forgettable,
             "the down arrow selects the first of what was opened before, which can be forgotten"),
         ["answer-in-field-up-returns"] = ((panel, model) => panel.ShowsAnswerInField && model.SelectedIndex == 0,
@@ -262,23 +266,37 @@ internal static partial class Snapshots
                 && panel.LastAnswerRowName.Contains('…') && panel.LastAnswerRowName.EndsWith(" EUR", StringComparison.Ordinal),
             "the answer too long for its row is cut in its middle, its currency still shown"),
         ["suggestions-scopes"] = ((panel, model) => panel.ChipText.Length == 0 && OffersFileAndFolderFirst(model.Results),
-            "the Scopes /f fits, /file and /folder, are offered first as Suggestions, and no chip is shown"),
+            "the Scopes /f fits, Files and Folders, are offered first, and none is entered"),
+        ["scope-offered"] = ((panel, model) => panel.ChipText.Length == 0 && panel.FieldShows == "clip" && panel.CompletionShown == "board"
+                && model.Results[0] is { Kind: Kind.Scope, Name: "Clipboard history" } && model.Selected is { Kind: Kind.Settings, Name: "Clipboard" }
+                && panel.KeyHintShown == "Tab Search in it" && panel.FieldGlyphShown == ScopeGlyphs.Unknown,
+            "\"clip\" stays in the field with \"board\" after it, Clipboard history is offered first with its Tab hint, and the settings page under it is selected"),
+        ["scope-offered-with-slash"] = ((panel, model) => panel.ChipText.Length == 0 && panel.FieldShows == "/ap"
+                && model.Selected is { Kind: Kind.Scope, Name: "Apps" },
+            "\"/ap\" stays in the field, and Apps is offered"),
+        ["scope-entered-with-tab"] = ((panel, model) => panel.ChipText == "Clipboard history" && panel.FieldShows.Length == 0
+                && panel.FieldGlyphShown == ScopeGlyphs.For("Clipboard history") && panel.PlaceholderShown == "Search clipboard history"
+                && panel.ScopeNameShown.Length == 0 && model.Results.All(r => r.Kind != Kind.Scope),
+            "Tab empties the field, which says \"Search clipboard history\", draws two pages before it, and takes the row away"),
+        ["scope-left-with-backspace"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "clip inv" && panel.FieldGlyphShown == ScopeGlyphs.Unknown,
+            "Backspace puts \"clip\" back before \"inv\", and the magnifying glass with it"),
         ["scope-chip-from-suggestion"] = ((panel, _) => panel.ChipText == "Files" && panel.FieldShows.Length == 0 && panel.PlaceholderShown == "Search files",
-            "choosing /file shows the Files chip, empties the field and says \"Search files\""),
-        ["scope-chip"] = ((panel, model) => panel.ChipText == "Files" && panel.FieldShows == "sample" && model.Results.All(r => r.Kind == Kind.File),
-            "the Files chip shows before \"sample\", and only files are listed"),
+            "choosing Files enters it, empties the field and says \"Search files\""),
+        ["scope-chip"] = ((panel, model) => panel.ChipText == "Files" && panel.FieldShows == "sample" && model.Results.All(r => r.Kind == Kind.File)
+                && panel.FieldGlyphShown == ScopeGlyphs.For("Files") && panel.ScopeNameShown == "Files",
+            "the Files glyph is drawn before \"sample\" and its name at the field's right, and only files are listed"),
         ["scope-chip-nothing-after"] = ((panel, model) => panel.ChipText == "Settings pages" && panel.FieldShows.Length == 0
                 && panel.PlaceholderShown == "Search settings pages" && model.Results.Count > 0,
-            "the Settings pages chip lists the settings pages, and the field says \"Search settings pages\""),
+            "entered, Settings pages lists the settings pages, and the field says \"Search settings pages\""),
         ["scope-removed"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "sample" && panel.PlaceholderShown == SearchField.DefaultPlaceholder,
-            "with the chip removed, the field keeps \"sample\""),
+            "with the Scope left, the field keeps \"sample\""),
         ["scope-written-out"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "/file sample",
-            "shown again, the whole Query is written out, with no chip"),
+            "shown again, the whole Query is written out, with no Scope before it"),
         ["path-no-chip"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "/usr/local",
-            "a path makes no chip and stays in the field as typed"),
+            "a path enters no Scope and stays in the field as typed"),
         ["scope-clipboard"] = ((panel, model) => panel.ChipText == "Clipboard history"
                 && model.Results is [{ Name: "Clipboard history is off", Note: var note }] && note.Contains("notification area", StringComparison.Ordinal),
-            "the Clipboard history chip lists the Notice, which names the notification area"),
+            "entered, Clipboard history lists the Notice, which names the notification area"),
         ["clipboard"] = ((panel, model) => panel.ChipText == "Clipboard history"
                 && model.Results.Select(r => (r.Entry?.Content, r.Entry?.Pinned)).SequenceEqual(new (ContentKind?, bool?)[]
                 {
@@ -302,7 +320,7 @@ internal static partial class Snapshots
         ["completion-accepted"] = ((panel, model) => panel.FieldShows == "terminal" && panel.CompletionShown.Length == 0 && model.Selected?.Name == "Terminal",
             "Tab types \"terminal\", and Terminal is first"),
         ["scope-chip-with-completion"] = ((panel, _) => panel.ChipText == "Apps" && panel.FieldShows == "ter" && panel.CompletionShown == "minal" && panel.CompletionPlacedAfterText,
-            "within the Apps chip, \"minal\" is drawn right after \"ter\""),
+            "within Apps, \"minal\" is drawn right after \"ter\""),
         ["completion-does-not-fit"] = ((panel, model) => model.Completion.Length > 0 && panel.CompletionShown.Length == 0,
             "a Completion too long for the field is not drawn"),
         ["correction"] = ((panel, model) => panel.CorrectionShown == "calculator" && panel.FieldShows == "calcualtor"

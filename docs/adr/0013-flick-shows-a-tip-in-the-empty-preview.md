@@ -14,7 +14,7 @@ The core holds the **Tips**, their order, and the keys each names on each operat
 
 | Sign | Title | Text on macOS (keys on Windows) |
 |---|---|---|
-| `/` | Narrow with / | Type / to see every **Scope**. /app, /file, /clip and the rest search one kind of thing. |
+| `/` | Narrow with / | Type / to see what you can search alone, then press Tab. Typing clip, app or file works too. |
 | `=` | Sums you did before | Type = to bring back past calculations, newest first. Enter copies the answer again. |
 | `%` | Answers in the field | Type 120 + 15% and 138 appears in the field as you type. Enter copies it. |
 | `$` | Money and measures | Try 100 usd in npr or 5 km in mi. Exchange rates refresh once a day. |
@@ -22,7 +22,7 @@ The core holds the **Tips**, their order, and the keys each names on each operat
 | `vsc` | Type the initials | vsc finds Visual Studio Code. Initials work for apps, files and settings. |
 | A menu | More than open | ⌘K (Ctrl+K) lists what else you can do: reveal in Finder (File Explorer), copy the path, open with another app. |
 | `1` | Open by number | Hold ⌘ (Ctrl) to see row numbers. ⌘1 to ⌘9 (Ctrl+1 to Ctrl+9) opens that row at once. |
-| A clipboard | What you copied earlier | /clip lists your clipboard history. Enter pastes it into the app you were in; ⌥↩ (Alt+Enter) keeps formatting. |
+| A clipboard | What you copied earlier | Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; ⌥↩ (Alt+Enter) keeps formatting. |
 | None: Flick sleeps | Your Mac (PC) on command | Type lock, sleep or dark mode. **Commands** run from the same field. |
 | A star, and Flick beams | It learns your picks | Choose a **Result** once and it comes first the next time you type the same thing. |
 | `Tab` | Tab finishes the word | Grey text after what you typed is your earlier choice. Tab accepts it. |

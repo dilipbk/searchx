@@ -238,7 +238,7 @@ final class ClipboardWatcherTests: XCTestCase {
         pasteboard.copy([[PasteboardTypes.concealed: Data(), PasteboardTypes.plainText: data("hunter2")]])
         watcher.check()
 
-        XCTAssertEqual(core.search("/clipboard", limit: 50).map(\.name), ["kept"])
-        XCTAssertEqual(core.search("/clipboard", limit: 50).first?.clipboard?.sourceApp, "Notes")
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).map(\.name), ["kept"])
+        XCTAssertEqual(core.search("/clipboard ", limit: 50).first?.clipboard?.sourceApp, "Notes")
     }
 }
