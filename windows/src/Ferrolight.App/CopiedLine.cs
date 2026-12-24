@@ -52,6 +52,8 @@ internal sealed class CopiedLine : Window
         _gone.Interval = Tokens.Motion.Message.Shows;
         _gone.IsRepeating = false;
         _gone.Tick += (_, _) => Hide();
+        // Hiding a window already closed would throw.
+        Closed += (_, _) => _gone.Stop();
     }
 
     /// <summary>What the line says while it is shown; null while it is hidden.</summary>
