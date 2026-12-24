@@ -197,9 +197,9 @@ let states: [SnapshotState] = [
     SnapshotState("clipboard", "/clipboard ", 0, .clipboard),
     SnapshotState("clipboard-image-selected", "/clipboard ", 2, .clipboard),
     SnapshotState("clipboard-filtered", "/c invoice", 0, .clipboard),
-    // An entry deleted, and the only one a word finds: the field says how to undo it.
+    // An entry deleted, then the only one the words find: the field says how to undo it.
     SnapshotState("clipboard-deleted", "/clipboard ", 1, .clipboard, deletes: true),
-    SnapshotState("clipboard-deleted-nothing-left", "/c invoice", 0, .clipboard, deletes: true),
+    SnapshotState("clipboard-deleted-nothing-left", "/c ssh", 0, .clipboard, deletes: true),
     SnapshotState("clipboard-off", "/clipboard ", 0, .apps),
     SnapshotState("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
     // After a few choices: with nothing typed, what was opened most, none of
