@@ -190,6 +190,18 @@ public struct SearchView: View {
         return (min(width, max(widest - preview, 0)), preview)
     }
 
+    /// At the field's right after a clipboard entry was deleted, while it can be
+    /// put back.
+    static let undoOffer = "Deleted. ⌘Z to undo"
+
+    /// What is drawn at the field's right: the offer to undo while `deletedToUndo`
+    /// entries deleted can be put back; or else the name of the Scope entered, once
+    /// `text` typed hides the placeholder that says it. Nil for nothing.
+    static func fieldNote(text: String, chip: ChosenScope?, deletedToUndo: Int) -> String? {
+        if deletedToUndo > 0 { return undoOffer }
+        return text.isEmpty ? nil : chip?.label
+    }
+
     /// What the empty search field says: what can be searched, which the Scope
     /// entered narrows ("Search files").
     static func placeholder(chip: ChosenScope?) -> String {
@@ -343,9 +355,10 @@ public struct SearchView: View {
                 QueryField(
                     model: model, inlineAnswer: fieldAnswer(answer),
                     completion: answer == nil ? model.completion : "")
-                // Once words typed hide the placeholder, which says it.
-                if let chip = model.chip, !model.fieldText.isEmpty {
-                    Text(chip.label)
+                if let note = Self.fieldNote(
+                    text: model.fieldText, chip: model.chip, deletedToUndo: model.deletedToUndo)
+                {
+                    Text(note)
                         .font(.system(size: Tokens.Font.secondary))
                         .foregroundStyle(Legibility.secondary)
                         .lineLimit(1)

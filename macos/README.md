@@ -353,10 +353,13 @@ text (an image as its image, files as files) and pastes it into the app you
 were in by pressing Command-V for you; Option-Return keeps rich text's
 formatting. Clicking a row acts as Return. Pressing keys for you needs the
 Accessibility permission: the first time, macOS shows where to allow
-Ferrolight; until it is allowed, Return only puts the entry on the clipboard
-and the menu-bar menu says "Copied. Allow Ferrolight in Accessibility to paste
-directly" (choosing that line opens the setting). Command-P pins or unpins the
-selected entry and Command-Delete deletes it, without asking.
+Ferrolight; until it is allowed, Return only puts the entry on the clipboard.
+A line where the panel was then says "Copied. Press ⌘V to paste" and where to
+allow it, and the menu-bar menu says "Copied. Allow Ferrolight in Accessibility
+to paste directly" (choosing that line opens the setting). Command-P pins or
+unpins the selected entry and Command-Delete deletes it, without asking; for
+five seconds the field's right then says "Deleted. ⌘Z to undo", and Command-Z
+puts it back where it was.
 
 The menu-bar menu also has "Pause clipboard history" (nothing is recorded
 while it is checked, also after a relaunch), "Keep for" (1, 7, 30 or 90 days;
@@ -599,7 +602,7 @@ Instant Answers:
   answer turns grey), and Up from there selects the answer again.
 - Return on the answer, or a click on "= 138", puts it on the clipboard as plain
   text (paste it into TextEdit to check) and hides the panel; nothing is pasted
-  by itself. Clicking between the Query and "=" places the caret instead.
+  by itself. "Copied 138" shows for a second where the panel was. Clicking between the Query and "=" places the caret instead.
   Return on any other row still opens it.
 - An answer too long to fit after the Query ("5 kilometres per hour to metres
   per second") is the first row instead, large and bold, with the Kind label

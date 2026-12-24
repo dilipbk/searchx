@@ -236,6 +236,9 @@ struct Inner {
     connection: Connection,
     /// Every entry, least recent first.
     listed: Vec<Listed>,
+    /// The entries deleted one by one that can still be put back, last deleted
+    /// last: held only in memory, and sealed as they were in the database.
+    deleted: Vec<(database::WholeRow, Listed)>,
     /// The `recency` the next entry copied gets.
     next_recency: i64,
     keys: Keys,
@@ -344,6 +347,7 @@ impl ClipboardStore {
             inner: Mutex::new(Inner {
                 connection,
                 listed,
+                deleted: Vec::new(),
                 next_recency,
                 keys,
                 paused,
@@ -479,13 +483,51 @@ impl ClipboardStore {
     }
 
     /// Deletes entry `id`, pinned or not. Returns whether there was such an entry.
+    /// It is gone from the disk at once, and can be put back until
+    /// [`ClipboardStore::forget_deleted`]; see [`ClipboardStore::undo_delete`].
     pub fn delete(&self, id: EntryId) -> Result<bool, StoreError> {
         let mut inner = self.lock();
-        if !database::delete(&inner.connection, id.0)? {
+        let Some(row) = database::whole(&inner.connection, id.0)? else {
             return Ok(false);
-        }
-        inner.listed.retain(|listed| listed.summary.id != id);
+        };
+        database::delete(&inner.connection, id.0)?;
+        let position = inner
+            .listed
+            .iter()
+            .position(|listed| listed.summary.id == id);
+        let listed = inner
+            .listed
+            .remove(position.expect("a kept entry is listed"));
+        inner.deleted.push((row, listed));
         Ok(true)
+    }
+
+    /// Puts back the entry [`ClipboardStore::delete`] deleted last, as it was and
+    /// where it was, and returns its id; each further call puts back the one
+    /// deleted before it. If the same was copied again since, that entry is
+    /// returned instead. `None` when there is none to put back.
+    pub fn undo_delete(&self) -> Result<Option<EntryId>, StoreError> {
+        let mut inner = self.lock();
+        let inner = &mut *inner;
+        let Some((row, listed)) = inner.deleted.last() else {
+            return Ok(None);
+        };
+        if let Some(id) = database::find(&inner.connection, &row.fingerprint)? {
+            inner.deleted.pop();
+            return Ok(Some(EntryId(id)));
+        }
+        let id = listed.summary.id;
+        let transaction = inner.connection.transaction()?;
+        let position = database::put_back(&transaction, id.0, row)?;
+        transaction.commit()?;
+        let (_, listed) = inner.deleted.pop().expect("there was one to put back");
+        inner.listed.insert(position, listed);
+        Ok(Some(id))
+    }
+
+    /// Forgets the entries deleted, so they can no longer be put back.
+    pub fn forget_deleted(&self) {
+        self.lock().deleted.clear();
     }
 
     /// Deletes every entry that is not pinned. Pinned entries stay; see
@@ -494,6 +536,7 @@ impl ClipboardStore {
         let mut inner = self.lock();
         database::delete_unpinned(&inner.connection)?;
         inner.listed.retain(|listed| listed.summary.pinned);
+        inner.deleted.clear();
         Ok(())
     }
 
@@ -528,6 +571,7 @@ impl ClipboardStore {
         let mut inner = self.lock();
         database::delete_all(&inner.connection)?;
         inner.listed.clear();
+        inner.deleted.clear();
         Ok(())
     }
 

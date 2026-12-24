@@ -390,6 +390,25 @@ extension SearchPanelTests {
         XCTAssertEqual(model.results.map(\.name), ["newer"])
     }
 
+    func testCommandZPutsADeletedEntryBackAndIsTheFieldsAgainOnceItHas() throws {
+        let folder = try TempFolder("panel-undo")
+        let core = try coreWithClipboardHistory(in: folder)
+        recordText("older", in: "Notes", secondsAgo: 20, core: core)
+        recordText("newer", in: "Notes", secondsAgo: 10, core: core)
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.query = "/clipboard "
+        XCTAssertTrue(panel.performKeyEquivalent(with: try keyDown("\u{7F}", [.command])))
+        XCTAssertEqual(model.results.map(\.name), ["older"])
+
+        XCTAssertTrue(panel.performKeyEquivalent(with: try keyDown("z", [.command])))
+
+        XCTAssertEqual(model.results.map(\.name), ["newer", "older"])
+        XCTAssertEqual(model.selectedIndex, 0)
+        XCTAssertEqual(model.deletedToUndo, 0)
+        XCTAssertEqual(model.query, "/clipboard ")
+    }
+
     func testCommandDeleteWithAnAppSelectedIsLeftToTheSearchField() throws {
         let (panel, model) = try makePanel(apps: ["Safari"])
         let editor = try editQuery("saf", in: panel, model: model)

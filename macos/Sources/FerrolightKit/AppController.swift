@@ -14,6 +14,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     public let settings: SettingsCatalogue
     public let model: SearchModel
     public let panel: SearchPanel
+    /// The line that says something was copied, once the panel is hidden.
+    private let copiedLine = CopiedLine()
     public let exchangeRates: ExchangeRateRefresher
     /// "Check for Updates…": asks GitHub only when chosen (ADR 0006).
     public let updates: UpdateCheckWindow
@@ -161,7 +163,12 @@ public final class AppController: NSObject, NSMenuDelegate {
         let panel = self.panel
         model.onDismiss = { [weak panel] in panel?.hide() }
         model.onFailure = { [weak self] in self?.showFailure() }
-        panel.onWillShow = { [weak self] in self?.model.panelShowing() }
+        model.onCopied = { [weak self] in self?.say(CopiedLine.words(for: $0)) }
+        model.onDeleted = { [weak self] in self?.announce("Deleted. Command-Z to undo") }
+        panel.onWillShow = { [weak self] in
+            self?.copiedLine.hide()
+            self?.model.panelShowing()
+        }
         panel.onShow = { [weak self] in self?.panelShown() }
         panel.onHide = { [weak self] in
             self?.model.panelHidden()
@@ -182,10 +189,22 @@ public final class AppController: NSObject, NSMenuDelegate {
     private func showFailure() {
         guard let failure = model.failure else { return }
         if !panel.isVisible { panel.show() }
+        announce("\(failure.what). \(failure.why)")
+    }
+
+    /// Says `words`, and `instruction` under them if there is something to do,
+    /// where the panel is or was, and reads them out.
+    private func say(_ words: String, instruction: String? = nil) {
+        copiedLine.show(words, instruction: instruction, in: panel.frame)
+        announce([words, instruction].compactMap { $0 }.joined(separator: ". "))
+    }
+
+    /// Has VoiceOver read `text` out.
+    private func announce(_ text: String) {
         NSAccessibility.post(
             element: panel, notification: .announcementRequested,
             userInfo: [
-                .announcement: "\(failure.what). \(failure.why)",
+                .announcement: text,
                 .priority: NSAccessibilityPriorityLevel.high.rawValue,
             ])
     }
@@ -773,6 +792,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private func copiedWithoutPasting() {
+        say(CopiedLine.pasteItYourself, instruction: CopiedLine.howToAllowPasting)
         needsAccessibility = true
         updateClipboardMenu()
     }

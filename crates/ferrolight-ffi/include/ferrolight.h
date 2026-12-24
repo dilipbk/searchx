@@ -1111,8 +1111,27 @@ void ferrolight_clipboard_entry_free(FerrolightClipboardEntry *entry);
  */
 bool ferrolight_core_pin_clipboard_entry(FerrolightCore *core, int64_t id, bool pinned);
 
-/* Deletes clipboard entry `id`, pinned or not. Returns true if the history held it. */
+/*
+ * Deletes clipboard entry `id`, pinned or not. Returns true if the history held
+ * it. It is gone from the disk at once, and is held in memory, encrypted, until
+ * ferrolight_core_forget_deleted_clipboard_entries, so it can be put back.
+ */
 bool ferrolight_core_delete_clipboard_entry(FerrolightCore *core, int64_t id);
+
+/*
+ * Puts back the entry deleted last, as it was and where it was, and returns its
+ * id; called again, the one deleted before it. Returns the id of the entry
+ * holding the same if it was copied again since, and 0 when there is none to
+ * put back.
+ */
+int64_t ferrolight_core_undo_delete_clipboard_entry(FerrolightCore *core);
+
+/*
+ * Forgets the entries deleted, so they can no longer be put back: call it once
+ * the person has gone on to something else. Clearing or closing the history
+ * does it too. Returns true once done.
+ */
+bool ferrolight_core_forget_deleted_clipboard_entries(FerrolightCore *core);
 
 /* Deletes every entry that is not pinned. Returns true once done. */
 bool ferrolight_core_clear_clipboard(FerrolightCore *core);

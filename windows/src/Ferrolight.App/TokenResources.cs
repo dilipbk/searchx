@@ -41,7 +41,7 @@ internal static class TokenResources
             ("SeparatorSize", Tokens.Panel.Separator),
             ("FieldRowHeight", new GridLength(Tokens.Panel.FieldHeight)),
             ("FieldPadding", new Thickness(PanelLayout.FieldLeading, 0, PanelLayout.FieldLeading, 0)),
-            ("ScopeNameMargin", new Thickness(Tokens.Panel.IconTextGap, 0, 0, 0)),
+            ("FieldNoteMargin", new Thickness(Tokens.Panel.IconTextGap, 0, 0, 0)),
             ("RowContentPadding", new Thickness(Tokens.Panel.RowPadding, 0, Tokens.Panel.RowPadding, 0)),
             ("ListPadding", new Thickness(Tokens.Panel.Inset, PanelLayout.ListPadding, Tokens.Panel.Inset, PanelLayout.ListPadding)),
             ("WordGapBefore", new Thickness(Tokens.Layout.WordGap, 0, 0, 0)),

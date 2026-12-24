@@ -99,6 +99,11 @@ public sealed partial class PanelWindow : Window
     private readonly List<TextBlock> _shortcutLabels = [];
     /// <summary>Whether the rows' shortcuts are drawn.</summary>
     private bool _shortcutsShown;
+    /// <summary>How many deletes the panel last offered to undo, and what ends the offer; see <see cref="OfferUndo"/>.</summary>
+    private int _undosOffered;
+    private IDisposable? _undoOffer;
+    /// <summary>Whether the press of Ctrl+Z held down undid a delete.</summary>
+    private bool _undidDelete;
     private DateTimeOffset? _hiddenByClickingAwayAt;
     private bool _composing;
     private int _keysPressed;
@@ -429,6 +434,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>Where the panel is placed for the rows it lists now, as seen; for the self-check to compare with where Windows put it.</summary>
     internal PixelRect Placement => Place();
 
+    /// <summary>The scale of the monitor the panel was last shown on.</summary>
+    internal double DisplayScale => _scale;
+
     /// <summary>How many rows the panel lists now; for the self-check.</summary>
     internal int RowCount => _rows.Count;
 
@@ -451,8 +459,8 @@ public sealed partial class PanelWindow : Window
     /// <summary>The glyph drawn before the field: the Scope's, or the magnifying glass.</summary>
     internal string FieldGlyphShown => FieldGlyph.Glyph;
 
-    /// <summary>The Scope's name drawn at the field's right, once words are typed; empty while none is.</summary>
-    internal string ScopeNameShown => ScopeName.Visibility == Visibility.Visible ? ScopeName.Text : "";
+    /// <summary>What is drawn at the field's right: the Scope's name, once words are typed, or the offer to undo a delete; empty while neither is.</summary>
+    internal string FieldNoteShown => FieldNote.Text;
 
     /// <summary>What the search field holds now.</summary>
     public string FieldShows => SearchBox.Text;
@@ -490,20 +498,10 @@ public sealed partial class PanelWindow : Window
     /// the difference Windows itself reports, rather than by AppWindow.ResizeClient,
     /// which counts a title bar this window does not have.
     /// </summary>
-    private void SetClientSize(int width, int height)
-    {
-        var client = ClientArea;
-        var outer = AppWindow.Size;
-        AppWindow.Resize(new SizeInt32(outer.Width + width - client.Width, outer.Height + height - client.Height));
-    }
+    private void SetClientSize(int width, int height) => Ui.SetClientSize(this, width, height);
 
     /// <summary>Moves the window so that its client area's top left is at (<paramref name="x"/>, <paramref name="y"/>).</summary>
-    private void MoveClientTo(int x, int y)
-    {
-        var client = ClientArea;
-        var position = AppWindow.Position;
-        AppWindow.Move(new PointInt32(x - (client.X - position.X), y - (client.Y - position.Y)));
-    }
+    private void MoveClientTo(int x, int y) => Ui.MoveClientTo(this, x, y);
 
     private void ChangeTextScale(double textScale)
     {
@@ -559,6 +557,7 @@ public sealed partial class PanelWindow : Window
                 break;
         }
         DrawChip();
+        OfferUndo();
         DrawCorrection();
         var inField = DrawAnswerInField();
         if (_model.ActionList is { } list)
@@ -813,10 +812,11 @@ public sealed partial class PanelWindow : Window
     private void DrawChip()
     {
         var chip = _model.Chip;
-        var name = SearchBox.Text.Length > 0 && chip is not null ? Visibility.Visible : Visibility.Collapsed;
-        if (ScopeName.Visibility != name)
+        var note = SearchField.Note(SearchBox.Text, chip, _model.DeletedToUndo);
+        if (FieldNote.Text != note)
         {
-            ScopeName.Visibility = name;
+            FieldNote.Text = note;
+            FieldNote.Visibility = note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             // The field is narrower or wider now.
             ForgetWhatFitted();
         }
@@ -826,7 +826,6 @@ public sealed partial class PanelWindow : Window
         }
         var before = _shownChip;
         _shownChip = chip;
-        ScopeName.Text = chip?.Label ?? "";
         FieldGlyph.Glyph = chip is null ? ScopeGlyphs.Unknown : ScopeGlyphs.For(chip.Label);
         ScopeTile.Style = chip is null ? null : _scopeTileStyle;
         ShowPlaceholder(chip);
@@ -836,11 +835,43 @@ public sealed partial class PanelWindow : Window
         {
             if (SearchField.ChipChangeAnnouncement(before, chip) is string said)
             {
-                var peer = FrameworkElementAutomationPeer.FromElement(SearchBox) ?? FrameworkElementAutomationPeer.CreatePeerForElement(SearchBox);
-                peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantAll, said, "Ferrolight.Scope");
+                Tell(said, "Ferrolight.Scope");
             }
         }
     }
+
+    /// <summary>Has Narrator read <paramref name="text"/> out, whatever it is told after; <paramref name="id"/> names what it is about.</summary>
+    internal void Tell(string text, string id)
+    {
+        var peer = FrameworkElementAutomationPeer.FromElement(SearchBox) ?? FrameworkElementAutomationPeer.CreatePeerForElement(SearchBox);
+        peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantAll, text, id);
+    }
+
+    /// <summary>
+    /// Offers to undo a delete for a few seconds, counted again from each delete and
+    /// each undo while there is more to undo (rulebook, E12).
+    /// </summary>
+    private void OfferUndo()
+    {
+        var offered = _undosOffered;
+        _undosOffered = _model.DeletedToUndo;
+        if (_undosOffered == offered)
+        {
+            return;
+        }
+        _undoOffer?.Dispose();
+        _undoOffer = _undosOffered > 0 ? _after!(Tokens.Motion.Message.Reads, _model.ForgetDeleted) : null;
+        if (_undosOffered > offered)
+        {
+            Tell(SearchField.UndoOffer, "Ferrolight.Undo");
+        }
+    }
+
+    /// <summary>
+    /// Ctrl+Z: whether it undid a delete. A repeat of a press that did is taken too,
+    /// so held down it does not go on to undo what was typed.
+    /// </summary>
+    private bool UndoesDelete(bool repeated) => _undidDelete = repeated ? _undidDelete : _model.UndoDelete();
 
     /// <summary>
     /// Draws the Completion in grey right after the field's text, while it is
@@ -1815,6 +1846,9 @@ public sealed partial class PanelWindow : Window
                 {
                     _model.DeleteSelection();
                 }
+                break;
+            case VirtualKey.Z when HeldModifiers() == Modifiers.Control && UndoesDelete(e.KeyStatus.WasKeyDown):
+                // With no delete to undo, the field undoes what was typed.
                 break;
             case VirtualKey.Escape:
                 _model.Cancel();

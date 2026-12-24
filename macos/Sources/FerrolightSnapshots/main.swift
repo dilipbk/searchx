@@ -134,13 +134,16 @@ struct SnapshotState {
     let tip: TipStep
     /// What opening or running the Result says went wrong; nil when it works.
     let failure: ActionFailure?
+    /// Whether the selected clipboard entry is deleted, which the field then offers to undo.
+    let deletes: Bool
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
         returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil,
         editing: FieldEditing = .caretAtEnd, preview: PreviewStep? = nil, tip: TipStep = TipStep(),
-        failure: ActionFailure? = nil
+        failure: ActionFailure? = nil, deletes: Bool = false
     ) {
+        self.deletes = deletes
         self.failure = failure
         self.tip = tip
         self.name = name
@@ -194,6 +197,9 @@ let states: [SnapshotState] = [
     SnapshotState("clipboard", "/clipboard ", 0, .clipboard),
     SnapshotState("clipboard-image-selected", "/clipboard ", 2, .clipboard),
     SnapshotState("clipboard-filtered", "/c invoice", 0, .clipboard),
+    // An entry deleted, then the only one the words find: the field says how to undo it.
+    SnapshotState("clipboard-deleted", "/clipboard ", 1, .clipboard, deletes: true),
+    SnapshotState("clipboard-deleted-nothing-left", "/c ssh", 0, .clipboard, deletes: true),
     SnapshotState("clipboard-off", "/clipboard ", 0, .apps),
     SnapshotState("clipboard-empty", "/clipboard ", 0, .emptyClipboard),
     // After a few choices: with nothing typed, what was opened most, none of
@@ -733,6 +739,9 @@ func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
         model.select(at: index)
     }
     for _ in 0..<state.returnPresses { model.openSelection() }
+    if state.deletes, !model.deleteSelection() || model.deletedToUndo == 0 {
+        throw SnapshotError.render("no clipboard entry was deleted")
+    }
     // The core gives the Tips in turn; the timer's tick goes on to the one wanted.
     for _ in 0..<Tip.Sign.allCases.count where model.tip != nil && model.tip?.tip.sign != state.tip.sign {
         model.showNextTip()
@@ -981,8 +990,11 @@ func run() throws {
                 let view = SearchView(
                     model: model, icons: icons, home: homes[state.sample] ?? home,
                     preview: preview, pointer: pointer)
-                // Its timer stops once it is drawn.
-                defer { model.panelHidden() }
+                // Its timer stops once it is drawn, and what it deleted is put back for the next.
+                defer {
+                    model.undoDelete()
+                    model.panelHidden()
+                }
                 // Drawn offscreen, glass hides what it holds, so the window
                 // background stands in for the panel's glass.
                 let bitmap = try render(
@@ -1010,6 +1022,34 @@ func run() throws {
                 }
                 try glassPNG.write(to: glassFile)
                 print("wrote \(glassFile.path) (\(onGlass.pixelsWide)x\(onGlass.pixelsHigh))")
+            } catch {
+                failures += 1
+                print("FAILED \(file.lastPathComponent): \(error)")
+            }
+        }
+    }
+    // The line that says what was copied, and how to paste when Ferrolight may not.
+    for (name, text) in [
+        ("answer", CopiedLineText(words: "Copied 138")),
+        (
+            "paste-it-yourself",
+            CopiedLineText(
+                words: CopiedLine.pasteItYourself, instruction: CopiedLine.howToAllowPasting)
+        ),
+    ] {
+        for appearance in appearances {
+            Heat.increasesContrast = { appearance.increasesContrast }
+            let file = directory.appendingPathComponent("copied-\(name)-\(appearance.name).png")
+            do {
+                let bitmap = try render(
+                    text.background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
+                        .padding(24),
+                    appearance: appearance.appearance, editsQuery: false)
+                guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                    throw SnapshotError.render("could not encode PNG")
+                }
+                try png.write(to: file)
+                print("wrote \(file.path) (\(bitmap.pixelsWide)x\(bitmap.pixelsHigh))")
             } catch {
                 failures += 1
                 print("FAILED \(file.lastPathComponent): \(error)")

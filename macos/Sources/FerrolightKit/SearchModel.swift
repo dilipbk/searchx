@@ -92,6 +92,31 @@ public final class SearchModel: ObservableObject {
     /// already, as before a Command is performed.
     public var onFailure: () -> Void = {}
 
+    /// Called with the text of an answer, a path or a name once it was copied, just
+    /// before the panel is hidden (rulebook, E11).
+    public var onCopied: (String) -> Void = { _ in }
+
+    /// How many clipboard entries deleted can still be put back with Command-Z,
+    /// which the field offers while there is one (rulebook, E12): for a few seconds
+    /// after each, or until something is typed or the panel is hidden.
+    @Published public private(set) var deletedToUndo = 0
+
+    /// Called when a clipboard entry was deleted and can be put back.
+    public var onDeleted: () -> Void = {}
+
+    /// Calls `end` once after `seconds`, and returns what stops it; replaced by the tests.
+    var startUndoTimer: (_ seconds: TimeInterval, _ end: @escaping @MainActor () -> Void) -> () -> Void =
+        { seconds, end in
+            let timer = Timer(timeInterval: seconds, repeats: false) { _ in
+                MainActor.assumeIsolated { end() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            return { timer.invalidate() }
+        }
+
+    /// Stops the timer that ends the offer to undo a delete; nil while there is none.
+    private var stopUndoTimer: (() -> Void)?
+
     /// Whether each of the first nine rows shows its shortcut, Command-1 to
     /// Command-9: while Command alone is held.
     @Published public var showsRowShortcuts = false
@@ -366,6 +391,7 @@ public final class SearchModel: ObservableObject {
         hiddenAt = time
         isOnScreen = false
         if failure != nil { failure = nil }
+        forgetDeleted()
         keepTip()
     }
 
@@ -455,6 +481,7 @@ public final class SearchModel: ObservableObject {
         case .answer:
             guard does(result, { copy(result.copied) }) else { return }
             core.recordCalculation(query: result.locator, answer: result.copied)
+            onCopied(result.copied)
             onDismiss()
         case .clipboard:
             guard let entry = result.clipboard else { return }
@@ -535,16 +562,54 @@ public final class SearchModel: ObservableObject {
 
     /// Command-Delete: deletes the selected clipboard entry and lists the
     /// entries again, selecting the one that took its place, or the last if it
-    /// was the last. Returns false, doing nothing, when the selected Result is
-    /// not a clipboard entry.
+    /// was the last. `undoDelete` puts it back. Returns false, doing nothing,
+    /// when the selected Result is not a clipboard entry.
     @discardableResult
     public func deleteSelection() -> Bool {
         guard let index = selectedIndex, let entry = selectedResult?.clipboard else { return false }
         actionList = nil
-        core.deleteClipboardEntry(entry.entryID)
+        let isDeleted = core.deleteClipboardEntry(entry.entryID)
         results = lookUp()
         selectedIndex = results.isEmpty ? nil : min(index, results.count - 1)
+        if isDeleted {
+            offerUndo(of: deletedToUndo + 1)
+            onDeleted()
+        }
         return true
+    }
+
+    /// Command-Z: puts back the clipboard entry deleted last, where it was, and
+    /// selects it. Returns false, doing nothing, when there is none, so the
+    /// search field has the key.
+    @discardableResult
+    public func undoDelete() -> Bool {
+        guard deletedToUndo > 0 else { return false }
+        actionList = nil
+        let id = core.undoDeleteClipboardEntry()
+        results = lookUp()
+        selectedIndex =
+            id.flatMap { id in results.firstIndex { $0.clipboard?.entryID == id } }
+            ?? firstSelected(in: results)
+        offerUndo(of: id == nil ? 0 : deletedToUndo - 1)
+        return true
+    }
+
+    /// Offers to undo `count` deletes, for a few seconds from now.
+    private func offerUndo(of count: Int) {
+        stopUndoTimer?()
+        stopUndoTimer = nil
+        deletedToUndo = count
+        guard count > 0 else { return }
+        stopUndoTimer = startUndoTimer(Tokens.Motion.Message.reads) { [weak self] in
+            self?.forgetDeleted()
+        }
+    }
+
+    /// Ends the offer to undo a delete, and has the core forget what was deleted.
+    private func forgetDeleted() {
+        guard deletedToUndo > 0 else { return }
+        offerUndo(of: 0)
+        core.forgetDeletedClipboardEntries()
     }
 
     /// A click on the Result at `index`: selects it, then opens or copies it as
@@ -624,6 +689,7 @@ public final class SearchModel: ObservableObject {
         // back to the Results.
         confirming = nil
         forgetFailure()
+        forgetDeleted()
         actionList = nil
         results = lookUp()
         selectedIndex = firstSelected(in: results)
@@ -749,9 +815,10 @@ public final class SearchModel: ObservableObject {
             onDismiss()
         case .copyPath, .copyName:
             actionList = nil
-            guard does(result, { copy(action == .copyPath ? result.locator : result.name) })
-            else { return }
+            let text = action == .copyPath ? result.locator : result.name
+            guard does(result, { copy(text) }) else { return }
             core.recordPick(query: query, result: result)
+            onCopied(text)
             onDismiss()
         case .openWith:
             var apps = list

@@ -744,6 +744,55 @@ final class SearchModelClipboardTests: XCTestCase {
         XCTAssertEqual(model.selectedIndex, 1)
     }
 
+    func testCommandZPutsDeletedEntriesBackLastFirstAndSelectsThem() throws {
+        let (model, _, _) = try makeModel()
+        var told = 0
+        model.onDeleted = { told += 1 }
+        model.query = "/clipboard "
+        XCTAssertFalse(model.undoDelete())
+        model.select(at: 1)
+        model.deleteSelection()
+        model.deleteSelection()
+        XCTAssertEqual(model.results.map(\.name), ["call the plumber"])
+        XCTAssertEqual(model.deletedToUndo, 2)
+        XCTAssertEqual(told, 2)
+
+        XCTAssertTrue(model.undoDelete())
+        XCTAssertEqual(model.selectedResult?.name, "wifi password")
+        XCTAssertTrue(model.undoDelete())
+
+        XCTAssertEqual(
+            model.results.map(\.name), ["call the plumber", "invoice 2291", "wifi password"])
+        XCTAssertEqual(model.selectedIndex, 1)
+        XCTAssertEqual(model.deletedToUndo, 0)
+        XCTAssertFalse(model.undoDelete())
+    }
+
+    func testTypingHidingThePanelOrAFewSecondsEndTheOfferToUndoADelete() throws {
+        let (model, core, _) = try makeModel()
+        var timers: [(seconds: TimeInterval, end: @MainActor () -> Void)] = []
+        var stopped = 0
+        model.startUndoTimer = { seconds, end in
+            timers.append((seconds, end))
+            return { stopped += 1 }
+        }
+        let ends: [() -> Void] = [
+            { model.edit(fieldText: "wifi") }, { model.panelHidden() }, { _ = timers.last?.end() },
+        ]
+        for (count, end) in ends.enumerated() {
+            model.query = "/clipboard "
+            XCTAssertTrue(model.deleteSelection())
+            XCTAssertEqual(timers.count, count + 1)
+            XCTAssertEqual(timers.last?.seconds, 5)
+
+            end()
+
+            XCTAssertEqual(model.deletedToUndo, 0)
+            XCTAssertEqual(stopped, count + 1)
+            XCTAssertNil(core.undoDeleteClipboardEntry(), "the core forgot it")
+        }
+    }
+
     func testPinningAndDeletingDoNothingWhenAnAppIsSelected() throws {
         let (model, core, _) = try makeModel(apps: ["Safari"])
         model.query = "saf"

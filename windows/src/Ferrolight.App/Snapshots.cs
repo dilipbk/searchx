@@ -178,6 +178,11 @@ internal static partial class Snapshots
         // Pinned first, then the newest: the image is the fourth entry.
         ("clipboard-image-selected", model => { model.ShowClipboardHistory(); for (var i = 0; i < 3; i++) { model.SelectNext(); } }),
         ("clipboard-filtered", model => model.Edit("/clipboard quarterly")),
+        // An entry deleted, then the only one the words find: the field says how to undo it; both are put back.
+        ("clipboard-deleted", model => { model.ShowClipboardHistory(); model.SelectNext(); model.DeleteSelection(); }),
+        ("clipboard-undone", model => model.UndoDelete()),
+        ("clipboard-deleted-nothing-left", model => { model.Edit("/clipboard quarterly"); model.DeleteSelection(); }),
+        ("clipboard-undone-nothing-left", model => model.UndoDelete()),
         // Clearing keeps pinned entries: the pinned one, first, is unpinned with Ctrl+P first.
         ("clipboard-empty", model => { model.ShowClipboardHistory(); model.TogglePinSelection(); model.ClearClipboardHistory(); }),
         ("clipboard-paused", model => { model.SetClipboardPaused(true); model.ShowClipboardHistory(); }),
@@ -276,14 +281,14 @@ internal static partial class Snapshots
             "\"/ap\" stays in the field, and Apps is offered"),
         ["scope-entered-with-tab"] = ((panel, model) => panel.ChipText == "Clipboard history" && panel.FieldShows.Length == 0
                 && panel.FieldGlyphShown == ScopeGlyphs.For("Clipboard history") && panel.PlaceholderShown == "Search clipboard history"
-                && panel.ScopeNameShown.Length == 0 && model.Results.All(r => r.Kind != Kind.Scope),
+                && panel.FieldNoteShown.Length == 0 && model.Results.All(r => r.Kind != Kind.Scope),
             "Tab empties the field, which says \"Search clipboard history\", draws two pages before it, and takes the row away"),
         ["scope-left-with-backspace"] = ((panel, _) => panel.ChipText.Length == 0 && panel.FieldShows == "clip inv" && panel.FieldGlyphShown == ScopeGlyphs.Unknown,
             "Backspace puts \"clip\" back before \"inv\", and the magnifying glass with it"),
         ["scope-chip-from-suggestion"] = ((panel, _) => panel.ChipText == "Files" && panel.FieldShows.Length == 0 && panel.PlaceholderShown == "Search files",
             "choosing Files enters it, empties the field and says \"Search files\""),
         ["scope-chip"] = ((panel, model) => panel.ChipText == "Files" && panel.FieldShows == "sample" && model.Results.All(r => r.Kind == Kind.File)
-                && panel.FieldGlyphShown == ScopeGlyphs.For("Files") && panel.ScopeNameShown == "Files",
+                && panel.FieldGlyphShown == ScopeGlyphs.For("Files") && panel.FieldNoteShown == "Files",
             "the Files glyph is drawn before \"sample\" and its name at the field's right, and only files are listed"),
         ["scope-chip-nothing-after"] = ((panel, model) => panel.ChipText == "Settings pages" && panel.FieldShows.Length == 0
                 && panel.PlaceholderShown == "Search settings pages" && model.Results.Count > 0,
@@ -332,6 +337,14 @@ internal static partial class Snapshots
             "\"dark\" finds Toggle dark mode by a later word"),
         ["commands-restart-asking"] = ((_, model) => model.Confirming is { Name: "Restart" } && model.Selected is { Name: "Restart" },
             "Enter on Restart asks first, in its row"),
+        ["clipboard-deleted"] = ((panel, model) => panel.FieldNoteShown == SearchField.UndoOffer && model.Results.Count == 4 && model.SelectedIndex == 1,
+            "a deleted entry leaves the list, and the field says how to undo it"),
+        ["clipboard-undone"] = ((panel, model) => panel.FieldNoteShown.Length == 0 && model.Results.Count == 5 && model.SelectedIndex == 1,
+            "the entry is back where it was, selected, and the offer is gone"),
+        ["clipboard-deleted-nothing-left"] = ((panel, model) => panel.FieldNoteShown == SearchField.UndoOffer && model.Selected?.Entry is null,
+            "with no entry left, the field still says how to undo the delete"),
+        ["clipboard-undone-nothing-left"] = ((panel, model) => panel.FieldNoteShown == "Clipboard history" && model.Results.Count == 1,
+            "the entry is found again, and the field says the Scope's name again"),
         ["failed-open"] = ((panel, model) => model.Failure is not null && panel.KeyHintShown.Length == 0,
             "a file that is gone says so on its row, with no Key Hint"),
         ["failed-command"] = ((_, model) => model.Failure?.What == "Couldn't empty the Recycle Bin",
@@ -651,6 +664,24 @@ internal static partial class Snapshots
             model.Edit("cal");
             panel.UseAcrylic();
             await ShowAndSaveAsync(panel, workArea, scale, 1000, folder, $"window-composited-{themeName}.png", panelSize, report);
+
+            // The line that says what was copied, in the place the panel left: an answer, and a path too long for it.
+            panel.HidePanel();
+            var copiedLine = new CopiedLine();
+            foreach (var (name, text) in new[]
+            {
+                ("answer", "138"),
+                ("path", @"C:\Users\Sample\Documents\Acme\Contracts\2026\Signed and countersigned\Acme contract, final version.pdf"),
+            })
+            {
+                copiedLine.Show(text, panel);
+                await Task.Delay(500);
+                var line = WindowStyle.ClientArea(Ui.Handle(copiedLine));
+                await CheckAndSaveAsync(folder, $"copied-{name}-{themeName}.png", ScreenCapture.Capture(line), scale, ((int)(80 * scale), (int)(PanelLayout.FieldHeight * scale)), report,
+                    WindowStyle.IsSeenAt(Ui.Handle(copiedLine), line) ? null : "is not of the line: another window covers it on screen", SnapshotCheck.MenuInset);
+                report.Check(line.Width <= PanelLayout.Width * scale + 1 && line.Y == panel.ClientArea.Y, $"copied-{name}: no wider than the Results, at the panel's top ({line.Width} pixels wide)");
+            }
+            copiedLine.Close();
 
             // The apps this machine has, with their own icons, as Windows drew them.
             core.ReplaceItems(Kind.App, AppRules.Select(await AppsFolder.ReadAsync()));

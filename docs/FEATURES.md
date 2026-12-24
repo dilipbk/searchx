@@ -156,7 +156,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - Answers show at most two decimal places ("1/3" gives 0.33, "100 f to c" gives 37.78 °C), dropping trailing zeros; a number too small for two decimals keeps its significant digits ("0.000123"). Number bases, exact integers and money are unaffected. What is copied is what is shown.
 - Time zones and date maths ("3pm PST in Kathmandu", "days until 25 dec"). *(added)*
 - An **Instant Answer** that fits is shown in the search field itself, in grey after the **Query** ("120 + 15%  = 138"), instead of as a row; its note, if any, sits small at the right of the field when there is room. Enter copies it; the Down arrow moves into the **Results** below, and Up from the first **Result** returns to it. A longer answer, or one whose note warns that an exchange rate is old, is shown as the first row instead.
-- Enter copies the answer; past calculations can be recalled. *(added)*
+- Enter copies the answer, and "Copied 138" shows for about a second where the **Panel** was; past calculations can be recalled. *(added)*
 - The **Calculation History** is reached by typing `=`, or from "Show calculation history" in the menu-bar menu; with nothing in it, `=` says how it fills up.
 
 ### Clipboard history
@@ -164,12 +164,13 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - A hotkey of its own, the clipboard hotkey, shows the **Panel** in the clipboard history from any app, and hides it when pressed there again. There is none until the person chooses the keys: setup offers it to someone who keeps a history, and Settings sets, changes and removes it. It cannot be the same as the hotkey that shows Ferrolight, and keys another app holds are said in setup, in settings and in the menu ([ADR 0008](adr/0008-hotkey-registered-never-hooked.md)). *(added)*
 - Text, images and copied files are kept and searchable.
 - Entries marked as sensitive by password managers are never stored. *(added)*
-- Choosing an entry pastes it straight into the app you were in. Enter pastes plain text; a modifier keeps the original formatting. On macOS this asks for the Accessibility permission the first time; if you decline, the entry is copied for you to paste. Windows asks nothing, but does not let other apps type into an app running as administrator; there the entry is copied for you to paste. *(added)*
+- Choosing an entry pastes it straight into the app you were in. Enter pastes plain text; a modifier keeps the original formatting. On macOS this asks for the Accessibility permission the first time; if you decline, the entry is copied for you to paste, and a line says so and where to allow pasting. Windows asks nothing, but does not let other apps type into an app running as administrator; there the entry is copied for you to paste. *(added)*
 - Pin entries, pause recording, and choose how long history is kept. *(added)*
+- Deleting an entry asks nothing: for a few seconds the field says "Deleted. ⌘Z to undo" (Ctrl+Z on Windows), which puts the entry back where it was. The entry leaves the disk at once; until the offer ends it is held only in memory, still encrypted. *(added)*
 - History is encrypted on disk, with the key kept by the operating system: in the Keychain on macOS, protected with DPAPI on Windows. This protects it in backups and from other accounts on the machine, not from malware running as you. *(added)*
 
 ### Acting on a Result *(added)*
-- Every **Result** has secondary actions: reveal in folder, copy path, copy name, open with another app.
+- Every **Result** has secondary actions: reveal in folder, copy path, copy name, open with another app. Copying a path or a name says so, as copying an answer does.
 - Run as administrator on Windows (Ctrl+Shift+Enter).
 
 ### Commands *(added)*

@@ -488,6 +488,14 @@ public static unsafe partial class Native
     public static extern bool ferrolight_core_delete_clipboard_entry(FerrolightCore* core, [NativeTypeName("int64_t")] long id);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("int64_t")]
+    public static extern long ferrolight_core_undo_delete_clipboard_entry(FerrolightCore* core);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_forget_deleted_clipboard_entries(FerrolightCore* core);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
     public static extern bool ferrolight_core_clear_clipboard(FerrolightCore* core);
 

@@ -5,13 +5,15 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Ferrolight.Win32;
 
-/// <summary>The panel's window style: a tool window, which Windows leaves out of the taskbar and Alt+Tab.</summary>
+/// <summary>The window style of the panel and of the line that says something was copied: a tool window, which Windows leaves out of the taskbar and Alt+Tab.</summary>
 public static class WindowStyle
 {
-    public static void MakeToolWindow(nint hwnd)
+    /// <summary>Makes the window a tool window; unless it <paramref name="takesKeyboard"/>, a click on it leaves the app in front in front.</summary>
+    public static void MakeToolWindow(nint hwnd, bool takesKeyboard = true)
     {
         var style = (WINDOW_EX_STYLE)PInvoke.GetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
         style = (style | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW) & ~WINDOW_EX_STYLE.WS_EX_APPWINDOW;
+        style |= takesKeyboard ? 0 : WINDOW_EX_STYLE.WS_EX_NOACTIVATE;
         PInvoke.SetWindowLong((HWND)hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)style);
     }
 

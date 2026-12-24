@@ -139,6 +139,61 @@ public sealed class ClipboardModelTests : IDisposable
     }
 
     [Fact]
+    public void Ctrl_Z_puts_the_entry_deleted_back_where_it_was_and_selects_it()
+    {
+        Record("second", 2);
+        Record("first");
+        _model.Edit("/clipboard ");
+        Assert.False(_model.UndoDelete());
+        _model.DeleteSelection();
+        _model.DeleteSelection();
+        Assert.Equal(["Nothing copied yet"], Names);
+        Assert.Equal(2, _model.DeletedToUndo);
+
+        Assert.True(_model.UndoDelete());
+        Assert.Equal(["second"], Names);
+        Assert.True(_model.UndoDelete());
+
+        Assert.Equal(["first", "second"], Names);
+        Assert.Equal("first", _model.Selected!.Name);
+        Assert.Equal(0, _model.DeletedToUndo);
+        Assert.False(_model.UndoDelete());
+    }
+
+    [Fact]
+    public void Typing_hiding_the_panel_or_time_ends_the_offer_to_undo_and_the_core_forgets_the_entry()
+    {
+        Action[] ends = [() => _model.EditField("x"), () => _model.PanelHidden(Now), _model.ForgetDeleted];
+        foreach (var end in ends)
+        {
+            var id = Record("deleted");
+            _model.Edit("/clipboard ");
+            _model.DeleteSelection();
+
+            end();
+
+            Assert.Equal(0, _model.DeletedToUndo);
+            Assert.False(_model.UndoDelete());
+            Assert.Equal(0, _core.UndoDeleteClipboardEntry());
+        }
+    }
+
+    [Fact]
+    public void Moving_the_selection_keeps_the_offer_to_undo()
+    {
+        Record("third", 3);
+        Record("second", 2);
+        Record("first");
+        _model.Edit("/clipboard ");
+        _model.DeleteSelection();
+
+        _model.SelectNext();
+
+        Assert.True(_model.UndoDelete());
+        Assert.Equal("first", _model.Selected!.Name);
+    }
+
+    [Fact]
     public void Ctrl_P_and_Ctrl_Delete_leave_anything_but_an_entry_to_the_search_field()
     {
         _model.Edit("calc");

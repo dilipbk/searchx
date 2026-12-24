@@ -211,6 +211,22 @@ public sealed class ClipboardTests : IDisposable
     }
 
     [Fact]
+    public void An_entry_deleted_is_put_back_until_it_is_forgotten()
+    {
+        using var core = Opened();
+        core.RecordClipboard(Text("brief"), out var id);
+        core.DeleteClipboardEntry(id);
+
+        Assert.Equal(id, core.UndoDeleteClipboardEntry());
+        Assert.NotNull(core.ClipboardEntry(id));
+        Assert.Equal(0, core.UndoDeleteClipboardEntry());
+
+        core.DeleteClipboardEntry(id);
+        Assert.True(core.ForgetDeletedClipboardEntries());
+        Assert.Equal(0, core.UndoDeleteClipboardEntry());
+    }
+
+    [Fact]
     public void A_pause_refuses_copies_and_is_still_on_when_the_history_is_opened_again()
     {
         using (var core = Opened())

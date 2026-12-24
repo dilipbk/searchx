@@ -105,6 +105,8 @@ public static class Tokens
         public const double TagPaddingX = 8;
         /// <summary>From a tag's edge to its word, above and below. (<c>panel.tagPaddingY</c>)</summary>
         public const double TagPaddingY = 4;
+        /// <summary>From the end of the line that says something was copied to its words, at each side. (<c>panel.messagePadding</c>)</summary>
+        public const double MessagePadding = 24;
         /// <summary>From an answer drawn in the field to its note. (<c>panel.noteGap</c>)</summary>
         public const double NoteGap = 20;
         /// <summary>Kept clear after an answer drawn in the field. (<c>panel.answerEnd</c>)</summary>
@@ -194,6 +196,15 @@ public static class Tokens
             public static readonly TimeSpan Flicker = TimeSpan.FromMilliseconds(1700);
             /// <summary>Both eyes close for about 200 ms. (<c>motion.tip.blink</c>)</summary>
             public static readonly TimeSpan Blink = TimeSpan.FromMilliseconds(4600);
+        }
+        public static class Message
+        {
+            /// <summary>The line that says something was copied, "Copied 138", once the Panel is hidden. (<c>motion.message.shows</c>)</summary>
+            public static readonly TimeSpan Shows = TimeSpan.FromMilliseconds(1000);
+            /// <summary>A line with something to do: "Copied. Press ⌘V to paste", and "Deleted. ⌘Z to undo" at the field's right. (<c>motion.message.reads</c>)</summary>
+            public static readonly TimeSpan Reads = TimeSpan.FromMilliseconds(5000);
+            /// <summary>The line fades away. It is gone at once under Reduce Motion. (<c>motion.message.fade</c>)</summary>
+            public static readonly TimeSpan Fade = TimeSpan.FromMilliseconds(150);
         }
     }
     /// <summary>How long the person may wait. Each is a limit, not a goal.</summary>

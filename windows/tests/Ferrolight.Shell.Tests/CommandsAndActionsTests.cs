@@ -428,6 +428,8 @@ public sealed class CommandsAndActionsTests : IDisposable
     [Fact]
     public void Copy_path_and_copy_name_put_them_on_the_clipboard()
     {
+        var told = new List<string>();
+        _model.Copied += told.Add;
         _model.Edit("quarterly notes");
         Assert.True(_model.Perform(ResultAction.CopyPath));
         _model.Edit("quarterly notes");
@@ -436,6 +438,7 @@ public sealed class CommandsAndActionsTests : IDisposable
         _model.OpenSelection();
 
         Assert.Equal([_notes, "quarterly notes.txt"], _copied);
+        Assert.Equal(_copied, told);
         Assert.Equal(2, _dismissed);
     }
 

@@ -2915,6 +2915,38 @@ pub unsafe extern "C" fn ferrolight_core_delete_clipboard_entry(
     })
 }
 
+/// Puts back the clipboard entry deleted last, as it was and where it was, and
+/// returns its id. 0 when there is none to put back or it could not be written.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_undo_delete_clipboard_entry(
+    core: *mut FerrolightCore,
+) -> i64 {
+    guard(0, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { core.as_ref() }.map_or(0, |core| core.clipboard.undo_delete())
+    })
+}
+
+/// Forgets the clipboard entries deleted, so they can no longer be put back.
+/// True once done.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_forget_deleted_clipboard_entries(
+    core: *mut FerrolightCore,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `core` is null or live.
+        unsafe { with_clipboard(core, Clipboard::forget_deleted) }
+    })
+}
+
 /// Deletes every unpinned entry of the open clipboard history. True once done.
 ///
 /// # Safety

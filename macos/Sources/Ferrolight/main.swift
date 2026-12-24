@@ -767,6 +767,12 @@ func checkClipboard(_ controller: AppController) -> String? {
         return "deleting the image should leave three entries: \(model.results)"
     }
     print("deleted the image: \(model.results.count) entries left")
+    guard model.undoDelete(), model.selectedResult?.name == listed[1], model.results.count == 4,
+        model.deleteSelection()
+    else {
+        return "undoing the delete should list the image where it was: \(model.results)"
+    }
+    print("undone, the image is back; deleted again")
 
     let markers = [
         "FERROPLAIN", "FERRORICH", "FERRORTF", "FERROHTML", "FERROIMAGE", "FERROPATH",

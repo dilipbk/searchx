@@ -77,6 +77,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `panel.symbolInset` | 4 px (`{space.u1}`) | How far inside the icon box a grey symbol is drawn, the field's magnifying glass included: 20 in 28. |
 | `panel.tagPaddingX` | 8 px (`{space.u2}`) | From a tag's edge to its word, at each side, as "Default" in the apps Open with lists. |
 | `panel.tagPaddingY` | 4 px (`{space.u1}`) | From a tag's edge to its word, above and below. |
+| `panel.messagePadding` | 24 px (`{space.u6}`) | From the end of the line that says something was copied to its words, at each side. |
 | `panel.noteGap` | 20 px (`{space.u5}`) | From an answer drawn in the field to its note. |
 | `panel.answerEnd` | 12 px (`{space.u3}`) | Kept clear after an answer drawn in the field. |
 | `panel.shortcutWidth` | 24 px (`{space.u6}`) | The column at a row's right that holds its shortcut while Command is held: as wide as ⌘9. |
@@ -140,6 +141,9 @@ A px is a point on macOS and an effective pixel on Windows.
 | `motion.tip.breathe` | 3200 ms | Flick rises 5 px and settles. |
 | `motion.tip.flicker` | 1700 ms | The flame stretches 4% upward and narrows 2%. |
 | `motion.tip.blink` | 4600 ms | Both eyes close for about 200 ms. |
+| `motion.message.shows` | 1000 ms | The line that says something was copied, "Copied 138", once the Panel is hidden. |
+| `motion.message.reads` | 5000 ms | A line with something to do: "Copied. Press ⌘V to paste", and "Deleted. ⌘Z to undo" at the field's right. |
+| `motion.message.fade` | 150 ms | The line fades away. It is gone at once under Reduce Motion. |
 
 ## budget
 
@@ -187,6 +191,7 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | G1 | must | `panel.symbolInset` is whole units of 4 | 4 | × 4 | pass |
 | G1 | must | `panel.tagPaddingX` is whole units of 4 | 8 | × 4 | pass |
 | G1 | must | `panel.tagPaddingY` is whole units of 4 | 4 | × 4 | pass |
+| G1 | must | `panel.messagePadding` is whole units of 4 | 24 | × 4 | pass |
 | G1 | must | `panel.noteGap` is whole units of 4 | 20 | × 4 | pass |
 | G1 | must | `panel.answerEnd` is whole units of 4 | 12 | × 4 | pass |
 | G1 | must | `panel.shortcutWidth` is whole units of 4 | 24 | × 4 | pass |

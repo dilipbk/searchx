@@ -27,6 +27,18 @@ public static class SearchField
     /// <summary>What the empty field says with no chip before it (ADR 0010).</summary>
     public const string DefaultPlaceholder = "Apps, files, answers…";
 
+    /// <summary>At the field's right after a clipboard entry was deleted, while it can be put back; Narrator is told the same.</summary>
+    public const string UndoOffer = "Deleted. Ctrl+Z to undo";
+
+    /// <summary>
+    /// What is drawn at the field's right: the offer to undo while
+    /// <paramref name="deletedToUndo"/> entries deleted can be put back; or else the
+    /// name of the Scope shown as <paramref name="chip"/>, once words typed as
+    /// <paramref name="text"/> hide the placeholder that says it. Empty for nothing.
+    /// </summary>
+    public static string Note(string text, ChosenScope? chip, int deletedToUndo) =>
+        deletedToUndo > 0 ? UndoOffer : text.Length > 0 && chip is not null ? chip.Label : "";
+
     /// <summary>What Narrator is told when Backspace removes the chip.</summary>
     public const string ChipRemovedAnnouncement = "No longer narrowed";
 
