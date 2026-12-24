@@ -235,9 +235,9 @@ let states: [SnapshotState] = [
     SnapshotState("commands-lock", "lock", 0, .commands),
     SnapshotState("commands-dark-mode", "dark", 0, .commands),
     SnapshotState("commands-restart-asking", "restart", 0, .commands, returnPresses: 1),
-    // What failed, on the row that failed: a file that is gone, with the Preview
-    // too; a Command macOS did not let Ferrolight perform; and an answer drawn in
-    // the field, which has no row.
+    // What failed, on the row that failed: a file that is gone; a Command macOS
+    // did not let Ferrolight perform; and an answer drawn in the field, which has
+    // no row.
     SnapshotState(
         "failed-open", "notes", 2, .files, returnPresses: 1,
         failure: ActionFailure(

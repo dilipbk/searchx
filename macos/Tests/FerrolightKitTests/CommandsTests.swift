@@ -64,7 +64,7 @@ final class CommandsTests: XCTestCase {
         let refused = "execution error: Not authorized to send Apple events to Finder. (-1743)"
         XCTAssertEqual(
             ActionFailure.of(.emptyTrash, said: refused)?.why,
-            "Allow it in System Settings, Privacy & Security, Automation")
+            "Allow Ferrolight in System Settings, Privacy & Security, Automation")
         XCTAssertNil(
             ActionFailure.of(.emptyTrash, said: "execution error: User canceled. (-128)"))
     }

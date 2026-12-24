@@ -44,7 +44,7 @@ public struct ActionFailure: Equatable, Sendable {
             what: "Couldn't \(words.what)",
             // errAEEventNotPermitted: Ferrolight may not control the app that does it.
             why: said.contains("(-1743)")
-                ? "Allow it in System Settings, Privacy & Security, Automation"
+                ? "Allow Ferrolight in System Settings, Privacy & Security, Automation"
                 : "macOS could not do it. Try \(words.instead)")
     }
 }
