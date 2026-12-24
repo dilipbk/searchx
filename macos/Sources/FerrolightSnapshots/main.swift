@@ -1025,6 +1025,7 @@ let settingsStates: [SettingsState] = [
         model.addFolder("/Users/you/Projects/app/node_modules", to: SettingKey.excludedFolders)
         model.setKeepsClipboardHistory(true)
         model.setClipboardKeepDays(7)
+        model.setClipboardHotKey("Option+Command+V")
         model.setSearchEngine("duckduckgo")
         model.setDownloadsExchangeRates(false)
     },
@@ -1034,6 +1035,13 @@ let settingsStates: [SettingsState] = [
     SettingsState(name: "hotkey-refused", pages: [.general]) { model in
         model.startRecordingHotKey()
         model.recordHotKey(keyCode: 40, modifiers: [])  // K alone
+    },
+    SettingsState(name: "recording-clipboard-hotkey", pages: [.clipboard]) { model in
+        model.startRecordingHotKey(SettingKey.clipboardHotkey)
+    },
+    SettingsState(name: "clipboard-hotkey-refused", pages: [.clipboard]) { model in
+        model.startRecordingHotKey(SettingKey.clipboardHotkey)
+        model.recordHotKey(keyCode: 49, modifiers: [.option])  // Option-Space, the hotkey
     },
     SettingsState(
         name: "problems",
@@ -1134,6 +1142,22 @@ let setupStates: [SetupState] = [
         setup.open(.clipboard)
         setup.setKeepsClipboardHistory(true)
         setup.setClipboardKeepDays(7)
+    },
+    SetupState(name: "clipboard-hotkey-recording") { setup in
+        setup.open(.clipboard)
+        setup.setKeepsClipboardHistory(true)
+        setup.settings.startRecordingHotKey(SettingKey.clipboardHotkey)
+    },
+    SetupState(name: "clipboard-hotkey") { setup in
+        setup.open(.clipboard)
+        setup.setKeepsClipboardHistory(true)
+        setup.settings.setClipboardHotKey("Option+Command+V")
+    },
+    SetupState(name: "clipboard-hotkey-taken") { setup in
+        setup.open(.clipboard)
+        setup.setKeepsClipboardHistory(true)
+        setup.settings.setClipboardHotKey("Option+Command+V")
+        setup.clipboardHotKeyApplied(.takenByAnotherApp)
     },
     SetupState(name: "start-at-login") { setup in
         setup.open(.startAtLogin)

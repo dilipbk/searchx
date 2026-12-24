@@ -62,6 +62,14 @@ public class TrayMenuTests
     }
 
     [Fact]
+    public void The_clipboard_historys_hotkey_is_said_under_the_hotkey_while_there_is_one()
+    {
+        var lines = Lines(TrayIcon.MenuItems(State() with { ClipboardHotKeyLine = "Clipboard hotkey: Ctrl+Alt+V" })).ToList();
+
+        Assert.Equal(["Alt+Space shows Ferrolight", "Clipboard hotkey: Ctrl+Alt+V", "48,210 files indexed"], lines.Skip(3).Take(3));
+    }
+
+    [Fact]
     public void While_first_run_setup_is_due_the_menu_offers_to_continue_it()
     {
         var lines = Lines(TrayIcon.MenuItems(State(setupDue: true))).ToList();

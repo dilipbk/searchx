@@ -1610,7 +1610,8 @@ unsafe fn give(bytes: &[u8], len: *mut usize) -> *const u8 {
 /// The text setting `key`, such as a hotkey or one of a setting's choices as
 /// written in the file, valid until `settings` is freed, with its length
 /// written to `len`. Null, with 0 written to `len`, if `settings` is null, the
-/// key is not a setting or the setting is not text.
+/// key is not a setting or the setting is not text; also when the text is
+/// empty, as `clipboard.hotkey` is until keys are chosen.
 ///
 /// # Safety
 ///

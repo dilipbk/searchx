@@ -77,6 +77,7 @@ public sealed class SettingsModelTests : IDisposable
         Assert.Empty(settings.ExcludedFolders);
         Assert.Null(settings.KeepClipboardHistory);
         Assert.Equal(30u, settings.ClipboardKeepDays);
+        Assert.Equal("", settings.ClipboardHotkey);
         Assert.Equal("google", settings.SearchEngine);
         Assert.True(settings.DownloadExchangeRates);
         Assert.Equal(SettingsFile, settings.FilePath);
@@ -141,6 +142,47 @@ public sealed class SettingsModelTests : IDisposable
         Assert.Equal(CoreWrites.Keys("Win+Alt+Space"), _model.Settings.Hotkey);
         Assert.Equal([true, false], _recording);
         Assert.Equal(1, _changes);
+    }
+
+    [Fact]
+    public void The_clipboard_hotkey_is_recorded_refused_as_the_hotkey_and_removed()
+    {
+        _model.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+        Assert.True(_model.RecordHotKey(0x20, Modifiers.Alt));
+
+        Assert.Equal(SettingKeys.ClipboardHotkey, _model.RecordingHotKey);
+        Assert.Equal(new SettingsNotice(SettingKeys.ClipboardHotkey, "Alt+Space already shows Ferrolight; choose other keys"), _model.Notice);
+
+        Assert.True(_model.RecordHotKey(0x56, Modifiers.Control | Modifiers.Alt));
+        Assert.False(_model.IsRecordingHotKey);
+        Assert.Equal("Ctrl+Alt+V", _model.Settings.ClipboardHotkey);
+        Assert.Equal("Alt+Space", _model.Settings.Hotkey);
+        Assert.Equal([true, false], _recording);
+        Assert.Equal(1, _changes);
+
+        _model.SetClipboardHotKey("");
+        Assert.Equal("", _model.Settings.ClipboardHotkey);
+    }
+
+    [Fact]
+    public void Recording_the_other_hotkey_instead_goes_on_recording()
+    {
+        _model.StartRecordingHotKey();
+        _model.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+
+        Assert.Equal(SettingKeys.ClipboardHotkey, _model.RecordingHotKey);
+        Assert.Equal([true], _recording);
+    }
+
+    [Fact]
+    public void The_clipboard_hotkeys_problem_is_its_own_and_goes_with_it()
+    {
+        _model.ClipboardHotKeyApplied(HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Ctrl+Alt+V"));
+        Assert.Equal("Ctrl+Alt+V is used by another app.", _model.ClipboardHotKeyProblem);
+        Assert.Null(_model.HotKeyProblem);
+
+        _model.ClipboardHotKeyApplied(null);
+        Assert.Null(_model.ClipboardHotKeyProblem);
     }
 
     [Fact]
@@ -255,7 +297,7 @@ public sealed class SettingsModelTests : IDisposable
     public void What_the_app_applies_itself_is_named_when_it_changes()
     {
         var before = _model.Settings;
-        Assert.Equal(AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory,
+        Assert.Equal(AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory | AppliedSettings.ClipboardHotkey,
             AppSettings.Changes(null, before));
         Assert.Equal(AppliedSettings.None, AppSettings.Changes(before, before));
 

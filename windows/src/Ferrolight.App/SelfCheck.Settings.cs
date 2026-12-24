@@ -106,6 +106,15 @@ internal static partial class SelfCheck
         }
     }
 
+    private static void PressCtrlShiftK()
+    {
+        Keyboard.Hold(Key.Control);
+        Keyboard.Hold(Key.Shift);
+        Keyboard.Press(Key.K);
+        Keyboard.Release(Key.Shift);
+        Keyboard.Release(Key.Control);
+    }
+
     /// <summary>Presses Enter in setup, as a person would with it in front, noting when Windows kept another window in front.</summary>
     private static async Task PressEnterAsync(SetupWindow window, CheckReport report)
     {
@@ -147,11 +156,7 @@ internal static partial class SelfCheck
             WindowStyle.BringToFront(Ui.Handle(window));
             await Task.Delay(Settle);
             report.Check(window.HotKeyButtonText == "Type the new hotkey…", "recording, the hotkey's button asks for the new keys");
-            Keyboard.Hold(Key.Control);
-            Keyboard.Hold(Key.Shift);
-            Keyboard.Press(Key.K);
-            Keyboard.Release(Key.Shift);
-            Keyboard.Release(Key.Control);
+            PressCtrlShiftK();
             await Until(() => !settings.IsRecordingHotKey, TimeSpan.FromSeconds(3));
             await Task.Delay(Settle);
             report.Check(HotKeyKeys.Same(settings.Settings.Hotkey, "Ctrl+Shift+K") && app.HotKeyStatus is { State: HotKeyState.Registered } recorded && HotKeyKeys.Same(recorded.Keys, "Ctrl+Shift+K"),
@@ -161,6 +166,25 @@ internal static partial class SelfCheck
             await Task.Delay(Settle);
             report.Check(app.HotKeyStatus is { State: HotKeyState.Registered } back && HotKeyKeys.Same(back.Keys, HotKeyStatus.DefaultKeys),
                 $"Alt+Space is the hotkey again ({app.HotKeyStatus.MenuText})");
+
+            settings.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+            WindowStyle.BringToFront(Ui.Handle(window));
+            await Task.Delay(Settle);
+            PressCtrlShiftK();
+            await Until(() => !settings.IsRecordingHotKey, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(app.ClipboardHotKeyStatus is { State: HotKeyState.Registered } clipboard && HotKeyKeys.Same(clipboard.Keys, "Ctrl+Shift+K"),
+                $"Ctrl+Shift+K pressed in the window is the clipboard history's hotkey, registered ({app.ClipboardHotKeyStatus?.ClipboardMenuText ?? "none"})");
+            PressCtrlShiftK();
+            await Task.Delay(Settle);
+            report.Check(app.Panel.IsShown && app.Panel.ChipText == "Clipboard history",
+                $"pressed, it shows the panel in the clipboard history (shown: {(app.Panel.IsShown ? "yes" : "no")}; in \"{app.Panel.ChipText}\")");
+            PressCtrlShiftK();
+            await Task.Delay(Settle);
+            report.Check(!app.Panel.IsShown, "pressed again, it hides the panel");
+            settings.SetClipboardHotKey("");
+            await Task.Delay(Settle);
+            report.Check(app.ClipboardHotKeyStatus is null && HotKey.IsFree(app.MessageHandle, "Ctrl+Shift+K"), "removed, its keys are let go");
 
             foreach (var (theme, drawn) in new[] { ("dark", ElementTheme.Dark), ("light", ElementTheme.Light) })
             {

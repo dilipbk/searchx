@@ -471,6 +471,9 @@ public sealed class SearchModel(
         _typedBeforeScope = "";
     }
 
+    /// <summary>Whether the Query is narrowed to the clipboard history, so that its hotkey hides the panel rather than showing it.</summary>
+    public bool ShowsClipboardHistory => Scope?.Label == "Clipboard history";
+
     /// <summary>Whether recording copies in the clipboard history is paused; false while it is off.</summary>
     public bool ClipboardPaused => core.ClipboardPaused;
 

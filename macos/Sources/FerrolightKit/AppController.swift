@@ -59,10 +59,15 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private var hotKey: HotKey?
+    /// The hotkey that shows the clipboard history, while the settings name one.
+    private var clipboardHotKey: HotKey?
+    private var clipboardHotKeyStatus: HotKeyStatus?
     /// Tells the core the region again whenever the person changes it.
     private var regionObserver: NSObjectProtocol?
     private var statusItem: NSStatusItem?
     private var hotKeyMenuItem: NSMenuItem?
+    /// The menu's line about the clipboard history's hotkey, hidden while there is none.
+    private var clipboardHotKeyMenuItem: NSMenuItem?
     private var indexMenuItem: NSMenuItem?
     private var exchangeRatesMenuItem: NSMenuItem?
     /// Reads the settings again whenever the file changes on disk.
@@ -187,6 +192,31 @@ public final class AppController: NSObject, NSMenuDelegate {
         hotKeyMenuItem?.title = status.menuTitle(for: combination)
         setupWindow?.model.hotKeyApplied(status)
         return status
+    }
+
+    /// Registers `combination` to show the clipboard history, in place of the
+    /// keys registered for that before; nil for none.
+    @discardableResult
+    private func registerClipboardHotKey(_ combination: HotKeyCombination?) -> HotKeyStatus? {
+        clipboardHotKey?.unregister()
+        clipboardHotKey = combination.map {
+            HotKey($0, id: 2) { [weak self] in
+                MainActor.assumeIsolated { self?.clipboardHotKeyPressed() }
+            }
+        }
+        clipboardHotKeyStatus = clipboardHotKey?.register()
+        updateClipboardHotKeyMenuItem()
+        setupWindow?.model.clipboardHotKeyApplied(clipboardHotKeyStatus)
+        return clipboardHotKeyStatus
+    }
+
+    private func updateClipboardHotKeyMenuItem() {
+        guard let status = clipboardHotKeyStatus, let keys = clipboardHotKey?.combination else {
+            clipboardHotKeyMenuItem?.isHidden = true
+            return
+        }
+        clipboardHotKeyMenuItem?.title = status.menuTitle(for: keys, name: "Clipboard hotkey")
+        clipboardHotKeyMenuItem?.isHidden = false
     }
 
     /// Starts the app: apps listed, and settings pages in the background, the
@@ -314,6 +344,7 @@ public final class AppController: NSObject, NSMenuDelegate {
                 home: Self.homeFolder, indexed: settings.settings.indexedFolders),
             senses: senses)
         if let hotKeyStatus { model.hotKeyApplied(hotKeyStatus) }
+        model.clipboardHotKeyApplied(clipboardHotKeyStatus)
         let window = SetupWindow(model: model)
         window.onClose = { [weak self] in
             // Let the window finish closing before it is let go.
@@ -353,17 +384,21 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     /// Applies what changed in the settings since they were last applied, or
-    /// everything the app applies itself at launch: the hotkey, the theme,
+    /// everything the app applies itself at launch: the hotkeys, the theme,
     /// starting at login and the clipboard history. The core applies the rest.
     private func applySettings() {
         guard let settings = core.settings() else { return }
         let atLaunch = appliedSettings == nil
         let changes = settings.changes(since: appliedSettings)
         appliedSettings = settings
+        // Its keys may be the hotkey's now, which is registered first.
+        if changes.contains(.clipboardHotkey) { clipboardHotKey?.unregister() }
         for change in changes {
             switch change {
             case .hotkey:
                 applyHotKey(settings.hotkey)
+            case .clipboardHotkey:
+                applyClipboardHotKey(settings.clipboardHotkey)
             case .theme:
                 NSApp.appearance = settings.theme.appearance
             case .startAtLogin:
@@ -398,13 +433,15 @@ public final class AppController: NSObject, NSMenuDelegate {
         settingsWindow?.show()
     }
 
-    /// Stops the hotkey from taking the keys pressed while a new one is
-    /// recorded, and registers it again when recording stops.
+    /// Stops the hotkeys from taking the keys pressed while a new one is
+    /// recorded, and registers them again when recording stops.
     private func hotKeyRecording(_ recording: Bool) {
         if recording {
             hotKey?.unregister()
+            clipboardHotKey?.unregister()
         } else {
             registerHotKey(hotKeyCombination)
+            registerClipboardHotKey(clipboardHotKey?.combination)
         }
     }
 
@@ -417,7 +454,31 @@ public final class AppController: NSObject, NSMenuDelegate {
         // During setup its hotkey page says what went wrong instead.
         if status != .registered, setupWindow == nil {
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { Self.alertHotKeyProblem(status, combination) }
+                MainActor.assumeIsolated {
+                    Self.alertHotKeyProblem(
+                        status, combination, instead: "open Ferrolight from its menu-bar icon")
+                }
+            }
+        }
+    }
+
+    /// Registers the clipboard history's hotkey as the settings name it, or
+    /// none, telling the person if it could not be.
+    private func applyClipboardHotKey(_ text: String) {
+        guard let combination = HotKeyCombination(text) else {
+            registerClipboardHotKey(nil)
+            return
+        }
+        // During setup its clipboard page says what went wrong instead.
+        if let status = registerClipboardHotKey(combination), status != .registered,
+            setupWindow == nil
+        {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    Self.alertHotKeyProblem(
+                        status, combination,
+                        instead: "type /clipboard in Ferrolight to see the clipboard history")
+                }
             }
         }
     }
@@ -740,6 +801,15 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
+    /// Shows the clipboard history, or hides the panel if it shows that already.
+    private func clipboardHotKeyPressed() {
+        if panel.isVisible, model.showsClipboardHistory {
+            panel.hide()
+        } else {
+            showClipboardHistory()
+        }
+    }
+
     /// Lists the pages of System Settings off the main thread, then shows the
     /// new Results for the Query on screen. They change only with macOS, so
     /// once at launch is enough.
@@ -915,6 +985,11 @@ public final class AppController: NSObject, NSMenuDelegate {
         hotKeyLine.isEnabled = false
         menu.addItem(hotKeyLine)
         hotKeyMenuItem = hotKeyLine
+        let clipboardHotKeyLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        clipboardHotKeyLine.isEnabled = false
+        menu.addItem(clipboardHotKeyLine)
+        clipboardHotKeyMenuItem = clipboardHotKeyLine
+        updateClipboardHotKeyMenuItem()
         let indexLine = NSMenuItem(
             title: Self.indexMenuTitle(core.indexStatus(), indexing: indexing), action: nil,
             keyEquivalent: "")
@@ -1146,7 +1221,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private static func alertHotKeyProblem(
-        _ status: HotKeyStatus, _ combination: HotKeyCombination
+        _ status: HotKeyStatus, _ combination: HotKeyCombination, instead: String
     ) {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -1155,11 +1230,11 @@ public final class AppController: NSObject, NSMenuDelegate {
         case .takenByAnotherApp:
             alert.messageText = "\(keys) is already used by another app"
             alert.informativeText =
-                "Ferrolight could not take \(keys) because another app holds it. Quit that app or change its shortcut, or choose another hotkey in Ferrolight's settings. Until then, open Ferrolight from its menu-bar icon."
+                "Ferrolight could not take \(keys) because another app holds it. Quit that app or change its shortcut, or choose another hotkey in Ferrolight's settings. Until then, \(instead)."
         default:
             alert.messageText = "Ferrolight could not set up \(keys)"
             alert.informativeText =
-                "\(status.menuTitle(for: combination)). Open Ferrolight from its menu-bar icon instead."
+                "\(status.menuTitle(for: combination)). Until you choose other keys, \(instead)."
         }
         NSApp.activate()
         alert.runModal()

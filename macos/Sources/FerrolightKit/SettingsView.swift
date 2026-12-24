@@ -106,23 +106,7 @@ public struct SettingsView: View {
     @ViewBuilder private var general: some View {
         Section {
             LabeledContent("Hotkey") {
-                HStack(spacing: 10) {
-                    if model.isRecordingHotKey {
-                        Text("Esc cancels")
-                            .font(.callout)
-                    }
-                    KeyButton(hotKeyTitle) {
-                        if model.isRecordingHotKey {
-                            model.cancelRecordingHotKey()
-                        } else {
-                            model.startRecordingHotKey()
-                        }
-                    }
-                    .accessibilityLabel(
-                        model.isRecordingHotKey
-                            ? "Recording the hotkey" : "Hotkey \(model.settings.hotkey)")
-                    .accessibilityHint("Press, then press the new keys. Escape cancels.")
-                }
+                HotKeyRecorder(model: model, key: SettingKey.hotkey, name: "Hotkey")
             }
             notice(SettingKey.hotkey)
             KeyPicker(
@@ -166,6 +150,14 @@ public struct SettingsView: View {
             )
             .accessibilityLabel("Keep entries for")
             notice(SettingKey.clipboardKeepDays)
+            LabeledContent {
+                HotKeyRecorder(
+                    model: model, key: SettingKey.clipboardHotkey, name: "Clipboard hotkey")
+            } label: {
+                Text("Clipboard hotkey")
+                Text("Shows the clipboard history at once, from any app.")
+            }
+            notice(SettingKey.clipboardHotkey)
         }
     }
 
@@ -253,11 +245,6 @@ public struct SettingsView: View {
 
     // MARK: Parts
 
-    private var hotKeyTitle: String {
-        if model.isRecordingHotKey { return "Type the new hotkey…" }
-        return HotKeyCombination(model.settings.hotkey)?.symbols ?? model.settings.hotkey
-    }
-
     /// A problem as the banner lists it: where it is and what is wrong.
     static func describe(_ problem: SettingsProblem) -> String {
         var place: [String] = []
@@ -337,6 +324,52 @@ public struct SettingsView: View {
                     content()
                 }
                 Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// The button that shows a hotkey and records another: pressed, the next keys
+/// pressed become it. The clipboard history's, which there need not be, can
+/// also be removed.
+struct HotKeyRecorder: View {
+    @ObservedObject var model: SettingsModel
+    /// The dotted key of the hotkey's setting.
+    let key: String
+    /// What VoiceOver calls it.
+    let name: String
+
+    private var keys: String {
+        key == SettingKey.clipboardHotkey ? model.settings.clipboardHotkey : model.settings.hotkey
+    }
+    private var isRecording: Bool { model.recordingHotKey == key }
+
+    private var title: String {
+        if isRecording { return "Type the new hotkey…" }
+        return keys.isEmpty ? "Choose Keys…" : HotKeyCombination(keys)?.symbols ?? keys
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if isRecording {
+                Text("Esc cancels")
+                    .font(.callout)
+            }
+            KeyButton(title) {
+                if isRecording {
+                    model.cancelRecordingHotKey()
+                } else {
+                    model.startRecordingHotKey(key)
+                }
+            }
+            .accessibilityLabel(
+                isRecording
+                    ? "Recording the \(name.lowercased())"
+                    : keys.isEmpty ? "\(name), none chosen" : "\(name) \(keys)")
+            .accessibilityHint("Press, then press the new keys. Escape cancels.")
+            if key == SettingKey.clipboardHotkey, !keys.isEmpty, !isRecording {
+                KeyButton("Remove") { model.setClipboardHotKey("") }
+                    .accessibilityLabel("Remove the \(name.lowercased())")
             }
         }
     }

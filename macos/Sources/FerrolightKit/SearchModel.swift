@@ -574,6 +574,10 @@ public final class SearchModel: ObservableObject {
         typedBeforeScope = ""
     }
 
+    /// Whether the Query is narrowed to the clipboard history, so that its
+    /// hotkey hides the panel rather than showing it.
+    public var showsClipboardHistory: Bool { scope?.label == "Clipboard history" }
+
     private func search() {
         // Typing stops a Command asking, even if it stays selected, and goes
         // back to the Results.

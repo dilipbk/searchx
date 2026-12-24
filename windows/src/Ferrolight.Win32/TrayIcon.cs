@@ -79,7 +79,8 @@ public sealed record ClipboardMenuState(bool On, bool Paused, uint KeepDays, str
 /// <param name="QueryHistoryPaused">Whether keeping the Query History is paused, ticking "Pause query history".</param>
 /// <param name="Clipboard">How the clipboard history stands.</param>
 /// <param name="SetupDue">Whether first-run setup is still to be finished, offering "Continue setup…".</param>
-public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused, ClipboardMenuState Clipboard, bool SetupDue = false);
+/// <param name="ClipboardHotKeyLine">Whether the clipboard history's hotkey works; null while there is none.</param>
+public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused, ClipboardMenuState Clipboard, bool SetupDue = false, string? ClipboardHotKeyLine = null);
 
 /// <summary>
 /// One line of the menu: a <see cref="Choice"/>, a submenu of
@@ -263,7 +264,7 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
     /// <summary>
     /// The menu's lines as things stand in <paramref name="state"/>, in the Mac's
     /// order: showing the Calculation History and the clipboard history first,
-    /// then whether the hotkey works, how far the file index has got and why the
+    /// then whether the hotkeys work, how far the file index has got and why the
     /// clipboard history could not be opened, if it could not, then the settings
     /// and what forgets, and quitting last. Reads the file index's line once.
     /// </summary>
@@ -276,8 +277,12 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
             new("&Show clipboard history", TrayChoice.ShowClipboardHistory),
             TrayMenuItem.Separator,
             new(state.HotKeyLine),
-            new(state.IndexLine(), IsIndexLine: true),
         ];
+        if (state.ClipboardHotKeyLine is string clipboardHotKey)
+        {
+            items.Add(new(clipboardHotKey));
+        }
+        items.Add(new(state.IndexLine(), IsIndexLine: true));
         if (clipboard.On && clipboard.Problem is string problem)
         {
             items.Add(new(ClipboardHistoryOpener.UnavailableLine(problem)));

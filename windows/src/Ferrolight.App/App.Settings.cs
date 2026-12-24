@@ -8,7 +8,7 @@ namespace Ferrolight.App;
 
 /// <summary>
 /// The settings window, first-run setup and "Check for updates" (#57), and
-/// applying the settings the interface applies itself: the hotkey, the theme and
+/// applying the settings the interface applies itself: the hotkeys, the theme and
 /// start at login. The core keeps every setting and decides what can be used
 /// (ADR 0004, ADR 0005); the app registers, draws and writes the Run value.
 /// </summary>
@@ -68,16 +68,18 @@ public partial class App
         if (_settingsModel is not null)
         {
             _settingsModel.OnChange = ApplySettings;
-            // While keys are recorded, the hotkey in use is let go, so they reach the window recording them.
+            // While keys are recorded, the hotkeys in use are let go, so they reach the window recording them.
             _settingsModel.OnRecordingHotKey = recording =>
             {
                 if (recording)
                 {
                     HotKey.Unregister(_messages!.Handle);
+                    HotKey.Unregister(_messages.Handle, HotKey.ClipboardId);
                 }
                 else
                 {
                     RegisterHotKey();
+                    RegisterClipboardHotKey();
                 }
             };
         }
@@ -110,9 +112,27 @@ public partial class App
         }
     }
 
+    /// <summary>What registering the clipboard history's hotkey came to; null while there is none.</summary>
+    internal HotKeyStatus? ClipboardHotKeyStatus { get; private set; }
+
+    /// <summary>Registers the clipboard history's hotkey, if the settings name one, and tells the settings model, which setup shows too, what came of it.</summary>
+    private void RegisterClipboardHotKey()
+    {
+        var handle = _messages!.Handle;
+        HotKey.Unregister(handle, HotKey.ClipboardId);
+        ClipboardHotKeyStatus = _settingsModel?.Settings.ClipboardHotkey is { Length: > 0 } keys
+            ? HotKey.Register(handle, keys, HotKey.ClipboardId)
+            : null;
+        if (ClipboardHotKeyStatus is { State: not HotKeyState.Registered } status)
+        {
+            Log.Error($"the clipboard history's hotkey could not be registered: {status.MenuText}.");
+        }
+        _settingsModel?.ClipboardHotKeyApplied(ClipboardHotKeyStatus);
+    }
+
     /// <summary>
     /// Applies what changed among the settings the interface applies itself, as the
-    /// Mac's applySettings: the hotkey is registered again, the theme drawn, and the
+    /// Mac's applySettings: the hotkeys are registered again, the theme drawn, and the
     /// Run value written or taken away; at launch, all of them, so a Run value
     /// naming a folder Ferrolight was moved from is written again.
     /// </summary>
@@ -126,9 +146,22 @@ public partial class App
         }
         var changes = AppSettings.Changes(_applied, now);
         _applied = now;
-        if (changes.HasFlag(AppliedSettings.Hotkey) && _settingsModel?.IsRecordingHotKey != true)
+        if (_settingsModel?.IsRecordingHotKey != true)
         {
-            RegisterHotKey();
+            var clipboard = changes.HasFlag(AppliedSettings.ClipboardHotkey);
+            if (clipboard)
+            {
+                // Its keys may be the hotkey's now, which is registered first.
+                HotKey.Unregister(_messages!.Handle, HotKey.ClipboardId);
+            }
+            if (changes.HasFlag(AppliedSettings.Hotkey))
+            {
+                RegisterHotKey();
+            }
+            if (clipboard)
+            {
+                RegisterClipboardHotKey();
+            }
         }
         if (changes.HasFlag(AppliedSettings.Theme) && _options.Theme is null)
         {

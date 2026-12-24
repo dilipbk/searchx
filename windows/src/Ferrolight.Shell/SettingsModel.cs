@@ -11,6 +11,7 @@ public enum AppliedSettings
     Theme = 2,
     StartAtLogin = 4,
     ClipboardHistory = 8,
+    ClipboardHotkey = 16,
 }
 
 /// <summary>
@@ -20,7 +21,7 @@ public enum AppliedSettings
 /// </summary>
 public sealed record AppSettings(
     string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, IReadOnlyList<string> ExcludedFolders,
-    bool? KeepClipboardHistory, uint ClipboardKeepDays, string SearchEngine, bool DownloadExchangeRates,
+    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, bool DownloadExchangeRates,
     IReadOnlyList<SettingsProblem> Problems, bool Damaged, string FilePath, string? Refusal)
 {
     /// <summary>The settings <paramref name="core"/> keeps in its data folder; null without one.</summary>
@@ -35,6 +36,7 @@ public sealed record AppSettings(
                 core.SettingList(SettingKeys.ExcludedFolders) ?? Array.Empty<string>(),
                 core.SettingBool(SettingKeys.KeepClipboardHistory),
                 core.SettingNumber(SettingKeys.ClipboardKeepDays) ?? 30,
+                core.SettingText(SettingKeys.ClipboardHotkey) ?? "",
                 core.SettingText(SettingKeys.SearchEngine) ?? "google",
                 core.SettingBool(SettingKeys.DownloadExchangeRates) ?? true,
                 core.SettingsProblems(),
@@ -50,7 +52,8 @@ public sealed record AppSettings(
     {
         if (before is null)
         {
-            return AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory;
+            return AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory
+                | AppliedSettings.ClipboardHotkey;
         }
         var changes = AppliedSettings.None;
         if (before.Hotkey != after.Hotkey)
@@ -68,6 +71,10 @@ public sealed record AppSettings(
         if (before.KeepClipboardHistory != after.KeepClipboardHistory)
         {
             changes |= AppliedSettings.ClipboardHistory;
+        }
+        if (before.ClipboardHotkey != after.ClipboardHotkey)
+        {
+            changes |= AppliedSettings.ClipboardHotkey;
         }
         return changes;
     }
@@ -139,11 +146,17 @@ public sealed class SettingsModel
     /// <summary>Why the last change was not made; null once one is.</summary>
     public SettingsNotice? Notice { get; private set; }
 
-    /// <summary>Whether the next keys pressed in the window become the hotkey.</summary>
-    public bool IsRecordingHotKey { get; private set; }
+    /// <summary>The dotted key of the hotkey that the next keys pressed in the window become; null while none is recorded.</summary>
+    public string? RecordingHotKey { get; private set; }
+
+    /// <summary>Whether the next keys pressed in the window become a hotkey.</summary>
+    public bool IsRecordingHotKey => RecordingHotKey is not null;
 
     /// <summary>Why the hotkey saved does not work, as another app holds it; null while it is registered.</summary>
     public string? HotKeyProblem { get; private set; }
+
+    /// <summary>Why the clipboard history's hotkey does not work; null while it is registered, and while there is none.</summary>
+    public string? ClipboardHotKeyProblem { get; private set; }
 
     /// <summary>Anything the window shows changed.</summary>
     public event Action? Changed;
@@ -151,7 +164,7 @@ public sealed class SettingsModel
     /// <summary>Runs after each change is saved, for the app to apply it.</summary>
     public Action OnChange { get; set; } = () => { };
 
-    /// <summary>Runs as recording the hotkey starts and stops, so the app can stop the hotkey in use from taking the keys pressed meanwhile.</summary>
+    /// <summary>Runs as recording a hotkey starts and stops, so the app can stop the hotkeys in use from taking the keys pressed meanwhile.</summary>
     public Action<bool> OnRecordingHotKey { get; set; } = _ => { };
 
     /// <summary>Reads the settings again, as after the file was edited elsewhere.</summary>
@@ -166,6 +179,9 @@ public sealed class SettingsModel
 
     /// <summary>Makes the keys <paramref name="text"/> names, as settings.toml writes them, such as "Win+Alt+Space", the hotkey.</summary>
     public void SetHotKey(string text) => Set(SettingKeys.Hotkey, new SettingValue.Text(text));
+
+    /// <summary>Makes the keys <paramref name="text"/> names the ones that show the clipboard history; none when it is empty.</summary>
+    public void SetClipboardHotKey(string text) => Set(SettingKeys.ClipboardHotkey, new SettingValue.Text(text));
 
     /// <summary>"system", "light" or "dark".</summary>
     public void SetTheme(string theme) => Set(SettingKeys.Theme, new SettingValue.Text(theme));
@@ -201,44 +217,48 @@ public sealed class SettingsModel
         Set(key, new SettingValue.List(list));
     }
 
-    /// <summary>Starts taking the next keys pressed as the hotkey.</summary>
-    public void StartRecordingHotKey()
+    /// <summary>Starts taking the next keys pressed as the hotkey whose setting is <paramref name="key"/>.</summary>
+    public void StartRecordingHotKey(string key = SettingKeys.Hotkey)
     {
-        if (IsRecordingHotKey)
+        if (RecordingHotKey == key)
         {
             return;
         }
         Notice = null;
-        IsRecordingHotKey = true;
-        OnRecordingHotKey(true);
+        var started = !IsRecordingHotKey;
+        RecordingHotKey = key;
+        if (started)
+        {
+            OnRecordingHotKey(true);
+        }
         Changed?.Invoke();
     }
 
-    /// <summary>Stops recording, keeping the hotkey as it is; why keys pressed were refused goes with it.</summary>
+    /// <summary>Stops recording, keeping the hotkeys as they are; why keys pressed were refused goes with it.</summary>
     public void CancelRecordingHotKey()
     {
         if (!IsRecordingHotKey)
         {
             return;
         }
-        if (Notice?.Key == SettingKeys.Hotkey)
+        if (Notice?.Key == RecordingHotKey)
         {
             Notice = null;
         }
-        IsRecordingHotKey = false;
+        RecordingHotKey = null;
         OnRecordingHotKey(false);
         Changed?.Invoke();
     }
 
     /// <summary>
     /// Takes the key <paramref name="virtualKey"/> pressed with <paramref name="held"/>
-    /// as the hotkey while recording: Esc alone stops recording, a modifier alone
+    /// as the hotkey being recorded: Esc alone stops recording, a modifier alone
     /// waits for the key, and keys the core refuses are explained while recording
     /// goes on. False, doing nothing, while not recording, so the key goes where it would have.
     /// </summary>
     public bool RecordHotKey(int virtualKey, Modifiers held)
     {
-        if (!IsRecordingHotKey)
+        if (RecordingHotKey is not string key)
         {
             return false;
         }
@@ -248,13 +268,13 @@ public sealed class SettingsModel
             CancelRecordingHotKey();
             return true;
         }
-        if (HotKeyKeys.FromPress(virtualKey, held) is not string text || !Write(SettingKeys.Hotkey, new SettingValue.Text(text)))
+        if (HotKeyKeys.FromPress(virtualKey, held) is not string text || !Write(key, new SettingValue.Text(text)))
         {
             Changed?.Invoke();
             return true;
         }
         // Recording stops before the change is applied, so the new hotkey is the one registered.
-        IsRecordingHotKey = false;
+        RecordingHotKey = null;
         OnRecordingHotKey(false);
         Changed?.Invoke();
         OnChange();
@@ -264,15 +284,24 @@ public sealed class SettingsModel
     /// <summary>What came of registering the hotkey, from the app: another app holding the keys is said under it.</summary>
     public void HotKeyApplied(HotKeyStatus status)
     {
-        HotKeyProblem = status.State switch
-        {
-            HotKeyState.Registered => null,
-            HotKeyState.TakenByAnotherApp => HotKeyChoice.TakenMessage(status.Keys),
-            _ when status.Error == 0 => $"{status.Keys} cannot be used as the hotkey.",
-            _ => $"{status.Keys} could not be set up (error {status.Error}).",
-        };
+        HotKeyProblem = Problem(status);
         Changed?.Invoke();
     }
+
+    /// <summary>What came of registering the clipboard history's hotkey, from the app; null when there is none.</summary>
+    public void ClipboardHotKeyApplied(HotKeyStatus? status)
+    {
+        ClipboardHotKeyProblem = status is HotKeyStatus applied ? Problem(applied) : null;
+        Changed?.Invoke();
+    }
+
+    private static string? Problem(HotKeyStatus status) => status.State switch
+    {
+        HotKeyState.Registered => null,
+        HotKeyState.TakenByAnotherApp => HotKeyChoice.TakenMessage(status.Keys),
+        _ when status.Error == 0 => $"{status.Keys} cannot be used as the hotkey.",
+        _ => $"{status.Keys} could not be set up (error {status.Error}).",
+    };
 
     /// <summary>Replaces settings.toml with every setting's default, keeping the old one beside it as settings.toml.old.</summary>
     public void Reset()

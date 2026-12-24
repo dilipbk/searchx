@@ -1164,6 +1164,8 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *   clipboard.keep_history           true or false; not set until the person
  *                                    has been asked
  *   clipboard.keep_days              number, 1 to 365
+ *   clipboard.hotkey                 text as general.hotkey, which it cannot
+ *                                    be the same as; empty for none
  *   web.search_engine                text: "google", "duckduckgo", "bing",
  *                                    "brave", "ecosia" or "kagi"
  *   privacy.download_exchange_rates  true or false
@@ -1226,7 +1228,8 @@ bool ferrolight_settings_number(const FerrolightSettings *settings, const uint8_
  * The text setting `key`, such as the hotkey or one of a setting's choices as
  * written in the file, valid until `settings` is freed. Writes its length to
  * `len` if `len` is not null. Returns null, writing 0, if `settings` is null,
- * `key` is not a setting or the setting is not text.
+ * `key` is not a setting or the setting is not text; also when the text is
+ * empty, as clipboard.hotkey is until keys are chosen.
  */
 const uint8_t *ferrolight_settings_text(const FerrolightSettings *settings, const uint8_t *key, size_t key_len, size_t *len);
 

@@ -433,6 +433,35 @@ fn a_refused_change_says_why_until_a_change_is_saved() {
 }
 
 #[test]
+fn the_clipboard_hotkey_is_empty_until_chosen_and_never_the_hotkey() {
+    let folder = TempFolder::new("clipboard-hotkey");
+    let core = core_in(&folder);
+    assert_eq!(Read::of(core).text("clipboard.hotkey"), None);
+
+    assert_eq!(
+        set_text(core, "clipboard.hotkey", "ctrl+alt+v"),
+        SET_SETTING_SAVED
+    );
+    let chosen = Read::of(core).text("clipboard.hotkey").unwrap();
+    assert!(chosen.ends_with("+V"), "{chosen}");
+
+    assert_eq!(
+        set_text(core, "general.hotkey", &chosen),
+        SET_SETTING_INVALID
+    );
+    assert_eq!(
+        Read::of(core).refusal(),
+        Some(format!(
+            "{chosen} already shows the clipboard history; choose other keys"
+        ))
+    );
+
+    assert_eq!(set_text(core, "clipboard.hotkey", ""), SET_SETTING_SAVED);
+    assert_eq!(Read::of(core).text("clipboard.hotkey"), None);
+    free(core);
+}
+
+#[test]
 fn a_change_to_a_damaged_file_says_why_and_a_reset_forgets_it() {
     let folder = TempFolder::new("settings-refusal-damaged");
     fs::write(folder.at("settings.toml"), "[general\n").unwrap();

@@ -10,6 +10,7 @@ public enum SettingKey {
     public static let excludedFolders = "files.excluded_folders"
     public static let keepClipboardHistory = "clipboard.keep_history"
     public static let clipboardKeepDays = "clipboard.keep_days"
+    public static let clipboardHotkey = "clipboard.hotkey"
     public static let searchEngine = "web.search_engine"
     public static let downloadExchangeRates = "privacy.download_exchange_rates"
 }
@@ -37,7 +38,7 @@ public struct SettingsProblem: Equatable, Sendable {
 
 /// The settings as the core read them at one moment. The core applies the
 /// folders, the clipboard's days, the search engine and the exchange rates
-/// itself; the app applies the hotkey, the theme, starting at login and
+/// itself; the app applies the hotkeys, the theme, starting at login and
 /// keeping a clipboard history.
 public struct AppSettings: Equatable, Sendable {
     /// The keys that show and hide Ferrolight, as the file writes them, such
@@ -50,6 +51,8 @@ public struct AppSettings: Equatable, Sendable {
     /// Nil until the person has been asked.
     public var keepsClipboardHistory: Bool?
     public var clipboardKeepDays: Int
+    /// The keys that show the clipboard history at once, as `hotkey`; empty for none.
+    public var clipboardHotkey: String
     /// The search engine's key, such as "duckduckgo".
     public var searchEngine: String
     public var downloadsExchangeRates: Bool
@@ -67,13 +70,16 @@ public struct AppSettings: Equatable, Sendable {
     static let defaults = AppSettings(
         hotkey: "Option+Space", theme: .system, startsAtLogin: false, indexedFolders: ["~"],
         excludedFolders: [], keepsClipboardHistory: nil, clipboardKeepDays: 30,
-        searchEngine: "google", downloadsExchangeRates: true, problems: [], isDamaged: false,
+        clipboardHotkey: "", searchEngine: "google", downloadsExchangeRates: true, problems: [],
+        isDamaged: false,
         path: "", refusal: nil)
 
     /// Something the app does because a setting changed.
     public enum Change: Equatable, Sendable {
         /// Register the hotkey again.
         case hotkey
+        /// Register the clipboard history's hotkey again, or none.
+        case clipboardHotkey
         /// Show Ferrolight light, dark or as macOS is set.
         case theme
         /// Start Ferrolight when the person logs in, or stop doing so.
@@ -87,9 +93,12 @@ public struct AppSettings: Equatable, Sendable {
     /// What the app does now that the settings are these, having applied
     /// `before`; with no settings before, at launch, everything it applies.
     public func changes(since before: AppSettings?) -> [Change] {
-        guard let before else { return [.hotkey, .theme, .startAtLogin, .clipboardHistory] }
+        guard let before else {
+            return [.hotkey, .clipboardHotkey, .theme, .startAtLogin, .clipboardHistory]
+        }
         var changes: [Change] = []
         if hotkey != before.hotkey { changes.append(.hotkey) }
+        if clipboardHotkey != before.clipboardHotkey { changes.append(.clipboardHotkey) }
         if theme != before.theme { changes.append(.theme) }
         if startsAtLogin != before.startsAtLogin { changes.append(.startAtLogin) }
         if keepsClipboardHistory != before.keepsClipboardHistory {
@@ -191,6 +200,7 @@ extension Core {
             excludedFolders: list(SettingKey.excludedFolders),
             keepsClipboardHistory: bool(SettingKey.keepClipboardHistory),
             clipboardKeepDays: number(SettingKey.clipboardKeepDays) ?? 30,
+            clipboardHotkey: text(SettingKey.clipboardHotkey),
             searchEngine: text(SettingKey.searchEngine),
             downloadsExchangeRates: bool(SettingKey.downloadExchangeRates) ?? true,
             problems: problems,

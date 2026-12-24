@@ -32,8 +32,52 @@ fn the_defaults_are_what_the_app_did_before_it_had_settings() {
     assert!(settings.excluded_folders.is_empty());
     assert_eq!(settings.keep_clipboard_history, None);
     assert_eq!(settings.clipboard_keep_days, 30);
+    assert_eq!(settings.clipboard_hotkey, "");
     assert_eq!(settings.search_engine, SearchEngine::Google);
     assert!(settings.download_exchange_rates);
+}
+
+#[test]
+fn the_clipboard_hotkey_is_written_one_way_or_empty() {
+    for (written, read) in [("cmd + shift + v", "V"), ("", ""), ("  ", "")] {
+        let folder = TempFolder::with_settings(
+            "clipboard-hotkey",
+            &format!("[clipboard]\nhotkey = \"{written}\"\n"),
+        );
+
+        let file = SettingsFile::load(folder.path());
+
+        assert!(file.problems().is_empty(), "{:?}", file.problems());
+        let hotkey = &file.settings().clipboard_hotkey;
+        assert!(hotkey.ends_with(read), "{hotkey}");
+        assert_eq!(hotkey.is_empty(), read.is_empty());
+        assert!(!hotkey.contains(' '), "{hotkey}");
+    }
+}
+
+#[test]
+fn a_clipboard_hotkey_that_already_shows_ferrolight_is_left_out_and_reported() {
+    let folder = TempFolder::with_settings(
+        "same-hotkey",
+        "[clipboard]\nhotkey = \"alt+space\"\n\n[general]\ntheme = \"dark\"\n",
+    );
+
+    let file = SettingsFile::load(folder.path());
+
+    assert_eq!(file.settings().clipboard_hotkey, "");
+    assert_eq!(file.settings().theme, Theme::Dark);
+    let [problem] = file.problems() else {
+        panic!("one problem: {:?}", file.problems());
+    };
+    assert_eq!(problem.key, "clipboard.hotkey");
+    assert_eq!(problem.line, Some(2));
+    assert_eq!(
+        problem.message,
+        format!(
+            "{}+Space already shows Ferrolight; choose other keys",
+            option()
+        )
+    );
 }
 
 #[test]

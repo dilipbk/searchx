@@ -294,7 +294,9 @@ public sealed partial class SetupWindow : Window
                     _model.SetClipboardKeepDays(keep);
                 }
             };
-            Add(days);
+            var hotkey = new HotKeyRecorder(_model.Settings, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
+            _otherKeys = hotkey.Button;
+            Add(days, Ui.Words("Keys that show it at once, if you want them"), hotkey.View);
         }
         Add(Ui.Words("Either way, you can change it later in Settings.", secondary: true, size: 12));
     }

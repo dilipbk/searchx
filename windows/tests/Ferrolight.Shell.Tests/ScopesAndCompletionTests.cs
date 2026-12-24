@@ -143,7 +143,10 @@ public sealed class ScopesAndCompletionTests : IDisposable
     {
         _model.EditField("clip");
         _model.EnterScope();
+        _model.Edit("clip");
+        Assert.False(_model.ShowsClipboardHistory);
         _model.ShowClipboardHistory();
+        Assert.True(_model.ShowsClipboardHistory);
 
         _model.Cancel();
 

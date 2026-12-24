@@ -36,9 +36,8 @@ public sealed partial class SettingsWindow : Window
     private readonly ScrollViewer _scroll = new() { Padding = new Thickness(24, 20, 24, 20) };
     /// <summary>The banner's own "Open settings.toml", so what fixes the file is beside what says it is wrong.</summary>
     private readonly Button _openFromBanner = new() { Content = "Open settings.toml" };
-    private readonly Button _hotkey = new() { MinWidth = 180 };
-    private readonly TextBlock _hotkeyHint = Ui.Words("Press the new keys. Esc cancels.", secondary: true, size: 12);
-    private readonly StackPanel _hotkeyNotes = new() { Spacing = 2 };
+    private readonly HotKeyRecorder _hotkey;
+    private readonly HotKeyRecorder _clipboardHotkey;
     private readonly ComboBox _theme = new() { MinWidth = 180 };
     private readonly CheckBox _startAtLogin = new() { Content = "Start Ferrolight when you sign in" };
     private readonly StackPanel _indexed = new() { Spacing = 4 };
@@ -62,6 +61,8 @@ public sealed partial class SettingsWindow : Window
         _model = model;
         _pickFolder = pickFolder;
         _openFile = openFile;
+        _hotkey = new HotKeyRecorder(model, SettingKeys.Hotkey, "Hotkey");
+        _clipboardHotkey = new HotKeyRecorder(model, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
         _openFromBanner.Click += (_, _) => _openFile();
         _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
@@ -81,28 +82,23 @@ public sealed partial class SettingsWindow : Window
     public FrameworkElement Contents => Root;
 
     /// <summary>What the hotkey's button says now; for the checks.</summary>
-    internal string HotKeyButtonText => _hotkey.Content as string ?? "";
+    internal string HotKeyButtonText => _hotkey.Button.Content as string ?? "";
+
+    /// <summary>What the clipboard hotkey's button says now; for the checks.</summary>
+    internal string ClipboardHotKeyButtonText => _clipboardHotkey.Button.Content as string ?? "";
+
+    /// <summary>Scrolls the clipboard hotkey into view, for its pictures.</summary>
+    internal void ShowClipboardHotKey() => _clipboardHotkey.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
 
     /// <summary>The banner's title, empty while it is closed; for the checks.</summary>
     internal string BannerTitle => _banner.IsOpen ? _banner.Title : "";
 
     /// <summary>The notices shown under the settings, in order; for the checks.</summary>
     internal IReadOnlyList<string> NoticesShown =>
-        _hotkeyNotes.Children.Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text).ToArray();
+        _hotkey.Notes.Children.Concat(_clipboardHotkey.Notes.Children).Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text).ToArray();
 
     private StackPanel Build()
     {
-        _hotkey.Click += (_, _) =>
-        {
-            if (_model.IsRecordingHotKey)
-            {
-                _model.CancelRecordingHotKey();
-            }
-            else
-            {
-                _model.StartRecordingHotKey();
-            }
-        };
         foreach (var theme in new[] { "System", "Light", "Dark" })
         {
             _theme.Items.Add(theme);
@@ -123,7 +119,7 @@ public sealed partial class SettingsWindow : Window
         }
         _engine.SelectionChanged += (_, _) => Change(() => _model.SetSearchEngine(Engines[Math.Max(0, _engine.SelectedIndex)].Key));
         _rates.Click += (_, _) => _model.SetDownloadExchangeRates(_rates.IsChecked == true);
-        _changing.AddRange(new Control[] { _hotkey, _theme, _startAtLogin, _keepHistory, _keepDays, _engine, _rates });
+        _changing.AddRange(new Control[] { _theme, _startAtLogin, _keepHistory, _keepDays, _engine, _rates });
 
         var open = new Button { Content = "Open settings.toml" };
         open.Click += (_, _) => _openFile();
@@ -144,7 +140,7 @@ public sealed partial class SettingsWindow : Window
             {
                 _banner,
                 Section("General",
-                    Row("Hotkey", new StackPanel { Spacing = 4, Children = { _hotkey, _hotkeyHint, _hotkeyNotes } }),
+                    Row("Hotkey", _hotkey.View),
                     Row("Appearance", _theme),
                     Row("Startup", _startAtLogin)),
                 Section("Files",
@@ -152,7 +148,12 @@ public sealed partial class SettingsWindow : Window
                     Row("Left out", new StackPanel { Spacing = 6, Children = { _excluded, AddFolderButton(SettingKeys.ExcludedFolders, "Choose a folder to leave out") } })),
                 Section("Clipboard",
                     Row("Clipboard history", _keepHistory),
-                    Row("Keep entries for", _keepDays)),
+                    Row("Keep entries for", _keepDays),
+                    Row("Clipboard hotkey", new StackPanel
+                    {
+                        Spacing = 4,
+                        Children = { _clipboardHotkey.View, Ui.Words("Shows the clipboard history at once, from any app.", secondary: true, size: 12) },
+                    })),
                 Section("Web search",
                     Row("Search engine", _engine)),
                 Section("Privacy",
@@ -246,17 +247,8 @@ public sealed partial class SettingsWindow : Window
                 _banner.IsOpen = false;
             }
 
-            _hotkey.Content = _model.IsRecordingHotKey ? "Type the new hotkey…" : settings.Hotkey;
-            _hotkeyHint.Visibility = _model.IsRecordingHotKey ? Visibility.Visible : Visibility.Collapsed;
-            _hotkeyNotes.Children.Clear();
-            if (_model.Notice is { Key: SettingKeys.Hotkey } notice)
-            {
-                _hotkeyNotes.Children.Add(Ui.Problem(SettingsModel.Sentence(notice.Text)));
-            }
-            else if (_model.HotKeyProblem is string problem)
-            {
-                _hotkeyNotes.Children.Add(Ui.Problem(problem));
-            }
+            _hotkey.Render();
+            _clipboardHotkey.Render();
             _theme.SelectedIndex = Math.Max(0, Array.IndexOf(Themes, settings.Theme));
             _startAtLogin.IsChecked = settings.StartAtLogin;
             Folders(_indexed, settings.IndexedFolders, SettingKeys.IndexedFolders, "No folder is indexed, so no file is found.");
@@ -273,7 +265,7 @@ public sealed partial class SettingsWindow : Window
             _path.Text = settings.FilePath;
 
             _notices.Children.Clear();
-            if (_model.Notice is { Key: not SettingKeys.Hotkey } other)
+            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey) } other)
             {
                 _notices.Children.Add(Ui.Problem(SettingsModel.Sentence(other.Text)));
             }
@@ -281,6 +273,7 @@ public sealed partial class SettingsWindow : Window
             {
                 control.IsEnabled = !settings.Damaged;
             }
+            _hotkey.IsEnabled = _clipboardHotkey.IsEnabled = !settings.Damaged;
         }
         finally
         {
@@ -289,7 +282,7 @@ public sealed partial class SettingsWindow : Window
         if (_model.IsRecordingHotKey)
         {
             // The button keeps the keyboard, so the keys pressed reach the window.
-            _hotkey.Focus(FocusState.Programmatic);
+            (_model.RecordingHotKey == SettingKeys.ClipboardHotkey ? _clipboardHotkey : _hotkey).Button.Focus(FocusState.Programmatic);
         }
     }
 

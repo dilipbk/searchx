@@ -15,6 +15,9 @@ public static class SettingKeys
     /// <summary>How many days unpinned clipboard entries are kept, 1 to 365; the core applies it itself.</summary>
     public const string ClipboardKeepDays = "clipboard.keep_days";
 
+    /// <summary>The keys that show the clipboard history at once, written as <see cref="Hotkey"/>; empty for none.</summary>
+    public const string ClipboardHotkey = "clipboard.hotkey";
+
     /// <summary>The keys that show and hide the panel, such as "Win+Alt+Space"; the interface registers them (ADR 0008).</summary>
     public const string Hotkey = "general.hotkey";
 

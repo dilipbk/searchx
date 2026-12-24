@@ -305,6 +305,40 @@ final class SetupModelTests: XCTestCase {
         XCTAssertTrue(saved.contains("keep_days = 7"), saved)
     }
 
+    func testTheClipboardPageOffersAHotkeyThatNeedNotBeChosen() throws {
+        let setup = try model()
+        setup.open(.clipboard)
+        setup.setKeepsClipboardHistory(true)
+        XCTAssertEqual(setup.settings.settings.clipboardHotkey, "")
+        XCTAssertTrue(setup.canContinue)
+
+        setup.settings.startRecordingHotKey(SettingKey.clipboardHotkey)
+        XCTAssertFalse(setup.canContinue, "not while the keys are being recorded")
+        setup.settings.recordHotKey(keyCode: UInt16(kVK_ANSI_V), modifiers: [.command, .option])
+        setup.clipboardHotKeyApplied(.takenByAnotherApp)
+
+        XCTAssertEqual(
+            setup.clipboardHotKeyProblem, "Another app already uses ⌥⌘V. Choose other keys.")
+        XCTAssertNil(setup.hotKeyProblem)
+        XCTAssertTrue(setup.canContinue, "Ferrolight opens without it")
+
+        setup.clipboardHotKeyApplied(.registered)
+        XCTAssertNil(setup.clipboardHotKeyProblem)
+        XCTAssertTrue(try file().contains("hotkey = \"Option+Command+V\""))
+    }
+
+    func testChoosingToKeepNoHistoryStopsRecordingItsHotkey() throws {
+        let setup = try model()
+        setup.open(.clipboard)
+        setup.setKeepsClipboardHistory(true)
+        setup.settings.startRecordingHotKey(SettingKey.clipboardHotkey)
+
+        setup.setKeepsClipboardHistory(false)
+
+        XCTAssertFalse(setup.settings.isRecordingHotKey)
+        XCTAssertTrue(setup.canContinue)
+    }
+
     // MARK: Start at login
 
     func testStartingAtLoginIsSaved() throws {
