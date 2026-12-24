@@ -129,6 +129,27 @@ func renderOnGlass(to directory: URL) -> Int {
             panel.hide()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
+        // The line that says what was copied, where the panel was: an answer, a path
+        // too long for it, and how to paste when Ferrolight may not.
+        let line = CopiedLine()
+        let place = NSRect(
+            x: screen.frame.midX - SearchView.width / 2, y: screen.frame.midY,
+            width: SearchView.width, height: 100)
+        for (name, words, instruction) in [
+            ("answer", "Copied 138", nil),
+            (
+                "path",
+                "Copied /Users/you/Documents/Acme/Contracts/2026/Signed and countersigned/Acme contract, final version.pdf",
+                nil
+            ),
+            ("paste-it-yourself", CopiedLine.pasteItYourself, CopiedLine.howToAllowPasting),
+        ] as [(String, String, String?)] {
+            let file = directory.appendingPathComponent("glass-copied-\(name)-\(appearanceName).png")
+            line.show(words, instruction: instruction, in: place, for: 60)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            if !screenshot(line.window.frame.insetBy(dx: -24, dy: -24), to: file) { failures += 1 }
+            line.hide()
+        }
     }
     failures += measureGlass(over: backdropView, core: cores[.files], home: home, to: directory)
     backdrop.orderOut(nil)

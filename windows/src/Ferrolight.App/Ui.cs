@@ -94,6 +94,22 @@ internal static class Ui
         }
     }
 
+    /// <summary>Sizes the window so that its client area is <paramref name="width"/> by <paramref name="height"/> pixels.</summary>
+    public static void SetClientSize(Window window, int width, int height)
+    {
+        var client = WindowStyle.ClientArea(Handle(window));
+        var outer = window.AppWindow.Size;
+        window.AppWindow.Resize(new SizeInt32(outer.Width + width - client.Width, outer.Height + height - client.Height));
+    }
+
+    /// <summary>Moves the window so that its client area's top left is at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public static void MoveClientTo(Window window, int x, int y)
+    {
+        var client = WindowStyle.ClientArea(Handle(window));
+        var position = window.AppWindow.Position;
+        window.AppWindow.Move(new PointInt32(x - (client.X - position.X), y - (client.Y - position.Y)));
+    }
+
     /// <summary>The window's handle, as Windows' folder picker and message boxes take it.</summary>
     public static nint Handle(Window window) => Win32Interop.GetWindowFromWindowId(window.AppWindow.Id);
 }

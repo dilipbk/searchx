@@ -227,3 +227,81 @@ fn a_number_no_entry_has_names_nothing() {
     }
     assert_eq!(previews(&store.search("", 10)), ["the only entry"]);
 }
+
+#[test]
+fn undoing_a_delete_puts_the_entry_back_as_it_was_and_where_it_was() {
+    let folder = TempFolder::new("undo-delete");
+    let store = open(&folder);
+    let mut ids = Vec::new();
+    for (text, second) in [("oldest", 10), ("middle", 20), ("newest", 30)] {
+        ids.push(added(store.record(Copied::text(text), at(second)).unwrap()));
+    }
+    let before = (store.search("", 10), store.get(ids[1]).unwrap());
+
+    assert!(store.delete(ids[1]).unwrap());
+    store.record(Copied::text("copied since"), at(40)).unwrap();
+    assert_eq!(store.undo_delete().unwrap(), Some(ids[1]));
+
+    let after = store.search("", 10);
+    assert_eq!(
+        previews(&after),
+        ["copied since", "newest", "middle", "oldest"]
+    );
+    assert_eq!(after[1..], before.0);
+    assert_eq!(store.get(ids[1]).unwrap(), before.1);
+    assert_eq!(previews(&store.search("middle", 10)), ["middle"]);
+    drop(store);
+    assert_eq!(open(&folder).search("", 10), after, "kept on the disk too");
+}
+
+#[test]
+fn deletes_are_undone_last_first_and_a_pinned_entry_comes_back_pinned() {
+    let folder = TempFolder::new("undo-deletes");
+    let store = open(&folder);
+    let first = added(store.record(Copied::text("first"), at(10)).unwrap());
+    let second = added(store.record(Copied::text("second"), at(20)).unwrap());
+    store.pin(first, true).unwrap();
+    store.delete(first).unwrap();
+    store.delete(second).unwrap();
+
+    assert_eq!(store.undo_delete().unwrap(), Some(second));
+    assert_eq!(store.undo_delete().unwrap(), Some(first));
+    assert_eq!(store.undo_delete().unwrap(), None);
+
+    let listed = store.search("", 10);
+    assert_eq!(previews(&listed), ["first", "second"]);
+    assert!(listed[0].pinned);
+}
+
+#[test]
+fn an_entry_copied_again_since_it_was_deleted_is_not_put_back_twice() {
+    let folder = TempFolder::new("undo-copied-again");
+    let store = open(&folder);
+    let deleted = added(store.record(Copied::text("the same"), at(10)).unwrap());
+    store.delete(deleted).unwrap();
+    let again = added(store.record(Copied::text("the same"), at(20)).unwrap());
+
+    assert_eq!(store.undo_delete().unwrap(), Some(again));
+
+    assert_eq!(previews(&store.search("", 10)), ["the same"]);
+}
+
+#[test]
+fn a_delete_cannot_be_undone_once_forgotten_or_the_history_is_cleared() {
+    let folder = TempFolder::new("undo-forgotten");
+    let store = open(&folder);
+    let forget: [fn(&ferrolight_clipboard::ClipboardStore); 3] = [
+        |store| store.forget_deleted(),
+        |store| store.clear().unwrap(),
+        |store| store.clear_everything().unwrap(),
+    ];
+    for (second, forget) in (10..).zip(forget) {
+        let id = added(store.record(Copied::text("secret"), at(second)).unwrap());
+        store.delete(id).unwrap();
+
+        forget(&store);
+
+        assert_eq!(store.undo_delete().unwrap(), None);
+        assert_eq!(store.search("", 10), []);
+    }
+}

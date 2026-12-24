@@ -21,6 +21,8 @@ public final class SearchPanel: NSPanel {
     private var previewChanges: AnyCancellable?
     /// Whether a click began on the answer drawn in the search field.
     private var isPressingInlineAnswer = false
+    /// Whether the press of Command-Z held down undid a delete.
+    private var undidDelete = false
 
     /// Called each time the panel is about to be shown, before it is ordered
     /// front and its Query selected.
@@ -298,7 +300,8 @@ public final class SearchPanel: NSPanel {
     // Command-P and Command-Delete pin and delete a selected clipboard entry;
     // with anything else selected, Command-Delete deletes the Query back to its
     // start, as in any text field. Shift-Command-Delete forgets what was
-    // learned that put the selected Result where it is. Command-1 to Command-9
+    // learned that put the selected Result where it is. While a deleted clipboard
+    // entry can be put back, Command-Z does that. Command-1 to Command-9
     // open the Result on that row, as a click on it does, while the Results are
     // shown. Command-Y shows or hides the Preview. Command-K lists what can be
     // done with the selected Result, and
@@ -331,10 +334,21 @@ public final class SearchPanel: NSPanel {
                 key == .pin ? model.togglePinOfSelection() : model.deleteSelection()
             if done { return true }
         }
-        if let action = Self.textAction(for: event), performTextAction(action) {
+        let textAction = Self.textAction(for: event)
+        if textAction == Self.undoAction, undoesDelete(isRepeat: event.isARepeat) {
+            return true
+        }
+        if let textAction, performTextAction(textAction) {
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    /// Command-Z: whether it undid a delete. A repeat of a press that did is taken
+    /// too, so held down it does not go on to undo what was typed.
+    private func undoesDelete(isRepeat: Bool) -> Bool {
+        if !isRepeat { undidDelete = model.undoDelete() }
+        return undidDelete
     }
 
     /// Sends `action` to the field editor of the search field being edited,

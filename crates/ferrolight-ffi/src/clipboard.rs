@@ -176,6 +176,24 @@ impl Clipboard {
             .is_some_and(|store| store.delete(EntryId::from_number(id)).unwrap_or(false))
     }
 
+    /// Puts back the entry deleted last, and returns its id. 0 if there is none
+    /// to put back, no history is open, or it could not be written.
+    pub fn undo_delete(&self) -> i64 {
+        self.read()
+            .as_ref()
+            .and_then(|store| store.undo_delete().ok().flatten())
+            .map_or(0, EntryId::number)
+    }
+
+    /// Forgets the entries deleted, so they can no longer be put back. False if
+    /// no history is open.
+    pub fn forget_deleted(&self) -> bool {
+        self.read()
+            .as_ref()
+            .map(|store| store.forget_deleted())
+            .is_some()
+    }
+
     /// Deletes every unpinned entry, or with `pinned_too` every entry. False if
     /// no history is open or it could not be written.
     pub fn clear(&self, pinned_too: bool) -> bool {

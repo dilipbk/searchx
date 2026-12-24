@@ -197,9 +197,9 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <!-- The Scope's name, once words typed hide the placeholder that says it. -->
-            <TextBlock x:Name="ScopeName" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
-                       Margin="{StaticResource ScopeNameMargin}" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap"
+            <!-- The Scope's name, once words typed hide the placeholder that says it; or, for a few seconds, that Ctrl+Z undoes a delete. -->
+            <TextBlock x:Name="FieldNote" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
+                       Margin="{StaticResource FieldNoteMargin}" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap"
                        AutomationProperties.AccessibilityView="Raw"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <Grid x:Name="FieldArea" Grid.Column="0" VerticalAlignment="Center">

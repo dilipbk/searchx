@@ -1089,6 +1089,21 @@ extension Core {
         ferrolight_core_delete_clipboard_entry(handle, id)
     }
 
+    /// Puts back the clipboard entry deleted last, as it was and where it was, and
+    /// returns its id; called again, the one deleted before it. Nil when there is
+    /// none to put back or it could not be written.
+    @discardableResult
+    public func undoDeleteClipboardEntry() -> Int64? {
+        let id = ferrolight_core_undo_delete_clipboard_entry(handle)
+        return id == 0 ? nil : id
+    }
+
+    /// Forgets the clipboard entries deleted, so they can no longer be put back.
+    @discardableResult
+    public func forgetDeletedClipboardEntries() -> Bool {
+        ferrolight_core_forget_deleted_clipboard_entries(handle)
+    }
+
     /// Deletes every clipboard entry that is not pinned.
     @discardableResult
     public func clearClipboard() -> Bool {

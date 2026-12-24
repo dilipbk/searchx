@@ -99,6 +99,27 @@ final class SearchModelFailureTests: XCTestCase {
         }
     }
 
+    func testWhatWasCopiedIsToldBeforeThePanelHidesAndOnlyWhenItWas() {
+        var told: [String] = []
+        model.onCopied = { [unowned self] in told.append("\($0), \(self.dismissals) dismissals") }
+        failing = ActionFailure.notCopied("138")
+        model.query = "120 + 15%"
+        model.openSelection()
+        XCTAssertEqual(told, [])
+        failing = nil
+
+        model.openSelection()
+        model.query = "saf"
+        model.openSelection()
+        for action in [ResultAction.copyPath, .copyName] {
+            model.query = "saf"
+            model.perform(action)
+        }
+
+        XCTAssertEqual(
+            told, ["138, 0 dismissals", "/Applications/Safari.app, 2 dismissals", "Safari, 3 dismissals"])
+    }
+
     func testAnAnswerThatCouldNotBeCopiedKeepsThePanel() {
         failing = ActionFailure.notCopied("138")
         model.query = "120 + 15%"

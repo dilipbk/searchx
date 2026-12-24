@@ -91,6 +91,8 @@ public enum Tokens {
         public static let tagPaddingX: CGFloat = 8
         /// From a tag's edge to its word, above and below. (`panel.tagPaddingY`)
         public static let tagPaddingY: CGFloat = 4
+        /// From the end of the line that says something was copied to its words, at each side. (`panel.messagePadding`)
+        public static let messagePadding: CGFloat = 24
         /// From an answer drawn in the field to its note. (`panel.noteGap`)
         public static let noteGap: CGFloat = 20
         /// Kept clear after an answer drawn in the field. (`panel.answerEnd`)
@@ -177,6 +179,14 @@ public enum Tokens {
             public static let flicker: TimeInterval = 1.7
             /// Both eyes close for about 200 ms. (`motion.tip.blink`)
             public static let blink: TimeInterval = 4.6
+        }
+        public enum Message {
+            /// The line that says something was copied, "Copied 138", once the Panel is hidden. (`motion.message.shows`)
+            public static let shows: TimeInterval = 1
+            /// A line with something to do: "Copied. Press ⌘V to paste", and "Deleted. ⌘Z to undo" at the field's right. (`motion.message.reads`)
+            public static let reads: TimeInterval = 5
+            /// The line fades away. It is gone at once under Reduce Motion. (`motion.message.fade`)
+            public static let fade: TimeInterval = 0.15
         }
     }
     /// How long the person may wait. Each is a limit, not a goal.

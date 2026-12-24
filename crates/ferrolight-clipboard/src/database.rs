@@ -203,6 +203,36 @@ pub(crate) fn delete(connection: &Connection, id: i64) -> rusqlite::Result<bool>
     Ok(changed > 0)
 }
 
+/// Puts back entry `id`, deleted when it was `row`, and returns how many entries
+/// were copied less recently.
+pub(crate) fn put_back(
+    connection: &Connection,
+    id: i64,
+    row: &WholeRow,
+) -> rusqlite::Result<usize> {
+    connection.execute(
+        "INSERT INTO entry (id, recency, kind, copied_at, pinned, fingerprint, about, payload)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id,
+            row.recency,
+            row.kind,
+            row.copied_at,
+            row.pinned,
+            row.fingerprint,
+            row.about,
+            row.payload
+        ],
+    )?;
+    connection
+        .query_row(
+            "SELECT COUNT(*) FROM entry WHERE recency < ?1",
+            [row.recency],
+            |counted| counted.get::<_, i64>(0),
+        )
+        .map(|less_recent| usize::try_from(less_recent).unwrap_or(0))
+}
+
 /// Deletes every entry that is not pinned.
 pub(crate) fn delete_unpinned(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute("DELETE FROM entry WHERE pinned = 0", [])?;
@@ -236,6 +266,7 @@ pub(crate) fn set_paused(connection: &Connection, paused: bool) -> rusqlite::Res
 
 /// One whole row, as fetching an entry reads it.
 pub(crate) struct WholeRow {
+    pub recency: i64,
     pub kind: i64,
     pub copied_at: i64,
     pub pinned: bool,
@@ -248,11 +279,12 @@ pub(crate) struct WholeRow {
 pub(crate) fn whole(connection: &Connection, id: i64) -> rusqlite::Result<Option<WholeRow>> {
     connection
         .query_row(
-            "SELECT kind, copied_at, pinned, fingerprint, about, payload
+            "SELECT kind, copied_at, pinned, fingerprint, about, payload, recency
              FROM entry WHERE id = ?1",
             [id],
             |row| {
                 Ok(WholeRow {
+                    recency: row.get(6)?,
                     kind: row.get(0)?,
                     copied_at: row.get(1)?,
                     pinned: row.get(2)?,

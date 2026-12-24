@@ -299,6 +299,26 @@ public sealed unsafe partial class Core
         return Native.ferrolight_core_delete_clipboard_entry(core.Pointer, entryId);
     }
 
+    /// <summary>
+    /// Puts back the clipboard entry deleted last, as it was and where it was, and
+    /// returns its id; called again, the one deleted before it. 0 when there is
+    /// none to put back, no history is open or it could not be written.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public long UndoDeleteClipboardEntry()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_undo_delete_clipboard_entry(core.Pointer);
+    }
+
+    /// <summary>Forgets the clipboard entries deleted, so they can no longer be put back. False if no history is open.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool ForgetDeletedClipboardEntries()
+    {
+        using var core = Hold();
+        return Native.ferrolight_core_forget_deleted_clipboard_entries(core.Pointer);
+    }
+
     /// <summary>Deletes every clipboard entry that is not pinned, or with <paramref name="pinnedToo"/> every one. False if no history is open or it could not be written.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
     public bool ClearClipboard(bool pinnedToo = false)

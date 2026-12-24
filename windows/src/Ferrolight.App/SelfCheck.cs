@@ -255,6 +255,9 @@ internal static partial class SelfCheck
             report.Check(await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2)), "Enter on the answer hides the panel");
             var copied = Clipboard.ReadText(panel.Handle);
             report.Check(copied == "138", $"and puts the answer on the clipboard (\"{copied}\")");
+            report.Check(app.CopiedLine?.Shown == "Copied 138", $"and \"Copied 138\" is said where the panel was (\"{app.CopiedLine?.Shown}\")");
+            report.Check(app.CopiedLine is { } line && !WindowStyle.IsInFront(Ui.Handle(line)), "without taking the keyboard");
+            report.Check(await Until(() => app.CopiedLine?.Shown is null, Tokens.Motion.Message.Shows + TimeSpan.FromSeconds(2)), "and is gone again soon after");
         }
         finally
         {
@@ -560,6 +563,19 @@ internal static partial class SelfCheck
             await Until(() => model.Results.All(r => r.Entry?.Content != ContentKind.Files), TimeSpan.FromSeconds(2));
             report.Check(model.Results.Count == 3 && model.Results.All(r => r.Entry?.Content != ContentKind.Files),
                 $"Ctrl+Delete deletes the selected entry ({string.Join(", ", model.Results.Select(r => r.Name))})");
+            report.Check(panel.FieldNoteShown == SearchField.UndoOffer, $"and the field says how to undo it (\"{panel.FieldNoteShown}\")");
+            Keyboard.Hold(Key.Control);
+            Keyboard.Press(Key.Z);
+            Keyboard.Release(Key.Control);
+            await Until(() => model.Results.Count == 4, TimeSpan.FromSeconds(2));
+            report.Check(model.Results.Count == 4 && model.SelectedIndex == 1 && model.Selected?.Entry?.Content == ContentKind.Files && panel.FieldNoteShown.Length == 0,
+                $"Ctrl+Z puts it back where it was, selected ({string.Join(", ", model.Results.Select(r => r.Name))})");
+            Keyboard.Hold(Key.Control);
+            Keyboard.Press(Key.Delete);
+            Keyboard.Release(Key.Control);
+            await Until(() => model.Results.Count == 3, TimeSpan.FromSeconds(2));
+            report.Check(await Until(() => panel.FieldNoteShown.Length == 0, Tokens.Motion.Message.Reads + TimeSpan.FromSeconds(2)) && !model.UndoDelete(),
+                "deleted again, the offer to undo it goes away after a few seconds");
             Keyboard.Press(Key.Escape);
             await Task.Delay(Settle);
 

@@ -841,6 +841,8 @@ fn header_declares_every_exported_function_and_code() {
         "void ferrolight_clipboard_entry_free(FerrolightClipboardEntry *entry);",
         "bool ferrolight_core_pin_clipboard_entry(FerrolightCore *core, int64_t id, bool pinned);",
         "bool ferrolight_core_delete_clipboard_entry(FerrolightCore *core, int64_t id);",
+        "int64_t ferrolight_core_undo_delete_clipboard_entry(FerrolightCore *core);",
+        "bool ferrolight_core_forget_deleted_clipboard_entries(FerrolightCore *core);",
         "bool ferrolight_core_clear_clipboard(FerrolightCore *core);",
         "bool ferrolight_core_clear_clipboard_everything(FerrolightCore *core);",
         "bool ferrolight_core_set_clipboard_paused(FerrolightCore *core, bool paused);",
@@ -982,7 +984,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 77, "every exported function was checked");
+    assert_eq!(exported, 79, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

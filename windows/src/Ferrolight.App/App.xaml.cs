@@ -26,6 +26,7 @@ public partial class App : Application
     private CoreLibrary? _core;
     private SearchModel? _model;
     private PanelWindow? _panel;
+    private CopiedLine? _copiedLine;
     private MessageWindow? _messages;
     private TrayIcon? _tray;
     private AppWatcher? _apps;
@@ -65,6 +66,8 @@ public partial class App : Application
     internal CoreLibrary Core => _core!;
     internal SearchModel Model => _model!;
     internal PanelWindow Panel => _panel!;
+    /// <summary>The line that says something was copied; null until something is.</summary>
+    internal CopiedLine? CopiedLine => _copiedLine;
     internal TrayIcon Tray => _tray!;
     internal HotKeyStatus HotKeyStatus { get; private set; }
     internal AppWatcher Apps => _apps!;
@@ -240,6 +243,13 @@ public partial class App : Application
                 _panel.ShowPanel();
             }
         };
+        _model.Copied += text =>
+        {
+            _panel?.Tell(CopiedLine.Words(text), "Ferrolight.Copied");
+            _copiedLine ??= new CopiedLine();
+            _copiedLine.Show(text, _panel!);
+        };
+        _panel.Shown += () => _copiedLine?.Hide();
         _model.Edit("");
         _dispatcher = DispatcherQueue.GetForCurrentThread();
         FollowIndexWhileShown();
@@ -866,6 +876,7 @@ public partial class App : Application
         _messages?.Dispose();
         _apps?.Dispose();
         _icons?.Dispose();
+        _copiedLine?.Close();
         if (_panel is not null)
         {
             _panel.AllowsClosing = true;

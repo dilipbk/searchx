@@ -323,6 +323,8 @@ Each state below is rendered as a screenshot on GitHub Actions, in light, dark a
 | E8 | Something failed | What failed in place of the name and why, or what to do, under it, on the row that failed, beside a warning ("Couldn't open Taxes.pdf", then "It was moved or deleted"). An answer in the field says only what failed, at the field's right. Nothing is lost: the **Query** stays, nothing is learned, and the Panel stays or, if it had hidden, comes back. What macOS or Windows has said in a box of its own is not said again. |
 | E9 | Waiting longer than 1 s | A quiet line saying what is happening ("Reading your home folder…"); how much is done only past 10 s (B5). Nothing before 1 s. |
 | E10 | Reduce Motion, Reduce Transparency, Increase Contrast | Each as section 9 says. |
+| E11 | Something was copied | Once the **Panel** hides, a line in its place, at its top and middle and as high as its field, for `motion.message.shows`: "Copied 138", a long path cut in its middle. When the Mac could only copy a clipboard entry, not paste it: "Copied. Press ⌘V to paste", with how to allow pasting under it, for `motion.message.reads`. It takes no key and no focus. Nothing is said after opening (I8), as the thing opening says it. |
+| E12 | A clipboard entry was deleted | "Deleted. ⌘Z to undo" at the field's right, in the **Scope**'s name's place, for `motion.message.reads` after the last delete, or until something is typed or the **Panel** hides. There, not in the **Key Hint**: the row selected next is not the one deleted, and none may be left. ⌘Z puts the entry back where it was and selects it; again, the one deleted before it. |
 
 ---
 
@@ -331,7 +333,7 @@ Each state below is rendered as a screenshot on GitHub Actions, in light, dark a
 | ID | Rule |
 |---|---|
 | I1 | The arrows move the **Selected Result**; Return does what its **Key Hint** says; Esc steps back one level; Tab enters the **Scope** offered, or accepts a **Completion**; ⌘K (Ctrl+K) opens actions; ⌘1–⌘9 (Ctrl+1–9) open a row; ⌘Y (Alt+P) toggles the **Preview**. |
-| I2 | The usual text shortcuts work in the field: select all, copy, cut, paste, undo, redo. Ferrolight never takes a key the platform gives the text field. |
+| I2 | The usual text shortcuts work in the field: select all, copy, cut, paste, undo, redo. Ferrolight never takes a key the platform gives the text field, except ⌘Z (Ctrl+Z) while the field says it undoes a delete (E12). |
 | I3 | Keys are written as each platform writes them: symbols on the Mac (⌘ ⌥ ⇧ ↵), words on Windows (Ctrl, Alt, Shift, Enter). The core holds both (ADR 0004). |
 | I4 | The selection changes at once on a key; the drop only catches up (M2). Holding an arrow moves as fast as the key repeats. |
 | I5 | The pointer selects a row only when the pointer itself moves, never when the list moves under a still pointer. A click opens. |
@@ -426,16 +428,15 @@ Proposals from the research, not rules: each would change what Ferrolight does, 
 | # | Proposal | Why | Source |
 |---|---|---|---|
 | 1 | **Mark why a loose match matched.** For initials and loose **Tiers** only, underline the letters that matched (never colour them), so "vsc" visibly lands on **V**isual **S**tudio **C**ode. | Teaches initials without a **Tip**, and makes a surprising match trustworthy instead of an M. | `launcher_ux_patterns.md` §3, opportunity 6 |
-| 2 | **Confirm what cannot be seen.** After a copy or a paste only, a small system-style line ("Copied 138"), announced to screen readers; nothing after opening. | Copying changes nothing on screen; opening does. | §5, opportunity 3 |
-| 3 | **Undo in place of a question.** Forgetting a **Pick** or deleting a clipboard entry shows "⌘Z Undo" in the **Key Hint** for a few seconds. | Undo makes trying safe; questions cost an M each time. | §5; `ux_psychology_and_laws.md` §5 |
-| 4 | **Teach the next key when it would have helped.** After "visual studio code" is typed in full three times, the next **Tip** is "vsc finds Visual Studio Code"; after ↓↓↓ to the same row, "⌘4 opens it at once". The core chooses; nothing leaves the device. | Hints tied to what the person just did beat general ones. | `ux_psychology_and_laws.md` §3; `launcher_ux_patterns.md` opportunity 5 |
-| 5 | **Tell look-alike Results apart.** When two share a name, show the shortest part of each folder that differs (`Work/…/Taxes`, `Personal/…/Taxes`). | Removes the M of telling them apart. | §3, opportunity 7 |
-| 6 | **One quiet accessory.** "2d" at the right of a file changed in the last week, in secondary, hidden while the **Preview** is open. | Answers "is this the one I edited?" without opening it. | §3, opportunity 8 |
-| 7 | **Text size.** Default, Large and Larger, scaling every token together, and following Windows' own text-size setting. | Raycast, PowerToys Run and Alfred all offer it; Ferrolight does not. | §11, opportunity 12 |
-| 8 | **Every key, on request.** `?` or a `/keys` **Scope** lists every key and action, filtered as the person types, from the same core table as the **Key Hints**. | Linear and GitHub answer `?` with their keys. | §4, opportunity 17 |
-| 9 | **A first run that is practice.** Setup ends by asking the person to press their hotkey, type "vsc" and press Return, on their own computer. | Superhuman: optional checklists did nothing; practising two real keys raised their use by half. | §8, opportunity 15 |
-| 10 | **Show the speed, honestly.** An About line such as "Last search: 3 ms over 412,000 names", measured on the device and sent nowhere. | Makes the USP something a person can check. | §10, opportunity 13 |
-| 11 | **A private empty Panel while sharing the screen.** Keep the empty **Panel** bare while the screen is shared or recorded, if each system reports that reliably. | Learned **Items** can reveal what someone works on. | §2, opportunity 9 |
+| 2 | **Undo a forgotten Pick too.** Forgetting a **Pick** offers "⌘Z to undo" for a few seconds, as deleting a clipboard entry does (E12). | Undo makes trying safe; questions cost an M each time. | §5; `ux_psychology_and_laws.md` §5 |
+| 3 | **Teach the next key when it would have helped.** After "visual studio code" is typed in full three times, the next **Tip** is "vsc finds Visual Studio Code"; after ↓↓↓ to the same row, "⌘4 opens it at once". The core chooses; nothing leaves the device. | Hints tied to what the person just did beat general ones. | `ux_psychology_and_laws.md` §3; `launcher_ux_patterns.md` opportunity 5 |
+| 4 | **Tell look-alike Results apart.** When two share a name, show the shortest part of each folder that differs (`Work/…/Taxes`, `Personal/…/Taxes`). | Removes the M of telling them apart. | §3, opportunity 7 |
+| 5 | **One quiet accessory.** "2d" at the right of a file changed in the last week, in secondary, hidden while the **Preview** is open. | Answers "is this the one I edited?" without opening it. | §3, opportunity 8 |
+| 6 | **Text size.** Default, Large and Larger, scaling every token together, and following Windows' own text-size setting. | Raycast, PowerToys Run and Alfred all offer it; Ferrolight does not. | §11, opportunity 12 |
+| 7 | **Every key, on request.** `?` or a `/keys` **Scope** lists every key and action, filtered as the person types, from the same core table as the **Key Hints**. | Linear and GitHub answer `?` with their keys. | §4, opportunity 17 |
+| 8 | **A first run that is practice.** Setup ends by asking the person to press their hotkey, type "vsc" and press Return, on their own computer. | Superhuman: optional checklists did nothing; practising two real keys raised their use by half. | §8, opportunity 15 |
+| 9 | **Show the speed, honestly.** An About line such as "Last search: 3 ms over 412,000 names", measured on the device and sent nowhere. | Makes the USP something a person can check. | §10, opportunity 13 |
+| 10 | **A private empty Panel while sharing the screen.** Keep the empty **Panel** bare while the screen is shared or recorded, if each system reports that reliably. | Learned **Items** can reveal what someone works on. | §2, opportunity 9 |
 
 ---
 

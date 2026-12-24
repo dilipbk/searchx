@@ -185,12 +185,16 @@ public sealed class SearchModelTests : IDisposable
         Assert.True(_core.SetDataDirectory(_data.Path));
         var reported = 0;
         _model.NotSaved += () => reported++;
+        // Told while the panel still has the keyboard.
+        var told = new List<(string Text, int Dismissed)>();
+        _model.Copied += text => told.Add((text, _dismissed));
         _model.Edit("120 + 15%");
         Assert.Equal(Kind.Answer, _model.Selected!.Kind);
 
         _model.OpenSelection();
 
         Assert.Equal(["138"], _copied);
+        Assert.Equal([("138", 0)], told);
         Assert.Empty(_opened);
         Assert.Equal(1, _dismissed);
         Assert.Equal(0, reported);
@@ -205,6 +209,7 @@ public sealed class SearchModelTests : IDisposable
     {
         Assert.True(_core.SetDataDirectory(_data.Path));
         _copies = false;
+        _model.Copied += _ => Assert.Fail("nothing was copied");
         _model.Edit("120 + 15%");
 
         _model.OpenSelection();

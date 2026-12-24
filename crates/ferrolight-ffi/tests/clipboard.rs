@@ -14,10 +14,11 @@ use ferrolight_ffi::{
     ferrolight_core_clear_clipboard, ferrolight_core_clear_clipboard_everything,
     ferrolight_core_clipboard_entry, ferrolight_core_clipboard_paused,
     ferrolight_core_close_clipboard, ferrolight_core_delete_clipboard_entry,
-    ferrolight_core_erase_clipboard, ferrolight_core_free, ferrolight_core_new,
-    ferrolight_core_open_clipboard, ferrolight_core_pin_clipboard_entry,
-    ferrolight_core_record_clipboard, ferrolight_core_replace_items, ferrolight_core_search,
-    ferrolight_core_set_clipboard_paused, ferrolight_core_set_clipboard_retention,
+    ferrolight_core_erase_clipboard, ferrolight_core_forget_deleted_clipboard_entries,
+    ferrolight_core_free, ferrolight_core_new, ferrolight_core_open_clipboard,
+    ferrolight_core_pin_clipboard_entry, ferrolight_core_record_clipboard,
+    ferrolight_core_replace_items, ferrolight_core_search, ferrolight_core_set_clipboard_paused,
+    ferrolight_core_set_clipboard_retention, ferrolight_core_undo_delete_clipboard_entry,
     ferrolight_results_count, ferrolight_results_free, ferrolight_results_get, FerrolightCopied,
     FerrolightCore, FerrolightItem, FerrolightResult, FerrolightText,
 };
@@ -1149,6 +1150,16 @@ fn delete(core: *mut FerrolightCore, id: i64) -> bool {
     unsafe { ferrolight_core_delete_clipboard_entry(core, id) }
 }
 
+fn undo_delete(core: *mut FerrolightCore) -> i64 {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_undo_delete_clipboard_entry(core) }
+}
+
+fn forget_deleted(core: *mut FerrolightCore) -> bool {
+    // SAFETY: `core` is null or alive.
+    unsafe { ferrolight_core_forget_deleted_clipboard_entries(core) }
+}
+
 fn set_paused(core: *mut FerrolightCore, paused: bool) -> bool {
     // SAFETY: `core` is null or alive.
     unsafe { ferrolight_core_set_clipboard_paused(core, paused) }
@@ -1243,6 +1254,31 @@ fn a_deleted_entry_is_gone_from_the_list_and_cannot_be_fetched() {
     assert!(entry_content(core, name).is_none());
     assert!(!delete(core, name), "deleted already");
     assert!(!delete(ptr::null_mut(), name));
+    free(core);
+}
+
+#[test]
+fn undoing_a_delete_lists_the_entry_where_it_was_until_it_is_forgotten() {
+    let folder = TempFolder::new("clip-undone");
+    let core = core_with_history(&folder);
+    let [_, name, _] = three_texts(core);
+    let before = pinned_and_names(core);
+
+    assert_eq!(undo_delete(core), 0, "nothing was deleted");
+    assert!(delete(core, name));
+    assert_eq!(undo_delete(core), name);
+    assert_eq!(pinned_and_names(core), before);
+    assert_eq!(undo_delete(core), 0, "put back already");
+
+    assert!(delete(core, name));
+    assert!(forget_deleted(core));
+    assert_eq!(undo_delete(core), 0, "forgotten");
+
+    assert_eq!(undo_delete(ptr::null_mut()), 0);
+    assert!(!forget_deleted(ptr::null_mut()));
+    assert!(close_clipboard(core));
+    assert!(!forget_deleted(core), "no history is open");
+    assert_eq!(undo_delete(core), 0);
     free(core);
 }
 

@@ -61,6 +61,13 @@ public sealed class SearchModel(
     /// </summary>
     public event Action? Failed;
 
+    /// <summary>
+    /// The text given was copied: an answer, a path or a name. Raised just before
+    /// the panel is hidden, so a screen reader is told while it still has the
+    /// keyboard (rulebook, E11).
+    /// </summary>
+    public event Action<string>? Copied;
+
     /// <summary>The Query typed so far, a Scope that narrows it included.</summary>
     public string Query { get; private set; } = "";
 
@@ -164,6 +171,53 @@ public sealed class SearchModel(
         }
     });
 
+    /// <summary>
+    /// How many clipboard entries deleted can still be put back with Ctrl+Z, which
+    /// the panel offers while there is one (rulebook, E12): until something is
+    /// typed, the panel is hidden, or the panel says the time is up.
+    /// </summary>
+    public int DeletedToUndo { get; private set; }
+
+    /// <summary>
+    /// Ctrl+Z: puts back the clipboard entry deleted last, where it was, and selects
+    /// it. False, doing nothing, when there is none, so the search field has the key.
+    /// </summary>
+    public bool UndoDelete()
+    {
+        if (DeletedToUndo == 0)
+        {
+            return false;
+        }
+        ActionList = null;
+        var id = core.UndoDeleteClipboardEntry();
+        DeletedToUndo = id == 0 ? 0 : DeletedToUndo - 1;
+        Take(core.Find(Query, ResultLimit));
+        var back = Results.ToList().FindIndex(result => result.Entry?.Id == id);
+        SelectedIndex = back >= 0 ? back : FirstSelected();
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>Ends the offer to undo a delete, and has the core forget what was deleted.</summary>
+    public void ForgetDeleted()
+    {
+        if (DropDeleted())
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    private bool DropDeleted()
+    {
+        if (DeletedToUndo == 0)
+        {
+            return false;
+        }
+        DeletedToUndo = 0;
+        core.ForgetDeletedClipboardEntries();
+        return true;
+    }
+
     private void ForgetFailure()
     {
         _chosen = null;
@@ -235,6 +289,7 @@ public sealed class SearchModel(
         // Typing stops a Command asking, even if it stays selected, and goes back to the Results.
         Confirming = null;
         ForgetFailure();
+        DropDeleted();
         ActionList = null;
         Take(core.Find(Query, ResultLimit));
         _typedBeforeScope = Scope is null ? "" : before is null ? Scope.Prefix.Trim() : _typedBeforeScope;
@@ -402,6 +457,7 @@ public sealed class SearchModel(
                 }
                 // The Query it answers is its locator.
                 ReportUnless(core.RecordCalculation(result.Locator, result.Copied));
+                Copied?.Invoke(result.Copied);
                 dismiss();
                 break;
             case Kind.App or Kind.File or Kind.Folder or Kind.Settings:
@@ -497,7 +553,7 @@ public sealed class SearchModel(
     /// <summary>
     /// Ctrl+Delete: deletes the selected clipboard entry, with no question, as on
     /// the Mac, and asks the core again; the entry that took its place is
-    /// selected. False, doing nothing, when the selected Result is not a
+    /// selected, and <see cref="UndoDelete"/> puts it back. False, doing nothing, when the selected Result is not a
     /// clipboard entry, so the search field has the key, which deletes a word.
     /// </summary>
     public bool DeleteSelection()
@@ -507,7 +563,10 @@ public sealed class SearchModel(
             return false;
         }
         ActionList = null;
-        core.DeleteClipboardEntry(entry.Id);
+        if (core.DeleteClipboardEntry(entry.Id))
+        {
+            DeletedToUndo++;
+        }
         AskAgain(otherwise: index);
         return true;
     }
@@ -639,6 +698,7 @@ public sealed class SearchModel(
         _hiddenAt = time;
         Confirming = null;
         Failure = null;
+        DropDeleted();
         ActionList = null;
         ShowsRowShortcuts = false;
     }
@@ -817,6 +877,7 @@ public sealed class SearchModel(
                     break;
                 }
                 ReportUnless(core.RecordPick(Query, result));
+                Copied?.Invoke(text);
                 dismiss();
                 break;
             case ResultAction.OpenWith:

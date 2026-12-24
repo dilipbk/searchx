@@ -89,6 +89,17 @@ public class SearchFieldTests
     }
 
     [Fact]
+    public void The_fields_right_names_the_scope_once_words_are_typed_or_offers_to_undo_a_delete()
+    {
+        var clipboard = new Boundary.ChosenScope("Clipboard history", "/clipboard ");
+        Assert.Equal("", SearchField.Note("", clipboard, deletedToUndo: 0));
+        Assert.Equal("Clipboard history", SearchField.Note("inv", clipboard, deletedToUndo: 0));
+        Assert.Equal("", SearchField.Note("inv", chip: null, deletedToUndo: 0));
+        Assert.Equal("Deleted. Ctrl+Z to undo", SearchField.Note("inv", clipboard, deletedToUndo: 1));
+        Assert.Equal("Deleted. Ctrl+Z to undo", SearchField.Note("", chip: null, deletedToUndo: 2));
+    }
+
+    [Fact]
     public void Narrator_can_read_what_Tab_would_complete_the_field_to()
     {
         Assert.Equal("Tab completes it to terminal", SearchField.TabHelp("ter", "minal", scope: null));

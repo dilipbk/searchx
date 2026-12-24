@@ -339,6 +339,10 @@
       "$value": "{space.u1}",
       "$description": "From a tag's edge to its word, above and below."
     },
+    "messagePadding": {
+      "$value": "{space.u6}",
+      "$description": "From the end of the line that says something was copied to its words, at each side."
+    },
     "noteGap": {
       "$value": "{space.u5}",
       "$description": "From an answer drawn in the field to its note."
@@ -682,6 +686,30 @@
           "unit": "ms"
         },
         "$description": "Both eyes close for about 200 ms."
+      }
+    },
+    "message": {
+      "$type": "duration",
+      "shows": {
+        "$value": {
+          "value": 1000,
+          "unit": "ms"
+        },
+        "$description": "The line that says something was copied, \"Copied 138\", once the Panel is hidden."
+      },
+      "reads": {
+        "$value": {
+          "value": 5000,
+          "unit": "ms"
+        },
+        "$description": "A line with something to do: \"Copied. Press ⌘V to paste\", and \"Deleted. ⌘Z to undo\" at the field's right."
+      },
+      "fade": {
+        "$value": {
+          "value": 150,
+          "unit": "ms"
+        },
+        "$description": "The line fades away. It is gone at once under Reduce Motion."
       }
     }
   },
