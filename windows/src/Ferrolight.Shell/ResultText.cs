@@ -289,7 +289,17 @@ public static class ResultText
             ? command.Confirmation()
             : null;
 
-    /// <summary>What Narrator reads when a Command asks before it runs.</summary>
+    /// <summary>
+    /// The two lines the row of <paramref name="result"/> shows in place of its name
+    /// and the line under it: what a Command asks before it runs, or, on the
+    /// selected row, what could not be done with it and why. Null otherwise.
+    /// </summary>
+    public static CommandConfirmation? Saying(Result result, SearchModel model) =>
+        model.Failure is { } failure && model.Selected?.IsSame(result) == true
+            ? new CommandConfirmation(failure.What, failure.Why)
+            : Asking(result, model.Confirming);
+
+    /// <summary>What Narrator reads when a Command asks before it runs, or something failed.</summary>
     public static string SpokenAsking(CommandConfirmation asking) => $"{asking.Question}, {asking.Hint}";
 
     /// <summary>What Narrator reads when <paramref name="action"/>, at <paramref name="index"/> of <paramref name="count"/> in the list Ctrl+K opened, is selected: its words, its keys, and where it is.</summary>

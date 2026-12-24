@@ -332,6 +332,12 @@ internal static partial class Snapshots
             "\"dark\" finds Toggle dark mode by a later word"),
         ["commands-restart-asking"] = ((_, model) => model.Confirming is { Name: "Restart" } && model.Selected is { Name: "Restart" },
             "Enter on Restart asks first, in its row"),
+        ["failed-open"] = ((panel, model) => model.Failure is not null && panel.KeyHintShown.Length == 0,
+            "a file that is gone says so on its row, with no Key Hint"),
+        ["failed-command"] = ((_, model) => model.Failure?.What == "Couldn't empty the Recycle Bin",
+            "a Command that failed says so on its row"),
+        ["failed-copy"] = ((panel, model) => model.Failure?.What == "Couldn't copy 138" && (!panel.ShowsAnswerInField || panel.AnswerInField.Note == "Couldn't copy 138"),
+            "an answer that could not be copied says so at the field's right"),
         ["commands-empty-recycle-bin-asking"] = ((_, model) => model.Confirming is { Name: "Empty Recycle Bin" },
             "Enter on Empty Recycle Bin asks first, in its row"),
         ["row-shortcuts"] = ((panel, model) => panel.RowShortcutsShown == Math.Min(RowShortcuts.Count, model.Results.Count)
@@ -529,7 +535,18 @@ internal static partial class Snapshots
                 AppsToOpen = _ => SampleOpenWithApps,
                 AppFor = aumid => SampleEntries.FirstOrDefault(entry => entry.Aumid == aumid),
             };
-            var model = new SearchModel(core, _ => { }, () => { }, _ => true, actions: actions);
+            // What opening and running say went wrong, for the pictures of a row that failed; null otherwise.
+            ActionFailure? failing = null;
+            SearchModel model = null!;
+            void MayFail()
+            {
+                if (failing is not null)
+                {
+                    model.Fail(failing);
+                }
+            }
+            actions.Run = _ => MayFail();
+            model = new SearchModel(core, _ => MayFail(), () => { }, _ => failing is null, actions: actions);
             // Paths inside the user folder are written from there, as for a person (ADR 0010); the sample folder is in it, under the temporary folder.
             var panel = new PanelWindow(model) { HidesWhenDeactivated = false, UserFolder = KnownFolders.Profile };
             report.Note($"the panel's text is set in {panel.FontShown}");
@@ -589,6 +606,26 @@ internal static partial class Snapshots
             report.Check(core.SetSetting("web.search_engine", "duckduckgo") == SetSettingOutcome.Saved, "the pictures' core took DuckDuckGo as its search engine");
             await PictureStatesAsync(new (string, Action<SearchModel>)[] { ("web-search-duckduckgo", model => model.Edit("rust tauri")) }, 400);
             core.SetSetting("web.search_engine", "google");
+
+            // What failed, on the row that failed (rulebook, E8): a file that is gone, a Command, and an answer drawn in the field.
+            await PictureStatesAsync(new (string, Action<SearchModel>)[]
+            {
+                ("failed-open", model =>
+                {
+                    model.Edit("sample");
+                    failing = ActionFailure.Gone($"Couldn't open {model.Selected?.Name}");
+                    model.OpenSelection();
+                }),
+                ("failed-command", model =>
+                {
+                    model.Edit("empty recycle");
+                    failing = ActionFailure.Of(SystemCommand.EmptyRecycleBin);
+                    model.OpenSelection();
+                    model.OpenSelection();
+                }),
+                ("failed-copy", model => { model.Edit("120 + 15%"); model.OpenSelection(); }),
+            }, 400);
+            failing = null;
 
             // The clipboard history, opened in the pictures' data folder with a key of zeros, and the sample copies in it.
             report.Check(core.OpenClipboard(data, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened,

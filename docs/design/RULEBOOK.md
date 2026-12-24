@@ -320,7 +320,7 @@ Each state below is rendered as a screenshot on GitHub Actions, in light, dark a
 | E5 | A **Correction** | The "Showing results for" line and the corrected list. |
 | E6 | Actions open | The action list under its heading. |
 | E7 | Something needs permission | A **Notice** saying what is needed and why, in one line, and the key that opens the system's setting. Never a dialog over the **Panel**. |
-| E8 | Something failed | What failed and what to do, in one line, on the row that failed ("Couldn't open Taxes.pdf: it was moved"). Nothing is lost: the **Query** stays. |
+| E8 | Something failed | What failed in place of the name and why, or what to do, under it, on the row that failed, beside a warning ("Couldn't open Taxes.pdf", then "It was moved or deleted"). An answer in the field says only what failed, at the field's right. Nothing is lost: the **Query** stays, nothing is learned, and the Panel stays or, if it had hidden, comes back. What macOS or Windows has said in a box of its own is not said again. |
 | E9 | Waiting longer than 1 s | A quiet line saying what is happening ("Reading your home folder…"); how much is done only past 10 s (B5). Nothing before 1 s. |
 | E10 | Reduce Motion, Reduce Transparency, Increase Contrast | Each as section 9 says. |
 
@@ -385,7 +385,7 @@ Ferrolight writes like a colleague who knows the keys: plainly, briefly, and spe
 | W2 | Actions are verbs, saying what will happen. | "Copy path", not "Path" |
 | W3 | Name the keys the person presses, as their platform names them. | "Press Return again to restart" on the Mac, "Press Enter again" on Windows |
 | W4 | Say how to fill an empty place, not only that it is empty. | "Press Return on an answer to keep it here" |
-| W5 | An error says what happened and what to do, without blame, apology or exclamation marks. | "Couldn't open Taxes.pdf: it was moved." |
+| W5 | An error says what happened and what to do, without blame, apology or exclamation marks. | "Couldn't open Taxes.pdf", then "It was moved or deleted". |
 | W6 | Short: a **Notice** in one line, a **Tip**'s title in at most four words, its text in at most two sentences. | |
 | W7 | Digits for numbers, the platform's own names for its places. | "Reveal in Finder", "Reveal in File Explorer" |
 | W8 | Say plainly what leaves the device, when, and to whom. | "Downloads exchange rates once a day from …" |

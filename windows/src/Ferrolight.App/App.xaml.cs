@@ -232,6 +232,14 @@ public partial class App : Application
             UserFolder = IndexedFolder,
             ClipboardImage = id => core.ClipboardEntry(id) is { ImageFormat: ImageFormat.Png, Image: byte[] png } ? png : null,
         };
+        // What failed once the panel was hidden, as a Command, brings it back to say so on its row.
+        _model.Failed += () =>
+        {
+            if (_panel is { IsShown: false })
+            {
+                _panel.ShowPanel();
+            }
+        };
         _model.Edit("");
         _dispatcher = DispatcherQueue.GetForCurrentThread();
         FollowIndexWhileShown();
@@ -628,14 +636,31 @@ public partial class App : Application
     /// </summary>
     private SystemActions MakeSystemActions() => new()
     {
-        Run = CommandRunner.Run,
-        Reveal = path => LogUnless(Explorer.Reveal(path), path, "revealed in File Explorer"),
+        Run = command =>
+        {
+            if (!CommandRunner.Run(command))
+            {
+                _model!.Fail(ActionFailure.Of(command));
+            }
+        },
+        Reveal = path =>
+        {
+            var error = Explorer.Reveal(path);
+            LogUnless(error, path, "revealed in File Explorer");
+            if (error != 0)
+            {
+                var what = $"Couldn't show {Path.GetFileName(path)} in File Explorer";
+                _model!.Fail(error == Opener.Gone ? ActionFailure.Gone(what) : new ActionFailure(what, "Windows did not open the folder. Try again"));
+            }
+        },
         AppsToOpen = OpenWith.Apps,
         OpenWith = (path, app) =>
         {
             if (!OpenWith.Open(path, app))
             {
                 Log.Error($"{path} could not be opened with {app.Name}.");
+                var what = $"Couldn't open {Path.GetFileName(path)} with {app.Name}";
+                _model!.Fail(Path.Exists(path) ? new ActionFailure(what, "Windows did not open it. Try another app") : ActionFailure.Gone(what));
             }
         },
         RunAsAdministrator = launch =>
@@ -645,6 +670,11 @@ public partial class App : Application
             if (error != 1223)
             {
                 LogUnless(error, launch.File, "run as administrator");
+            }
+            // Any other error Windows has shown itself.
+            if (error == Opener.Gone)
+            {
+                _model!.Fail(ActionFailure.Gone($"Couldn't run {Path.GetFileName(launch.File)}"));
             }
         },
         AppFor = aumid => AppList.Entries.FirstOrDefault(entry => entry.Aumid == aumid),
@@ -667,7 +697,7 @@ public partial class App : Application
     /// </summary>
     internal static Action<Result>? OpenInstead { get; set; }
 
-    internal static void Open(Result result)
+    private void Open(Result result)
     {
         if (OpenInstead is { } instead)
         {
@@ -680,8 +710,12 @@ public partial class App : Application
             Kind.File or Kind.Folder => Opener.OpenPath(result.Locator),
             _ => Opener.Open(result.Locator),
         };
-        // A file or folder that is gone is only logged, as on the Mac; the index drops it as the change is reported.
         LogUnless(error, result.Locator, "opened");
+        // Any other error Windows has shown itself.
+        if (error == Opener.Gone)
+        {
+            _model!.Fail(ActionFailure.Gone($"Couldn't open {result.Name}"));
+        }
     }
 
     private bool OnMessage(uint message, nuint wParam, nint lParam)

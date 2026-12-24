@@ -425,14 +425,16 @@ public struct SearchView: View {
     /// that fits too, and whether it is the selected Result.
     private func fieldAnswer(_ answer: SearchResult?) -> QueryTextField.InlineAnswer? {
         guard let answer else { return nil }
-        let note = answer.note.flatMap { note in
+        let isSelected = model.selectedIndex == 0
+        // When it could not be copied, that is said where its note is: it has no row.
+        let note = ((isSelected ? model.failure?.what : nil) ?? answer.note).flatMap { note in
             Self.noteFits(
                 query: model.query, answer: answer.name, note: note, font: Self.fieldFont,
                 noteFont: Self.noteFont, width: Self.fieldWidth) ? note : nil
         }
         // An answer in the field is always the first Result.
         return QueryTextField.InlineAnswer(
-            text: answer.name, note: note, isSelected: model.selectedIndex == 0)
+            text: answer.name, note: note, isSelected: isSelected)
     }
 
     /// The Results listed as rows, drawn by AppKit's table, or no rows when
@@ -442,7 +444,8 @@ public struct SearchView: View {
             isShown
             ? ResultRows.make(
                 results: model.results, query: model.query, selectedIndex: model.selectedIndex,
-                confirming: model.confirming, showsShortcuts: model.showsRowShortcuts, home: home)
+                confirming: model.confirming, failure: model.failure,
+                showsShortcuts: model.showsRowShortcuts, home: home)
             : []
         return ResultTable(
             rows: shown, selectedIndex: model.selectedIndex, icons: icons,

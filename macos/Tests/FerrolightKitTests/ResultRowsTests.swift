@@ -33,11 +33,11 @@ final class ResultRowsTests: XCTestCase {
 
     private func rows(
         _ results: [SearchResult], query: String = "x", selected: Int? = 0,
-        confirming: SearchResult? = nil, shortcuts: Bool = false
+        confirming: SearchResult? = nil, failure: ActionFailure? = nil, shortcuts: Bool = false
     ) -> [ResultRow] {
         ResultRows.make(
             results: results, query: query, selectedIndex: selected, confirming: confirming,
-            showsShortcuts: shortcuts, home: home, now: now)
+            failure: failure, showsShortcuts: shortcuts, home: home, now: now)
     }
 
     // What each Kind of row says, and beside which icon.
@@ -320,6 +320,18 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(row.subtitle, confirmation.hint)
         XCTAssertNil(row.keyHint)
         XCTAssertEqual(rows([restart]).first?.title, .plain("Restart"))
+    }
+
+    func testOnlyTheSelectedRowSaysWhatFailedAndWhyBesideAWarningWithoutAKeyHint() {
+        let failure = ActionFailure.gone("Couldn't open Notes")
+
+        let made = rows([app("Safari"), app("Notes")], selected: 1, failure: failure)
+
+        XCTAssertEqual(made[1].title, .question("Couldn't open Notes"))
+        XCTAssertEqual(made[1].subtitle, "It was moved or deleted")
+        XCTAssertEqual(made[1].icon, .symbol(ResultRows.failureSymbol))
+        XCTAssertNil(made[1].keyHint)
+        XCTAssertEqual(made[0].title, .plain("Safari"))
     }
 
     func testTheRowsFollowTheModelsResultsInItsOrder() throws {

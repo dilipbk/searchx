@@ -174,6 +174,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 
 ### Commands *(added)*
 - System **Commands**: lock, sleep, restart, shut down, empty trash, toggle dark mode.
+- What fails says so on the row that failed, with why or what to do: the Panel stays, or comes back when a **Command** fails after it hid, and the **Query** is kept.
 - Restart, shut down and empty trash ask for confirmation; the others run immediately.
 
 ### When nothing local matches *(added)*

@@ -56,11 +56,10 @@ public sealed class SearchModel(
     public event Action? NotSaved;
 
     /// <summary>
-    /// An answer was chosen and could not be put on the clipboard, most often
-    /// because another app holds it: the panel stays and the calculation is not
-    /// kept, so the person can try again.
+    /// <see cref="Failure"/> was set: the panel is shown again if it was hidden
+    /// already, as before a Command is performed.
     /// </summary>
-    public event Action? NotCopied;
+    public event Action? Failed;
 
     /// <summary>The Query typed so far, a Scope that narrows it included.</summary>
     public string Query { get; private set; } = "";
@@ -119,6 +118,57 @@ public sealed class SearchModel(
     /// only if chosen again while still selected. Null while none is asking.
     /// </summary>
     public Result? Confirming { get; private set; }
+
+    /// <summary>
+    /// What could not be done with the selected Result, said on its row until
+    /// something is typed, another is selected, it is chosen again or the panel is
+    /// hidden; null while nothing failed.
+    /// </summary>
+    public ActionFailure? Failure { get; private set; }
+
+    /// <summary>The Result last chosen, while it stays selected: the one a failure is about.</summary>
+    private Result? _chosen;
+
+    /// <summary>
+    /// What was asked to be done with the Result last chosen failed: said at once by
+    /// what does it, the panel stays; said later, once the panel is hidden, as a
+    /// Command does, <see cref="Failed"/> has the panel shown again. Nothing is said
+    /// once that Result is no longer the selected one.
+    /// </summary>
+    public void Fail(ActionFailure failure)
+    {
+        if (_chosen is null)
+        {
+            return;
+        }
+        Failure = failure;
+        Changed?.Invoke();
+        Failed?.Invoke();
+    }
+
+    /// <summary>Does <paramref name="action"/> with <paramref name="result"/>; false if it failed at once.</summary>
+    private bool Does(Result result, Action action)
+    {
+        _chosen = result;
+        Failure = null;
+        action();
+        return Failure is null;
+    }
+
+    /// <summary>Puts <paramref name="text"/>, of <paramref name="result"/>, on the clipboard; false if it could not.</summary>
+    private bool Copies(Result result, string text) => Does(result, () =>
+    {
+        if (!copy(text))
+        {
+            Fail(ActionFailure.NotCopied(text));
+        }
+    });
+
+    private void ForgetFailure()
+    {
+        _chosen = null;
+        Failure = null;
+    }
 
     /// <summary>
     /// The list Ctrl+K opens in place of the Results, of what can be done with the
@@ -184,6 +234,7 @@ public sealed class SearchModel(
         ScopeIsWritten = false;
         // Typing stops a Command asking, even if it stays selected, and goes back to the Results.
         Confirming = null;
+        ForgetFailure();
         ActionList = null;
         Take(core.Find(Query, ResultLimit));
         _typedBeforeScope = Scope is null ? "" : before is null ? Scope.Prefix.Trim() : _typedBeforeScope;
@@ -322,8 +373,9 @@ public sealed class SearchModel(
     /// answer with nothing to copy, does nothing. A Command is recorded as chosen,
     /// the panel is hidden, then it runs; one that asks first (Restart, Shut down
     /// and Empty Recycle Bin) only asks, and runs on the next Enter while it is
-    /// still selected. While the list Ctrl+K opened is shown, chooses its selected
-    /// entry instead.
+    /// still selected. What fails at once keeps the panel, says so on its row
+    /// (<see cref="Failure"/>) and is not recorded. While the list Ctrl+K opened is
+    /// shown, chooses its selected entry instead.
     /// </summary>
     public void OpenSelection(bool keepFormatting = false)
     {
@@ -344,9 +396,8 @@ public sealed class SearchModel(
                 paste(entry, keepFormatting);
                 break;
             case Kind.Answer:
-                if (!copy(result.Copied))
+                if (!Copies(result, result.Copied))
                 {
-                    NotCopied?.Invoke();
                     break;
                 }
                 // The Query it answers is its locator.
@@ -354,13 +405,17 @@ public sealed class SearchModel(
                 dismiss();
                 break;
             case Kind.App or Kind.File or Kind.Folder or Kind.Settings:
-                ReportUnless(core.RecordPick(Query, result));
-                open(result);
-                dismiss();
+                if (Does(result, () => open(result)))
+                {
+                    ReportUnless(core.RecordPick(Query, result));
+                    dismiss();
+                }
                 break;
             case Kind.WebSearch:
-                open(result);
-                dismiss();
+                if (Does(result, () => open(result)))
+                {
+                    dismiss();
+                }
                 break;
             case Kind.Command when SystemCommands.From(result) is SystemCommand command:
                 if (command.Confirmation() is not null && Confirming?.IsSame(result) != true)
@@ -373,7 +428,7 @@ public sealed class SearchModel(
                 ReportUnless(core.RecordPick(Query, result));
                 // Hidden first, so the Command acts on the app the person was in.
                 dismiss();
-                Actions.Run(command);
+                Does(result, () => Actions.Run(command));
                 break;
             case Kind.Suggestion:
                 // A past Query: put in the field as if typed, and the panel stays.
@@ -583,6 +638,7 @@ public sealed class SearchModel(
     {
         _hiddenAt = time;
         Confirming = null;
+        Failure = null;
         ActionList = null;
         ShowsRowShortcuts = false;
     }
@@ -641,9 +697,11 @@ public sealed class SearchModel(
         if (list.IsOpenWith)
         {
             ActionList = null;
-            ReportUnless(core.RecordPick(Query, list.Result));
-            Actions.OpenWith(list.Result.Locator, list.Apps[index]);
-            dismiss();
+            if (Does(list.Result, () => Actions.OpenWith(list.Result.Locator, list.Apps[index])))
+            {
+                ReportUnless(core.RecordPick(Query, list.Result));
+                dismiss();
+            }
         }
         else
         {
@@ -720,8 +778,8 @@ public sealed class SearchModel(
     /// Does <paramref name="action"/> with the Result <paramref name="list"/> is
     /// about, which is the selected one. Revealing, copying a path or a name,
     /// opening with another app and running as administrator each tell the core
-    /// the Item was chosen for the Query, then ask to be dismissed; a path or name
-    /// that could not be copied keeps the panel and records nothing. Open with
+    /// the Item was chosen for the Query, then ask to be dismissed; what fails at
+    /// once keeps the panel and records nothing. Open with
     /// shows the apps the list holds in place of the actions.
     /// </summary>
     private void CarryOut(ResultAction action, ActionList list)
@@ -744,16 +802,17 @@ public sealed class SearchModel(
                 break;
             case ResultAction.RevealInExplorer when ResultActions.PathOf(result, app) is { } path:
                 ActionList = null;
-                ReportUnless(core.RecordPick(Query, result));
-                Actions.Reveal(path);
-                dismiss();
+                if (Does(result, () => Actions.Reveal(path)))
+                {
+                    ReportUnless(core.RecordPick(Query, result));
+                    dismiss();
+                }
                 break;
             case ResultAction.CopyPath or ResultAction.CopyName:
                 var text = action == ResultAction.CopyName ? result.Name : ResultActions.PathOf(result, app);
                 ActionList = null;
-                if (text is null || !copy(text))
+                if (text is null || !Copies(result, text))
                 {
-                    NotCopied?.Invoke();
                     Changed?.Invoke();
                     break;
                 }
@@ -766,9 +825,11 @@ public sealed class SearchModel(
                 break;
             case ResultAction.RunAsAdministrator when RunAsAdministrator.Launch(result, app, Actions.PowerShellCommand) is { } launch:
                 ActionList = null;
-                ReportUnless(core.RecordPick(Query, result));
-                Actions.RunAsAdministrator(launch);
-                dismiss();
+                if (Does(result, () => Actions.RunAsAdministrator(launch)))
+                {
+                    ReportUnless(core.RecordPick(Query, result));
+                    dismiss();
+                }
                 break;
             case ResultAction.PasteWithFormatting:
                 ActionList = null;
@@ -811,7 +872,8 @@ public sealed class SearchModel(
     {
         // Turned on or off in the settings file while hidden, it is drawn as it now is.
         ShowsPreview = core.ShowsPreview;
-        if (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor)
+        // Shown to say what failed, it is as it was, however long it was hidden.
+        if (Failure is null && (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor))
         {
             Edit("");
         }
@@ -892,9 +954,13 @@ public sealed class SearchModel(
         }
     }
 
-    /// <summary>A Command asks only while it is the selected Result: moving to another stops it asking.</summary>
+    /// <summary>A Command asks, and a row says what failed, only while it is the selected Result: moving to another stops it.</summary>
     private void KeepConfirmationOnlyWhileSelected()
     {
+        if (_chosen is { } chosen && Selected?.IsSame(chosen) != true)
+        {
+            ForgetFailure();
+        }
         if (Confirming is { } asking && Selected?.IsSame(asking) != true)
         {
             Confirming = null;

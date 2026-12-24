@@ -80,6 +80,18 @@ public final class SearchModel: ObservableObject {
     /// run only if chosen again while still selected. Nil while none is asking.
     @Published public private(set) var confirming: SearchResult?
 
+    /// What could not be done with the selected Result, said on its row until
+    /// something is typed, another is selected, it is chosen again or the panel
+    /// is hidden; nil while nothing failed.
+    @Published public private(set) var failure: ActionFailure?
+
+    /// The Result last chosen, while it stays selected: the one a failure is about.
+    private var chosen: SearchResult?
+
+    /// Called when `failure` was set: the panel is shown again if it was hidden
+    /// already, as before a Command is performed.
+    public var onFailure: () -> Void = {}
+
     /// Whether each of the first nine rows shows its shortcut, Command-1 to
     /// Command-9: while Command alone is held.
     @Published public var showsRowShortcuts = false
@@ -220,6 +232,30 @@ public final class SearchModel: ObservableObject {
         self.openWith = openWith
     }
 
+    /// What was asked to be done with the Result last chosen failed. Said at
+    /// once by what does it, the panel stays; said later, once the panel is
+    /// hidden, as by a Command, `onFailure` has it shown again. Nothing is said
+    /// once that Result is no longer the selected one, nor when `locator` is
+    /// given and is not its.
+    public func fail(_ failure: ActionFailure, at locator: String? = nil) {
+        guard let chosen, locator == nil || locator == chosen.locator else { return }
+        self.failure = failure
+        onFailure()
+    }
+
+    /// Does `action` with `result`; false if it failed at once.
+    private func does(_ result: SearchResult, _ action: () -> Void) -> Bool {
+        chosen = result
+        failure = nil
+        action()
+        return failure == nil
+    }
+
+    private func forgetFailure() {
+        chosen = nil
+        if failure != nil { failure = nil }
+    }
+
     public var selectedResult: SearchResult? {
         selectedIndex.flatMap { results.indices.contains($0) ? results[$0] : nil }
     }
@@ -329,6 +365,7 @@ public final class SearchModel: ObservableObject {
     public func panelHidden(at time: Date = Date()) {
         hiddenAt = time
         isOnScreen = false
+        if failure != nil { failure = nil }
         keepTip()
     }
 
@@ -348,7 +385,8 @@ public final class SearchModel: ObservableObject {
             hiddenAt = nil
             keepTip()
         }
-        guard let hiddenAt else { return }
+        // Shown to say what failed, it is as it was, however long it was hidden.
+        guard let hiddenAt, failure == nil else { return }
         if query.isEmpty || time.timeIntervalSince(hiddenAt) > Self.keepsQueryFor {
             query = ""
         } else if scope != nil {
@@ -404,8 +442,9 @@ public final class SearchModel: ObservableObject {
     /// entry to be pasted there: as plain text, or with its original formatting
     /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
     /// selected, nor for a notice that cannot be chosen, such as the one `=`
-    /// shows while no calculation is kept. While the list Command-K opened is
-    /// shown, chooses its selected entry instead.
+    /// shows while no calculation is kept. What fails at once keeps the panel,
+    /// says so on its row (`failure`) and is not recorded. While the list
+    /// Command-K opened is shown, chooses its selected entry instead.
     public func openSelection(keepingFormatting: Bool = false) {
         if let list = actionList {
             chooseEntry(at: list.selectedIndex)
@@ -414,16 +453,18 @@ public final class SearchModel: ObservableObject {
         guard let result = selectedResult, result.isChoosable else { return }
         switch result.kind {
         case .answer:
-            copy(result.copied)
+            guard does(result, { copy(result.copied) }) else { return }
             core.recordCalculation(query: result.locator, answer: result.copied)
             onDismiss()
         case .clipboard:
             guard let entry = result.clipboard else { return }
             onDismiss()
-            paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
+            _ = does(result) {
+                paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
+            }
         case .app, .file, .folder, .settingsPage:
+            guard does(result, { open(result) }) else { return }
             core.recordPick(query: query, result: result)
-            open(result)
             onDismiss()
         case .command:
             guard let command = SystemCommand(result) else { return }
@@ -435,7 +476,7 @@ public final class SearchModel: ObservableObject {
             core.recordPick(query: query, result: result)
             // Gone first, so the Command acts on the app the person was in.
             onDismiss()
-            run(command)
+            _ = does(result) { run(command) }
         case .suggestion:
             // Put in the field as if typed; the panel stays.
             query = result.locator
@@ -444,7 +485,7 @@ public final class SearchModel: ObservableObject {
             enter(result)
         case .webSearch:
             // Not an Item: there is nothing to learn from it.
-            open(result)
+            guard does(result, { open(result) }) else { return }
             onDismiss()
         }
     }
@@ -582,6 +623,7 @@ public final class SearchModel: ObservableObject {
         // Typing stops a Command asking, even if it stays selected, and goes
         // back to the Results.
         confirming = nil
+        forgetFailure()
         actionList = nil
         results = lookUp()
         selectedIndex = firstSelected(in: results)
@@ -647,8 +689,8 @@ public final class SearchModel: ObservableObject {
         if list.isOpenWith {
             let app = list.apps[index]
             actionList = nil
+            guard does(list.result, { openWith(list.result, app) }) else { return }
             core.recordPick(query: query, result: list.result)
-            openWith(list.result, app)
             onDismiss()
         } else {
             carryOut(list.actions[index], from: list)
@@ -688,7 +730,7 @@ public final class SearchModel: ObservableObject {
     /// Does `action` with the Result `list` is about, which is the selected
     /// one. Revealing, copying a path or a name, and opening with another app
     /// each tell the core the Item was chosen for the Query, then ask to be
-    /// dismissed. Open With shows the apps `list` holds in place of the actions.
+    /// dismissed; what fails at once keeps the panel and records nothing. Open With shows the apps `list` holds in place of the actions.
     private func carryOut(_ action: ResultAction, from list: ActionList) {
         let result = list.result
         // The Results were asked for again under the list, and it is gone.
@@ -702,13 +744,14 @@ public final class SearchModel: ObservableObject {
             openSelection()
         case .revealInFinder:
             actionList = nil
+            guard does(result, { reveal(result) }) else { return }
             core.recordPick(query: query, result: result)
-            reveal(result)
             onDismiss()
         case .copyPath, .copyName:
             actionList = nil
+            guard does(result, { copy(action == .copyPath ? result.locator : result.name) })
+            else { return }
             core.recordPick(query: query, result: result)
-            copy(action == .copyPath ? result.locator : result.name)
             onDismiss()
         case .openWith:
             var apps = list
@@ -777,9 +820,10 @@ public final class SearchModel: ObservableObject {
         tip = ShownTip(tip: shown, changesInMotion: inMotion, number: tipsShown)
     }
 
-    /// A Command asks only while it is the selected Result: moving to another
-    /// Result stops it asking.
+    /// A Command asks, and a row says what failed, only while it is the selected
+    /// Result: moving to another stops it.
     private func keepConfirmationOnlyWhileSelected() {
+        if let chosen, selectedResult?.isSame(as: chosen) != true { forgetFailure() }
         guard let asking = confirming else { return }
         if selectedResult?.isSame(as: asking) != true {
             confirming = nil

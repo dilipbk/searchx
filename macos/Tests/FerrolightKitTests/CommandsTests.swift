@@ -51,6 +51,24 @@ final class CommandsTests: XCTestCase {
         XCTAssertNil(SystemCommand(unknown))
     }
 
+    func testACommandThatFailedSaysWhatFailedAndWhereElseToDoIt() throws {
+        for command in SystemCommand.allCases {
+            let failure = try XCTUnwrap(ActionFailure.of(command))
+            XCTAssertTrue(failure.what.hasPrefix("Couldn't "), failure.what)
+            XCTAssertTrue(failure.why.hasPrefix("macOS could not do it. Try "), failure.why)
+        }
+        XCTAssertEqual(ActionFailure.of(.emptyTrash)?.what, "Couldn't empty the Trash")
+    }
+
+    func testACommandMacOSDidNotAllowNamesTheSettingAndOneThePersonCancelledSaysNothing() {
+        let refused = "execution error: Not authorized to send Apple events to Finder. (-1743)"
+        XCTAssertEqual(
+            ActionFailure.of(.emptyTrash, said: refused)?.why,
+            "Allow Ferrolight in System Settings, Privacy & Security, Automation")
+        XCTAssertNil(
+            ActionFailure.of(.emptyTrash, said: "execution error: User canceled. (-128)"))
+    }
+
     func testEachCommandHasASymbolThisMacCanDraw() {
         for command in SystemCommand.allCases {
             XCTAssertNotNil(
