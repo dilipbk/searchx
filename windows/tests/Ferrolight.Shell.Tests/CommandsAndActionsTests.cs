@@ -23,6 +23,8 @@ public sealed class CommandsAndActionsTests : IDisposable
     private readonly List<(string Path, OpenWithApp App)> _openedWith = [];
     private readonly List<ElevatedLaunch> _elevated = [];
     private bool _copies = true;
+    /// <summary>What opening and every action but a Command says went wrong; null while they work.</summary>
+    private ActionFailure? _failing;
     private int _dismissed;
     private readonly SearchModel _model;
     private readonly string _notes, _setup;
@@ -45,13 +47,13 @@ public sealed class CommandsAndActionsTests : IDisposable
         var actions = new SystemActions
         {
             Run = _ran.Add,
-            Reveal = _revealed.Add,
+            Reveal = path => { _revealed.Add(path); MayFail(); },
             AppsToOpen = path => path.EndsWith(".txt", StringComparison.Ordinal) ? Editors : [],
-            OpenWith = (path, app) => _openedWith.Add((path, app)),
-            RunAsAdministrator = _elevated.Add,
+            OpenWith = (path, app) => { _openedWith.Add((path, app)); MayFail(); },
+            RunAsAdministrator = launch => { _elevated.Add(launch); MayFail(); },
             AppFor = aumid => new[] { Cmd, Calculator }.FirstOrDefault(app => app.Aumid == aumid),
         };
-        _model = new SearchModel(_core, _opened.Add, () => _dismissed++, Copy, actions: actions);
+        _model = new SearchModel(_core, result => { _opened.Add(result); MayFail(); }, () => _dismissed++, Copy, actions: actions);
     }
 
     public void Dispose()
@@ -59,6 +61,14 @@ public sealed class CommandsAndActionsTests : IDisposable
         _core.Dispose();
         _home.Dispose();
         _data.Dispose();
+    }
+
+    private void MayFail()
+    {
+        if (_failing is { } failure)
+        {
+            _model.Fail(failure);
+        }
     }
 
     private bool Copy(string text)
@@ -174,6 +184,140 @@ public sealed class CommandsAndActionsTests : IDisposable
         _model.PanelHidden(DateTimeOffset.Now);
         Assert.Null(_model.Confirming);
         Assert.Empty(_ran);
+    }
+
+    // What failed, said on the row that failed (rulebook, E8).
+
+    private static readonly ActionFailure Gone = ActionFailure.Gone("Couldn't open quarterly notes.txt");
+
+    [Fact]
+    public void A_file_that_is_gone_keeps_the_panel_and_the_query_says_so_on_its_row_and_learns_nothing()
+    {
+        _failing = Gone;
+        _model.Edit("quarterly notes");
+
+        _model.OpenSelection();
+
+        Assert.Equal(0, _dismissed);
+        Assert.Equal("quarterly notes", _model.Query);
+        Assert.Equal(Gone, _model.Failure);
+        Assert.Equal(new CommandConfirmation("Couldn't open quarterly notes.txt", "It was moved or deleted"),
+            ResultText.Saying(_model.Results[0], _model));
+        Assert.All(_model.Results.Skip(1), other => Assert.Null(ResultText.Saying(other, _model)));
+        _model.Edit("quarterly notes");
+        Assert.False(_model.Results[0].Forgettable);
+    }
+
+    [Fact]
+    public void Enter_on_a_row_that_failed_tries_again_and_hides_the_panel_once_it_works()
+    {
+        _failing = Gone;
+        _model.Edit("quarterly notes");
+        _model.OpenSelection();
+        _failing = null;
+
+        _model.OpenSelection();
+
+        Assert.Null(_model.Failure);
+        Assert.Equal(2, _opened.Count);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void Typing_moving_away_or_hiding_the_panel_takes_the_failure_away()
+    {
+        _failing = Gone;
+        _model.Edit("quarterly");
+        _model.OpenSelection();
+        _model.SelectNext();
+        Assert.Null(_model.Failure);
+
+        _model.SelectPrevious();
+        _model.OpenSelection();
+        Assert.NotNull(_model.Failure);
+        _model.Edit("quarterly n");
+        Assert.Null(_model.Failure);
+
+        _model.OpenSelection();
+        Assert.NotNull(_model.Failure);
+        _model.PanelHidden(DateTimeOffset.Now);
+        Assert.Null(_model.Failure);
+    }
+
+    [Theory]
+    [InlineData(ResultAction.RevealInExplorer)]
+    [InlineData(ResultAction.RunAsAdministrator)]
+    [InlineData(ResultAction.OpenWith)]
+    public void Any_action_that_fails_keeps_the_panel_and_learns_nothing(ResultAction action)
+    {
+        _failing = Gone;
+        var query = action == ResultAction.OpenWith ? "quarterly notes" : "quarterly setup";
+        _model.Edit(query);
+
+        Assert.True(_model.Perform(action));
+        if (action == ResultAction.OpenWith)
+        {
+            _model.OpenSelection();
+        }
+
+        Assert.Equal(Gone, _model.Failure);
+        Assert.Null(_model.ActionList);
+        Assert.Equal(0, _dismissed);
+        _model.Edit(query);
+        Assert.False(_model.Results[0].Forgettable);
+    }
+
+    [Theory]
+    [InlineData("lock")]
+    [InlineData("")]
+    public void A_command_that_fails_once_the_panel_is_hidden_is_said_on_its_row_when_the_panel_comes_back(string query)
+    {
+        _model.Edit("lock");
+        _model.OpenSelection();
+        var hidden = DateTimeOffset.Now;
+        _model.PanelHidden(hidden);
+        _model.PanelShowing(hidden);
+        // With nothing typed, the Command is listed because it was chosen before.
+        _model.Edit(query);
+        SelectNamed("Lock");
+        var failed = 0;
+        _model.Failed += () => failed++;
+        _model.OpenSelection();
+        _model.PanelHidden(hidden);
+        var failure = ActionFailure.Of(SystemCommand.Lock);
+
+        _model.Fail(failure);
+        // However late: the row that failed is kept to say so.
+        _model.PanelShowing(hidden.AddMinutes(5));
+
+        Assert.Equal(1, failed);
+        Assert.Equal(query, _model.Query);
+        Assert.Equal("Lock", _model.Selected?.Name);
+        Assert.Equal(failure, _model.Failure);
+    }
+
+    [Fact]
+    public void A_failure_is_not_said_once_something_else_was_typed()
+    {
+        _model.Edit("lock");
+        _model.OpenSelection();
+        _model.Edit("sleep");
+
+        _model.Fail(ActionFailure.Of(SystemCommand.Lock));
+
+        Assert.Null(_model.Failure);
+    }
+
+    [Fact]
+    public void Each_command_says_what_failed_and_where_else_to_do_it()
+    {
+        foreach (var command in Enum.GetValues<SystemCommand>())
+        {
+            var failure = ActionFailure.Of(command);
+            Assert.StartsWith("Couldn't ", failure.What, StringComparison.Ordinal);
+            Assert.StartsWith("Windows could not do it. Try ", failure.Why, StringComparison.Ordinal);
+        }
+        Assert.Equal("Couldn't empty the Recycle Bin", ActionFailure.Of(SystemCommand.EmptyRecycleBin).What);
     }
 
     // The list Ctrl+K opens.
@@ -299,13 +443,11 @@ public sealed class CommandsAndActionsTests : IDisposable
     public void A_path_that_could_not_be_copied_keeps_the_panel_and_learns_nothing()
     {
         _copies = false;
-        var notCopied = 0;
-        _model.NotCopied += () => notCopied++;
         _model.Edit("quarterly notes");
 
         _model.Perform(ResultAction.CopyPath);
 
-        Assert.Equal(1, notCopied);
+        Assert.Equal(ActionFailure.NotCopied(_notes), _model.Failure);
         Assert.Equal(0, _dismissed);
         _model.Edit("quarterly notes");
         Assert.False(_model.Results[0].Forgettable);

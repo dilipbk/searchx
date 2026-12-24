@@ -28,6 +28,8 @@ public final class ClipboardPaster {
     /// Called when an entry was put on the pasteboard but not pasted, because
     /// Ferrolight may not press keys for the person.
     public var onCopiedWithoutPasting: () -> Void = {}
+    /// Called with what to say when an entry could not be put on the pasteboard.
+    public var onFailed: @MainActor (ActionFailure) -> Void = { _ in }
     /// Called when an entry was put on the pasteboard and is being pasted.
     public var onPasted: () -> Void = {}
 
@@ -40,6 +42,8 @@ public final class ClipboardPaster {
     public func paste(_ request: ClipboardPaste) {
         guard let entry = core.clipboardEntry(request.entryID) else {
             NSLog("Ferrolight could not paste clipboard entry %@: it is gone", "\(request.entryID)")
+            onFailed(
+                ActionFailure(what: "Couldn't paste it", why: "It is no longer in the clipboard history"))
             return
         }
         let pasteboard = NSPasteboard.general
@@ -47,6 +51,8 @@ public final class ClipboardPaster {
         let items = Self.items(for: entry.content, keepingFormatting: request.keepsFormatting)
         guard pasteboard.writeObjects(items) else {
             NSLog("Ferrolight could not put clipboard entry %@ on the pasteboard", "\(entry.id)")
+            onFailed(
+                ActionFailure(what: "Couldn't paste it", why: "The clipboard did not take it. Try again"))
             return
         }
         guard Self.mayPressKeys() else {

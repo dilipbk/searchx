@@ -87,6 +87,8 @@ public sealed partial class PanelWindow : Window
     private Result? _announced;
     /// <summary>The Command asking before it runs when the rows were made, whose row says so.</summary>
     private Result? _listedConfirming;
+    /// <summary>What had failed when the rows were made, which the selected row says.</summary>
+    private ActionFailure? _listedFailure;
     /// <summary>What the list Ctrl+K opened that is drawn in place of the rows is about, and whether it lists Open with's apps; null while the Results are.</summary>
     private (Result Result, bool IsOpenWith)? _listedActions;
     /// <summary>The selected entry of the list Ctrl+K opened, as drawn.</summary>
@@ -365,7 +367,8 @@ public sealed partial class PanelWindow : Window
         SearchBox.SelectAll();
         // Narrator reads the field as it gets the keyboard, so a selected row is read from the first change on.
         // An answer drawn after the Query is not what the field reads: it is read out once the field has been.
-        _announced = _answerInField && _model.SelectedIndex == 0 ? null : _model.Selected;
+        // So is what failed, when the panel is shown again to say it.
+        _announced = _answerInField && _model.SelectedIndex == 0 || _model.Failure is not null ? null : _model.Selected;
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Announce);
         BringSelectedIntoView();
         Shown?.Invoke();
@@ -571,7 +574,7 @@ public sealed partial class PanelWindow : Window
             return;
         }
         if (_listedActions is not null || !ReferenceEquals(_listed, _model.Results) || inField != _answerInField
-            || !ReferenceEquals(_listedConfirming, _model.Confirming))
+            || !ReferenceEquals(_listedConfirming, _model.Confirming) || !ReferenceEquals(_listedFailure, _model.Failure))
         {
             ListResults(inField);
         }
@@ -763,7 +766,9 @@ public sealed partial class PanelWindow : Window
             HideAnswerInField();
             return false;
         }
-        var key = KeyAfterText(answer.Name, answer.Note);
+        // When it could not be copied, that is said where its note is: it has no row.
+        var note = _model.Failure is { } failure && _model.SelectedIndex == 0 ? failure.What : answer.Note;
+        var key = KeyAfterText(answer.Name, note);
         if (_answerFitting.Knows(key))
         {
             return _answerFitting.Fits;
@@ -781,16 +786,16 @@ public sealed partial class PanelWindow : Window
         }
         PlaceAfterText(InlineAnswerText, shown, end + gap, text, size.Height);
         AutomationProperties.SetName(InlineAnswerText, answer.Name);
-        AutomationProperties.SetHelpText(InlineAnswerText, answer.Note);
+        AutomationProperties.SetHelpText(InlineAnswerText, note);
         InlineAnswerText.Visibility = Visibility.Visible;
 
-        InlineNoteText.Text = answer.Note;
+        InlineNoteText.Text = note;
         InlineNoteText.Margin = new Thickness(0, 0, FieldArea.ActualWidth - right, 0);
         // Shown before it is measured, as a collapsed block measures as nothing; its size counts its margin.
         InlineNoteText.Visibility = Visibility.Visible;
         InlineNoteText.Measure(Unbounded);
         var noteWidth = InlineNoteText.DesiredSize.Width - InlineNoteText.Margin.Left - InlineNoteText.Margin.Right;
-        InlineNoteText.Visibility = answer.Note.Length > 0 && InlineAnswer.NoteFits(end + gap + size.Width, noteWidth, right)
+        InlineNoteText.Visibility = note.Length > 0 && InlineAnswer.NoteFits(end + gap + size.Width, noteWidth, right)
             ? Visibility.Visible
             : Visibility.Collapsed;
         _placement = new AnswerMeasures(text, end, gap, size.Width, size.Height, right, FieldArea.ActualWidth, noteWidth);
@@ -1067,14 +1072,15 @@ public sealed partial class PanelWindow : Window
 
     private void ListResults(bool inField)
     {
-        if (!ReferenceEquals(_listedConfirming, _model.Confirming) || _listedActions is not null)
+        if (!ReferenceEquals(_listedConfirming, _model.Confirming) || !ReferenceEquals(_listedFailure, _model.Failure) || _listedActions is not null)
         {
-            // The selected row says something new: asking, or no longer asking, or back from the list.
+            // The selected row says something new: asking, or no longer asking, what failed, or back from the list.
             _announced = null;
         }
         _listed = _model.Results;
         _answerInField = inField;
         _listedConfirming = _model.Confirming;
+        _listedFailure = _model.Failure;
         _listedActions = null;
         _selectedEntry = null;
         _selectedRow = null;
@@ -1372,7 +1378,7 @@ public sealed partial class PanelWindow : Window
             return;
         }
         _announced = _model.Results[index];
-        Notify(ResultText.Asking(_announced, _model.Confirming) is { } asking
+        Notify(ResultText.Saying(_announced, _model) is { } asking
             ? ResultText.SpokenAsking(asking)
             : ResultText.Announcement(_announced, index, _model.Results.Count, _answerInField, UserFolder));
     }
@@ -1396,9 +1402,18 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private RowView Row(Result result, int index, int position, int count)
     {
-        var icon = new Border { Width = Tokens.Panel.IconSide, Height = Tokens.Panel.IconSide, Child = Icon(result) };
+        // A Command asking before it runs says so in place of its name, and what Enter and Esc do under it; what failed, and why, the same.
+        var asking = ResultText.Saying(result, _model);
+        var failed = asking is not null && _model.Failure is not null;
+        var icon = new Border
+        {
+            Width = Tokens.Panel.IconSide,
+            Height = Tokens.Panel.IconSide,
+            Child = failed ? new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.Failure } : Icon(result),
+        };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-        if (IconKey.For(result, FoldersWithOwnIcons) is IconKey key)
+        // A row that failed keeps its warning: no icon fetched later takes its place.
+        if (!failed && IconKey.For(result, FoldersWithOwnIcons) is IconKey key)
         {
             if (!_iconHosts.TryGetValue(key, out var hosts))
             {
@@ -1406,7 +1421,7 @@ public sealed partial class PanelWindow : Window
             }
             hosts.Add(icon);
         }
-        else if (result.Entry is { Content: ContentKind.Image } entry)
+        else if (!failed && result.Entry is { Content: ContentKind.Image } entry)
         {
             if (!_thumbnailHosts.TryGetValue(entry.Id, out var hosts))
             {
@@ -1415,8 +1430,6 @@ public sealed partial class PanelWindow : Window
             hosts.Add(icon);
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        // A Command asking before it runs says so in place of its name, and what Enter and Esc do under it.
-        var asking = ResultText.Asking(result, _model.Confirming);
         if (asking is not null)
         {
             text.Children.Add(new TextBlock { Style = _rowEmphasisNameStyle, Text = asking.Question });

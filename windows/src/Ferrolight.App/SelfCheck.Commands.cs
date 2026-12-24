@@ -106,6 +106,18 @@ internal static partial class SelfCheck
                     $"{command.Name()}, chosen, is first for \"{query}\" as a Pick");
             }
 
+            // A Command Windows would not perform: the panel, hidden before it ran, comes back to say so.
+            var record = model.Actions.Run;
+            model.Actions.Run = command => model.Fail(ActionFailure.Of(command));
+            await TypeQueryAsync(app, "lock");
+            Keyboard.Press(Key.Enter);
+            var said = await Until(() => panel.IsShown && model.Failure is not null, TimeSpan.FromSeconds(3));
+            report.Check(said && model.Query == "lock" && model.Selected is { Name: "Lock" },
+                $"a Command that fails brings the panel back, its Query kept, to say so (\"{model.Failure?.What ?? "nothing"}\"; Query \"{model.Query}\")");
+            Keyboard.Press(Key.Escape);
+            report.Check(await Until(() => !panel.IsShown && model.Failure is null, TimeSpan.FromSeconds(3)), "Esc then hides the panel, and the failure goes");
+            model.Actions.Run = record;
+
             await TypeQueryAsync(app, "restart");
             Keyboard.Press(Key.Enter);
             await Task.Delay(Settle);

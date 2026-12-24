@@ -299,12 +299,14 @@ public partial class App
         if (_core!.ClipboardEntry(entry.Id) is not { } copied)
         {
             Log.Error("the clipboard entry chosen could not be pasted: it is gone, or could not be read.");
+            Notify(NotCopiedTitle, "It is no longer in the clipboard history.");
             return;
         }
         var content = ClipboardWriting.ForPaste(copied, keepFormatting);
         if (content.IsEmpty)
         {
             Log.Error($"the clipboard entry chosen holds nothing Windows apps take ({copied.Content}, {copied.ImageFormat}).");
+            Notify(NotCopiedTitle, "Windows apps cannot take what it holds.");
             return;
         }
         var dib = content.Png is byte[] png && ImageCodec.Decode(png) is { } image

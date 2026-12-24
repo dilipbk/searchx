@@ -129,10 +129,22 @@ public final class AppController: NSObject, NSMenuDelegate {
         self.settings = settings
         let paster = ClipboardPaster(core: core)
         self.paster = paster
-        model = SearchModel(
-            core: core, open: AppController.open(_:), copy: AppController.copyToPasteboard,
-            paste: { paster.paste($0) }, run: CommandRunner.run, reveal: AppController.reveal,
-            appsToOpen: AppController.appsToOpen, openWith: AppController.open(_:with:))
+        // What fails is told to the model, made after what it is given to do.
+        let told = ToldModel()
+        let failed: @MainActor @Sendable (ActionFailure) -> Void = { told.model?.fail($0) }
+        let model = SearchModel(
+            core: core, open: { AppController.open($0, failed: failed) },
+            copy: { AppController.copyToPasteboard($0, failed: failed) },
+            paste: { paster.paste($0) },
+            run: { command in
+                CommandRunner.run(command) { told.model?.fail($0, at: command.rawValue) }
+            },
+            reveal: { AppController.reveal($0, failed: failed) },
+            appsToOpen: AppController.appsToOpen,
+            openWith: { AppController.open($0, with: $1, failed: failed) })
+        told.model = model
+        paster.onFailed = failed
+        self.model = model
         // The Commands this Mac can perform, found and ranked by the core.
         core.replaceItems(kind: .command, items: SystemCommand.items)
         // The core never says the rates are due while the settings turn the
@@ -148,6 +160,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         super.init()
         let panel = self.panel
         model.onDismiss = { [weak panel] in panel?.hide() }
+        model.onFailure = { [weak self] in self?.showFailure() }
         panel.onWillShow = { [weak self] in self?.model.panelShowing() }
         panel.onShow = { [weak self] in self?.panelShown() }
         panel.onHide = { [weak self] in
@@ -156,6 +169,25 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
         paster.onCopiedWithoutPasting = { [weak self] in self?.copiedWithoutPasting() }
         paster.onPasted = { [weak self] in self?.pasted() }
+    }
+
+    /// The search model, for what is made before it.
+    @MainActor
+    private final class ToldModel {
+        weak var model: SearchModel?
+    }
+
+    /// Something failed: shows the panel again if it was hidden already, as
+    /// before a Command is performed, and reads the row that failed out.
+    private func showFailure() {
+        guard let failure = model.failure else { return }
+        if !panel.isVisible { panel.show() }
+        NSAccessibility.post(
+            element: panel, notification: .announcementRequested,
+            userInfo: [
+                .announcement: "\(failure.what). \(failure.why)",
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
     }
 
     /// Lists the installed apps and gives them to the core; returns how many.
@@ -1112,31 +1144,32 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     /// Opens a Result: an app is launched, a file opens in its default app, a
     /// folder opens in Finder, a settings page in System Settings and a web
-    /// search in the default browser. A path that is no longer there is only
-    /// logged. An answer, a clipboard entry or a Command is never opened: the
+    /// search in the default browser. `failed` is told of a path that is no longer
+    /// there; what macOS cannot open once it took it, macOS says itself. An answer, a clipboard entry or a Command is never opened: the
     /// search model copies, pastes or runs it instead.
-    nonisolated private static func open(_ result: SearchResult) {
+    static func open(_ result: SearchResult, failed: @MainActor (ActionFailure) -> Void) {
         if result.kind == .webSearch {
             // Opened in the default browser: the first time anything is sent.
-            guard let url = URL(string: result.locator) else {
+            guard let url = URL(string: result.locator), NSWorkspace.shared.open(url) else {
                 NSLog("Ferrolight could not open the web search %@", result.locator)
+                failed(.notOpened("Couldn't search the web for \(result.name)"))
                 return
             }
-            NSWorkspace.shared.open(url)
             return
         }
         guard result.kind.isItem, result.kind != .command else { return }
         if result.kind == .settingsPage {
-            guard let url = URL(string: result.locator) else {
+            guard let url = URL(string: result.locator), NSWorkspace.shared.open(url) else {
                 NSLog("Ferrolight could not open the settings page %@", result.locator)
+                failed(.notOpened("Couldn't open \(result.name)"))
                 return
             }
-            NSWorkspace.shared.open(url)
             return
         }
         let path = result.locator
         guard FileManager.default.fileExists(atPath: path) else {
             NSLog("Ferrolight could not open %@: it is no longer there", path)
+            failed(.gone("Couldn't open \(result.name)"))
             return
         }
         let url = URL(fileURLWithPath: path)
@@ -1155,12 +1188,13 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Shows an app, file or folder selected in a Finder window. A path that is
-    /// no longer there is only logged.
-    nonisolated private static func reveal(_ result: SearchResult) {
+    /// Shows an app, file or folder selected in a Finder window. `failed` is told
+    /// of a path that is no longer there.
+    static func reveal(_ result: SearchResult, failed: @MainActor (ActionFailure) -> Void) {
         guard [.app, .file, .folder].contains(result.kind) else { return }
         guard FileManager.default.fileExists(atPath: result.locator) else {
             NSLog("Ferrolight could not reveal %@: it is no longer there", result.locator)
+            failed(.gone("Couldn't show \(result.name) in Finder"))
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: result.locator)])
@@ -1183,13 +1217,16 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Opens a file or folder with `app`, as Finder's Open With does. A path
-    /// that is no longer there is only logged.
-    nonisolated private static func open(_ result: SearchResult, with app: OpenWithApp) {
+    /// Opens a file or folder with `app`, as Finder's Open With does. `failed` is
+    /// told of a path that is no longer there.
+    static func open(
+        _ result: SearchResult, with app: OpenWithApp, failed: @MainActor (ActionFailure) -> Void
+    ) {
         guard result.kind == .file || result.kind == .folder else { return }
         let path = result.locator
         guard FileManager.default.fileExists(atPath: path) else {
             NSLog("Ferrolight could not open %@: it is no longer there", path)
+            failed(.gone("Couldn't open \(result.name) with \(app.name)"))
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -1202,11 +1239,12 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// Puts an answer's text, or a path or name, on the general pasteboard as
     /// plain text, for the person to paste. While a clipboard history is kept, the watcher records
     /// it like any other copy.
-    nonisolated private static func copyToPasteboard(_ text: String) {
+    private static func copyToPasteboard(_ text: String, failed: @MainActor (ActionFailure) -> Void) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         if !pasteboard.setString(text, forType: .string) {
             NSLog("Ferrolight could not copy the text")
+            failed(.notCopied(text))
         }
     }
 

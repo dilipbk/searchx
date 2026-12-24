@@ -16,7 +16,8 @@ struct ResultRow: Equatable {
         /// 15% =" then "138") or the web search ("Search the web for" then
         /// the Query).
         case lead(String, String)
-        /// The question a Command asks before it runs, in place of its name.
+        /// The question a Command asks before it runs, or what could not be done
+        /// with the Result, in place of its name.
         case question(String)
         /// A notice that cannot be chosen, as plain text.
         case notice(String)
@@ -93,6 +94,9 @@ enum ResultRows {
     /// The symbol beside a Suggestion: a past Query to type again.
     static let suggestionSymbol = "arrow.uturn.backward.circle"
 
+    /// The symbol beside what could not be done.
+    static let failureSymbol = "exclamationmark.triangle"
+
     /// The symbol of a Scope, by the name the core gives it: Apple's own for what
     /// it searches, two pages for the clipboard history, as in Spotlight. The
     /// same is drawn for the Scope offered as a row and, once entered, before the
@@ -129,11 +133,12 @@ enum ResultRows {
 
     /// The rows for `results` and `query`: one for each Result listed (an
     /// answer drawn in the field has none), with the one at `selectedIndex`
-    /// selected, the Command `confirming` asking its question, the shortcuts
+    /// selected and saying what `failure` it had, if any, the Command
+    /// `confirming` asking its question, the shortcuts
     /// shown when `showsShortcuts`, and paths inside `home` written from `~`.
     static func make(
         results: [SearchResult], query: String, selectedIndex: Int?, confirming: SearchResult?,
-        showsShortcuts: Bool, home: String, now: Date = Date()
+        failure: ActionFailure? = nil, showsShortcuts: Bool, home: String, now: Date = Date()
     ) -> [ResultRow] {
         let listed = SearchView.listedRows(results, query: query)
         let first = listed.first?.offset ?? 0
@@ -141,23 +146,25 @@ enum ResultRows {
         return listed.map { offset, result in
             let question = SearchView.question(for: result, confirming: confirming)
             let isSelected = offset == selectedIndex && result.isChoosable
+            let failed = offset == selectedIndex ? failure : nil
             return ResultRow(
                 offset: offset,
-                title: title(of: result, question: question?.question),
-                subtitle: question?.hint ?? SearchView.subtitle(for: result, home: home, now: now),
-                truncation: result.kind == .app ? .tail : .middle,
+                title: title(of: result, question: failed?.what ?? question?.question),
+                subtitle: failed?.why ?? question?.hint
+                    ?? SearchView.subtitle(for: result, home: home, now: now),
+                truncation: result.kind == .app && failed == nil ? .tail : .middle,
                 kindLabel: result.kind.label,
-                icon: icon(of: result),
+                icon: failed == nil ? icon(of: result) : .symbol(failureSymbol),
                 isSelected: isSelected,
                 showsShortcutColumn: showsShortcuts,
                 shortcut: showsShortcuts && result.isChoosable
                     ? SearchView.rowShortcut(position: offset - first) : nil,
                 // Only on the Selected Result, and on the Scope Tab would enter;
                 // not while a Command asks first,
-                // which says what Return does under its question, nor while
-                // Command is held and the shortcuts show.
+                // which says what Return does under its question, nor on a row
+                // that failed, nor while Command is held and the shortcuts show.
                 keyHint: (isSelected || offset == tabEnters) && !showsShortcuts && question == nil
-                    ? keyHint(for: result) : nil)
+                    && failed == nil ? keyHint(for: result) : nil)
         }
     }
 

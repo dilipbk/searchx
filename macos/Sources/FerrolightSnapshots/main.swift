@@ -132,12 +132,16 @@ struct SnapshotState {
     let editing: FieldEditing
     let preview: PreviewStep?
     let tip: TipStep
+    /// What opening or running the Result says went wrong; nil when it works.
+    let failure: ActionFailure?
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
         returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil,
-        editing: FieldEditing = .caretAtEnd, preview: PreviewStep? = nil, tip: TipStep = TipStep()
+        editing: FieldEditing = .caretAtEnd, preview: PreviewStep? = nil, tip: TipStep = TipStep(),
+        failure: ActionFailure? = nil
     ) {
+        self.failure = failure
         self.tip = tip
         self.name = name
         self.query = query
@@ -231,6 +235,20 @@ let states: [SnapshotState] = [
     SnapshotState("commands-lock", "lock", 0, .commands),
     SnapshotState("commands-dark-mode", "dark", 0, .commands),
     SnapshotState("commands-restart-asking", "restart", 0, .commands, returnPresses: 1),
+    // What failed, on the row that failed: a file that is gone, with the Preview
+    // too; a Command macOS did not let Ferrolight perform; and an answer drawn in
+    // the field, which has no row.
+    SnapshotState(
+        "failed-open", "notes", 2, .files, returnPresses: 1,
+        failure: ActionFailure(
+            what: "Couldn't open Meeting notes.md", why: "It was moved or deleted")),
+    SnapshotState(
+        "failed-command", "empty trash", 0, .commands, returnPresses: 2,
+        failure: ActionFailure.of(.emptyTrash, said: "(-1743)")),
+    SnapshotState(
+        "failed-copy", "120 + 15%", 0, .files, returnPresses: 1,
+        failure: ActionFailure(
+            what: "Couldn't copy 138", why: "The clipboard did not take it. Try again")),
     // A typo the core corrected: the Results of "safari" under the line naming
     // it, the field keeping "safrai"; and the second Result selected, the line
     // never.
@@ -696,9 +714,13 @@ struct SampleCores {
 
 @MainActor
 func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
+    var made: SearchModel?
+    let mayFail = { if let failure = state.failure { made?.fail(failure) } }
     let model = SearchModel(
-        core: cores.core(for: state.sample), open: { _ in }, copy: { _ in }, run: { _ in },
+        core: cores.core(for: state.sample), open: { _ in mayFail() }, copy: { _ in mayFail() },
+        run: { _ in mayFail() },
         appsToOpen: { _ in sampleOpenWithApps })
+    made = model
     // On the screen, as the app has it, so that a Tip shows where one would.
     model.reducesMotion = { state.tip.reducesMotion }
     model.panelShowing()

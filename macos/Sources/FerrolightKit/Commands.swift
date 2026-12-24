@@ -125,13 +125,17 @@ public enum CommandRunner {
         }
     }
 
-    /// Performs `command`. A Command that cannot be performed is only logged:
-    /// the panel is already gone.
-    public static func run(_ command: SystemCommand) {
+    /// Performs `command`. A Command that cannot be performed is logged, and
+    /// `failed` told what to say, once what performs it has ended.
+    @MainActor
+    public static func run(
+        _ command: SystemCommand, failed: @escaping @MainActor @Sendable (ActionFailure) -> Void
+    ) {
         switch invocation(for: command) {
         case .lockScreen:
             guard let lock = lockScreenFunction() else {
                 NSLog("Ferrolight could not lock the screen: its function was not found")
+                if let failure = ActionFailure.of(command) { failed(failure) }
                 return
             }
             _ = lock()
@@ -149,11 +153,14 @@ public enum CommandRunner {
                 NSLog(
                     "Ferrolight could not %@: %@ exited with %d: %@", name, path,
                     process.terminationStatus, said)
+                guard let failure = ActionFailure.of(command, said: said) else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { failed(failure) } }
             }
             do {
                 try process.run()
             } catch {
                 NSLog("Ferrolight could not %@: %@", name, error.localizedDescription)
+                if let failure = ActionFailure.of(command) { failed(failure) }
             }
         }
     }

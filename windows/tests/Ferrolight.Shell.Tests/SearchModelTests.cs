@@ -185,7 +185,6 @@ public sealed class SearchModelTests : IDisposable
         Assert.True(_core.SetDataDirectory(_data.Path));
         var reported = 0;
         _model.NotSaved += () => reported++;
-        _model.NotCopied += () => reported++;
         _model.Edit("120 + 15%");
         Assert.Equal(Kind.Answer, _model.Selected!.Kind);
 
@@ -195,6 +194,7 @@ public sealed class SearchModelTests : IDisposable
         Assert.Empty(_opened);
         Assert.Equal(1, _dismissed);
         Assert.Equal(0, reported);
+        Assert.Null(_model.Failure);
         var recalled = _core.Search("=", 10)[0];
         Assert.Equal("138", recalled.Name);
         Assert.Equal("120 + 15% =", recalled.Lead);
@@ -205,14 +205,12 @@ public sealed class SearchModelTests : IDisposable
     {
         Assert.True(_core.SetDataDirectory(_data.Path));
         _copies = false;
-        var notCopied = 0;
-        _model.NotCopied += () => notCopied++;
         _model.Edit("120 + 15%");
 
         _model.OpenSelection();
 
         Assert.Equal(["138"], _copied);
-        Assert.Equal(1, notCopied);
+        Assert.Equal(new ActionFailure("Couldn't copy 138", "The clipboard did not take it. Try again"), _model.Failure);
         Assert.Equal(0, _dismissed);
         Assert.Equal("120 + 15%", _model.Query);
         // Nothing was copied, so = has no calculation to recall: only the notice of how they are kept.

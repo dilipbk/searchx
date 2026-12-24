@@ -13,15 +13,15 @@ namespace Ferrolight.Win32;
 /// <summary>
 /// Runs Commands on this PC, as the Mac's CommandRunner. It decides nothing (ADR
 /// 0004): it is handed a Command the person chose, and has Windows perform it.
-/// A Command that cannot be performed is only logged: the panel is already gone.
+/// A Command that cannot be performed is logged, and the panel says so.
 /// </summary>
 public static unsafe class CommandRunner
 {
     /// <summary>Where Windows keeps whether apps and Windows itself use the light theme.</summary>
     private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
-    /// <summary>Performs <paramref name="command"/>.</summary>
-    public static void Run(SystemCommand command)
+    /// <summary>Performs <paramref name="command"/>. False, with why logged, if Windows did not.</summary>
+    public static bool Run(SystemCommand command)
     {
         var done = command switch
         {
@@ -30,7 +30,8 @@ public static unsafe class CommandRunner
             SystemCommand.Sleep => (bool)PInvoke.SetSuspendState(false, false, false),
             SystemCommand.Restart => EndSession(EXIT_WINDOWS_FLAGS.EWX_REBOOT),
             SystemCommand.ShutDown => EndSession(EXIT_WINDOWS_FLAGS.EWX_POWEROFF),
-            SystemCommand.EmptyRecycleBin => EmptyRecycleBin() >= 0,
+            // An empty bin may report a failure, though there is nothing to empty.
+            SystemCommand.EmptyRecycleBin => EmptyRecycleBin() >= 0 || RecycleBinItems() == 0,
             SystemCommand.ToggleDarkMode => ToggleDarkMode(),
             _ => false,
         };
@@ -38,6 +39,7 @@ public static unsafe class CommandRunner
         {
             Log.Error($"Ferrolight could not {command.Name().ToLowerInvariant()} (error {Marshal.GetLastPInvokeError()}).");
         }
+        return done;
     }
 
     /// <summary>

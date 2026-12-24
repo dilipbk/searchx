@@ -65,6 +65,9 @@ internal static class Glyphs
         _ => For(result),
     };
 
+    /// <summary>The glyph beside what could not be done: Warning.</summary>
+    public const string Failure = "\uE7BA";
+
     /// <summary>The glyph beside an app Open with lists.</summary>
     public const string OpenWithApp = "\uE71D";
 }
