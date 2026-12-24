@@ -7,7 +7,7 @@ public enum SetupPage
     Hotkey,
     /// <summary>What is indexed, in one line, with a way to change it.</summary>
     Files,
-    /// <summary>Whether to keep a clipboard history, and for how long.</summary>
+    /// <summary>Whether to keep a clipboard history, for how long, and the keys that show it, if any.</summary>
     Clipboard,
     /// <summary>Whether Ferrolight starts at login.</summary>
     StartAtLogin,
@@ -72,13 +72,13 @@ public sealed class SetupModel
     public bool CanGoBack => PageIndex > 0;
 
     /// <summary>
-    /// Whether Continue may be clicked: not while the hotkey is being recorded or
-    /// could not be registered, and not before the clipboard question is answered.
+    /// Whether Continue may be clicked: not while a hotkey is being recorded, nor
+    /// while the one that shows Ferrolight could not be registered, and not before the clipboard question is answered.
     /// </summary>
     public bool CanContinue => Page switch
     {
         SetupPage.Hotkey => !Settings.IsRecordingHotKey && HotKeyStatus is not { State: not HotKeyState.Registered },
-        SetupPage.Clipboard => Settings.Settings.KeepClipboardHistory is not null,
+        SetupPage.Clipboard => !Settings.IsRecordingHotKey && Settings.Settings.KeepClipboardHistory is not null,
         _ => true,
     };
 
@@ -103,6 +103,8 @@ public sealed class SetupModel
 
     private void Show(SetupPage next)
     {
+        // Only the page a hotkey is on says that the next keys become it.
+        Settings.CancelRecordingHotKey();
         Page = next;
         if (next == SetupPage.Done && !IsFinished)
         {
@@ -183,7 +185,12 @@ public sealed class SetupModel
     /// <summary>Indexes the folder at <paramref name="path"/>, chosen in Windows' folder picker, instead of those indexed; the core indexes it at once.</summary>
     public void ChooseFolder(string path) => Settings.SetFolders(SettingKeys.IndexedFolders, [path]);
 
-    public void SetKeepClipboardHistory(bool keeps) => Settings.SetKeepClipboardHistory(keeps);
+    public void SetKeepClipboardHistory(bool keeps)
+    {
+        // The hotkey is offered only with a history to show.
+        Settings.CancelRecordingHotKey();
+        Settings.SetKeepClipboardHistory(keeps);
+    }
 
     public void SetClipboardKeepDays(uint days) => Settings.SetClipboardKeepDays(days);
 

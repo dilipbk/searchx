@@ -694,7 +694,9 @@ internal static partial class Snapshots
                 {
                     var file = $"tray-menu-{name}.png";
                     // In the middle of the screen, not by the notification area: Windows' notifications appear over that corner.
-                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText, indexLine, clipboard, setupDue);
+                    var menu = await MenuPictureAsync(tray, messages.Handle, workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2, status.MenuText, indexLine, clipboard, setupDue,
+                        // Chosen in one picture, and not in the others, as it is until it is chosen.
+                        name == "clipboard-paused" ? HotKeyStatus.RegisteredAs("Ctrl+Alt+V").ClipboardMenuText : null);
                     if (menu is { } picture)
                     {
                         await CheckAndSaveAsync(folder, file, picture.Image, scale, menuSize, report,
@@ -821,6 +823,18 @@ internal static partial class Snapshots
             await PictureAsync("settings-damaged", window.Contents,
                 () => window.BannerTitle == "settings.toml is not valid TOML", "a file that is not TOML is said to be damaged");
             settings.Reset();
+            window.ShowClipboardHotKey();
+            settings.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+            settings.RecordHotKey(0x20, Modifiers.Alt);
+            await PictureAsync("settings-clipboard-hotkey-refused", window.Contents,
+                () => window.ClipboardHotKeyButtonText == "Type the new hotkey…" && window.HotKeyButtonText == "Alt+Space"
+                    && window.NoticesShown.Any(notice => notice.Contains("already shows Ferrolight", StringComparison.Ordinal)),
+                "the hotkey's own keys are refused for the clipboard history, and its button goes on asking");
+            settings.CancelRecordingHotKey();
+            settings.SetClipboardHotKey("Ctrl+Alt+V");
+            await PictureAsync("settings-clipboard-hotkey", window.Contents,
+                () => window.ClipboardHotKeyButtonText == "Ctrl+Alt+V" && window.NoticesShown.Count == 0, "Ctrl+Alt+V on the clipboard hotkey's button");
+            settings.SetClipboardHotKey("");
             window.Close();
 
             // First-run setup, with Alt+Space held by another app on the page that says so.
@@ -847,6 +861,15 @@ internal static partial class Snapshots
             await PictureAsync("setup-clipboard", setupWindow.Contents, () => !setup.CanContinue, "Continue waits for an answer");
             setup.SetKeepClipboardHistory(true);
             await PictureAsync("setup-clipboard-keep", setupWindow.Contents, () => setup.CanContinue, "keeping it shows how long, and Continue is allowed");
+            setupSettings.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+            await PictureAsync("setup-clipboard-hotkey-recording", setupWindow.Contents, () => !setup.CanContinue, "the clipboard history's keys are being recorded, and Continue waits");
+            setupSettings.CancelRecordingHotKey();
+            setupSettings.SetClipboardHotKey("Ctrl+Alt+V");
+            setupSettings.ClipboardHotKeyApplied(HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Ctrl+Alt+V"));
+            await PictureAsync("setup-clipboard-hotkey-taken", setupWindow.Contents,
+                () => setup.CanContinue && setupSettings.ClipboardHotKeyProblem == "Ctrl+Alt+V is used by another app.", "keys another app holds are said, and Continue is still allowed");
+            setupSettings.ClipboardHotKeyApplied(HotKeyStatus.RegisteredAs("Ctrl+Alt+V"));
+            await PictureAsync("setup-clipboard-hotkey", setupWindow.Contents, () => setup.CanContinue && setupSettings.ClipboardHotKeyProblem is null, "Ctrl+Alt+V is the clipboard history's hotkey");
             setup.Open(SetupPage.StartAtLogin);
             await PictureAsync("setup-start-at-login", setupWindow.Contents);
             setup.Open(SetupPage.Done);
@@ -909,7 +932,7 @@ internal static partial class Snapshots
     /// another thread waits for it to show, copies it and closes it; null when
     /// it never showed.
     /// </summary>
-    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine, string indexLine, ClipboardMenuState clipboard, bool setupDue = false)
+    private static async Task<(BgraImage Image, bool Seen)?> MenuPictureAsync(TrayIcon tray, nint owner, int x, int y, string hotKeyLine, string indexLine, ClipboardMenuState clipboard, bool setupDue = false, string? clipboardHotKeyLine = null)
     {
         var picture = Task.Run(async () =>
         {
@@ -932,7 +955,7 @@ internal static partial class Snapshots
                 OpenMenus.Close(owner);
             }
         });
-        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true, QueryHistoryPaused: false, clipboard, setupDue));
+        tray.ShowMenu(x, y, new TrayMenuState(hotKeyLine, () => indexLine, DownloadExchangeRates: true, QueryHistoryPaused: false, clipboard, setupDue, clipboardHotKeyLine));
         return await picture;
     }
 

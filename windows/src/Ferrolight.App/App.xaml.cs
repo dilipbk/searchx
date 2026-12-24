@@ -691,6 +691,19 @@ public partial class App : Application
             _panel?.Toggle();
             return true;
         }
+        if (message == Messages.HotKey && wParam == HotKey.ClipboardId)
+        {
+            // Pressed again while it shows the clipboard history, it hides the panel, as the hotkey does.
+            if (_panel is { IsShown: true } && _model!.ShowsClipboardHistory)
+            {
+                _panel.HidePanel();
+            }
+            else
+            {
+                ShowClipboardHistory();
+            }
+            return true;
+        }
         if (message == Messages.ShowPanel)
         {
             _panel?.ShowPanel();
@@ -709,7 +722,7 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused, ClipboardMenu, _core!.SetupDue);
+                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused, ClipboardMenu, _core!.SetupDue, ClipboardHotKeyStatus?.ClipboardMenuText);
                     var choice = _tray.ShowMenu(x, y, state);
                     if (ChooseFromClipboardMenu(choice, state.Clipboard))
                     {
@@ -801,12 +814,13 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Removes the icon, gives up the hotkey, frees the core, lets another Ferrolight start, and ends the app.</summary>
+    /// <summary>Removes the icon, gives up the hotkeys, frees the core, lets another Ferrolight start, and ends the app.</summary>
     internal void Quit()
     {
         if (_messages is not null)
         {
             HotKey.Unregister(_messages.Handle);
+            HotKey.Unregister(_messages.Handle, HotKey.ClipboardId);
         }
         _followIndex?.Stop();
         CloseSettingsWindows();

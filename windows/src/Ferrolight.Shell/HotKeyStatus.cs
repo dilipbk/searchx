@@ -28,9 +28,14 @@ public readonly record struct HotKeyStatus(HotKeyState State, int Error, string 
     public static HotKeyStatus Unreadable(string keys) => new(HotKeyState.Failed, 0, keys);
 
     /// <summary>The menu's line about the hotkey.</summary>
-    public string MenuText => State switch
+    public string MenuText => MenuLine("Hotkey");
+
+    /// <summary>The menu's line about the clipboard history's hotkey.</summary>
+    public string ClipboardMenuText => MenuLine("Clipboard hotkey");
+
+    private string MenuLine(string name) => State switch
     {
-        HotKeyState.Registered => $"Hotkey: {Keys}",
+        HotKeyState.Registered => $"{name}: {Keys}",
         HotKeyState.TakenByAnotherApp => $"{Keys} is used by another app",
         _ when Error == 0 => $"{Keys} cannot be used as the hotkey",
         _ => $"{Keys} could not be set up (error {Error})",

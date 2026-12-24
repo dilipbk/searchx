@@ -51,13 +51,16 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var settings: AppSettings
     /// Why the last change was not made; nil once one is.
     @Published public private(set) var notice: Notice?
-    /// Whether the next keys pressed in the window become the hotkey.
-    @Published public private(set) var isRecordingHotKey = false
+    /// The dotted key of the hotkey that the next keys pressed in the window
+    /// become; nil while none is being recorded.
+    @Published public private(set) var recordingHotKey: String?
+    /// Whether the next keys pressed in the window become a hotkey.
+    public var isRecordingHotKey: Bool { recordingHotKey != nil }
 
     /// Runs after each change is saved, for the app to apply it.
     public var onChange: () -> Void = {}
-    /// Runs as recording the hotkey starts and stops, so the app can stop the
-    /// hotkey in use from taking the keys pressed meanwhile.
+    /// Runs as recording a hotkey starts and stops, so the app can stop the
+    /// hotkeys in use from taking the keys pressed meanwhile.
     public var onRecordingHotKey: (Bool) -> Void = { _ in }
 
     private let store: Store
@@ -93,6 +96,12 @@ public final class SettingsModel: ObservableObject {
     /// "Command+Space", the hotkey.
     public func setHotKey(_ text: String) {
         set(SettingKey.hotkey, .text(text))
+    }
+
+    /// Makes the keys `text` names the ones that show the clipboard history;
+    /// none when it is empty.
+    public func setClipboardHotKey(_ text: String) {
+        set(SettingKey.clipboardHotkey, .text(text))
     }
 
     public func setTheme(_ theme: Theme) {
@@ -134,28 +143,29 @@ public final class SettingsModel: ObservableObject {
         set(key, .list(list))
     }
 
-    /// Starts taking the next keys pressed as the hotkey.
-    public func startRecordingHotKey() {
-        guard !isRecordingHotKey else { return }
+    /// Starts taking the next keys pressed as the hotkey whose setting is `key`.
+    public func startRecordingHotKey(_ key: String = SettingKey.hotkey) {
+        guard recordingHotKey != key else { return }
         notice = nil
-        isRecordingHotKey = true
-        onRecordingHotKey(true)
+        let started = !isRecordingHotKey
+        recordingHotKey = key
+        if started { onRecordingHotKey(true) }
     }
 
-    /// Stops recording, keeping the hotkey as it is.
+    /// Stops recording, keeping the hotkeys as they are.
     public func cancelRecordingHotKey() {
         guard isRecordingHotKey else { return }
-        isRecordingHotKey = false
+        recordingHotKey = nil
         onRecordingHotKey(false)
     }
 
     /// Takes the key `keyCode` pressed with `modifiers` held as the hotkey
-    /// while recording: Escape alone stops recording, and keys the core
+    /// being recorded: Escape alone stops recording, and keys the core
     /// refuses are explained while recording goes on. False, doing nothing,
     /// while not recording, so the key goes where it would have.
     @discardableResult
     public func recordHotKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard isRecordingHotKey else { return false }
+        guard let key = recordingHotKey else { return false }
         let held = modifiers.intersection([.control, .option, .shift, .command])
         if Int(keyCode) == kVK_Escape, held.isEmpty {
             notice = nil
@@ -163,10 +173,10 @@ public final class SettingsModel: ObservableObject {
             return true
         }
         let text = HotKeyCombination.settingText(keyCode: keyCode, modifiers: modifiers)
-        guard write(SettingKey.hotkey, .text(text)) else { return true }
+        guard write(key, .text(text)) else { return true }
         // Recording stops before the change is applied, so the new hotkey is
         // the one registered.
-        isRecordingHotKey = false
+        recordingHotKey = nil
         onRecordingHotKey(false)
         onChange()
         return true

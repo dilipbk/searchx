@@ -5,9 +5,14 @@ use toml_edit::{Array, Document, DocumentMut, Item, Table, TableLike};
 
 use crate::{hotkey, line_of, Problem, SetError, Settings, Value};
 
+/// The hotkey that shows and hides Ferrolight.
+const HOTKEY: &str = "general.hotkey";
+/// The hotkey that shows the clipboard history.
+const CLIPBOARD_HOTKEY: &str = "clipboard.hotkey";
+
 /// The dotted key of every setting, in the order the settings file lists them.
 pub const KEYS: &[&str] = &[
-    "general.hotkey",
+    HOTKEY,
     "general.theme",
     "general.start_at_login",
     "general.show_preview",
@@ -15,6 +20,7 @@ pub const KEYS: &[&str] = &[
     "files.excluded_folders",
     "clipboard.keep_history",
     "clipboard.keep_days",
+    CLIPBOARD_HOTKEY,
     "web.search_engine",
     "privacy.download_exchange_rates",
 ];
@@ -33,6 +39,8 @@ enum Shape {
     Choice(&'static [&'static str]),
     /// Modifier keys and one key, joined with `+`.
     Hotkey,
+    /// As [`Shape::Hotkey`], or empty for none.
+    OptionalHotkey,
     /// A list of folders, each `~`, starting with `~/`, or a full path.
     Folders,
 }
@@ -42,7 +50,8 @@ fn shape(key: &str) -> Option<Shape> {
     const THEMES: &[&str] = &["system", "light", "dark"];
     const ENGINES: &[&str] = &["google", "duckduckgo", "bing", "brave", "ecosia", "kagi"];
     Some(match key {
-        "general.hotkey" => Shape::Hotkey,
+        HOTKEY => Shape::Hotkey,
+        CLIPBOARD_HOTKEY => Shape::OptionalHotkey,
         "general.theme" => Shape::Choice(THEMES),
         "general.start_at_login"
         | "general.show_preview"
@@ -71,7 +80,9 @@ fn describe(shape: Shape) -> String {
             KEEP_DAYS.end()
         ),
         Shape::Choice(choices) => format!("must be one of {}", list(choices)),
-        Shape::Hotkey => format!("must be text such as \"{}\"", hotkey::default_hotkey()),
+        Shape::Hotkey | Shape::OptionalHotkey => {
+            format!("must be text such as \"{}\"", hotkey::default_hotkey())
+        }
         Shape::Folders => "must be a list of folders, such as [\"~/Documents\"]".to_string(),
     }
 }
@@ -100,7 +111,10 @@ pub(crate) fn check(key: &str, value: Value) -> Result<Value, SetError> {
                 None => Err(SetError::Invalid(describe(shape))),
             }
         }
-        (Shape::Hotkey, Value::Text(text)) => hotkey::normalize(&text)
+        (Shape::OptionalHotkey, Value::Text(text)) if text.trim().is_empty() => {
+            Ok(Value::Text(String::new()))
+        }
+        (Shape::Hotkey | Shape::OptionalHotkey, Value::Text(text)) => hotkey::normalize(&text)
             .map(Value::Text)
             .map_err(SetError::Invalid),
         (Shape::Folders, Value::List(folders)) => {
@@ -111,6 +125,18 @@ pub(crate) fn check(key: &str, value: Value) -> Result<Value, SetError> {
         }
         _ => Err(SetError::WrongType),
     }
+}
+
+/// Why the setting `key` cannot take `value`, which [`check`] has checked,
+/// beside the other `settings`: two hotkeys cannot be the same keys.
+pub(crate) fn clash(key: &str, value: &Value, settings: &Settings) -> Option<String> {
+    let (other, does) = match key {
+        HOTKEY => (&settings.clipboard_hotkey, "shows the clipboard history"),
+        CLIPBOARD_HOTKEY => (&settings.hotkey, "shows Ferrolight"),
+        _ => return None,
+    };
+    matches!(value, Value::Text(keys) if keys == other)
+        .then(|| format!("{other} already {does}; choose other keys"))
 }
 
 /// Whether `entry` names a folder the same way on any computer: `~` for the
@@ -202,6 +228,16 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
                 Err(_) => report(line, &key, describe(shape)),
             }
         }
+    }
+    // Checked last, as the file can name the two hotkeys in either order.
+    let clipboard_hotkey = Value::Text(settings.clipboard_hotkey.clone());
+    if let Some(reason) = clash(CLIPBOARD_HOTKEY, &clipboard_hotkey, &settings) {
+        let line = root
+            .get("clipboard")
+            .and_then(Item::as_table_like)
+            .and_then(|table| line_in(text, table, "hotkey"));
+        report(line, CLIPBOARD_HOTKEY, reason);
+        settings.clipboard_hotkey.clear();
     }
     problems.sort_by_key(|problem| problem.line.unwrap_or(usize::MAX));
     (settings, problems)

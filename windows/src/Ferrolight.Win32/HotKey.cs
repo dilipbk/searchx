@@ -7,7 +7,7 @@ using Windows.Win32.UI.Input.KeyboardAndMouse;
 namespace Ferrolight.Win32;
 
 /// <summary>
-/// The hotkey, as general.hotkey in the settings names it, registered with
+/// A hotkey, as general.hotkey or clipboard.hotkey in the settings names it, registered with
 /// Windows for a window (ADR 0008): never caught with a keyboard hook, so if
 /// another app holds the keys, registering fails and the app says so instead of
 /// taking them.
@@ -17,22 +17,25 @@ public static class HotKey
     /// <summary>The id the hotkey's WM_HOTKEY carries in wParam.</summary>
     public const int Id = 1;
 
+    /// <summary>The id the clipboard history's hotkey's WM_HOTKEY carries in wParam.</summary>
+    public const int ClipboardId = 3;
+
     /// <summary>The id keys are tried on to see whether another app holds them, never kept.</summary>
     private const int TryId = 2;
 
-    /// <summary>Registers <paramref name="keys"/>, as settings.toml writes them, for the window <paramref name="hwnd"/>, created on this thread, or for this thread itself when it is 0.</summary>
-    public static HotKeyStatus Register(nint hwnd, string keys)
+    /// <summary>Registers <paramref name="keys"/>, as settings.toml writes them, as the hotkey <paramref name="id"/> for the window <paramref name="hwnd"/>, created on this thread, or for this thread itself when it is 0.</summary>
+    public static HotKeyStatus Register(nint hwnd, string keys, int id = Id)
     {
         if (HotKeyKeys.Parse(keys) is not HotKeyKeys parsed)
         {
             return HotKeyStatus.Unreadable(keys);
         }
-        return PInvoke.RegisterHotKey((HWND)hwnd, Id, (HOT_KEY_MODIFIERS)parsed.Modifiers, parsed.VirtualKey)
+        return PInvoke.RegisterHotKey((HWND)hwnd, id, (HOT_KEY_MODIFIERS)parsed.Modifiers, parsed.VirtualKey)
             ? HotKeyStatus.RegisteredAs(keys)
             : HotKeyStatus.FromError(Marshal.GetLastPInvokeError(), keys);
     }
 
-    public static void Unregister(nint hwnd) => PInvoke.UnregisterHotKey((HWND)hwnd, Id);
+    public static void Unregister(nint hwnd, int id = Id) => PInvoke.UnregisterHotKey((HWND)hwnd, id);
 
     /// <summary>
     /// Whether no other app holds <paramref name="keys"/>: they are registered for

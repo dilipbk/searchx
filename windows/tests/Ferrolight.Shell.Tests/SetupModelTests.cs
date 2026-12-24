@@ -138,6 +138,29 @@ public sealed class SetupModelTests : IDisposable
     }
 
     [Fact]
+    public void The_clipboard_page_offers_a_hotkey_that_need_not_be_chosen()
+    {
+        GoTo(SetupPage.Clipboard);
+        _setup.SetKeepClipboardHistory(true);
+        Assert.True(_setup.CanContinue);
+
+        _settings.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+        Assert.False(_setup.CanContinue);
+        _settings.RecordHotKey(0x56, Modifiers.Control | Modifiers.Alt);
+        Assert.Equal("Ctrl+Alt+V", _settings.Settings.ClipboardHotkey);
+        Assert.True(_setup.CanContinue);
+
+        // Leaving the page, or keeping no history, stops recording.
+        _settings.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+        _setup.GoBack();
+        Assert.False(_settings.IsRecordingHotKey);
+        _setup.GoForward();
+        _settings.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
+        _setup.SetKeepClipboardHistory(false);
+        Assert.False(_settings.IsRecordingHotKey);
+    }
+
+    [Fact]
     public void The_clipboard_question_must_be_answered_and_how_long_is_saved()
     {
         GoTo(SetupPage.Clipboard);

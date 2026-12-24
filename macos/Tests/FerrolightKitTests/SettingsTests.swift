@@ -37,6 +37,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(settings.excludedFolders, [])
         XCTAssertNil(settings.keepsClipboardHistory)
         XCTAssertEqual(settings.clipboardKeepDays, 30)
+        XCTAssertEqual(settings.clipboardHotkey, "")
         XCTAssertEqual(settings.searchEngine, "google")
         XCTAssertTrue(settings.downloadsExchangeRates)
         XCTAssertEqual(settings.problems, [])
@@ -56,6 +57,7 @@ final class SettingsTests: XCTestCase {
             .saved)
         XCTAssertEqual(core.setSetting(SettingKey.keepClipboardHistory, to: false), .saved)
         XCTAssertEqual(core.setSetting(SettingKey.clipboardKeepDays, to: 7), .saved)
+        XCTAssertEqual(core.setSetting(SettingKey.clipboardHotkey, to: "cmd+opt+v"), .saved)
         XCTAssertEqual(core.setSetting(SettingKey.searchEngine, to: "duckduckgo"), .saved)
         XCTAssertEqual(core.setSetting(SettingKey.downloadExchangeRates, to: false), .saved)
 
@@ -66,6 +68,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(settings.excludedFolders, ["~/Library", "/Volumes/Café 東京"])
         XCTAssertEqual(settings.keepsClipboardHistory, false)
         XCTAssertEqual(settings.clipboardKeepDays, 7)
+        XCTAssertEqual(settings.clipboardHotkey, "Option+Command+V")
         XCTAssertEqual(settings.searchEngine, "duckduckgo")
         XCTAssertFalse(settings.downloadsExchangeRates)
         let file = try String(contentsOfFile: settings.path, encoding: .utf8)
@@ -240,7 +243,7 @@ final class SettingsChangeTests: XCTestCase {
     func testAtLaunchEverySettingTheAppAppliesIsApplied() {
         XCTAssertEqual(
             settings().changes(since: nil),
-            [.hotkey, .theme, .startAtLogin, .clipboardHistory])
+            [.hotkey, .clipboardHotkey, .theme, .startAtLogin, .clipboardHistory])
     }
 
     func testNothingChangedIsNothingToDo() {
@@ -250,6 +253,7 @@ final class SettingsChangeTests: XCTestCase {
     func testEachSettingTheAppAppliesIsAppliedWhenItChanges() {
         let before = settings()
         XCTAssertEqual(settings { $0.hotkey = "Command+Space" }.changes(since: before), [.hotkey])
+        XCTAssertEqual(settings { $0.clipboardHotkey = "F5" }.changes(since: before), [.clipboardHotkey])
         XCTAssertEqual(settings { $0.theme = .dark }.changes(since: before), [.theme])
         XCTAssertEqual(
             settings { $0.startsAtLogin = true }.changes(since: before), [.startAtLogin])

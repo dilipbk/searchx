@@ -60,7 +60,7 @@ The rules are judged against these jobs, in order of how often they are done. Ea
 | Open an app | `vsc` ↵ | hotkey, 3 letters, Return |
 | Open a file or folder by part of its name | `qrtrly` ↵ | hotkey, 4–6 letters, Return |
 | Get an answer | `120 + 15%` ↵ copies 138 | hotkey, the sum, Return |
-| Paste something copied earlier | `clip` ⇥ `rec` ↵ | hotkey, 3–4 letters, Tab, 2–3 letters, Return |
+| Paste something copied earlier | `clip` ⇥ `rec` ↵ | hotkey, 3–4 letters, Tab, 2–3 letters, Return; with a clipboard hotkey chosen, that hotkey, 2–3 letters, Return |
 | Run a system **Command** | `lock` ↵ | hotkey, 2–4 letters, Return |
 | Open a settings page | `vpn` ↵ | hotkey, 3 letters, Return |
 | Search the web when nothing local fits | a sentence ↵ on the web row | hotkey, the sentence, arrows, Return |

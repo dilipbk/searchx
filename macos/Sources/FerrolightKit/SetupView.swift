@@ -227,6 +227,19 @@ public struct SetupView: View {
                 )
                 .fixedSize()
                 .accessibilityLabel("Keep entries for")
+                HStack(spacing: 10) {
+                    Text("Keys that show it at once, if you want them")
+                    HotKeyRecorder(
+                        model: model.settings, key: SettingKey.clipboardHotkey,
+                        name: "Clipboard hotkey")
+                }
+                if let problem = model.clipboardHotKeyProblem {
+                    warning(problem)
+                } else if let notice = model.settings.notice,
+                    notice.key == SettingKey.clipboardHotkey
+                {
+                    warning(SettingsView.sentence(notice.text))
+                }
             }
             caption("Either way, you can change it later in Settings.")
         }

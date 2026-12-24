@@ -61,6 +61,9 @@ pub struct Settings {
     /// `clipboard.keep_days`: how many days an unpinned clipboard entry is
     /// kept after it was last copied, from 1 to 365.
     pub clipboard_keep_days: u32,
+    /// `clipboard.hotkey`: the keys that show the clipboard history at once,
+    /// written as `hotkey` is; empty for none.
+    pub clipboard_hotkey: String,
     /// `web.search_engine`: the search engine the "search the web for" row uses.
     pub search_engine: SearchEngine,
     /// `privacy.download_exchange_rates`: whether public exchange rates are
@@ -81,6 +84,7 @@ impl Default for Settings {
             excluded_folders: Vec::new(),
             keep_clipboard_history: None,
             clipboard_keep_days: 30,
+            clipboard_hotkey: String::new(),
             search_engine: SearchEngine::Google,
             download_exchange_rates: true,
         }
@@ -102,6 +106,7 @@ impl Settings {
             "files.excluded_folders" => Value::List(self.excluded_folders.clone()),
             "clipboard.keep_history" => Value::Bool(self.keep_clipboard_history?),
             "clipboard.keep_days" => Value::Number(self.clipboard_keep_days),
+            "clipboard.hotkey" => Value::Text(self.clipboard_hotkey.clone()),
             "web.search_engine" => Value::Text(self.search_engine.key().to_string()),
             "privacy.download_exchange_rates" => Value::Bool(self.download_exchange_rates),
             _ => return None,
@@ -138,6 +143,7 @@ impl Settings {
             ("files.excluded_folders", Value::List(folders)) => self.excluded_folders = folders,
             ("clipboard.keep_history", Value::Bool(on)) => self.keep_clipboard_history = Some(on),
             ("clipboard.keep_days", Value::Number(days)) => self.clipboard_keep_days = days,
+            ("clipboard.hotkey", Value::Text(text)) => self.clipboard_hotkey = text,
             ("web.search_engine", Value::Text(text)) => {
                 self.search_engine = SearchEngine::from_key(&text).unwrap_or_default();
             }
@@ -401,6 +407,10 @@ impl SettingsFile {
             self.read(&text);
             return Err(SetError::Damaged);
         };
+        self.read(&text);
+        if let Some(reason) = keys::clash(key, &value, &self.settings) {
+            return Err(SetError::Invalid(reason));
+        }
         keys::write(&mut document, key, &value);
         let text = document.to_string();
         self.write(&text)?;

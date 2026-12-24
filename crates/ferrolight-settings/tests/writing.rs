@@ -212,3 +212,52 @@ fn the_written_file_names_this_systems_modifier_keys() {
         .settings_text()
         .contains(&format!("hotkey = \"{}+Space\"", option())));
 }
+
+#[test]
+fn the_clipboard_hotkey_is_set_and_taken_away_again() {
+    let folder = TempFolder::new("clipboard-hotkey");
+    let mut file = SettingsFile::load(folder.path());
+
+    file.set("clipboard.hotkey", Value::Text("ctrl+f5".into()))
+        .unwrap();
+    assert!(file.settings().clipboard_hotkey.ends_with("+F5"));
+
+    file.set("clipboard.hotkey", Value::Text(String::new()))
+        .unwrap();
+    assert_eq!(
+        file.settings().get("clipboard.hotkey"),
+        Some(Value::Text(String::new()))
+    );
+}
+
+#[test]
+fn neither_hotkey_can_be_the_other() {
+    let folder = TempFolder::new("two-hotkeys");
+    let mut file = SettingsFile::load(folder.path());
+
+    let Err(SetError::Invalid(reason)) =
+        file.set("clipboard.hotkey", Value::Text("alt+space".into()))
+    else {
+        panic!("the clipboard history cannot take the hotkey");
+    };
+    assert_eq!(
+        reason,
+        format!(
+            "{}+Space already shows Ferrolight; choose other keys",
+            option()
+        )
+    );
+
+    file.set("clipboard.hotkey", Value::Text("F5".into()))
+        .unwrap();
+    let Err(SetError::Invalid(reason)) = file.set("general.hotkey", Value::Text("f5".into()))
+    else {
+        panic!("the hotkey cannot take the clipboard history's");
+    };
+    assert_eq!(
+        reason,
+        "F5 already shows the clipboard history; choose other keys"
+    );
+    assert_eq!(file.settings().hotkey, format!("{}+Space", option()));
+    assert_eq!(file.settings().clipboard_hotkey, "F5");
+}

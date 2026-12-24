@@ -117,11 +117,11 @@ public enum HotKeyStatus: Equatable, Sendable {
     /// Registration failed for another reason, with the system's error code.
     case failed(OSStatus)
 
-    /// One line for the menu-bar menu about `combination`.
-    public func menuTitle(for combination: HotKeyCombination) -> String {
+    /// One line for the menu-bar menu about `combination`, the hotkey `name` calls it.
+    public func menuTitle(for combination: HotKeyCombination, name: String = "Hotkey") -> String {
         switch self {
         case .registered:
-            return "Hotkey: \(combination.symbols)"
+            return "\(name): \(combination.symbols)"
         case .takenByAnotherApp:
             return "\(combination.symbols) is used by another app"
         case .failed(let code):
@@ -135,6 +135,8 @@ public enum HotKeyStatus: Equatable, Sendable {
 public final class HotKey {
     private let keyCode: UInt32
     private let modifiers: UInt32
+    /// Tells this hotkey's presses from another's of this app.
+    private let id: UInt32
     private let action: () -> Void
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
@@ -143,12 +145,15 @@ public final class HotKey {
     public let combination: HotKeyCombination
 
     /// Option+Space by default; `action` runs on the main thread each time it is pressed.
+    /// Each hotkey the app holds at once needs an `id` of its own.
     public init(
-        _ combination: HotKeyCombination = .optionSpace, action: @escaping () -> Void
+        _ combination: HotKeyCombination = .optionSpace, id: UInt32 = 1,
+        action: @escaping () -> Void
     ) {
         self.combination = combination
         self.keyCode = combination.keyCode
         self.modifiers = combination.modifiers
+        self.id = id
         self.action = action
     }
 
@@ -163,18 +168,29 @@ public final class HotKey {
             eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let installed = InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData in
-                guard let userData else { return OSStatus(eventNotHandledErr) }
-                Unmanaged<HotKey>.fromOpaque(userData).takeUnretainedValue().action()
+            { _, event, userData in
+                guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+                let hotKey = Unmanaged<HotKey>.fromOpaque(userData).takeUnretainedValue()
+                // Every hotkey's handler is told of every press: one that is
+                // another's is left for its own handler.
+                var pressedID = EventHotKeyID()
+                let read = GetEventParameter(
+                    event, EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil,
+                    &pressedID)
+                guard read == OSStatus(noErr), pressedID.id == hotKey.id else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                hotKey.action()
                 return OSStatus(noErr)
             },
             1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
         guard installed == OSStatus(noErr) else { return .failed(installed) }
 
         // "FRLT": tells this app's hotkeys apart from any other's.
-        let id = EventHotKeyID(signature: 0x4652_4C54, id: 1)
+        let hotKeyID = EventHotKeyID(signature: 0x4652_4C54, id: id)
         let status = RegisterEventHotKey(
-            keyCode, modifiers, id, GetApplicationEventTarget(), 0, &hotKeyRef)
+            keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
         switch status {
         case OSStatus(noErr):
             return .registered

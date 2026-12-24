@@ -35,7 +35,7 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         tabs.tabStyle = .toolbar
-        // Only the General tab says that the next keys become the hotkey.
+        // Only the tab a hotkey is on says that the next keys become it.
         tabs.onSelect = { [weak self] in self?.model.cancelRecordingHotKey() }
         for page in SettingsPage.allCases {
             let view = SettingsView(

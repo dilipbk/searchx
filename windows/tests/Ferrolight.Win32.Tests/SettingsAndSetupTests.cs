@@ -64,6 +64,12 @@ public sealed class SettingsAndSetupTests : IDisposable
                 Assert.False(HotKey.IsFree(asker.Handle, Keys));
                 var taken = HotKey.Register(asker.Handle, Keys);
                 Assert.Equal(HotKeyState.TakenByAnotherApp, taken.State);
+                // The clipboard history's hotkey is held beside the hotkey, and let go without it.
+                const string ClipboardKeys = "Win+Ctrl+Alt+Shift+F18";
+                Assert.Equal(HotKeyStatus.RegisteredAs(ClipboardKeys), HotKey.Register(holder, ClipboardKeys, HotKey.ClipboardId));
+                HotKey.Unregister(holder, HotKey.ClipboardId);
+                Assert.True(HotKey.IsFree(asker.Handle, ClipboardKeys));
+                Assert.False(HotKey.IsFree(asker.Handle, Keys));
             }
             finally
             {

@@ -20,7 +20,8 @@ public final class SetupModel: ObservableObject {
         case spotlight
         /// Reading file names, and the folders macOS asks about.
         case files
-        /// Whether to keep a clipboard history, and for how long.
+        /// Whether to keep a clipboard history, for how long, and the keys that
+        /// show it, if any.
         case clipboard
         /// Whether Ferrolight starts at login.
         case startAtLogin
@@ -145,6 +146,9 @@ public final class SetupModel: ObservableObject {
     @Published public private(set) var page: Page = .welcome
     /// What became of registering the hotkey last; nil until it is known.
     @Published public private(set) var hotKeyStatus: HotKeyStatus?
+    /// What became of registering the clipboard history's hotkey last; nil
+    /// until it is known, and while there is none.
+    @Published public private(set) var clipboardHotKeyStatus: HotKeyStatus?
     @Published public private(set) var spotlightHoldsCommandSpace = true
     @Published private var accesses: [String: FolderAccess] = [:]
     /// Whether the core has recorded that setup was finished.
@@ -177,9 +181,9 @@ public final class SetupModel: ObservableObject {
 
     public var canGoBack: Bool { pageIndex > 0 }
 
-    /// Whether Continue may be clicked: not while the hotkey is being recorded
-    /// or could not be registered, not before Allow Access, and not before the
-    /// clipboard question is answered.
+    /// Whether Continue may be clicked: not while a hotkey is being recorded,
+    /// nor while the one that opens Ferrolight could not be registered, not
+    /// before Allow Access, and not before the clipboard question is answered.
     public var canContinue: Bool {
         switch page {
         case .hotkey:
@@ -187,7 +191,7 @@ public final class SetupModel: ObservableObject {
         case .files:
             return folders.isEmpty || indexingStarted
         case .clipboard:
-            return settings.settings.keepsClipboardHistory != nil
+            return !settings.isRecordingHotKey && settings.settings.keepsClipboardHistory != nil
         case .welcome, .spotlight, .startAtLogin, .done:
             return true
         }
@@ -211,7 +215,7 @@ public final class SetupModel: ObservableObject {
     }
 
     private func show(_ next: Page) {
-        // Only the hotkey page says that the next keys become the hotkey.
+        // Only the page a hotkey is on says that the next keys become it.
         settings.cancelRecordingHotKey()
         page = next
         switch next {
@@ -263,12 +267,16 @@ public final class SetupModel: ObservableObject {
     }
 
     /// Why the hotkey cannot be used, in a sentence; nil while it can.
-    public var hotKeyProblem: String? {
-        switch hotKeyStatus {
+    public var hotKeyProblem: String? { Self.problem(hotKeyStatus, settings.settings.hotkey) }
+
+    /// Why the keys of the hotkey `text`, registered with `status`, cannot be used.
+    private static func problem(_ status: HotKeyStatus?, _ text: String) -> String? {
+        let symbols = HotKeyCombination(text)?.symbols ?? text
+        switch status {
         case .takenByAnotherApp?:
-            return "Another app already uses \(hotKeySymbols). Choose other keys."
+            return "Another app already uses \(symbols). Choose other keys."
         case .failed(let code)?:
-            return "\(hotKeySymbols) could not be set up (error \(code)). Choose other keys."
+            return "\(symbols) could not be set up (error \(code)). Choose other keys."
         case .registered?, nil:
             return nil
         }
@@ -330,11 +338,26 @@ public final class SetupModel: ObservableObject {
     // MARK: Clipboard and login
 
     public func setKeepsClipboardHistory(_ keeps: Bool) {
+        // The hotkey is offered only with a history to show.
+        settings.cancelRecordingHotKey()
         settings.setKeepsClipboardHistory(keeps)
     }
 
     public func setClipboardKeepDays(_ days: Int) {
         settings.setClipboardKeepDays(days)
+    }
+
+    /// What became of registering the clipboard history's hotkey, from the
+    /// app; nil once there is none.
+    public func clipboardHotKeyApplied(_ status: HotKeyStatus?) {
+        clipboardHotKeyStatus = status
+    }
+
+    /// Why the clipboard history's hotkey cannot be used, in a sentence; nil
+    /// while it can, while there is none and while other keys are recorded.
+    public var clipboardHotKeyProblem: String? {
+        settings.isRecordingHotKey
+            ? nil : Self.problem(clipboardHotKeyStatus, settings.settings.clipboardHotkey)
     }
 
     public func setStartsAtLogin(_ starts: Bool) {

@@ -247,7 +247,11 @@ are General, Files, Clipboard, and Web & Privacy, also shown with ⌘1 to ⌘4. 
 view of the settings file: every change goes through the core, is saved in the
 file and applies at once, and when the core cannot use a value (a hotkey with
 no modifier key, say) the window says why beside the setting. To change the
-hotkey, click it and press the new keys; Esc cancels. Folders are added with
+hotkey, click it and press the new keys; Esc cancels. The Clipboard tab's
+"Clipboard hotkey" is chosen the same way: keys that show the clipboard history
+at once from any app, and hide it when pressed again. There is none until you
+choose it, "Remove" takes it away, and it cannot be the hotkey's own keys. In
+the file it is `hotkey` under `[clipboard]`, `""` for none. Folders are added with
 "Add Folder…" and removed with the minus button; a folder in the home folder
 is written from `~`, so the file works on another Mac. Lines in the file that
 could not be used are listed at the top of every tab with their line numbers, and a file
@@ -287,8 +291,8 @@ opens Keyboard settings and ticks itself once Spotlight's shortcut is off),
 your files (Ferrolight reads file names on this Mac and sends them nowhere;
 "Allow Access" starts indexing, so macOS asks for Desktop, Documents and
 Downloads then, and each gets a tick, or "Open Privacy Settings" if refused),
-whether to keep a clipboard history and for how long, whether to start at
-login, and finally "Press ⌥Space to try it" with the keys chosen. Each answer
+whether to keep a clipboard history, for how long, and the keys that show it at
+once if you want them, whether to start at login, and finally "Press ⌥Space to try it" with the keys chosen. Each answer
 is saved in settings.toml through the core as soon as it is given. Until the
 files page, nothing is indexed.
 
@@ -450,7 +454,8 @@ press a global hotkey or watch a window come and go. A person checks that:
 - Installing or removing an app changes the list within a few seconds.
 - There is no Dock icon and no app switcher entry.
 - The menu-bar item shows "Show Ferrolight", "Show calculation history",
-  "Show clipboard history", the hotkey line, the file index line, "Download
+  "Show clipboard history", the hotkey line, the clipboard hotkey's line if one
+  is chosen, the file index line, "Download
   exchange rates", "Clear calculation history", "Pause query history", "Clear
   query history", "Forget what Ferrolight learned…", "Clipboard history",
   "Pause clipboard history", "Keep for", "Clear clipboard history" and "Quit
@@ -507,6 +512,13 @@ press a global hotkey or watch a window come and go. A person checks that:
   not open the panel. Each other control changes settings.toml at once (open
   it to see), and editing the file while the window is open updates the
   window. "Add Folder…" shows a folder picker over the window.
+- Clipboard hotkey: in Settings, Clipboard, press "Choose Keys…" and Option-Space:
+  it says those keys already show Ferrolight and keeps listening. Press ⌥⌘V: the
+  button shows it, "Remove" appears, and the menu has "Clipboard hotkey: ⌥⌘V". In
+  another app, ⌥⌘V shows the panel in the clipboard history with the caret in the
+  field; ⌥⌘V again hides it. With the panel showing other results, ⌥⌘V turns it to
+  the clipboard history, and ⌥Space still only shows and hides it. "Remove" gives
+  ⌥⌘V back to other apps.
 - Upgrading from a build before the settings file, with exchange rates turned
   off and a clipboard history kept for 7 days: after the upgrade the menu shows
   the same, and settings.toml holds them.
@@ -535,7 +547,8 @@ reset All io.github.dilipbk.ferrolight`):
   Security, Files and Folders; turning Ferrolight's Downloads on there ticks
   the row without leaving the page. Files are found by name afterwards.
 - Clipboard page: Continue is dimmed until one choice is made; "Keep
-  clipboard history" shows "Keep entries for", 30 days chosen.
+  clipboard history" shows "Keep entries for", 30 days chosen, and "Choose Keys…"
+  for the clipboard hotkey, which can be left alone.
 - Start at login: "Start at login" adds Ferrolight to System Settings,
   General, Login Items.
 - The last page says "Press ⌥Space to try it." with the keys chosen; Done

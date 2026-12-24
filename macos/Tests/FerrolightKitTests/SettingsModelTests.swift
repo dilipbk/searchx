@@ -93,6 +93,32 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(model.notice)
     }
 
+    func testTheClipboardHotkeyIsRecordedRefusedAsTheHotkeyAndRemoved() throws {
+        let model = try model()
+
+        model.startRecordingHotKey(SettingKey.clipboardHotkey)
+        XCTAssertEqual(model.recordingHotKey, SettingKey.clipboardHotkey)
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_Space), modifiers: [.option]))
+        XCTAssertEqual(model.recordingHotKey, SettingKey.clipboardHotkey, "the hotkey's own keys")
+        XCTAssertEqual(
+            model.notice,
+            .init(
+                key: SettingKey.clipboardHotkey,
+                text: "Option+Space already shows Ferrolight; choose other keys"))
+
+        XCTAssertTrue(
+            model.recordHotKey(keyCode: UInt16(kVK_ANSI_V), modifiers: [.command, .option]))
+        XCTAssertFalse(model.isRecordingHotKey)
+        XCTAssertEqual(model.settings.clipboardHotkey, "Option+Command+V")
+        XCTAssertEqual(model.settings.hotkey, "Option+Space")
+        XCTAssertEqual(recording, [true, false])
+        XCTAssertEqual(changes, 1)
+
+        model.setClipboardHotKey("")
+        XCTAssertEqual(model.settings.clipboardHotkey, "")
+        XCTAssertEqual(changes, 2)
+    }
+
     func testKeysTheCoreRefusesAsTheHotkeyAreExplainedAndRecordingGoesOn() throws {
         let model = try model()
         model.startRecordingHotKey()

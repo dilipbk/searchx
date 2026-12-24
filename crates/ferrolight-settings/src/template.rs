@@ -40,6 +40,9 @@ excluded_folders = []
 # How many days an entry is kept after it was last copied, from 1 to 365.
 # Pinned entries are kept until you unpin them.
 keep_days = 30
+# Keys of their own that show the clipboard history at once, written as the
+# hotkey above is. Empty for none.
+hotkey = ""
 
 [web]
 # The search engine for the "Search the web for" row: google, duckduckgo,

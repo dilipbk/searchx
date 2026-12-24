@@ -680,9 +680,11 @@ final class SearchModelClipboardTests: XCTestCase {
             paste: { [unowned self] _ in self.asked.append("paste") })
         model.onDismiss = { [unowned self] in self.asked.append("dismiss") }
         model.query = "saf"
+        XCTAssertFalse(model.showsClipboardHistory)
 
         model.showClipboardHistory()
 
+        XCTAssertTrue(model.showsClipboardHistory)
         XCTAssertEqual(model.query, "/clipboard ")
         XCTAssertEqual(model.results.map(\.name), ["Clipboard history is off"])
         model.openSelection()

@@ -60,5 +60,45 @@ final class HotKeyCombinationTests: XCTestCase {
         XCTAssertEqual(
             HotKeyStatus.failed(-50).menuTitle(for: combination),
             "⇧⌘K could not be set up (error -50)")
+        XCTAssertEqual(
+            HotKeyStatus.registered.menuTitle(for: combination, name: "Clipboard hotkey"),
+            "Clipboard hotkey: ⇧⌘K")
+    }
+
+    func testEachOfTwoHotkeysRunsOnlyItsOwnAction() throws {
+        var pressed: [String] = []
+        let modifiers = "Control+Option+Shift+Command"
+        let first = HotKey(try XCTUnwrap(HotKeyCombination("\(modifiers)+F18")), id: 1) {
+            pressed.append("first")
+        }
+        let second = HotKey(try XCTUnwrap(HotKeyCombination("\(modifiers)+F19")), id: 2) {
+            pressed.append("second")
+        }
+        XCTAssertEqual(first.register(), .registered)
+        XCTAssertEqual(second.register(), .registered)
+        defer {
+            first.unregister()
+            second.unregister()
+        }
+
+        // The event macOS sends for a press of the hotkey with each id.
+        for id in [UInt32(1), 2, 3] {
+            var event: EventRef?
+            XCTAssertEqual(
+                CreateEvent(
+                    nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0,
+                    EventAttributes(kEventAttributeNone), &event), OSStatus(noErr))
+            let press = try XCTUnwrap(event)
+            var hotKeyID = EventHotKeyID(signature: 0x4652_4C54, id: id)
+            XCTAssertEqual(
+                SetEventParameter(
+                    press, EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size,
+                    &hotKeyID), OSStatus(noErr))
+            SendEventToEventTarget(press, GetApplicationEventTarget())
+            ReleaseEvent(press)
+        }
+
+        XCTAssertEqual(pressed, ["first", "second"])
     }
 }

@@ -118,7 +118,7 @@ final class KeyboardTests: XCTestCase {
     // MARK: Settings
 
     func testEverySettingIsReachedOnce() throws {
-        for (page, count) in [(SettingsPage.general, 4), (.files, 3), (.clipboard, 2), (.web, 2)] {
+        for (page, count) in [(SettingsPage.general, 4), (.files, 3), (.clipboard, 3), (.web, 2)] {
             showSettings(page, try settings())
             XCTAssertEqual(stops(), count, page.title)
             window.orderOut(nil)
@@ -259,6 +259,10 @@ final class KeyboardTests: XCTestCase {
         tab()
         down()
         XCTAssertEqual(setup.settings.settings.clipboardKeepDays, 90)
+        tab()
+        space()
+        XCTAssertEqual(setup.settings.recordingHotKey, SettingKey.clipboardHotkey)
+        setup.settings.cancelRecordingHotKey()
         tab()
         space()
         XCTAssertEqual(setup.page, .files, "Back")

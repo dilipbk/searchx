@@ -161,6 +161,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 
 ### Clipboard history
 - First run asks whether to keep clipboard history; it is never silently on. History is kept for 30 days by default.
+- A hotkey of its own, the clipboard hotkey, shows the **Panel** in the clipboard history from any app, and hides it when pressed there again. There is none until the person chooses the keys: setup offers it to someone who keeps a history, and Settings sets, changes and removes it. It cannot be the same as the hotkey that shows Ferrolight, and keys another app holds are said in setup, in settings and in the menu ([ADR 0008](adr/0008-hotkey-registered-never-hooked.md)). *(added)*
 - Text, images and copied files are kept and searchable.
 - Entries marked as sensitive by password managers are never stored. *(added)*
 - Choosing an entry pastes it straight into the app you were in. Enter pastes plain text; a modifier keeps the original formatting. On macOS this asks for the Accessibility permission the first time; if you decline, the entry is copied for you to paste. Windows asks nothing, but does not let other apps type into an app running as administrator; there the entry is copied for you to paste. *(added)*
@@ -188,7 +189,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - No automatic update check in v1: "check for updates" is an action you run yourself, against GitHub Releases.
 - macOS releases are published on GitHub Releases. Previews (every release before 2.0) are ad hoc signed, not signed by Apple: macOS warns the first time each is opened, and the release notes explain how to open it. The first release signed and notarised under the project's Apple developer account is 2.0, and it opens without a warning ([#39](https://github.com/dilipbk/searchx/issues/39)). See [`RELEASING.md`](RELEASING.md).
 - Windows builds join the same releases, as zips for x64 and ARM64, once the Windows interface has every v1 feature. They are unsigned at first: SmartScreen warns until you choose "Run anyway", and Smart App Control blocks them ([ADR 0007](adr/0007-windows-interface-unpackaged-and-unsigned-at-first.md)).
-- Settings for the hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file. Setup, Settings and the update window can be used from the keyboard alone.
+- Settings for the hotkey, the clipboard hotkey, indexed folders, exclusions, light and dark theme, and privacy. All settings live in one plain-text file you can read, edit and copy to another machine; the settings window edits that file. Setup, Settings and the update window can be used from the keyboard alone.
 - You can delete any single entry from **Query History**, **Picks** or clipboard history, clear all of it, and pause remembering. All of it is kept only on the device.
 
 ## Next

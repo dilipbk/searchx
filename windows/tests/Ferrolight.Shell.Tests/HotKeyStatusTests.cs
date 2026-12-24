@@ -16,6 +16,13 @@ public class HotKeyStatusTests
     }
 
     [Fact]
+    public void The_clipboard_historys_hotkey_has_a_line_of_its_own()
+    {
+        Assert.Equal("Clipboard hotkey: Ctrl+Alt+V", HotKeyStatus.RegisteredAs("Ctrl+Alt+V").ClipboardMenuText);
+        Assert.Equal("Ctrl+Alt+V is used by another app", HotKeyStatus.FromError(1409, "Ctrl+Alt+V").ClipboardMenuText);
+    }
+
+    [Fact]
     public void Taken_by_another_app_is_error_1409()
     {
         var status = HotKeyStatus.FromError(1409, "Alt+Space");
