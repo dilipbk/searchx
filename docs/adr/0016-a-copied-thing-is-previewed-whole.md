@@ -33,4 +33,4 @@ ADR 0012 left clipboard entries for later: their **Preview** showed a symbol and
 
 ## Consequences
 
-ADR 0012's rule that the **Preview** does not scroll and takes no clicks still holds for everything but a clipboard entry that is text or several files; there it takes the wheel and nothing else. Text written as `oklch(…)` is not yet recognised as a color when it is copied.
+ADR 0012's rule that the **Preview** does not scroll and takes no clicks still holds for everything but a text; there it takes the wheel and nothing else. A file's text now scrolls the same way (ADR 0012). Text written as `oklch(…)` is not yet recognised as a color when it is copied.

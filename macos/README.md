@@ -109,15 +109,15 @@ as opening it does.
 
 Command-Y shows the Preview beside the rows, or hides it, and it stays that way
 after a restart (`general.show_preview` in settings.toml). It follows the
-selected row: the first lines of a text, code, Markdown or CSV file; for any
+selected row: the first 16 KB of a text, code, Markdown or CSV file; for any
 other file, the still picture Quick Look makes of it, or its icon when there is
 none within two seconds; the icon of an app or a folder; and for anything else
 its symbol. Under it are the name and, for an app, file or folder, its type,
-size and when it last changed. A file not downloaded from a cloud folder shows
+size and when it last changed, and for an image its size in pixels. A file not downloaded from a cloud folder shows
 its icon, and is never downloaded for the Preview. While it is on, the panel is
 1,020 points wide instead of 680 (less on a narrow screen), and as tall as eight
 rows whenever there are rows. Nothing in it plays or takes a click, and only a
-copied text scrolls.
+text scrolls, with the trackpad, the wheel, or Option-Down and Option-Up.
 What it reads is kept only in memory, and forgotten when the panel hides; macOS
 may keep its own pictures, as it does for Finder.
 
@@ -492,6 +492,8 @@ press a global hotkey or watch a window come and go. A person checks that:
   is still on.
 - With the Preview on, select an iCloud Drive file that Finder shows with a
   cloud: the Preview shows its icon, and Finder still shows the cloud after it.
+- With the Preview on, a long text file scrolls the same way and ends in "…" when
+  it is longer than 16 KB; a photo taken upright says its height last.
 - With the Preview on in the clipboard history, a long copied text fades out at
   the bottom beside "⌥↓ Scroll"; Option-Down, Option-Up and the trackpad scroll
   it, the arrows alone move the selection, and at its end the hint goes. A color

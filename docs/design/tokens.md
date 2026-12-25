@@ -83,7 +83,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `panel.shortcutWidth` | 24 px (`{space.u6}`) | The column at a row's right that holds its shortcut while Command is held: as wide as ⌘9. |
 | `panel.previewPadding` | 16 px (`{space.u4}`) | Around the Preview's contents. |
 | `panel.previewGap` | 12 px (`{space.u3}`) | From the Preview's picture to the name under it. |
-| `panel.previewFade` | 24 px (`{space.u6}`) | How much of a copied text's end fades in the Preview while there is more to scroll to. |
+| `panel.previewFade` | 24 px (`{space.u6}`) | How much of a text's end fades in the Preview while there is more to scroll to. |
 | `panel.previewIcon` | 112 px | An icon shown large in the Preview: four row icons. |
 | `panel.previewSymbol` | 56 px | A symbol shown in the Preview for a Result with no icon: two row icons. |
 | `panel.separator` | 1 px (`{space.hairline}`) | The line between the field and the Results, and beside the Preview. |

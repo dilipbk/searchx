@@ -1,14 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// A copied text in the Preview, whole, scrolled in place with the wheel, the
-/// trackpad or Option-Down and Option-Up (ADR 0016).
-struct CopiedTextView: NSViewRepresentable {
-    let text: CopiedText
+/// A text in the Preview, scrolled in place with the wheel, the trackpad or
+/// Option-Down and Option-Up (ADR 0016).
+struct LongTextView: NSViewRepresentable {
+    let text: LongText
     let loader: PreviewLoader
 
-    func makeNSView(context: Context) -> CopiedTextScroller {
-        let scroller = CopiedTextScroller()
+    func makeNSView(context: Context) -> LongTextScroller {
+        let scroller = LongTextScroller()
         // Told after SwiftUI's update, which may not change what it draws.
         scroller.onChange = { [weak loader, weak scroller] in
             DispatchQueue.main.async {
@@ -23,7 +23,7 @@ struct CopiedTextView: NSViewRepresentable {
         return scroller
     }
 
-    func updateNSView(_ scroller: CopiedTextScroller, context: Context) {
+    func updateNSView(_ scroller: LongTextScroller, context: Context) {
         loader.scroller = scroller
         scroller.show(text)
     }
@@ -32,7 +32,7 @@ struct CopiedTextView: NSViewRepresentable {
 /// Shows a text a piece at a time, adding the next as the end comes near, so
 /// that a megabyte costs no more to show than a page. It never takes the
 /// keyboard from the search field, and its text cannot be selected.
-final class CopiedTextScroller: NSScrollView {
+final class LongTextScroller: NSScrollView {
     private final class Words: NSTextView {
         override var acceptsFirstResponder: Bool { false }
     }
@@ -41,9 +41,12 @@ final class CopiedTextScroller: NSScrollView {
     var onChange: () -> Void = {}
     private let storage = NSTextStorage()
     private let words: Words
-    private var shown: CopiedText?
+    private var shown: LongText?
     /// Where the piece after those laid out starts.
     private var next = "".startIndex
+    /// Whether the person has scrolled it. Until then it stays at its start,
+    /// wherever AppKit scrolls to as the text and its room take their size.
+    private var isScrolled = false
 
     init() {
         // Laid out by an NSLayoutManager, which knows a piece's height as soon
@@ -58,8 +61,6 @@ final class CopiedTextScroller: NSScrollView {
         hasVerticalScroller = true
         scrollerStyle = .overlay
         verticalScrollElasticity = .allowed
-        // Or AppKit starts the text lower, as if something lay over its top.
-        automaticallyAdjustsContentInsets = false
         words.isEditable = false
         words.isSelectable = false
         words.drawsBackground = false
@@ -74,24 +75,33 @@ final class CopiedTextScroller: NSScrollView {
             width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         words.setAccessibilityElement(false)
         documentView = words
+        // Empty and in no view yet, it has already grown by a line, upwards.
+        words.setFrameOrigin(.zero)
         words.postsFrameChangedNotifications = true
+        contentView.postsFrameChangedNotifications = true
         contentView.postsBoundsChangedNotifications = true
         for (name, view) in [
             (NSView.boundsDidChangeNotification, contentView as NSView),
+            (NSView.frameDidChangeNotification, contentView),
             (NSView.frameDidChangeNotification, words),
         ] {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(moved), name: name, object: view)
         }
+        // Dragging the scroller sends no wheel event.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrollStarted),
+            name: NSScrollView.willStartLiveScrollNotification, object: self)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
     /// Shows `text` from its start, unless it is shown already.
-    func show(_ text: CopiedText) {
-        guard shown != text else { return }
+    func show(_ text: LongText) {
+        guard shown !== text else { return }
         shown = text
+        isScrolled = false
         next = text.text.startIndex
         storage.setAttributedString(NSAttributedString())
         addPiece()
@@ -113,6 +123,7 @@ final class CopiedTextScroller: NSScrollView {
     func scrollPage(down: Bool) -> Bool {
         let seen = contentView.bounds
         guard hasMoreBelow || seen.minY > 0 else { return false }
+        isScrolled = true
         let line = Tokens.Font.secondary * 2
         let step = max(seen.height - line, line)
         if down { fill(to: seen.maxY + step) }
@@ -124,7 +135,18 @@ final class CopiedTextScroller: NSScrollView {
         return true
     }
 
+    override func scrollWheel(with event: NSEvent) {
+        isScrolled = true
+        super.scrollWheel(with: event)
+    }
+
+    @objc private func scrollStarted() { isScrolled = true }
+
     @objc private func moved() {
+        if !isScrolled, contentView.bounds.minY != 0 {
+            contentView.scroll(to: .zero)
+            reflectScrolledClipView(contentView)
+        }
         // A screenful more than is seen is always laid out.
         fill(to: contentView.bounds.maxY + contentView.bounds.height)
         onChange()
@@ -145,14 +167,14 @@ final class CopiedTextScroller: NSScrollView {
 
     private func addPiece() {
         guard let shown else { return }
-        let (piece, following) = CopiedText.piece(of: shown.text, from: next)
+        let (piece, following) = LongText.piece(of: shown.text, from: next)
         next = following
         let size = Tokens.Font.secondary
         storage.append(
             NSAttributedString(
                 string: (storage.length == 0 ? "" : "\n") + piece,
                 attributes: [
-                    .font: shown.isCode
+                    .font: shown.isFixedWidth
                         ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
                         : NSFont.systemFont(ofSize: size),
                     .foregroundColor: Legibility.primaryText,

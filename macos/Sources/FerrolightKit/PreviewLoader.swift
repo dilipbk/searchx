@@ -1,20 +1,25 @@
 import AppKit
 import Combine
+import ImageIO
 import QuickLookThumbnailing
+import UniformTypeIdentifiers
 import os
 
-/// The whole of a copied text, or the names of several copied files, one on
-/// each line. Told apart by which one it is, so that nothing compares the words.
-public final class CopiedText: Equatable, Sendable {
+/// A text shown in the Preview and scrolled in place: a copied one, the names
+/// of several copied files, one on each line, or the start of a file.
+public final class LongText: Equatable, Sendable {
     let text: String
-    let isCode: Bool
+    let isFixedWidth: Bool
 
-    init(_ text: String, isCode: Bool) {
+    init(_ text: String, isFixedWidth: Bool) {
         self.text = text
-        self.isCode = isCode
+        self.isFixedWidth = isFixedWidth
     }
 
-    public static func == (first: CopiedText, second: CopiedText) -> Bool { first === second }
+    public static func == (first: LongText, second: LongText) -> Bool {
+        first === second
+            || (first.isFixedWidth == second.isFixedWidth && first.text == second.text)
+    }
 
     /// The most characters laid out at once: a few times what fits, and little
     /// enough to lay out within a keystroke.
@@ -53,9 +58,8 @@ public final class PreviewLoader: ObservableObject {
         /// The Result's icon or symbol.
         case icon
         case picture(NSImage)
-        case text(String)
-        /// A copied text, whole, scrolled in place.
-        case copied(CopiedText)
+        /// A text, scrolled in place.
+        case text(LongText)
         /// A copied colour, as `0xRRGGBBAA`.
         case colour(UInt32)
     }
@@ -65,10 +69,14 @@ public final class PreviewLoader: ObservableObject {
         public let preview: Core.Preview
         /// What Finder calls its type, such as "PDF document"; nil if it is gone.
         public let type: String?
+        /// How large an image is, in pixels, as it is turned to be seen; nil
+        /// for anything else.
+        public let pixels: CGSize?
 
-        public init(preview: Core.Preview, type: String?) {
+        public init(preview: Core.Preview, type: String?, pixels: CGSize? = nil) {
             self.preview = preview
             self.type = type
+            self.pixels = pixels
         }
     }
 
@@ -87,19 +95,14 @@ public final class PreviewLoader: ObservableObject {
     /// scale; nil if there is none.
     public typealias PictureMaker = (String, CGSize, CGFloat) async -> NSImage?
 
-    /// The most of a text that is drawn: more than fits, and little enough to
-    /// lay out within a keystroke.
-    static let mostLines = 40
-    static let mostCharacters = 2_000
-
     /// The room for the picture, in points.
     nonisolated static let pictureBox = CGSize(width: 308, height: 264)
 
     @Published public private(set) var loaded: Loaded?
-    /// Whether there is more of the copied text shown below what is seen.
+    /// Whether there is more of the text shown below what is seen.
     @Published var hasMoreToRead = false
-    /// The copied text drawn, which Option-Down and Option-Up scroll.
-    weak var scroller: CopiedTextScroller?
+    /// The text drawn, which Option-Down and Option-Up scroll.
+    weak var scroller: LongTextScroller?
 
     private let model: SearchModel
     private let read: @Sendable (String) -> Read
@@ -204,10 +207,10 @@ public final class PreviewLoader: ObservableObject {
         return [.app, .file, .folder].contains(result.kind) ? .nothingYet : .icon
     }
 
-    /// Scrolls the copied text shown by a page, down or up; false when none is
+    /// Scrolls the text shown by a page, down or up; false when none is
     /// shown or all of it is seen.
     func scroll(down: Bool) -> Bool {
-        guard case .copied? = loaded?.content else { return false }
+        guard case .text? = loaded?.content else { return false }
         return scroller?.scrollPage(down: down) ?? false
     }
 
@@ -266,7 +269,7 @@ public final class PreviewLoader: ObservableObject {
             return Copy(
                 heading: "\(name(ofText: type)) · \(count.formatted()) "
                     + (count == 1 ? "character" : "characters"),
-                content: .copied(CopiedText(text, isCode: type == .code)))
+                content: .text(LongText(text, isFixedWidth: type == .code)))
         case .image(let data, _, let width, let height):
             let size = Int64(data.count).formatted(.byteCount(style: .file))
             let pixels = width > 0 && height > 0 ? ["\(width) × \(height)"] : []
@@ -281,7 +284,7 @@ public final class PreviewLoader: ObservableObject {
             if paths.count == 1 { return Copy(heading: names[0], path: paths[0]) }
             return Copy(
                 heading: "\(paths.count.formatted()) items",
-                content: .copied(CopiedText(names.joined(separator: "\n"), isCode: false)))
+                content: .text(LongText(names.joined(separator: "\n"), isFixedWidth: false)))
         }
     }
 
@@ -303,7 +306,7 @@ public final class PreviewLoader: ObservableObject {
         guard !Task.isCancelled, let found, var shown = loaded else { return }
         shown.details = found
         switch found.preview.shows {
-        case .text(let text): shown.content = .text(Self.start(of: text))
+        case .text(let text): shown.content = .text(LongText(text, isFixedWidth: true))
         case .icon: shown.content = .icon
         case .picture: makePicture(path)
         }
@@ -323,19 +326,28 @@ public final class PreviewLoader: ObservableObject {
         after(giveUpAfter) { making.cancel() }
     }
 
-    /// The start of `text`: as much of it as is ever drawn.
-    static func start(of text: String) -> String {
-        let start = text.prefix(mostCharacters)
-        let lines = start.split(
-            maxSplits: mostLines, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        return String(lines.count > mostLines ? start[..<lines[mostLines - 1].endIndex] : start)
-    }
-
     /// Reads the app, file or folder at `path`, as the core decides.
     nonisolated public static func readFromDisk(_ path: String) -> Read {
-        let values = try? URL(fileURLWithPath: path).resourceValues(
-            forKeys: [.localizedTypeDescriptionKey])
-        return Read(preview: Core.preview(of: path), type: values?.localizedTypeDescription)
+        let url = URL(fileURLWithPath: path)
+        let values = try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey])
+        let preview = Core.preview(of: path)
+        return Read(
+            preview: preview, type: values?.localizedTypeDescription,
+            pixels: preview.shows == .picture ? pixels(of: url) : nil)
+    }
+
+    /// How large the image at `url` is, as its header says, turned as its
+    /// camera noted; nil if it is no image, or one with no pixels, as an SVG.
+    nonisolated static func pixels(of url: URL) -> CGSize? {
+        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true,
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let found = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = found[kCGImagePropertyPixelWidth] as? Int,
+            let height = found[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        // Orientations 5 to 8 are on their side.
+        let isTurned = (found[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+        return isTurned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
 
     /// Quick Look's picture of the file at `path`, never just its icon.

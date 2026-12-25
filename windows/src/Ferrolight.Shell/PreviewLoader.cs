@@ -12,10 +12,8 @@ public enum PreviewContent
     Icon,
     /// <summary>The picture Windows made of the file.</summary>
     Picture,
-    /// <summary>The first lines of the file.</summary>
+    /// <summary>The start of a file, a copied text, whole, or the names of several copied files, scrolled in place.</summary>
     Text,
-    /// <summary>A copied text, whole, or the names of several copied files, scrolled in place.</summary>
-    Copied,
     /// <summary>A copied colour, over each way it is written.</summary>
     Colour,
 }
@@ -28,7 +26,11 @@ public enum PreviewContent
 /// <paramref name="File"/> is the one file, folder or app it holds, if it does.
 /// </summary>
 public sealed record PreviewShown(Result Result, PreviewContent Content, BgraImage? Picture = null, string Text = "", PreviewRead? Details = null,
-    string Heading = "", Result? File = null);
+    string Heading = "", Result? File = null)
+{
+    /// <summary>Whether its text is drawn in the fixed-width font: a file's, and copied code.</summary>
+    public bool IsFixedWidth => Details is not null || Result.Entry?.Type == EntryType.Code;
+}
 
 /// <summary>Where the Preview's work runs: the panel gives it threads and a clock, and the tests run it by hand.</summary>
 public interface IPreviewWork
@@ -205,10 +207,10 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
             switch (whole)
             {
                 case { Content: ContentKind.Text or ContentKind.RichText }:
-                    Set(shown with { Content = PreviewContent.Copied, Text = whole.Text, Heading = heading });
+                    Set(shown with { Content = PreviewContent.Text, Text = whole.Text, Heading = heading });
                     break;
                 case { Content: ContentKind.Files }:
-                    Set(shown with { Content = PreviewContent.Copied, Text = string.Join('\n', whole.Paths.Select(PreviewText.NameOf)), Heading = heading });
+                    Set(shown with { Content = PreviewContent.Text, Text = string.Join('\n', whole.Paths.Select(PreviewText.NameOf)), Heading = heading });
                     break;
                 case { Image: byte[] bytes }:
                     Set(shown with { Heading = heading });
@@ -238,7 +240,7 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
         switch (found.Preview.Shows)
         {
             case PreviewShows.Text:
-                Set(shown with { Content = PreviewContent.Text, Text = PreviewText.Start(found.Preview.Text), Details = found });
+                Set(shown with { Content = PreviewContent.Text, Text = found.Preview.Text, Details = found });
                 break;
             case PreviewShows.Picture:
                 Set(shown with { Details = found });

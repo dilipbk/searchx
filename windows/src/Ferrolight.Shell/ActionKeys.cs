@@ -6,7 +6,7 @@ namespace Ferrolight.Shell;
 /// are tested on any machine: Ctrl+K opens the list of actions, Ctrl+Enter
 /// reveals in File Explorer, Ctrl+Shift+C copies the path, Ctrl+Shift+Enter runs
 /// as administrator, Alt+P shows or hides the Preview, Alt+Down and Alt+Up
-/// scroll a copied text in it, and Ctrl and a digit opens that row. The digit is read by
+/// scroll a text in it, and Ctrl and a digit opens that row. The digit is read by
 /// its key, not by what it types, so Ctrl+1 is the same key on every layout, as
 /// on the Mac: Windows gives the top row's keys VK_1 to VK_9 on AZERTY too.
 /// </summary>
@@ -32,7 +32,7 @@ public static class ActionKeys
     public static bool TogglesPreview(int key, Modifiers held) => key == P && held == Modifiers.Alt;
 
     /// <summary>
-    /// Whether the key scrolls a copied text in the Preview down (Alt+Down: true)
+    /// Whether the key scrolls a text in the Preview down (Alt+Down: true)
     /// or up (Alt+Up: false); null for any other key. The arrows alone move the
     /// selection (ADR 0016).
     /// </summary>

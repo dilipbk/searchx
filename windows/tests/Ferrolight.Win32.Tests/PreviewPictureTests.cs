@@ -80,6 +80,17 @@ public sealed class PreviewPictureTests : IDisposable
     }
 
     [Fact]
+    public void An_image_is_told_by_its_name()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Kinds of files need Windows.");
+
+        Assert.True(PreviewPictures.IsImage(@"Z:\nowhere\photo.PNG"));
+        Assert.True(PreviewPictures.IsImage(@"Z:\nowhere\photo.jpg"));
+        Assert.False(PreviewPictures.IsImage(@"Z:\nowhere\clip.mp4"));
+        Assert.False(PreviewPictures.IsImage(@"Z:\nowhere\Makefile"));
+    }
+
+    [Fact]
     public void A_cloud_picture_not_on_the_computer_shows_its_icon_and_is_never_fetched()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Cloud files need Windows.");

@@ -4,7 +4,7 @@ import SwiftUI
 /// The Preview beside the Results: what the Result it is about holds, its
 /// name, and for an app, file or folder its details (ADR 0012); for a clipboard
 /// entry, what was copied, and from where (ADR 0016). It only draws; it takes no
-/// clicks and no keys, though a copied text scrolls under the pointer. It alone watches the loader, so that a
+/// clicks and no keys, though a text scrolls under the pointer. It alone watches the loader, so that a
 /// picture arriving never draws the Results again.
 struct PreviewView: View {
     static let padding = Tokens.Panel.previewPadding
@@ -35,14 +35,15 @@ struct PreviewView: View {
         ResultRows.title(of: result, question: nil).text
     }
 
-    /// The lines under the name: the type and size, then when it last changed.
+    /// The lines under the name: the type, an image's pixels and the size, then when it last changed.
     static func details(_ read: PreviewLoader.Read, for result: SearchResult) -> [String] {
         // Only what was copied is known to have been there.
         if result.kind == .clipboard, read.preview.isGone { return ["File no longer there"] }
         // An app can be a link, as Safari is, which Finder calls an alias.
         let type = read.type.map { result.kind == .app ? "Application" : $0 }
         let size = read.preview.size.map { Int64(clamping: $0).formatted(.byteCount(style: .file)) }
-        let first = [type, size].compactMap { $0 }.joined(separator: " · ")
+        let pixels = read.pixels.map { "\(Int($0.width)) × \(Int($0.height))" }
+        let first = [type, pixels, size].compactMap { $0 }.joined(separator: " · ")
         let changed = read.preview.modified.map {
             "Changed " + $0.formatted(date: .abbreviated, time: .shortened)
         }
@@ -84,7 +85,7 @@ struct PreviewView: View {
         let content = Self.content(loaded, for: result)
         let (details, room) = Self.lines(loaded, for: result)
         let heading = result.clipboard == nil ? Self.name(of: result) : loaded?.heading
-        let scrolls = if case .copied = content { true } else { false }
+        let scrolls = if case .text = content { true } else { false }
         VStack(alignment: .leading, spacing: Tokens.Panel.lineGap) {
             large(content)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,11 +144,7 @@ struct PreviewView: View {
                 .scaledToFit()
                 .frame(maxWidth: picture.size.width, maxHeight: picture.size.height)
         case .text(let text):
-            Text(text)
-                .font(.system(size: Tokens.Font.secondary, design: .monospaced))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        case .copied(let text):
-            CopiedTextView(text: text, loader: loader)
+            LongTextView(text: text, loader: loader)
                 .mask {
                     VStack(spacing: 0) {
                         Rectangle()

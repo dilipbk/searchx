@@ -81,11 +81,13 @@ fn a_utf_8_mark_is_left_out_of_the_text() {
 }
 
 #[test]
-fn no_more_than_16_kb_is_shown() {
+fn no_more_than_16_kb_is_shown_and_a_longer_file_is_said_to_go_on() {
     let shown = of("a.txt", &[b'a'; 20_000]);
 
-    assert_eq!(shown.shows, text(&"a".repeat(16_384)));
+    assert_eq!(shown.shows, text(&("a".repeat(16_384) + "…")));
     assert_eq!(shown.size, Some(20_000));
+    let whole = "a".repeat(16_384);
+    assert_eq!(of("a.txt", whole.as_bytes()).shows, text(&whole));
 }
 
 #[test]
@@ -93,7 +95,7 @@ fn a_character_cut_at_16_kb_is_left_out() {
     let start = "a".repeat(16_383);
     assert_eq!(
         of("a.txt", format!("{start}é").as_bytes()).shows,
-        text(&start)
+        text(&format!("{start}…"))
     );
 
     let mut broken = b"one ".to_vec();
@@ -110,7 +112,7 @@ fn a_utf_16_character_cut_at_16_kb_is_left_out() {
         .flat_map(u16::to_le_bytes)
         .collect();
 
-    assert_eq!(of("a.txt", &bytes).shows, text(&start));
+    assert_eq!(of("a.txt", &bytes).shows, text(&format!("{start}…")));
 }
 
 #[test]

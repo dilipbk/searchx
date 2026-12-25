@@ -274,7 +274,7 @@ public final class PerformanceMeasurement: NSObject {
         previewDrawn = []
         let drawing = panel.preview.$loaded.sink { [weak self] loaded in
             switch loaded?.content {
-            case .text?, .picture?, .copied?:
+            case .text?, .picture?:
                 let arrived = CACurrentMediaTime()
                 Self.whenFrameReady { self?.previewDrawn.append(($0 - arrived) * 1000) }
             case .icon?, .nothingYet?, .colour?, nil: break
@@ -374,11 +374,16 @@ public final class PerformanceMeasurement: NSObject {
         previewDrawn = []
         let arrows = try await arrowThroughCopies()
         let drawnOfCopies = previewDrawn
-        for (name, times) in [
-            ("app.copies_arrow_frame_ms", arrows.off),
-            ("app.copies_preview_arrow_frame_ms", arrows.on),
+        var copies: [(String, [Double])] = [
+            ("app.copies_arrow_frame_ms", arrows.values.flatMap { $0.off }),
+            ("app.copies_preview_arrow_frame_ms", arrows.values.flatMap { $0.on }),
             ("app.copies_preview_draw_ms", drawnOfCopies),
-        ] {
+        ]
+        for (kind, times) in arrows {
+            copies.append(("app.copies_arrow_\(kind)_ms", times.off))
+            copies.append(("app.copies_preview_arrow_\(kind)_ms", times.on))
+        }
+        for (name, times) in copies {
             if let summary = LatencySummary(times) {
                 values.merge(summary.values(named: name)) { $1 }
             }
@@ -421,8 +426,9 @@ public final class PerformanceMeasurement: NSObject {
 
     /// Times the down arrow through a clipboard history of the costliest things
     /// to preview, texts of nearly a megabyte and photos of 12 megapixels, with
-    /// the Preview off and on in turn. The history is made up, in the workspace.
-    private func arrowThroughCopies() async throws -> (off: [Double], on: [Double]) {
+    /// the Preview off and on in turn, by the kind of thing the arrow lands on.
+    /// The history is made up, in the workspace.
+    private func arrowThroughCopies() async throws -> [String: (off: [Double], on: [Double])] {
         let core = controller.core
         let photo = try Self.photo()
         let key = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
@@ -447,8 +453,8 @@ public final class PerformanceMeasurement: NSObject {
                 }
             }
         }
-        var times: (off: [Double], on: [Double]) = ([], [])
-        for run in 0..<6 {
+        var times: [String: (off: [Double], on: [Double])] = [:]
+        for run in 0..<12 {
             let shows = run % 2 == 1
             setShowsPreview(shows)
             controller.model.query = SearchModel.clipboardHistoryQuery
@@ -459,7 +465,17 @@ public final class PerformanceMeasurement: NSObject {
                 let started = CACurrentMediaTime()
                 panel.sendEvent(try Self.downArrow(in: panel))
                 let took = (await frameReady() - started) * 1000
-                if shows { times.on.append(took) } else { times.off.append(took) }
+                let kind =
+                    switch controller.model.selectedResult?.clipboard?.type {
+                    case .image: "image"
+                    case .colour: "color"
+                    default: "text"
+                    }
+                if shows {
+                    times[kind, default: ([], [])].on.append(took)
+                } else {
+                    times[kind, default: ([], [])].off.append(took)
+                }
                 try await pause(0.15)
             }
             panel.hide()

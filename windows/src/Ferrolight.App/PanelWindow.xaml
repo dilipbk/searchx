@@ -122,6 +122,8 @@
                 <Setter Property="FontWeight" Value="{StaticResource WeightAnswer}" />
                 <Setter Property="TextLineBounds" Value="TrimToCapHeight" />
             </Style>
+            <!-- A file's text, copied code, and a colour as it is written, in the Preview. -->
+            <FontFamily x:Key="FixedWidthFont">Cascadia Mono, Consolas</FontFamily>
             <Style x:Key="RowSubtitleStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="{StaticResource FontCaption}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -289,11 +291,11 @@
             </Grid>
         </ScrollViewer>
         <!--
-          The Preview (ADR 0012): the picture Windows made, the first lines of a text,
+          The Preview (ADR 0012): the picture Windows made, the start of a text, in pieces added as it is scrolled,
           or a large icon or glyph; under it the name and, for an app, file or folder,
           two lines of details, which keep their room while they are read so nothing
-          above them moves. For a clipboard entry (ADR 0016), a copied text, whole,
-          in pieces added as it is scrolled; or a colour over each way it is written;
+          above them moves. For a clipboard entry (ADR 0016), a copied text, whole;
+          or a colour over each way it is written;
           under it what it is, and where it was copied from.
           It takes no clicks and never the keyboard. Narrator reads
           it as one element, "Preview of" the name with the details, set in code.
@@ -319,12 +321,10 @@
                     <Image x:Name="PreviewPicture" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Visibility="Collapsed" />
                     <Border x:Name="PreviewIcon" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
-                    <TextBlock x:Name="PreviewWords" FontFamily="Cascadia Mono, Consolas" FontSize="{StaticResource FontCaption}"
-                               TextWrapping="Wrap" TextTrimming="Clip" Visibility="Collapsed" />
                     <ScrollViewer x:Name="PreviewScroller" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                                   IsTabStop="False" AllowFocusOnInteraction="False"
-                                  ViewChanged="OnPreviewScrolled">
-                        <StackPanel x:Name="PreviewPieces" SizeChanged="OnPreviewPiecesSized" />
+                                  ViewChanged="OnPreviewScrolled" SizeChanged="OnPreviewSized">
+                        <StackPanel x:Name="PreviewPieces" SizeChanged="OnPreviewSized" />
                     </ScrollViewer>
                     <Grid x:Name="PreviewColour" RowSpacing="{StaticResource PreviewGap}" Visibility="Collapsed">
                         <Grid.RowDefinitions>

@@ -285,10 +285,10 @@ The Design Tokens Community Group format, 2025.10: each token has a `$value` and
 
 ### The Preview
 
-- Beside the **Results**, 340 wide (L3), separated by a hairline. Still: nothing plays in it, and nothing scrolls but a copied text (ADR 0012, ADR 0016).
-- A picture, the first lines of text in the platform's monospaced font at secondary size, or the icon at 112 (`panel.previewIcon`); under it the name in body semibold and details in secondary.
+- Beside the **Results**, 340 wide (L3), separated by a hairline. Still: nothing plays in it, and nothing scrolls but a text (ADR 0012, ADR 0016).
+- A picture, the first 16 KB of a text in the platform's monospaced font at secondary size, or the icon at 112 (`panel.previewIcon`); under it the name in body semibold and details in secondary.
 - Of a clipboard entry, all that was copied (ADR 0016): the whole text at secondary size, in the system font, or the monospaced one for code; the image; or a color as a swatch with an edge (`panel.edge`), in the corners of a list item, over HEX, RGB, HSL and OKLCH, each named in secondary with its value monospaced. Under it what it is in body semibold, then where and when it was copied in secondary.
-- While more of a copied text is below, it fades out over `panel.previewFade` and "⌥↓ Scroll" ("Alt+↓ Scroll") stands in secondary at the right of what it is. No fade in a contrast theme.
+- While more of a text is below, it fades out over `panel.previewFade` and "⌥↓ Scroll" ("Alt+↓ Scroll") stands in secondary at the right of what it is. No fade in a contrast theme.
 - With nothing selected, a **Tip** (ADR 0013).
 
 ### The Tip and Flick
@@ -335,7 +335,7 @@ Each state below is rendered as a screenshot on GitHub Actions, in light, dark a
 
 | ID | Rule |
 |---|---|
-| I1 | The arrows move the **Selected Result**; Return does what its **Key Hint** says; Esc steps back one level; Tab enters the **Scope** offered, or accepts a **Completion**; ⌘K (Ctrl+K) opens actions; ⌘1–⌘9 (Ctrl+1–9) open a row; ⌘Y (Alt+P) toggles the **Preview**; ⌥↓ and ⌥↑ (Alt+↓ and Alt+↑) scroll a copied text in it. |
+| I1 | The arrows move the **Selected Result**; Return does what its **Key Hint** says; Esc steps back one level; Tab enters the **Scope** offered, or accepts a **Completion**; ⌘K (Ctrl+K) opens actions; ⌘1–⌘9 (Ctrl+1–9) open a row; ⌘Y (Alt+P) toggles the **Preview**; ⌥↓ and ⌥↑ (Alt+↓ and Alt+↑) scroll a text in it. |
 | I2 | The usual text shortcuts work in the field: select all, copy, cut, paste, undo, redo. Ferrolight never takes a key the platform gives the text field, except ⌘Z (Ctrl+Z) while the field says it undoes a delete (E12). |
 | I3 | Keys are written as each platform writes them: symbols on the Mac (⌘ ⌥ ⇧ ↵), words on Windows (Ctrl, Alt, Shift, Enter). The core holds both (ADR 0004). |
 | I4 | The selection changes at once on a key; the drop only catches up (M2). Holding an arrow moves as fast as the key repeats. |
