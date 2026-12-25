@@ -449,6 +449,22 @@ final class PerformanceReportTests: XCTestCase {
                 "- The Preview's cost in the clipboard history, 95th percentile of the down arrow over long texts and photos: 5.5 ms with it on, 4.5 ms with it off, in the same run; drawing each once it is read: median 3.0 ms, worst 9.0 ms."))
     }
 
+    func testThePreviewsCostInTheClipboardHistoryIsSaidForEachKindTimed() {
+        XCTAssertFalse(PerformanceReport(values: full).markdown().contains("what it lands on"))
+        var values = full
+        for (name, time) in [
+            ("copies_preview_arrow_text", "5.000"), ("copies_arrow_text", "4.000"),
+            ("copies_preview_arrow_image", "7.000"), ("copies_arrow_image", "6.000"),
+        ] {
+            values["app.\(name)_ms.median"] = time
+            values["app.\(name)_ms.p95"] = time
+        }
+
+        XCTAssertTrue(
+            PerformanceReport(values: values).markdown().contains(
+                "- That down arrow by what it lands on, median and 95th percentile: text 5.0 and 5.0 ms with it on, 4.0 and 4.0 ms with it off; image 7.0 and 7.0 ms with it on, 6.0 and 6.0 ms with it off."))
+    }
+
     func testEachQueryIsTypedWithThePreviewOffAndOnEachFirstAsOften() {
         let shows = PerformanceMeasurement.shows(runs: 16)
 

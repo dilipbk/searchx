@@ -184,6 +184,18 @@ extension SearchPanelTests {
         XCTAssertEqual(model.selectedIndex, 1)
     }
 
+    // Laid out in one piece, its lines wrapping, it once opened at its end.
+    func testATextALittleLongerThanThePreviewOpensAtItsStart() throws {
+        let paragraph = "After the launch we take a week with no new work, only answers to what people write in."
+        let (panel, _, folder) = try self.panel(
+            copied: Array(repeating: paragraph, count: 10).joined(separator: "\n\n"))
+        defer { withExtendedLifetime(folder) { panel.hide() } }
+        let scroller = try XCTUnwrap(panel.preview.scroller)
+
+        XCTAssertEqual(scroller.contentView.bounds.minY, 0, Self.geometry(of: scroller))
+        XCTAssertTrue(panel.preview.hasMoreToRead, Self.geometry(of: scroller))
+    }
+
     private static func geometry(of scroller: NSScrollView) -> String {
         "text \(scroller.documentView?.frame ?? .null), seen \(scroller.contentView.bounds), insets \(scroller.contentInsets)"
     }

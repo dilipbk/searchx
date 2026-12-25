@@ -827,6 +827,21 @@ public struct PerformanceReport {
                     format: "The Preview's cost in the clipboard history, 95th percentile of the down arrow over long texts and photos: %.1f ms with it on, %.1f ms with it off, in the same run; drawing each once it is read: median %.1f ms, worst %.1f ms.",
                     on, off, median, worst))
         }
+        let kinds = ["text", "color", "image"].compactMap { kind -> String? in
+            guard let on = number("app.copies_preview_arrow_\(kind)_ms.median"),
+                let slowOn = number("app.copies_preview_arrow_\(kind)_ms.p95"),
+                let off = number("app.copies_arrow_\(kind)_ms.median"),
+                let slowOff = number("app.copies_arrow_\(kind)_ms.p95")
+            else { return nil }
+            return String(
+                format: "%@ %.1f and %.1f ms with it on, %.1f and %.1f ms with it off",
+                kind, on, slowOn, off, slowOff)
+        }
+        if !kinds.isEmpty {
+            lines.append(
+                "That down arrow by what it lands on, median and 95th percentile: "
+                    + kinds.joined(separator: "; ") + ".")
+        }
         for (key, when) in [
             ("app.idle_threads", "while hidden"),
             ("app.idle_clipboard_threads", "while hidden with clipboard history on"),

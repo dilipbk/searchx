@@ -44,6 +44,9 @@ final class LongTextScroller: NSScrollView {
     private var shown: LongText?
     /// Where the piece after those laid out starts.
     private var next = "".startIndex
+    /// Whether the person has scrolled it. Until then it stays at its start,
+    /// wherever AppKit scrolls to as the text and its room take their size.
+    private var isScrolled = false
 
     init() {
         // Laid out by an NSLayoutManager, which knows a piece's height as soon
@@ -85,6 +88,10 @@ final class LongTextScroller: NSScrollView {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(moved), name: name, object: view)
         }
+        // Dragging the scroller sends no wheel event.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrollStarted),
+            name: NSScrollView.willStartLiveScrollNotification, object: self)
     }
 
     @available(*, unavailable)
@@ -94,6 +101,7 @@ final class LongTextScroller: NSScrollView {
     func show(_ text: LongText) {
         guard shown !== text else { return }
         shown = text
+        isScrolled = false
         next = text.text.startIndex
         storage.setAttributedString(NSAttributedString())
         addPiece()
@@ -115,6 +123,7 @@ final class LongTextScroller: NSScrollView {
     func scrollPage(down: Bool) -> Bool {
         let seen = contentView.bounds
         guard hasMoreBelow || seen.minY > 0 else { return false }
+        isScrolled = true
         let line = Tokens.Font.secondary * 2
         let step = max(seen.height - line, line)
         if down { fill(to: seen.maxY + step) }
@@ -126,7 +135,18 @@ final class LongTextScroller: NSScrollView {
         return true
     }
 
+    override func scrollWheel(with event: NSEvent) {
+        isScrolled = true
+        super.scrollWheel(with: event)
+    }
+
+    @objc private func scrollStarted() { isScrolled = true }
+
     @objc private func moved() {
+        if !isScrolled, contentView.bounds.minY != 0 {
+            contentView.scroll(to: .zero)
+            reflectScrolledClipView(contentView)
+        }
         // A screenful more than is seen is always laid out.
         fill(to: contentView.bounds.maxY + contentView.bounds.height)
         onChange()
