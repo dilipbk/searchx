@@ -784,8 +784,7 @@ func learnedCore(home: String, data: String) throws -> Core {
         }
         let chooser = SearchModel(core: core, open: { _ in }, copy: { _ in })
         chooser.query = query
-        guard let index = chooser.results.firstIndex(where: { $0.name == name })
-            ?? model.results.firstIndex(where: { $0.name.hasPrefix(name) }) else {
+        guard let index = chooser.results.firstIndex(where: { $0.name == name }) else {
             throw SnapshotError.render("\(query) does not find \(name)")
         }
         chooser.select(at: index)
@@ -854,7 +853,11 @@ func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
     model.query = state.query
     for _ in 0..<state.downPresses { model.selectNext() }
     if let name = state.preview?.selecting {
-        guard let index = model.results.firstIndex(where: { $0.name == name }) else {
+        // A copied text's row is named by its first words.
+        guard
+            let index = model.results.firstIndex(where: { $0.name == name })
+                ?? model.results.firstIndex(where: { $0.name.hasPrefix(name) })
+        else {
             throw SnapshotError.render("\(state.query) does not find \(name)")
         }
         model.select(at: index)
