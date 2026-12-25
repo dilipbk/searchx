@@ -234,3 +234,12 @@ struct PreviewView: View {
             .foregroundStyle(Legibility.secondary)
     }
 }
+
+extension PreviewView: Equatable {
+    /// Whether both draw the same, so that a key which only moves the selection
+    /// does not work out again what is drawn. SwiftUI cannot tell by itself, as
+    /// `icons` holds closures. What the loader loads is drawn all the same.
+    nonisolated static func == (one: PreviewView, other: PreviewView) -> Bool {
+        MainActor.assumeIsolated { one.loader === other.loader && one.result == other.result }
+    }
+}

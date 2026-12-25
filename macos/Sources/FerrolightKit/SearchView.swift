@@ -378,6 +378,7 @@ public struct SearchView: View {
                     // A Tip while nothing is selected, as with nothing typed (ADR 0013).
                     if let previewed = model.previewedResult {
                         PreviewView(selected: previewed, loader: preview, icons: icons)
+                            .equatable()
                             .frame(width: widths.preview)
                     } else {
                         TipPane(tip: model.tip, moves: model.tipMoves, pointer: pointer)
