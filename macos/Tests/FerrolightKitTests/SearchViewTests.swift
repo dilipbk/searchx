@@ -198,7 +198,7 @@ final class SearchViewTests: XCTestCase {
             name: "invoice 2291", locator: "", kind: .clipboard, tier: nil,
             clipboard: ClipboardDetails(
                 entryID: 7, copiedAt: now.addingTimeInterval(-seconds), sourceApp: app,
-                content: .text, isPinned: pinned))
+                content: .text, type: .text, isPinned: pinned))
     }
 
     func testAClipboardEntrySaysWhichAppItWasCopiedFromAndHowLongAgo() {

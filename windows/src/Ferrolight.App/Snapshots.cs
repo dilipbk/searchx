@@ -188,6 +188,48 @@ internal static partial class Snapshots
         ("clipboard-paused", model => { model.SetClipboardPaused(true); model.ShowClipboardHistory(); }),
     ];
 
+    /// <summary>What is copied for each type, oldest first; the image file and the folder are made, and the app is one every Windows has.</summary>
+    private static readonly (EntryType Type, string Copied, string App)[] EachType =
+    [
+        (EntryType.File, @"C:\a\Makefile", "File Explorer"),
+        (EntryType.Folder, "Receipts", "File Explorer"),
+        (EntryType.Archive, @"C:\a\Fonts.zip", "File Explorer"),
+        (EntryType.Document, @"C:\a\Invoice 2304.pdf", "File Explorer"),
+        (EntryType.Audio, @"C:\a\Interview.m4a", "File Explorer"),
+        (EntryType.Email, "ana@example.com", "Outlook"),
+        (EntryType.App, @"C:\Windows\explorer.exe", "File Explorer"),
+        (EntryType.Image, "Trip photo.png", "File Explorer"),
+        (EntryType.Video, @"C:\a\Designing a Dashboard.mp4", "File Explorer"),
+        (EntryType.Code, "var total = items.Sum(item => item.Price);", "Visual Studio Code"),
+        (EntryType.Colour, "#F5A524", "Figma"),
+        (EntryType.Link, "https://example.com/images/header.jpg", "Microsoft Edge"),
+        (EntryType.Text, "Release is right. Now undoing the temporary build", "Notepad"),
+    ];
+
+    /// <summary>One of each type of thing people copy, each with its own icon: the newest, then the oldest.</summary>
+    private static readonly (string Name, Action<SearchModel> Apply)[] ClipboardTypeStates =
+    [
+        ("clipboard-types", model => model.ShowClipboardHistory()),
+        ("clipboard-types-end", model => { model.ShowClipboardHistory(); for (var i = 0; i < EachType.Length - 1; i++) { model.SelectNext(); } }),
+    ];
+
+    /// <summary>Records <see cref="EachType"/> in <paramref name="core"/>'s open clipboard history, a minute apart; false if one was not recorded.</summary>
+    private static bool RecordEachType(CoreLibrary core, string folder, DateTimeOffset now)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "Receipts"));
+        File.WriteAllBytes(Path.Combine(folder, "Trip photo.png"), SampleImage()!);
+        return EachType.Index().All(copy =>
+        {
+            var (type, text, app) = copy.Item;
+            var at = now.AddMinutes(copy.Index - EachType.Length);
+            // Path.Combine leaves a full path as it is.
+            var copied = type is EntryType.Text or EntryType.Link or EntryType.Email or EntryType.Colour or EntryType.Code
+                ? new Copied(ContentKind.Text) { Text = text, SourceAppName = app, CopiedAt = at }
+                : new Copied(ContentKind.Files) { Paths = new[] { Path.Combine(folder, text) }, SourceAppName = app, CopiedAt = at };
+            return core.RecordClipboard(copied, out _) == RecordClipboardOutcome.Added;
+        });
+    }
+
     /// <summary>The sample image copied, its size in pixels: a gradient drawn here, so it is the same on every machine.</summary>
     private const int SampleImageWidth = 96, SampleImageHeight = 64;
 
@@ -311,6 +353,11 @@ internal static partial class Snapshots
             "the five copies are listed, the pinned one first and said to be pinned, then the newest first"),
         ["clipboard-image-selected"] = ((panel, model) => model.Selected is { Name: "Image 96 × 64", Entry.Content: ContentKind.Image } && panel.ThumbnailsShown == 1,
             "the image copied is selected, named by its size, and drawn as a thumbnail"),
+        ["clipboard-types"] = ((panel, model) => model.Results.Select(r => r.Entry?.Type).SequenceEqual(EachType.Reverse().Select(copy => (EntryType?)copy.Type))
+                && panel.ThumbnailsShown == 2,
+            "each thing copied is listed as what it is, the image file and the app with a picture of their own"),
+        ["clipboard-types-end"] = ((_, model) => model.Selected is { Name: "Makefile", Entry.Type: EntryType.File },
+            "the last entry is selected"),
         ["clipboard-filtered"] = ((_, model) => model.Results is [{ Name: "Quarterly figures, second draft", Entry.Content: ContentKind.RichText }],
             "\"quarterly\" lists only the rich text copied"),
         ["clipboard-empty"] = ((_, model) => model.Results is [{ Name: "Nothing copied yet", Entry: null }],
@@ -644,10 +691,16 @@ internal static partial class Snapshots
             report.Check(core.OpenClipboard(data, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened,
                 "the pictures' core opened a clipboard history");
             report.Check(RecordSampleCopies(core, DateTimeOffset.Now), "the sample copies were recorded");
-            panel.ClipboardImage = id => core.ClipboardEntry(id) is { ImageFormat: ImageFormat.Png, Image: byte[] png } ? png : null;
+            panel.ReadClipboardEntry = core.ClipboardEntry;
             // Longer, for the image's thumbnail, which is made off the interface's thread.
             await PictureStatesAsync(ClipboardStates, 1000);
             model.SetClipboardPaused(false);
+            core.CloseClipboard();
+            // Another history, with one of each type of thing people copy.
+            var types = Path.Combine(data, "types");
+            report.Check(core.OpenClipboard(types, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened
+                && RecordEachType(core, types, DateTimeOffset.Now), "one of each type of thing people copy was recorded");
+            await PictureStatesAsync(ClipboardTypeStates, 1000);
             core.CloseClipboard();
 
             // The settings window, first-run setup and "Check for updates" (#57), over a core and data folder of their own.

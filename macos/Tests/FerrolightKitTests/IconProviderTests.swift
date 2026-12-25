@@ -78,6 +78,68 @@ final class IconProviderTests: XCTestCase {
     }
 }
 
+/// The pictures beside clipboard entries.
+@MainActor
+final class ClipboardPicturesTests: XCTestCase {
+    /// A core whose clipboard history holds a copy of the file at `path`, and
+    /// what lists it.
+    private func copied(_ path: String, in folder: TempFolder) throws -> (Core, ClipboardDetails) {
+        let core = try XCTUnwrap(Core())
+        XCTAssertEqual(
+            core.openClipboard(directory: folder.path, key: Data(repeating: 7, count: 32)), .opened)
+        guard
+            case .added = core.recordClipboard(Copied(content: .files([path]), copiedAt: Date()))
+        else { throw CocoaError(.fileWriteUnknown) }
+        return (core, try XCTUnwrap(core.search("/clipboard ", limit: 1).first?.clipboard))
+    }
+
+    func testAnImageFilesPictureIsMadeOnceAndTold() async throws {
+        let folder = try TempFolder("clip-picture")
+        let (core, entry) = try copied("/a/photo.jpg", in: folder)
+        let photo = NSImage(size: NSSize(width: 3, height: 2))
+        var asked: [String] = []
+        let pictures = ClipboardPictures(
+            core: core, appIcon: { _ in NSImage() },
+            filePicture: { path in
+                asked.append(path)
+                return photo
+            })
+        let made = expectation(forNotification: ClipboardPictures.made, object: nil)
+
+        XCTAssertNil(pictures.picture(for: entry))
+        XCTAssertNil(pictures.picture(for: entry))
+        await fulfillment(of: [made], timeout: 10)
+
+        XCTAssertTrue(pictures.picture(for: entry) === photo)
+        XCTAssertEqual(asked, ["/a/photo.jpg"])
+    }
+
+    func testAnAppsPictureIsItsIconAndAnyOtherFileHasNone() throws {
+        let folder = try TempFolder("clip-app")
+        let icon = NSImage(size: NSSize(width: 1, height: 1))
+        let (core, app) = try copied("/a/Notes.app", in: folder)
+        let other = try TempFolder("clip-video")
+        let (otherCore, video) = try copied("/a/b.mp4", in: other)
+
+        XCTAssertTrue(
+            ClipboardPictures(core: core, appIcon: { _ in icon }).picture(for: app) === icon)
+        XCTAssertNil(
+            ClipboardPictures(core: otherCore, appIcon: { _ in icon }).picture(for: video))
+    }
+
+    func testTheFilePictureIsReadFromDiskAndAGoneFileHasNone() async throws {
+        let folder = try TempFolder("clip-file")
+        let path = folder.path + "/photo.png"
+        try pngImage(width: 60, height: 40).write(to: URL(fileURLWithPath: path))
+
+        let picture = await ClipboardPictures.picture(ofFile: path)
+        let gone = await ClipboardPictures.picture(ofFile: folder.path + "/gone.png")
+
+        XCTAssertNotNil(picture)
+        XCTAssertNil(gone)
+    }
+}
+
 /// Which files on disk can take their type's icon: plain files only.
 final class TakesTypeIconTests: XCTestCase {
     private var folder: URL!

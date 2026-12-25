@@ -131,6 +131,8 @@ public enum Tokens {
         public static let control: CGFloat = 8
         /// The glass tile behind the icon on Setup's welcome page. (`macos.radius.welcomeIcon`)
         public static let welcomeIcon: CGFloat = 36
+        /// The thumbnail of a copied image, and the swatch of a copied colour, in a row's icon box. (`macos.radius.thumbnail`)
+        public static let thumbnail: CGFloat = 4
     }
     /// Five sizes only. Each is at least 1.2 times the one below (rule T2). SF Pro, the system font, at every size.
     public enum Font {

@@ -72,6 +72,12 @@ let glassStates: [GlassState] = [
     // A Scope entered, and one offered, as the screen draws them.
     GlassState(name: "scope-chip", query: "/file notes", downPresses: 0, sample: .files),
     GlassState(name: "scope-offered", query: "app", downPresses: 0, sample: .apps),
+    // One of each type of thing people copy, with the real thumbnail of the
+    // image file and the real icon of the app.
+    GlassState(name: "clipboard-types", query: "/clipboard ", downPresses: 0, sample: .clipboardTypes),
+    GlassState(
+        name: "clipboard-types-files", query: "/clipboard finder", downPresses: 0,
+        sample: .clipboardTypes),
 ]
 
 /// Shows the real panel over the backdrop in each appearance and captures it
@@ -89,7 +95,10 @@ func renderOnGlass(to directory: URL) -> Int {
     let data = scratch.appendingPathComponent("data", isDirectory: true).path
     let cores: [Sample: Core]
     do {
-        cores = [.apps: try appsCore(), .files: try filesCore(home: home, data: data)]
+        cores = [
+            .apps: try appsCore(), .files: try filesCore(home: home, data: data),
+            .clipboardTypes: try clipboardTypesCore(data: scratch.appendingPathComponent("clipboard").path),
+        ]
     } catch {
         print("FAILED glass samples: \(error)")
         return 1
@@ -120,7 +129,9 @@ func renderOnGlass(to directory: URL) -> Int {
                 appsToOpen: { _ in sampleOpenWithApps })
             model.query = state.query
             for _ in 0..<state.downPresses { model.selectNext() }
-            let panel = SearchPanel(model: model, icons: .placeholder, home: home)
+            let icons: IconProvider =
+                state.sample == .clipboardTypes ? .workspace(clipboardEntries: core) : .placeholder
+            let panel = SearchPanel(model: model, icons: icons, home: home)
             panel.show(selectingQuery: false)
             panel.orderFrontRegardless()
             // The glass settles, and the window server composites it.
@@ -129,6 +140,8 @@ func renderOnGlass(to directory: URL) -> Int {
             panel.hide()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
+        failures += pictureScopeEntered(
+            core: cores[.apps], home: home, appearanceName: appearanceName, to: directory)
         // The line that says what was copied, where the panel was: an answer, a path
         // too long for it, and how to paste when Ferrolight may not.
         let line = CopiedLine()
@@ -153,6 +166,42 @@ func renderOnGlass(to directory: URL) -> Int {
     }
     failures += measureGlass(over: backdropView, core: cores[.files], home: home, to: directory)
     backdrop.orderOut(nil)
+    return failures
+}
+
+/// The real panel entering the clipboard history while it is open, by its
+/// shortcut and with Tab: what the empty field says must follow (#235). Returns
+/// how many pictures failed.
+@MainActor
+func pictureScopeEntered(
+    core: Core?, home: String, appearanceName: String, to directory: URL
+) -> Int {
+    guard let core else { return 1 }
+    var failures = 0
+    let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+    let panel = SearchPanel(model: model, icons: .placeholder, home: home)
+    func picture(_ name: String) {
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        let file = directory.appendingPathComponent("glass-entered-\(name)-\(appearanceName).png")
+        if !screenshot(panel.frame.insetBy(dx: -24, dy: -24), to: file) { failures += 1 }
+    }
+    func showEmpty() {
+        model.query = ""
+        panel.show()
+        panel.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+    }
+    showEmpty()
+    model.showClipboardHistory()
+    picture("by-shortcut")
+    panel.hide()
+
+    showEmpty()
+    model.edit(fieldText: "clip")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    _ = model.enterScope()
+    picture("with-tab")
+    panel.hide()
     return failures
 }
 

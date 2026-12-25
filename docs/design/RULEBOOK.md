@@ -260,6 +260,7 @@ The Design Tokens Community Group format, 2025.10: each token has a `$value` and
 
 - Pitch 44: a 40 px drop with 2 px above and below (`panel.rowPitch`, `panel.dropHeight`).
 - From the left: 8 inset, 8 padding, the 28 px icon, 12 gap, then the text column at 56 (L1). Icons are the system's own; a **Result** with none gets a grey symbol in the same box.
+- A clipboard entry shows its own picture when it has one: a copied image, an image file alone, or an app alone, whose picture is its icon. A copied colour shows a swatch of itself, with a hairline round it so that one like the **Panel**'s own is still seen, and its name is the colour as written (C5). Everything else gets one grey symbol for what it is: text, a link, an email address, code, a video, audio, a document, a folder, an archive or a file. What a **Scope** lists too has that **Scope**'s symbol, so a symbol means one thing everywhere. A thumbnail and a swatch have 4 px corners (`macos.radius.thumbnail`; on Windows S4's `ControlCornerRadius`).
 - Name in body, primary; folder in secondary, secondary strength, 2 px under it (`space.half`). A path is shortened at its middle; a name at its end.
 - No kind chip and no colour on an unselected row (ADR 0010). VoiceOver and Narrator still read the kind.
 - Rows never animate while typing (M1).

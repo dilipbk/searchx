@@ -82,12 +82,25 @@
                 <Setter Property="Padding" Value="{StaticResource RowContentPadding}" />
                 <Setter Property="ColumnSpacing" Value="{StaticResource IconTextGap}" />
             </Style>
-            <!-- A glyph, the same size whatever the text size: only words grow with it. -->
+            <!-- A glyph, grey as on the Mac, the same size whatever the text size: only words grow with it. -->
             <Style x:Key="RowIconStyle" TargetType="FontIcon">
                 <Setter Property="FontSize" Value="{StaticResource IconGlyphSize}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Width" Value="{StaticResource IconSide}" />
                 <Setter Property="Height" Value="{StaticResource IconSide}" />
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
+            </Style>
+            <!-- A copied colour, the size of a glyph, edged so that one like the panel's own is still seen. -->
+            <Style x:Key="SwatchStyle" TargetType="Border">
+                <Setter Property="Width" Value="{StaticResource IconGlyphSize}" />
+                <Setter Property="Height" Value="{StaticResource IconGlyphSize}" />
+                <Setter Property="CornerRadius" Value="{StaticResource DropRadius}" />
+                <Setter Property="BorderThickness" Value="{StaticResource SwatchEdge}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="PreviewSwatchStyle" TargetType="Border" BasedOn="{StaticResource SwatchStyle}">
+                <Setter Property="Width" Value="{StaticResource PreviewSymbolSize}" />
+                <Setter Property="Height" Value="{StaticResource PreviewSymbolSize}" />
             </Style>
             <Style x:Key="RowLeadStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="{StaticResource FontBody}" />

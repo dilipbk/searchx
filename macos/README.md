@@ -343,10 +343,15 @@ a Scope: `/clip` and `/cb` are aliases, any beginning of a name or alias works
 it. Anything else after a slash, such as `/usr/local`, is searched as
 typed. "Show clipboard history" in the menu-bar menu opens the panel with
 `/clipboard ` typed. Each row shows what was copied on one line (an image as
-"Image 1200 × 800" with a small thumbnail; files by their names with the first
-file's icon), the app and how long ago ("Mail · 5 min ago", "Pinned · " first
+"Image 1200 × 800"; files by their names), the app and how long ago ("Mail · 5 min ago", "Pinned · " first
 when pinned) and the label "Clipboard". While the history is off or empty,
 `/clipboard` shows one row saying so, which cannot be chosen.
+
+Each entry's icon says what was copied. An image, or one image file alone, shows
+its thumbnail, an app its own icon and a colour such as `#F5A524` a swatch of
+itself. Anything else has a grey symbol for what the core says it is: text, a
+link, an email address, code, a video, audio, a document, a folder, an archive
+or another file. A picture is never asked for of a file that is not downloaded.
 
 Return on an entry hides the panel, puts the entry on the clipboard as plain
 text (an image as its image, files as files) and pastes it into the app you
@@ -742,8 +747,8 @@ reset Accessibility io.github.dilipbk.ferrolight`):
   an image (Preview: Edit, Copy; or a screenshot to the clipboard with
   Control-Shift-Command-4) and two files in Finder. `/clipboard ` lists them
   newest first, each with its app and "just now" or "1 min ago": the files by
-  their names with the first file's icon, the image as "Image" and its size
-  with a thumbnail. `/c`, `/cl`, `/clip` and `/cb`, each with a space, list the same;
+  their names with the symbol of what they are, or of a plain file if they
+  differ, the image as "Image" and its size with a thumbnail. `/c`, `/cl`, `/clip` and `/cb`, each with a space, list the same;
   `/clipboard` followed by a word of one entry, or `/c finder`, lists only the
   entries that match; `/usr/local` is still an ordinary search.
 - In TextEdit, with the caret in a document, open Ferrolight, type `clip`, Tab and

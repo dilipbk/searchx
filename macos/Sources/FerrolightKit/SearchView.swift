@@ -752,13 +752,15 @@ struct QueryField: NSViewRepresentable {
 
     func updateNSView(_ field: QueryTextField, context: Context) {
         context.coordinator.model = model
-        let placeholder = SearchView.placeholder(chip: model.chip)
-        if field.placeholderAttributedString?.string != placeholder {
-            field.placeholderAttributedString = Self.placeholder(placeholder)
-        }
         let text = model.fieldText
         if field.stringValue != text {
             field.replaceText(with: text)
+        }
+        // Only while the field is empty: while it is edited, AppKit goes on
+        // drawing the old placeholder if it is changed with text in the field.
+        let placeholder = SearchView.placeholder(chip: model.chip)
+        if text.isEmpty, field.placeholderAttributedString?.string != placeholder {
+            field.placeholderAttributedString = Self.placeholder(placeholder)
         }
         field.inlineAnswer = inlineAnswer
         field.completion = completion

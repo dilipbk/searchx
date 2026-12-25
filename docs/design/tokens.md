@@ -100,6 +100,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `macos.radius.drop` | 20 px | The drop: concentric with the Panel, and a capsule. |
 | `macos.radius.control` | 8 px | The tile behind the icon of the Scope entered, a keyboard focus ring's outline and other small controls in Setup and Settings. |
 | `macos.radius.welcomeIcon` | 36 px | The glass tile behind the icon on Setup's welcome page. |
+| `macos.radius.thumbnail` | 4 px | The thumbnail of a copied image, and the swatch of a copied colour, in a row's icon box. |
 | `macos.font.caption` | 10 px | macOS Caption: an answer's note. |
 | `macos.font.secondary` | 12 px | macOS Callout: paths, Key Hints, the shortcut column, a Tip's text, a tag. |
 | `macos.font.body` | 15 px | macOS Title 3 size, regular: names, the action list, a Tip's and the Preview's title. |
@@ -207,6 +208,7 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | G1 | must | `macos.radius.drop` is whole units of 4 | 20 | × 4 | pass |
 | G1 | must | `macos.radius.control` is whole units of 4 | 8 | × 4 | pass |
 | G1 | must | `macos.radius.welcomeIcon` is whole units of 4 | 36 | × 4 | pass |
+| G1 | must | `macos.radius.thumbnail` is whole units of 4 | 4 | × 4 | pass |
 | G1 | must | `windows.radius.panel` is whole units of 4 | 8 | × 4 | pass |
 | G1 | must | `windows.radius.drop` is whole units of 4 | 4 | × 4 | pass |
 | S2 | must | `macos.radius.panel` is a capsule of 56 | 28 | 28 | pass |

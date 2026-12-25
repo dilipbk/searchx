@@ -156,6 +156,25 @@ public sealed class ClipboardTests : IDisposable
     }
 
     [Fact]
+    public void An_entry_says_what_it_is_to_a_person()
+    {
+        using var core = Opened();
+        ClipboardEntry Listed(Copied copied)
+        {
+            core.RecordClipboard(copied, out var id);
+            return Entries(core).Single(e => e.Entry!.Id == id).Entry!;
+        }
+
+        Assert.Equal((EntryType.Text, 0u, false), Shown(Listed(Text("Hello"))));
+        Assert.Equal((EntryType.Link, 0u, false), Shown(Listed(Text("https://example.com"))));
+        Assert.Equal((EntryType.Colour, 0xF5A524FFu, false), Shown(Listed(Text("#F5A524"))));
+        Assert.Equal((EntryType.Video, 0u, false), Shown(Listed(new Copied(ContentKind.Files) { Paths = ["/a/b.mp4"], CopiedAt = Now })));
+        Assert.Equal((EntryType.Image, 0u, true), Shown(Listed(new Copied(ContentKind.Files) { Paths = ["/a/b.jpg"], CopiedAt = Now })));
+
+        static (EntryType, uint, bool) Shown(ClipboardEntry entry) => (entry.Type, entry.Colour, entry.HasPicture);
+    }
+
+    [Fact]
     public void Copied_files_are_listed_by_their_names_and_read_back_with_their_full_paths()
     {
         using var core = Opened();

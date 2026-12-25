@@ -206,6 +206,22 @@ typedef struct FerrolightResult {
      * FERROLIGHT_CONTENT_NONE for every other Result.
      */
     uint32_t content_kind;
+    /*
+     * What a clipboard entry is to a person, for the icon beside it, a
+     * FERROLIGHT_ENTRY_ code; FERROLIGHT_ENTRY_NONE for every other Result.
+     */
+    uint32_t entry_type;
+    /*
+     * The colour a clipboard entry of type FERROLIGHT_ENTRY_COLOUR names, as
+     * 0xRRGGBBAA; 0 for every other Result.
+     */
+    uint32_t colour;
+    /*
+     * Whether a clipboard entry has a picture of its own to show in place of
+     * its type's icon: a copied image, one image file alone, or one app alone,
+     * whose picture is its icon. False for every other Result.
+     */
+    bool has_picture;
     /* Whether a clipboard entry is pinned; false for every other Result. */
     bool pinned;
     /*
@@ -947,6 +963,28 @@ bool ferrolight_core_clear_calculations(FerrolightCore *core);
 #define FERROLIGHT_CONTENT_RICH_TEXT 2u
 #define FERROLIGHT_CONTENT_IMAGE 3u
 #define FERROLIGHT_CONTENT_FILES 4u
+
+/*
+ * Entry type codes: what a clipboard entry is to a person. Text is a link, an
+ * email address or a colour when it holds one and nothing else, and code when
+ * it looks like code, which is a guess. Files are what they all are: a folder,
+ * an app, or what their names say; FILE when that is nothing below or differs.
+ * None for every other Result.
+ */
+#define FERROLIGHT_ENTRY_NONE 0u
+#define FERROLIGHT_ENTRY_TEXT 1u
+#define FERROLIGHT_ENTRY_LINK 2u
+#define FERROLIGHT_ENTRY_EMAIL 3u
+#define FERROLIGHT_ENTRY_COLOUR 4u
+#define FERROLIGHT_ENTRY_CODE 5u
+#define FERROLIGHT_ENTRY_IMAGE 6u
+#define FERROLIGHT_ENTRY_VIDEO 7u
+#define FERROLIGHT_ENTRY_AUDIO 8u
+#define FERROLIGHT_ENTRY_DOCUMENT 9u
+#define FERROLIGHT_ENTRY_FOLDER 10u
+#define FERROLIGHT_ENTRY_ARCHIVE 11u
+#define FERROLIGHT_ENTRY_APP 12u
+#define FERROLIGHT_ENTRY_FILE 13u
 
 /* Image format codes: how an image's bytes are encoded. */
 #define FERROLIGHT_IMAGE_PNG 1u

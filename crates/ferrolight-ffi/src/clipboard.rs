@@ -13,8 +13,8 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ferrolight_clipboard::{
-    ClipboardStore, ContentKind, Copied, Entry, EntryId, EntrySummary, OpenError, Recorded,
-    Settings,
+    ClipboardStore, ContentKind, Copied, Entry, EntryId, EntrySummary, EntryType, OpenError,
+    Recorded, Settings,
 };
 
 /// What opening the clipboard history did.
@@ -39,7 +39,7 @@ pub(crate) enum NotRecorded {
 }
 
 /// One entry, or a notice, as the clipboard Scope lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ClipboardRow {
     /// The entry's preview, or a notice's text.
     pub name: String,
@@ -52,6 +52,8 @@ pub(crate) struct ClipboardRow {
     /// The name of the app it was copied from; empty if unknown.
     pub source_app: String,
     pub content_kind: Option<ContentKind>,
+    pub entry_type: Option<EntryType>,
+    pub has_picture: bool,
     pub pinned: bool,
 }
 
@@ -280,6 +282,8 @@ fn notice(name: &str, hint: &str) -> ClipboardRow {
         copied_at_ms: 0,
         source_app: String::new(),
         content_kind: None,
+        entry_type: None,
+        has_picture: false,
         pinned: false,
     }
 }
@@ -304,6 +308,8 @@ fn row(summary: EntrySummary) -> ClipboardRow {
         copied_at_ms: millis(summary.copied_at),
         source_app: summary.source_app_name.unwrap_or_default(),
         content_kind: Some(summary.kind),
+        entry_type: Some(summary.entry_type),
+        has_picture: summary.has_picture,
         pinned: summary.pinned,
     }
 }

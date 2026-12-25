@@ -233,7 +233,7 @@ public partial class App : Application
             Icons = _icons,
             FoldersWithOwnIcons = KnownFolders.WithOwnIcons(),
             UserFolder = IndexedFolder,
-            ClipboardImage = id => core.ClipboardEntry(id) is { ImageFormat: ImageFormat.Png, Image: byte[] png } ? png : null,
+            ReadClipboardEntry = core.ClipboardEntry,
         };
         // What failed once the panel was hidden, as a Command, brings it back to say so on its row.
         _model.Failed += () =>

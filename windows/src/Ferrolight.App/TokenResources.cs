@@ -44,6 +44,7 @@ internal static class TokenResources
             ("FieldNoteMargin", new Thickness(Tokens.Panel.IconTextGap, 0, 0, 0)),
             ("RowContentPadding", new Thickness(Tokens.Panel.RowPadding, 0, Tokens.Panel.RowPadding, 0)),
             ("ListPadding", new Thickness(Tokens.Panel.Inset, PanelLayout.ListPadding, Tokens.Panel.Inset, PanelLayout.ListPadding)),
+            ("SwatchEdge", new Thickness(Tokens.Panel.Edge)),
             ("WordGapBefore", new Thickness(Tokens.Layout.WordGap, 0, 0, 0)),
             ("WordGapAfter", new Thickness(0, 0, Tokens.Layout.WordGap, 0)),
             ("PreviewPadding", new Thickness(Tokens.Panel.PreviewPadding)),

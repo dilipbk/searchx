@@ -204,18 +204,81 @@ extension SearchPanelTests {
     /// Types `query` into the model and makes the panel's search field the
     /// first responder, as showing the panel does, with the caret after the
     /// Query; returns the field editor. The panel is never shown.
-    private func editQuery(_ query: String, in panel: SearchPanel, model: SearchModel) throws
-        -> NSTextView
-    {
+    private func editQuery(
+        _ query: String, expecting text: String? = nil, in panel: SearchPanel, model: SearchModel
+    ) throws -> NSTextView {
         model.query = query
         panel.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         let field = try XCTUnwrap(panel.queryField, "the panel has no search field")
         XCTAssertTrue(panel.makeFirstResponder(field))
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
-        XCTAssertEqual(editor.string, query)
-        editor.setSelectedRange(NSRange(location: (query as NSString).length, length: 0))
+        XCTAssertEqual(editor.string, text ?? query)
+        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
         return editor
+    }
+
+    /// The greys of the search field of `panel` as it is drawn now.
+    private func fieldPixels(of panel: SearchPanel) throws -> [CGFloat] {
+        let field = try XCTUnwrap(panel.queryField)
+        // The caret would blink in some pictures and not in others.
+        (field.currentEditor() as? NSTextView)?.insertionPointColor = .clear
+        panel.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let bitmap = try XCTUnwrap(field.bitmapImageRepForCachingDisplay(in: field.bounds))
+        field.cacheDisplay(in: field.bounds, to: bitmap)
+        // The words' own width: the field's changes with what is at its right.
+        return (0..<min(bitmap.pixelsWide, 300)).flatMap { x in
+            (0..<bitmap.pixelsHigh).map { y in
+                (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).map {
+                    $0.alphaComponent * (1 - $0.brightnessComponent / 2)
+                } ?? 0
+            }
+        }
+    }
+
+    /// Checks that `panel` draws the placeholder of `query`, as a panel opened
+    /// on it does, and not the one of `other`.
+    private func assertPlaceholder(
+        drawnIn panel: SearchPanel, isThatOf query: String, not other: String,
+        line: UInt = #line
+    ) throws {
+        func opened(on query: String) throws -> [CGFloat] {
+            let (panel, model) = try makePanel()
+            _ = try editQuery(query, expecting: "", in: panel, model: model)
+            return try fieldPixels(of: panel)
+        }
+        func difference(_ one: [CGFloat], _ other: [CGFloat]) -> CGFloat {
+            zip(one, other).reduce(0) { $0 + abs($1.0 - $1.1) }
+        }
+        let expected = try opened(on: query)
+        let apart = difference(expected, try opened(on: other))
+        XCTAssertGreaterThan(apart, 50, "the two placeholders look alike", line: line)
+        XCTAssertLessThan(
+            difference(try fieldPixels(of: panel), expected), apart / 10,
+            "another placeholder is drawn", line: line)
+    }
+
+    func testThePlaceholderDrawnFollowsAScopeEnteredWithTab() throws {
+        let (panel, model) = try makePanel()
+        _ = try editQuery("clip", in: panel, model: model)
+
+        XCTAssertTrue(model.enterScope())
+
+        try assertPlaceholder(drawnIn: panel, isThatOf: "/clipboard ", not: "")
+    }
+
+    func testThePlaceholderDrawnFollowsAScopeLeftWithWordsInTheField() throws {
+        let (panel, model) = try makePanel()
+        let editor = try editQuery("/clipboard x", expecting: "x", in: panel, model: model)
+        XCTAssertTrue(model.removeScope())
+        panel.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        editor.selectAll(nil)
+        editor.insertText("", replacementRange: editor.selectedRange())
+
+        try assertPlaceholder(drawnIn: panel, isThatOf: "", not: "/clipboard ")
     }
 
     func testTheQueryStartsWhereTheNamesUnderItDo() throws {

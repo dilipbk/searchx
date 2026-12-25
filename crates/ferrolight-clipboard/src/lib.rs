@@ -8,15 +8,18 @@
 mod content;
 mod database;
 mod encoding;
+mod entry_type;
 mod fold;
 pub mod limits;
 mod seal;
 
 pub use crate::content::{Content, ContentKind, Copied, Dimensions, ImageFormat, SourceApp};
+pub use crate::entry_type::EntryType;
 
+use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -116,6 +119,11 @@ impl fmt::Debug for Entry {
 pub struct EntrySummary {
     pub id: EntryId,
     pub kind: ContentKind,
+    /// What it is to a person, for the icon beside it.
+    pub entry_type: EntryType,
+    /// Whether it has a picture of its own to show in place of an icon: an
+    /// image, or one image file or app alone.
+    pub has_picture: bool,
     /// The start of the text, on one line. Empty for an image.
     pub preview: String,
     /// An image's size, if known.
@@ -327,6 +335,7 @@ impl ClipboardStore {
         let rows = database::rows(&connection).map_err(database::OpenFailure::from)?;
         let mut listed = Vec::with_capacity(rows.len());
         let mut next_recency = 1;
+        let mut files = Vec::new();
         for row in rows {
             let kind = encoding::kind_from_code(row.kind).ok_or_else(damaged)?;
             let about = keys
@@ -340,8 +349,17 @@ impl ClipboardStore {
                 copied_at,
                 row.pinned,
                 &about,
+                &HashSet::new(),
             ));
             next_recency = row.recency + 1;
+            if let Described::Files(paths) = about.described {
+                files.push((listed.len() - 1, paths));
+            }
+        }
+        // Asked of the disk once, for every entry together.
+        let folders = entry_type::folders(files.iter().flat_map(|(_, paths)| paths));
+        for (index, paths) in &files {
+            listed[*index].summary.entry_type = entry_type::of_files(paths, &folders);
         }
         Ok(ClipboardStore {
             inner: Mutex::new(Inner {
@@ -439,7 +457,13 @@ impl ClipboardStore {
                     source_app: copied.source_app,
                     described: encoding::described(copied.content),
                 };
-                inner.listed.push(Listed::new(id, kind, now, false, &about));
+                let folders = match &about.described {
+                    Described::Files(paths) => entry_type::folders(paths),
+                    _ => HashSet::new(),
+                };
+                inner
+                    .listed
+                    .push(Listed::new(id, kind, now, false, &about, &folders));
             }
             Recorded::Refused(_) => {}
         }
@@ -615,7 +639,22 @@ impl Listed {
         copied_at: SystemTime,
         pinned: bool,
         about: &About,
+        folders: &HashSet<PathBuf>,
     ) -> Self {
+        let entry_type = match &about.described {
+            Described::Text(text) | Described::RichText(text) => {
+                entry_type::of_text(text, about.source_app.name.as_deref())
+            }
+            Described::Image { .. } => EntryType::Image,
+            Described::Files(paths) => entry_type::of_files(paths, folders),
+        };
+        let has_picture = match &about.described {
+            Described::Image { .. } => true,
+            Described::Files(paths) => {
+                paths.len() == 1 && matches!(entry_type, EntryType::Image | EntryType::App)
+            }
+            _ => false,
+        };
         let (preview, dimensions) = match &about.described {
             Described::Text(text) | Described::RichText(text) => (preview(text), None),
             Described::Image { dimensions, .. } => (String::new(), *dimensions),
@@ -635,6 +674,8 @@ impl Listed {
             summary: EntrySummary {
                 id,
                 kind,
+                entry_type,
+                has_picture,
                 preview,
                 dimensions,
                 source_app_name: about.source_app.name.clone(),

@@ -48,6 +48,7 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 /// saved exchange rates and a few recorded calculations; the sample apps with
 /// exchange rates of which one is old; the sample apps with a clipboard
 /// history holding a copy of each kind, one pinned; or with an empty one; or
+/// a copy of each type of thing people copy; or
 /// the sample apps and files after a few of them were chosen (see
 /// `learnedChoices`), so the core has learned from them; or the sample apps
 /// and the Commands the app hands the core; or the sample apps, the Commands and
@@ -58,6 +59,7 @@ enum Sample {
     case oldRates
     case clipboard
     case emptyClipboard
+    case clipboardTypes
     case learned
     case commands
     case preview
@@ -197,6 +199,10 @@ let states: [SnapshotState] = [
     SnapshotState("clipboard", "/clipboard ", 0, .clipboard),
     SnapshotState("clipboard-image-selected", "/clipboard ", 2, .clipboard),
     SnapshotState("clipboard-filtered", "/c invoice", 0, .clipboard),
+    // One of each type of thing people copy, each with its own icon: the
+    // newest, then the files alone.
+    SnapshotState("clipboard-types", "/clipboard ", 0, .clipboardTypes),
+    SnapshotState("clipboard-types-files", "/clipboard finder", 0, .clipboardTypes),
     // An entry deleted, then the only one the words find: the field says how to undo it.
     SnapshotState("clipboard-deleted", "/clipboard ", 1, .clipboard, deletes: true),
     SnapshotState("clipboard-deleted-nothing-left", "/c ssh", 0, .clipboard, deletes: true),
@@ -546,6 +552,45 @@ func clipboardCore(data: String) throws -> Core {
     return core
 }
 
+/// A core whose clipboard history in `data` holds one of each type of thing
+/// people copy, copied a minute apart, the text first. The image file and the
+/// folder are real, and the app is one every Mac has.
+@MainActor
+func clipboardTypesCore(data: String) throws -> Core {
+    let core = try emptyClipboardCore(data: data)
+    let photo = data + "/Trip photo.png"
+    let receipts = data + "/Receipts"
+    try FileManager.default.createDirectory(
+        atPath: receipts, withIntermediateDirectories: true)
+    try sampleImage().write(to: URL(fileURLWithPath: photo))
+    let copies: [(ClipboardContent, String)] = [
+        (.files(["/a/Notes.md", "/a/Trip.mp4"]), "Finder"),
+        (.files(["/a/Makefile"]), "Finder"),
+        (.files([receipts]), "Finder"),
+        (.files(["/a/Fonts.zip"]), "Finder"),
+        (.files(["/a/Invoice 2304.pdf"]), "Finder"),
+        (.files(["/a/Interview.m4a"]), "Finder"),
+        (.text("ana@example.com"), "Mail"),
+        (.files(["/System/Applications/Calculator.app"]), "Finder"),
+        (.files([photo]), "Finder"),
+        (.files(["/a/Designing a Dashboard.mp4"]), "Finder"),
+        (.text("let total = items.map(\\.price).reduce(0, +)"), "Xcode"),
+        (.text("#F5A524"), "Figma"),
+        (.text("https://example.com/images/header.jpg"), "Safari"),
+        (.text("Release is right. Now undoing the temporary build"), "Notes"),
+    ]
+    for (index, (content, app)) in copies.enumerated() {
+        let recorded = core.recordClipboard(
+            Copied(
+                content: content, sourceApp: ClipboardSourceApp(name: app),
+                copiedAt: Date().addingTimeInterval(Double(index - copies.count) * 60)))
+        guard case .added = recorded else {
+            throw SnapshotError.render("a sample \(content.kind) was not kept: \(recorded)")
+        }
+    }
+    return core
+}
+
 /// A response from the exchange-rate source with the Nepalese rupee's rate
 /// dated more than a week before the US dollar's, so converting between them
 /// warns that a rate is old.
@@ -698,6 +743,7 @@ struct SampleCores {
     let oldRates: Core
     let clipboard: Core
     let emptyClipboard: Core
+    let clipboardTypes: Core
     let learned: Core
     let commands: Core
     let preview: Core
@@ -710,6 +756,7 @@ struct SampleCores {
         case .oldRates: return oldRates
         case .clipboard: return clipboard
         case .emptyClipboard: return emptyClipboard
+        case .clipboardTypes: return clipboardTypes
         case .learned: return learned
         case .commands: return commands
         case .preview: return preview
@@ -962,6 +1009,8 @@ func run() throws {
         apps: appsCore(), files: filesCore(home: home, data: data),
         oldRates: oldRatesCore(data: oldRatesData), clipboard: clipboardCore(data: clipboardData),
         emptyClipboard: emptyClipboardCore(data: emptyClipboardData),
+        clipboardTypes: clipboardTypesCore(
+            data: scratch.appendingPathComponent("data-clipboard-types", isDirectory: true).path),
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
         preview: previewCore(home: previewHome),
         previewOpened: previewOpenedCore(home: previewOpenedHome))

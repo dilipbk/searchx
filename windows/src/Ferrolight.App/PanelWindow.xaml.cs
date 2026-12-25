@@ -50,6 +50,7 @@ public sealed partial class PanelWindow : Window
     private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
     private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowAnswerStyle, _rowSubtitleStyle, _keyHintStyle, _scopeTileStyle;
     private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle, _previewGlyphStyle;
+    private readonly Style _swatchStyle, _previewSwatchStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
     private IReadOnlyList<Result>? _listed;
@@ -115,6 +116,8 @@ public sealed partial class PanelWindow : Window
     /// <summary>The Preview's reads and pictures, each on a thread of its own, made once for every panel.</summary>
     private static readonly Lazy<StaWorker> s_previewReads = new(() => new StaWorker("Ferrolight preview reads"));
     private static readonly Lazy<StaWorker> s_previewPictures = new(() => new StaWorker("Ferrolight preview pictures"));
+    /// <summary>Makes the pictures of clipboard entries, one at a time, on a thread of its own.</summary>
+    private static readonly Lazy<StaWorker> s_clipboardPictures = new(() => new StaWorker("Ferrolight clipboard pictures"));
     /// <summary>The side of an app's, file's or folder's icon in the Preview, as on the Mac.</summary>
     private const double PreviewIconSide = Tokens.Panel.PreviewIcon;
     private readonly PreviewLoader _preview;
@@ -131,18 +134,18 @@ public sealed partial class PanelWindow : Window
     /// <summary>Where the rows listed now draw each icon, so an icon that arrives later fills just the rows that show it.</summary>
     private readonly Dictionary<IconKey, List<Border>> _iconHosts = [];
 
-    /// <summary>Clipboard images' thumbnails, by entry and pixel size; null inside for one that could not be made.</summary>
+    /// <summary>Clipboard entries' own pictures, by entry and pixel size; null inside for one that could not be made.</summary>
     private readonly LruCache<(long Entry, int Size), IconImage?> _thumbnails = new(Icons.Capacity);
 
-    /// <summary>Where the rows listed now draw each clipboard image's thumbnail, as <see cref="_iconHosts"/> for icons.</summary>
+    /// <summary>Where the rows listed now draw each clipboard entry's own picture, as <see cref="_iconHosts"/> for icons.</summary>
     private readonly Dictionary<long, List<Border>> _thumbnailHosts = [];
 
     /// <summary>
-    /// A clipboard image's PNG bytes by its entry's id, read from the core, for
-    /// its row's thumbnail; null when it cannot be read. Called off the
-    /// interface's thread. Without it, image entries show their glyph.
+    /// A whole clipboard entry by its id, read from the core, for its row's
+    /// picture; null when it cannot be read. Called off the interface's thread.
+    /// Without it, every entry shows its glyph.
     /// </summary>
-    public Func<long, byte[]?>? ClipboardImage { get; set; }
+    public Func<long, Copied?>? ReadClipboardEntry { get; set; }
 
     /// <summary>
     /// The window that was in front when the panel was last shown, which a
@@ -201,6 +204,8 @@ public sealed partial class PanelWindow : Window
         _inlineAnswerStyle = Resource<Style>(styles, "InlineAnswerStyle");
         _inlineAnswerSelectedStyle = Resource<Style>(styles, "InlineAnswerSelectedStyle");
         _previewGlyphStyle = Resource<Style>(styles, "PreviewGlyphStyle");
+        _swatchStyle = Resource<Style>(styles, "SwatchStyle");
+        _previewSwatchStyle = Resource<Style>(styles, "PreviewSwatchStyle");
 
         AppWindow.Title = "Ferrolight";
         var presenter = OverlappedPresenter.Create();
@@ -693,6 +698,10 @@ public sealed partial class PanelWindow : Window
             {
                 _icons.Request(key, request.Size);
             }
+        }
+        if (result.Entry is { Type: EntryType.Colour } named)
+        {
+            return Swatch(named.Colour, _previewSwatchStyle);
         }
         return new FontIcon { Style = _previewGlyphStyle, Glyph = Glyphs.For(result) };
     }
@@ -1452,7 +1461,7 @@ public sealed partial class PanelWindow : Window
             }
             hosts.Add(icon);
         }
-        else if (!failed && result.Entry is { Content: ContentKind.Image } entry)
+        else if (!failed && result.Entry is { HasPicture: true } entry)
         {
             if (!_thumbnailHosts.TryGetValue(entry.Id, out var hosts))
             {
@@ -1593,7 +1602,7 @@ public sealed partial class PanelWindow : Window
                 _icons.Request(key, size);
             }
         }
-        else if (result.Entry is { Content: ContentKind.Image } entry && ClipboardImage is not null)
+        else if (result.Entry is { HasPicture: true } entry && ReadClipboardEntry is not null)
         {
             var size = IconSize.For(_scale);
             if (_thumbnails.TryGet((entry.Id, size), out var thumbnail))
@@ -1605,36 +1614,37 @@ public sealed partial class PanelWindow : Window
             }
             else
             {
-                LoadThumbnail(entry.Id, size);
+                LoadThumbnail(entry, size);
             }
+        }
+        else if (result.Entry is { Type: EntryType.Colour } named)
+        {
+            return Swatch(named.Colour, _swatchStyle);
         }
         return new FontIcon { Style = _rowIconStyle, Glyph = Glyphs.For(result) };
     }
 
     /// <summary>
-    /// Makes a clipboard image's thumbnail on a thread of its own, as icons are
+    /// Makes a clipboard entry's own picture on a thread of its own, as icons are
     /// fetched, and draws it in the rows that show it once made, if they are
     /// still listed. One that cannot be made keeps the glyph.
     /// </summary>
-    private void LoadThumbnail(long entryId, int size)
+    private void LoadThumbnail(ClipboardEntry entry, int size)
     {
+        var entryId = entry.Id;
         // Asked once: until it is made, it is kept as not made.
         _thumbnails.Set((entryId, size), null);
-        var read = ClipboardImage!;
-        _ = Task.Run(() =>
+        var read = ReadClipboardEntry!;
+        s_clipboardPictures.Value.Run(() =>
         {
             IconImage? made = null;
             try
             {
-                if (read(entryId) is byte[] png && ImageCodec.Decode(png) is { } image)
-                {
-                    var (width, height, bgra) = ClipboardImages.Thumbnail(image.Width, image.Height, image.Bgra, size);
-                    made = new IconImage(bgra, width, height);
-                }
+                made = read(entryId) is { } copied ? PictureOf(copied, entry.Type, size) : null;
             }
             catch (Exception exception)
             {
-                Log.Error($"a clipboard image's thumbnail could not be made: {exception.Message}");
+                Log.Error($"a clipboard entry's picture could not be made: {exception.Message}");
             }
             if (made is null)
             {
@@ -1654,7 +1664,39 @@ public sealed partial class PanelWindow : Window
         });
     }
 
-    /// <summary>A clipboard image's thumbnail, drawn as an icon is.</summary>
+    /// <summary>
+    /// The picture of a clipboard entry that has one: a copied image, an app's
+    /// icon, or what File Explorer shows of an image file, asked for only when the
+    /// core says it may be: not of a file on another computer or not downloaded.
+    /// </summary>
+    private static IconImage? PictureOf(Copied copied, EntryType type, int size)
+    {
+        if (copied is { ImageFormat: ImageFormat.Png, Image: byte[] png } && ImageCodec.Decode(png) is { } image)
+        {
+            var (width, height, bgra) = ClipboardImages.Thumbnail(image.Width, image.Height, image.Bgra, size);
+            return new IconImage(bgra, width, height);
+        }
+        if (copied.Paths is not [var path])
+        {
+            return null;
+        }
+        if (type == EntryType.App)
+        {
+            return Icons.Load(IconKey.OwnIcon(path), size);
+        }
+        return Core.ReadPreview(path).Shows == PreviewShows.Picture && PreviewPictures.Make(path, size, size) is { } picture
+            ? new IconImage(picture.Pixels, picture.Width, picture.Height)
+            : null;
+    }
+
+    /// <summary>A square of the colour <paramref name="rgba"/> (0xRRGGBBAA), with an edge so that one like the panel's own is still seen.</summary>
+    private static Border Swatch(uint rgba, Style style) => new()
+    {
+        Style = style,
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb((byte)rgba, (byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8))),
+    };
+
+    /// <summary>A clipboard entry's own picture, drawn as an icon is.</summary>
     private Image Thumbnail(IconImage thumbnail)
     {
         var bitmap = SoftwareBitmap.CreateCopyFromBuffer(thumbnail.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, thumbnail.Width, thumbnail.Height, BitmapAlphaMode.Premultiplied);
@@ -1744,7 +1786,7 @@ public sealed partial class PanelWindow : Window
     /// <summary>The name the last answer row laid out shows, cut or whole; for the screenshots' checks.</summary>
     internal string LastAnswerRowName { get; private set; } = "";
 
-    /// <summary>How many listed rows draw a clipboard image's thumbnail rather than its glyph; for the pictures' checks.</summary>
+    /// <summary>How many listed rows draw a clipboard entry's own picture rather than its glyph; for the pictures' checks.</summary>
     internal int ThumbnailsShown => _thumbnailHosts.Values.Sum(hosts => hosts.Count(host => host.Child is Image));
 
     private void OnTextChanged(object sender, TextChangedEventArgs e)

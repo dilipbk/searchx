@@ -124,6 +124,45 @@ public enum ClipboardContentKind: Sendable, Hashable {
     }
 }
 
+/// What a clipboard entry is to a person, for the icon beside it, as the core
+/// tells it.
+public enum ClipboardEntryType: Sendable, Hashable {
+    case text
+    case link
+    case email
+    /// One colour, as `0xRRGGBBAA`.
+    case colour(UInt32)
+    case code
+    case image
+    case video
+    case audio
+    case document
+    case folder
+    case archive
+    case app
+    /// A file of any other type, or files of several.
+    case file
+
+    init?(code: UInt32, colour: UInt32) {
+        switch code {
+        case UInt32(FERROLIGHT_ENTRY_TEXT): self = .text
+        case UInt32(FERROLIGHT_ENTRY_LINK): self = .link
+        case UInt32(FERROLIGHT_ENTRY_EMAIL): self = .email
+        case UInt32(FERROLIGHT_ENTRY_COLOUR): self = .colour(colour)
+        case UInt32(FERROLIGHT_ENTRY_CODE): self = .code
+        case UInt32(FERROLIGHT_ENTRY_IMAGE): self = .image
+        case UInt32(FERROLIGHT_ENTRY_VIDEO): self = .video
+        case UInt32(FERROLIGHT_ENTRY_AUDIO): self = .audio
+        case UInt32(FERROLIGHT_ENTRY_DOCUMENT): self = .document
+        case UInt32(FERROLIGHT_ENTRY_FOLDER): self = .folder
+        case UInt32(FERROLIGHT_ENTRY_ARCHIVE): self = .archive
+        case UInt32(FERROLIGHT_ENTRY_APP): self = .app
+        case UInt32(FERROLIGHT_ENTRY_FILE): self = .file
+        default: return nil
+        }
+    }
+}
+
 /// How an image's bytes are encoded, with the pasteboard type they are read
 /// and written as.
 public enum ClipboardImageFormat: Sendable, Hashable, CaseIterable {
@@ -284,16 +323,22 @@ public struct ClipboardDetails: Sendable, Hashable {
     /// The name of the app it was copied from, if known.
     public let sourceApp: String?
     public let content: ClipboardContentKind
+    public let type: ClipboardEntryType
+    /// Whether it has a picture of its own to show in place of its type's
+    /// icon: a copied image, or one image file or app alone.
+    public let hasPicture: Bool
     public let isPinned: Bool
 
     public init(
         entryID: Int64, copiedAt: Date, sourceApp: String?, content: ClipboardContentKind,
-        isPinned: Bool
+        type: ClipboardEntryType, hasPicture: Bool = false, isPinned: Bool
     ) {
         self.entryID = entryID
         self.copiedAt = copiedAt
         self.sourceApp = sourceApp
         self.content = content
+        self.type = type
+        self.hasPicture = hasPicture
         self.isPinned = isPinned
     }
 }
@@ -562,7 +607,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 22
+    public static let expectedABIVersion: UInt32 = 23
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -678,13 +723,15 @@ public final class Core: @unchecked Sendable {
 
     /// What a clipboard Result says about its entry; nil for a notice.
     private static func clipboardDetails(_ result: FerrolightResult) -> ClipboardDetails? {
-        guard result.entry_id != 0, let content = ClipboardContentKind(code: result.content_kind)
+        guard result.entry_id != 0,
+            let content = ClipboardContentKind(code: result.content_kind),
+            let type = ClipboardEntryType(code: result.entry_type, colour: result.colour)
         else { return nil }
         let sourceApp = string(result.source_app, result.source_app_len)
         return ClipboardDetails(
             entryID: result.entry_id, copiedAt: date(milliseconds: result.copied_at_ms),
             sourceApp: sourceApp.isEmpty ? nil : sourceApp, content: content,
-            isPinned: result.pinned)
+            type: type, hasPicture: result.has_picture, isPinned: result.pinned)
     }
 
     private static func date(milliseconds: Int64) -> Date {

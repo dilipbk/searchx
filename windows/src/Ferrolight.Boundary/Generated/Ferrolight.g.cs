@@ -86,6 +86,15 @@ public unsafe partial struct FerrolightResult
     [NativeTypeName("uint32_t")]
     public uint content_kind;
 
+    [NativeTypeName("uint32_t")]
+    public uint entry_type;
+
+    [NativeTypeName("uint32_t")]
+    public uint colour;
+
+    [NativeTypeName("_Bool")]
+    public bool has_picture;
+
     [NativeTypeName("_Bool")]
     public bool pinned;
 
@@ -798,6 +807,48 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_CONTENT_FILES 4u")]
     public const uint FERROLIGHT_CONTENT_FILES = 4U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_NONE 0u")]
+    public const uint FERROLIGHT_ENTRY_NONE = 0U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_TEXT 1u")]
+    public const uint FERROLIGHT_ENTRY_TEXT = 1U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_LINK 2u")]
+    public const uint FERROLIGHT_ENTRY_LINK = 2U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_EMAIL 3u")]
+    public const uint FERROLIGHT_ENTRY_EMAIL = 3U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_COLOUR 4u")]
+    public const uint FERROLIGHT_ENTRY_COLOUR = 4U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_CODE 5u")]
+    public const uint FERROLIGHT_ENTRY_CODE = 5U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_IMAGE 6u")]
+    public const uint FERROLIGHT_ENTRY_IMAGE = 6U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_VIDEO 7u")]
+    public const uint FERROLIGHT_ENTRY_VIDEO = 7U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_AUDIO 8u")]
+    public const uint FERROLIGHT_ENTRY_AUDIO = 8U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_DOCUMENT 9u")]
+    public const uint FERROLIGHT_ENTRY_DOCUMENT = 9U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_FOLDER 10u")]
+    public const uint FERROLIGHT_ENTRY_FOLDER = 10U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_ARCHIVE 11u")]
+    public const uint FERROLIGHT_ENTRY_ARCHIVE = 11U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_APP 12u")]
+    public const uint FERROLIGHT_ENTRY_APP = 12U;
+
+    [NativeTypeName("#define FERROLIGHT_ENTRY_FILE 13u")]
+    public const uint FERROLIGHT_ENTRY_FILE = 13U;
 
     [NativeTypeName("#define FERROLIGHT_IMAGE_PNG 1u")]
     public const uint FERROLIGHT_IMAGE_PNG = 1U;
