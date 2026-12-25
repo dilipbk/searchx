@@ -86,6 +86,7 @@ public sealed class PreviewLoaderTests
 
         Assert.Equal(PreviewContent.Text, _loader.Shown!.Content);
         Assert.Equal("# Plan\nBook early.", _loader.Shown.Text);
+        Assert.True(_loader.Shown.IsFixedWidth);
         Assert.Equal(20UL, _loader.Shown.Details!.Preview.Size);
         Assert.Empty(_picturePaths);
     }
@@ -246,8 +247,9 @@ public sealed class PreviewLoaderTests
 
         Assert.Equal(PreviewContent.NothingYet, _loader.Shown!.Content);
         _work.RunAll();
-        Assert.Equal(PreviewContent.Copied, _loader.Shown.Content);
+        Assert.Equal(PreviewContent.Text, _loader.Shown.Content);
         Assert.Equal(text, _loader.Shown.Text);
+        Assert.False(_loader.Shown.IsFixedWidth);
         Assert.StartsWith("Text · ", _loader.Shown.Heading);
         Assert.Empty(_readPaths);
     }
@@ -294,7 +296,7 @@ public sealed class PreviewLoaderTests
         _loader.Show(Entry(EntryType.File, new Copied(ContentKind.Files) { Paths = [@"C:\me\Notes.md", @"C:\me\Trip\"] }));
         _work.RunAll();
 
-        Assert.Equal(PreviewContent.Copied, _loader.Shown!.Content);
+        Assert.Equal(PreviewContent.Text, _loader.Shown!.Content);
         Assert.Equal("Notes.md\nTrip", _loader.Shown.Text);
         Assert.Equal("2 items", _loader.Shown.Heading);
         Assert.Empty(_readPaths);

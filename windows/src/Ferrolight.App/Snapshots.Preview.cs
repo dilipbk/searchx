@@ -85,15 +85,15 @@ internal static partial class Snapshots
     /// <summary>What was copied, each thing the Preview shows its own way (ADR 0016), as on the Mac.</summary>
     private static readonly (string Name, Action<SearchModel> Apply, PreviewExpect Expect)[] CopiedPreviewStates =
     [
-        ("preview-copied-text", model => PickCopy(model, "Notes for Thursday"), new(true, PreviewContent.Copied)),
-        ("preview-copied-link", model => PickCopy(model, "https://"), new(true, PreviewContent.Copied)),
-        ("preview-copied-code", model => PickCopy(model, "var total"), new(true, PreviewContent.Copied)),
+        ("preview-copied-text", model => PickCopy(model, "Notes for Thursday"), new(true, PreviewContent.Text)),
+        ("preview-copied-link", model => PickCopy(model, "https://"), new(true, PreviewContent.Text)),
+        ("preview-copied-code", model => PickCopy(model, "var total"), new(true, PreviewContent.Text)),
         ("preview-copied-color", model => PickCopy(model, "#F5A524"), new(true, PreviewContent.Colour)),
         ("preview-copied-color-actions", model => { PickCopy(model, "#F5A524"); model.ToggleActions(); model.SelectNext(); model.SelectNext(); }, new(true, PreviewContent.Colour)),
         ("preview-copied-image", model => PickCopy(model, "Image"), new(true, PreviewContent.Picture)),
         ("preview-copied-file", model => PickCopy(model, "Trip photo.png"), new(true, PreviewContent.Picture)),
         ("preview-copied-file-gone", model => PickCopy(model, "Invoice 2304.pdf"), new(true, PreviewContent.Icon)),
-        ("preview-copied-files", model => PickCopy(model, "Notes.md"), new(true, PreviewContent.Copied)),
+        ("preview-copied-files", model => PickCopy(model, "Notes.md"), new(true, PreviewContent.Text)),
     ];
 
     private static void PickCopy(SearchModel model, string start)
@@ -138,7 +138,7 @@ internal static partial class Snapshots
             }
             await Task.Delay(300);
         }
-        await ShowAsync("Notes for Thursday", PreviewContent.Copied);
+        await ShowAsync("Notes for Thursday", PreviewContent.Text);
         report.Check(!panel.PreviewReadToTheEnd, "a copied text longer than the Preview says there is more");
         for (var presses = 0; presses < 20 && !panel.PreviewReadToTheEnd; presses++)
         {
@@ -150,7 +150,7 @@ internal static partial class Snapshots
 
         foreach (var (what, start, content) in new[]
         {
-            ("a copied text of 860,000 characters", "A line of a very long", PreviewContent.Copied),
+            ("a copied text of 860,000 characters", "A line of a very long", PreviewContent.Text),
             ("a copied image", "Image", PreviewContent.Picture),
             ("a copied colour", "#F5A524", PreviewContent.Colour),
         })
@@ -474,6 +474,14 @@ internal static partial class Snapshots
                         report.Check(spoken.StartsWith($"Preview of {PreviewText.Name(now.Result)}", StringComparison.Ordinal),
                             $"search-{name}: Narrator reads one element, \"{spoken}\"");
                         report.Note($"search-{name}: the Preview draws {now.Content.ToString().ToLowerInvariant()}{(now.Picture is BgraImage made ? $" ({made.Width}×{made.Height})" : "")}, under it \"{string.Join("\" / \"", panel.PreviewWordsShown)}\"");
+                    }
+                    if (name == "preview-picture")
+                    {
+                        report.Check(panel.PreviewWordsShown.Any(line => line.Contains("1200 × 800", StringComparison.Ordinal)), $"search-{name}: under the image is its size in pixels");
+                    }
+                    if (name is "preview-text" or "preview-copied-text")
+                    {
+                        report.Check(panel.PreviewWordsShown.Contains(PreviewText.ScrollHint), $"search-{name}: the text says how to scroll to the rest");
                     }
                     if (panel.TipNow is { } shownTip)
                     {

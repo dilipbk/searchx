@@ -48,6 +48,8 @@ public sealed class PreviewTextTests
 
         Assert.Equal(["PNG File · 1.50 KB", "Modified 13/12/2026 09:41"],
             PreviewText.Details(read, File("Trip photo.png"), British, TimeZoneInfo.Utc));
+        Assert.Equal("PNG File · 2560 × 1440 · 1.50 KB",
+            PreviewText.Details(read with { Pixels = (2560, 1440) }, File("Trip photo.png"), British, TimeZoneInfo.Utc)[0]);
     }
 
     [Fact]
@@ -93,42 +95,6 @@ public sealed class PreviewTextTests
         Assert.Equal("Preview of Restart", PreviewText.Spoken("Restart", []));
     }
 
-    [Fact]
-    public void At_most_forty_lines_are_drawn()
-    {
-        var text = string.Concat(Enumerable.Range(1, 60).Select(i => $"line {i}\n"));
-
-        var start = PreviewText.Start(text);
-
-        Assert.Equal(40, start.Split('\n').Length);
-        Assert.EndsWith("line 40", start);
-    }
-
-    [Fact]
-    public void At_most_two_thousand_characters_are_drawn()
-    {
-        var text = new string('a', 5000);
-
-        Assert.Equal(2000, PreviewText.Start(text).Length);
-        Assert.Equal("short\r\ntext", PreviewText.Start("short\r\ntext"));
-    }
-
-    [Fact]
-    public void Windows_line_ends_count_as_one_line_each()
-    {
-        var text = string.Concat(Enumerable.Range(1, 50).Select(i => $"{i}\r\n"));
-
-        Assert.EndsWith("\r\n40", PreviewText.Start(text));
-    }
-
-    [Fact]
-    public void A_character_made_of_two_halves_is_never_cut_in_two()
-    {
-        var text = new string('a', 1999) + "😀" + "more";
-
-        Assert.Equal(1999, PreviewText.Start(text).Length);
-    }
-
     private static readonly ClipboardEntry FromNotepad = new(7, Modified, "Notepad", ContentKind.Files, false);
 
     private static Result Entry(ClipboardEntry entry) => new("its name", "", Kind.Clipboard, Tier.None, Entry: entry);
@@ -142,7 +108,7 @@ public sealed class PreviewTextTests
         Assert.Equal(["File no longer there", "Copied from Notepad · 1 min ago"],
             PreviewText.Lines(new PreviewShown(Entry(FromNotepad), PreviewContent.Icon, Details: gone), British, TimeZoneInfo.Utc, now));
         Assert.Equal(["Copied 1 min ago"],
-            PreviewText.Lines(new PreviewShown(Entry(FromNotepad with { SourceApp = "" }), PreviewContent.Copied), British, TimeZoneInfo.Utc, now));
+            PreviewText.Lines(new PreviewShown(Entry(FromNotepad with { SourceApp = "" }), PreviewContent.Text), British, TimeZoneInfo.Utc, now));
         // A file found by a search is not said to be gone: it only has no details.
         Assert.DoesNotContain("File no longer there",
             PreviewText.Lines(new PreviewShown(File("a.txt"), PreviewContent.Icon, Details: gone), British, TimeZoneInfo.Utc, now));

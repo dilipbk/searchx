@@ -4,6 +4,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Storage.FileSystem;
 using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.Shell.Common;
 
 namespace Ferrolight.Win32;
 
@@ -49,6 +50,17 @@ public static unsafe class PreviewPictures
         finally
         {
             factory->Release();
+        }
+    }
+
+    /// <summary>Whether Windows takes a file named as <paramref name="path"/> is for an image. Told by its name alone: no file is looked at.</summary>
+    public static bool IsImage(string path)
+    {
+        PERCEIVED type;
+        uint source;
+        fixed (char* extension = IconKey.Extension(path))
+        {
+            return PInvoke.AssocGetPerceivedType(extension, &type, &source, null).Succeeded && type == PERCEIVED.PERCEIVED_TYPE_IMAGE;
         }
     }
 

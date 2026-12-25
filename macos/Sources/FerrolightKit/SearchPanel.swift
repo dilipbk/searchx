@@ -265,7 +265,7 @@ public final class SearchPanel: NSPanel {
         case action(ResultAction)
     }
 
-    /// Whether the key scrolls a copied text in the Preview down (Option-Down)
+    /// Whether the key scrolls a text in the Preview down (Option-Down)
     /// or up (Option-Up); nil for any other key. The arrows alone move the
     /// selection.
     static func scrollsPreview(for event: NSEvent) -> Bool? {

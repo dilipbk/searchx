@@ -71,7 +71,7 @@ enum Sample {
 /// What the Preview is drawn showing: the name of the Result selected first, if
 /// not the first one, and what must have been loaded for it.
 struct PreviewStep {
-    enum Shows { case picture, text, copied, colour, icon, nothing }
+    enum Shows { case picture, text, colour, icon, nothing }
 
     var selecting: String? = nil
     let shows: Shows
@@ -83,7 +83,7 @@ struct PreviewStep {
         }
         if let loaded, loaded.result.clipboard != nil, loaded.heading == nil { return false }
         switch (shows, loaded?.content) {
-        case (.picture, .picture?), (.text, .text?), (.copied, .copied?), (.colour, .colour?),
+        case (.picture, .picture?), (.text, .text?), (.colour, .colour?),
             (.icon, .icon?), (.nothing, nil): return true
         default: return false
         }
@@ -308,13 +308,13 @@ let states: [SnapshotState] = [
     // What was copied (ADR 0016).
     SnapshotState(
         "preview-copied-text", "/clipboard ", 0, .clipboardPreview,
-        preview: PreviewStep(selecting: "Notes for Thursday", shows: .copied)),
+        preview: PreviewStep(selecting: "Notes for Thursday", shows: .text)),
     SnapshotState(
         "preview-copied-link", "/clipboard ", 0, .clipboardPreview,
-        preview: PreviewStep(selecting: "https://", shows: .copied)),
+        preview: PreviewStep(selecting: "https://", shows: .text)),
     SnapshotState(
         "preview-copied-code", "/clipboard ", 0, .clipboardPreview,
-        preview: PreviewStep(selecting: "let total", shows: .copied)),
+        preview: PreviewStep(selecting: "let total", shows: .text)),
     SnapshotState(
         "preview-copied-color", "/clipboard ", 0, .clipboardPreview,
         preview: PreviewStep(selecting: "#F5A524", shows: .colour)),
@@ -332,7 +332,7 @@ let states: [SnapshotState] = [
         preview: PreviewStep(selecting: "Invoice 2304.pdf", shows: .icon)),
     SnapshotState(
         "preview-copied-files", "/clipboard ", 0, .clipboardPreview,
-        preview: PreviewStep(selecting: "Notes.md", shows: .copied)),
+        preview: PreviewStep(selecting: "Notes.md", shows: .text)),
     SnapshotState("preview-command", "restart", 0, .preview, preview: PreviewStep(shows: .icon)),
     SnapshotState(
         "preview-actions", "trip", 0, .preview, actionList: .actions(down: 5),

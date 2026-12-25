@@ -125,6 +125,8 @@ fn shows(path: &Path, metadata: &Metadata) -> Shows {
     match start(path) {
         Ok(bytes) => match text(&bytes, metadata.len() > MOST_READ) {
             Some(text) if text.trim().is_empty() => Shows::Icon,
+            // So that its end is not taken for the file's.
+            Some(text) if metadata.len() > MOST_READ => Shows::Text(text + "…"),
             Some(text) => Shows::Text(text),
             // A file of a type not known here could, like a shortcut, name an
             // icon on another computer.

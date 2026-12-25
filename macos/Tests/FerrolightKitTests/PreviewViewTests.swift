@@ -27,6 +27,11 @@ final class PreviewViewTests: XCTestCase {
             ["PDF document · 1.2 MB", changed])
         XCTAssertEqual(
             PreviewView.details(read(size: nil, type: "Folder"), for: report), ["Folder", changed])
+        let photo = PreviewLoader.Read(
+            preview: Core.Preview(shows: .picture, size: 3_100_000, modified: nil),
+            type: "PNG image", pixels: CGSize(width: 2560, height: 1440))
+        XCTAssertEqual(
+            PreviewView.details(photo, for: report), ["PNG image · 2560 × 1440 · 3.1 MB"])
     }
 
     func testAFileThatIsGoneHasNoDetails() {
@@ -96,9 +101,9 @@ final class PreviewViewTests: XCTestCase {
             name: "other.txt", locator: "/Users/ana/other.txt", kind: .file, tier: nil)
         let command = SearchResult(name: "Restart", locator: "restart", kind: .command, tier: nil)
         let loaded = PreviewLoader.Loaded(
-            result: other, content: .text("other"), details: read(size: 1, type: "Text"))
+            result: other, content: .file("other"), details: read(size: 1, type: "Text"))
 
-        XCTAssertEqual(PreviewView.content(loaded, for: other), .text("other"))
+        XCTAssertEqual(PreviewView.content(loaded, for: other), .file("other"))
         XCTAssertEqual(PreviewView.content(loaded, for: report), .nothingYet)
         XCTAssertEqual(PreviewView.content(nil, for: report), .nothingYet)
         XCTAssertEqual(PreviewView.content(loaded, for: command), .icon)

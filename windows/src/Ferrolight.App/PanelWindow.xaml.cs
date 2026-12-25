@@ -48,6 +48,7 @@ public sealed partial class PanelWindow : Window
     /// <summary>The rows, in the order of their Results: one for each Result listed, but the answer drawn in the field.</summary>
     private readonly List<RowView> _rows = [];
     private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
+    private readonly FontFamily _fixedWidthFont;
     private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowAnswerStyle, _rowSubtitleStyle, _keyHintStyle, _scopeTileStyle;
     private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle, _previewGlyphStyle;
     private readonly Style _swatchStyle;
@@ -164,12 +165,31 @@ public sealed partial class PanelWindow : Window
     public event Action? Shown, Hidden;
 
     /// <summary>
-    /// Reads a file or folder for its Preview: what the core decides, and the type
-    /// as File Explorer names it. Called on a thread of its own; the snapshot
+    /// Reads a file or folder for its Preview: what the core decides, the type as
+    /// File Explorer names it, and an image's size in pixels. Called on a thread of its own; the snapshot
     /// mode stands in for a file not downloaded with it.
     /// </summary>
     public Func<Result, PreviewRead> ReadForPreview { get; set; } = result =>
-        new PreviewRead(Core.ReadPreview(result.Locator), PreviewPictures.TypeName(result.Locator, result.Kind == Kind.Folder));
+    {
+        var preview = Core.ReadPreview(result.Locator);
+        return new PreviewRead(preview, PreviewPictures.TypeName(result.Locator, result.Kind == Kind.Folder),
+            preview.Shows == PreviewShows.Picture && PreviewPictures.IsImage(result.Locator) ? PixelsOf(result.Locator) : null);
+    };
+
+    /// <summary>How large the image at <paramref name="path"/> is, as its header says, turned as its camera noted; null if Windows cannot read it, as an SVG.</summary>
+    private static (int Width, int Height)? PixelsOf(string path)
+    {
+        try
+        {
+            using var file = Windows.Storage.Streams.FileRandomAccessStream.OpenAsync(path, Windows.Storage.FileAccessMode.Read).AsTask().GetAwaiter().GetResult();
+            var image = BitmapDecoder.CreateAsync(file).AsTask().GetAwaiter().GetResult();
+            return ((int)image.OrientedPixelWidth, (int)image.OrientedPixelHeight);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Makes Windows' picture of a file for the Preview, fitting a size in pixels; called on a thread of its own in a single-threaded apartment.</summary>
     public Func<string, (int Width, int Height), BgraImage?> PictureForPreview { get; set; } = (path, pixels) =>
@@ -200,6 +220,7 @@ public sealed partial class PanelWindow : Window
         _rowEmphasisNameStyle = Resource<Style>(styles, "RowEmphasisNameStyle");
         _rowAnswerStyle = Resource<Style>(styles, "RowAnswerStyle");
         _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
+        _fixedWidthFont = Resource<FontFamily>(styles, "FixedWidthFont");
         _keyHintStyle = Resource<Style>(styles, "KeyHintStyle");
         _scopeTileStyle = Resource<Style>(styles, "ScopeTileStyle");
         // Their theme resources follow the theme as it changes, so they are looked up once.
@@ -639,14 +660,12 @@ public sealed partial class PanelWindow : Window
         PreviewPicture.Source = null;
         PreviewIcon.Visibility = Visibility.Collapsed;
         PreviewIcon.Child = null;
-        PreviewWords.Visibility = Visibility.Collapsed;
-        PreviewWords.Text = "";
         PreviewColour.Visibility = Visibility.Collapsed;
         PreviewScroller.Visibility = PreviewScrollHint.Visibility = Visibility.Collapsed;
         PreviewPieces.Children.Clear();
-        _copiedText = null;
-        // Only a copied text takes the wheel; the rest of the Preview lets it through.
-        PreviewPane.IsHitTestVisible = shown?.Content == PreviewContent.Copied;
+        _longText = null;
+        // Only a text takes the wheel; the rest of the Preview lets it through.
+        PreviewPane.IsHitTestVisible = shown?.Content == PreviewContent.Text;
         _previewIconRequest = null;
         if (shown is null)
         {
@@ -688,11 +707,7 @@ public sealed partial class PanelWindow : Window
                 PreviewPicture.Visibility = Visibility.Visible;
                 break;
             case PreviewContent.Text:
-                PreviewWords.Text = shown.Text;
-                PreviewWords.Visibility = Visibility.Visible;
-                break;
-            case PreviewContent.Copied:
-                _copiedText = shown.Text;
+                _longText = shown.Text;
                 _nextPiece = 0;
                 AddPiece();
                 PreviewScroller.ChangeView(null, 0, null, disableAnimation: true);
@@ -710,23 +725,23 @@ public sealed partial class PanelWindow : Window
         AutomationProperties.SetName(PreviewPane, PreviewText.Spoken(PreviewText.Name(result), spoken.Concat(details).ToArray()));
     }
 
-    /// <summary>The copied text the Preview shows, and where the piece after those laid out starts; null while it shows none.</summary>
-    private string? _copiedText;
+    /// <summary>The text the Preview shows, and where the piece after those laid out starts; null while it shows none.</summary>
+    private string? _longText;
     private int _nextPiece;
 
-    /// <summary>Lays out the next piece of the copied text under the ones before it (ADR 0016).</summary>
+    /// <summary>Lays out the next piece of the text under the ones before it (ADR 0016).</summary>
     private void AddPiece()
     {
-        if (_copiedText is not { } text)
+        if (_longText is not { } text)
         {
             return;
         }
         var (piece, next) = PreviewText.Piece(text, _nextPiece);
         _nextPiece = next;
         var block = new TextBlock { Text = piece, FontSize = Tokens.Font.Caption, TextWrapping = TextWrapping.Wrap };
-        if (_drawnPreview?.Result.Entry?.Type == EntryType.Code)
+        if (_drawnPreview?.IsFixedWidth == true)
         {
-            block.FontFamily = PreviewWords.FontFamily;
+            block.FontFamily = _fixedWidthFont;
         }
         PreviewPieces.Children.Add(block);
     }
@@ -742,7 +757,7 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private void FollowScroll()
     {
-        if (_copiedText is not { } text || PreviewScroller.ViewportHeight <= 0)
+        if (_longText is not { } text || PreviewScroller.ViewportHeight <= 0)
         {
             return;
         }
@@ -788,10 +803,10 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>Scrolls the copied text by what is seen less a line, down or up; false when none is shown or all of it is seen.</summary>
+    /// <summary>Scrolls the text by what is seen less a line, down or up; false when none is shown or all of it is seen.</summary>
     internal bool ScrollPreview(bool down)
     {
-        if (_copiedText is null || PreviewScroller.ScrollableHeight <= 0)
+        if (_longText is null || PreviewScroller.ScrollableHeight <= 0)
         {
             return false;
         }
@@ -815,7 +830,7 @@ public sealed partial class PanelWindow : Window
             var text = Core.WriteColour(colour, notation);
             written.Add(text);
             var name = new TextBlock { Style = _rowSubtitleStyle, Text = label };
-            var value = new TextBlock { Text = text, FontFamily = PreviewWords.FontFamily, FontSize = Tokens.Font.Caption, TextTrimming = TextTrimming.CharacterEllipsis };
+            var value = new TextBlock { Text = text, FontFamily = _fixedWidthFont, FontSize = Tokens.Font.Caption, TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetRow(name, row);
             Grid.SetRow(value, row);
             Grid.SetColumn(value, 1);
@@ -888,8 +903,8 @@ public sealed partial class PanelWindow : Window
                 PreviewOrigin.Visibility == Visibility.Visible ? PreviewOrigin.Text : "", PreviewScrollHint.Visibility == Visibility.Visible ? PreviewScrollHint.Text : "" }
             .Where(text => text.Trim().Length > 0).ToArray();
 
-    /// <summary>Whether all of the copied text has been laid out and scrolled to.</summary>
-    internal bool PreviewReadToTheEnd => _copiedText is { } text && _nextPiece >= text.Length && PreviewScrollHint.Visibility == Visibility.Collapsed;
+    /// <summary>Whether all of the text has been laid out and scrolled to.</summary>
+    internal bool PreviewReadToTheEnd => _longText is { } text && _nextPiece >= text.Length && PreviewScrollHint.Visibility == Visibility.Collapsed;
 
     /// <summary>How long drawing and laying out what the Preview shows takes, in milliseconds, drawn again now.</summary>
     internal double TimePreview()
@@ -2044,7 +2059,7 @@ public sealed partial class PanelWindow : Window
                 }
                 break;
             case VirtualKey.Down or VirtualKey.Up when ActionKeys.ScrollsPreview((int)e.Key, HeldModifiers()) is bool down && ScrollPreview(down):
-                // Alt+Down and Alt+Up scroll a copied text in the Preview, while there is more of it than is seen.
+                // Alt+Down and Alt+Up scroll a text in the Preview, while there is more of it than is seen.
                 break;
             case VirtualKey.Down:
                 _model.SelectNext();

@@ -64,6 +64,7 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 2. The macOS **Preview** ([#173](https://github.com/dilipbk/searchx/issues/173)). It does not wait for the rest of the redesign.
 3. The Windows **Preview** ([#174](https://github.com/dilipbk/searchx/issues/174)), after the Windows **Panel** of the redesign ([#155](https://github.com/dilipbk/searchx/issues/155)), which changes the same window.
 4. Clipboard entries on both ([#238](https://github.com/dilipbk/searchx/issues/238)), designed in [ADR 0016](adr/0016-a-copied-thing-is-previewed-whole.md).
+5. A file's text scrolls, and an image says its size in pixels ([#240](https://github.com/dilipbk/searchx/issues/240)).
 
 ## Build order for Tips
 
@@ -199,7 +200,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 
 ## Next
 
-- **File preview** before opening (ADR 0012): beside the **Results**, a still picture of an image, PDF, video, audio or Office file, or the first lines of text, code and Markdown. Turned on and off with `⌘Y` on macOS and `Alt+P` on Windows. Nothing plays in it, only a copied text scrolls, and a cloud file is never downloaded for it.
+- **File preview** before opening (ADR 0012): beside the **Results**, a still picture of an image, PDF, video, audio or Office file, with an image's size in pixels, or the first 16 KB of text, code and Markdown. Turned on and off with `⌘Y` on macOS and `Alt+P` on Windows. Nothing plays in it, only a text scrolls, and a cloud file is never downloaded for it.
 - **AI Answers** for open questions such as "How can I maintain weight", shown with sources, using your own API key or a local model; follow-up questions. *(follow-ups added)*
   - Ferrolight decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
   - If nothing local matches strongly, the **AI Answer** starts by itself after about half a second without typing. If a strong local match exists, it stays first and the **AI Answer** waits below until selected.

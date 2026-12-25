@@ -1,7 +1,13 @@
 import AppKit
+import ImageIO
 import XCTest
 
 @testable import FerrolightKit
+
+extension PreviewLoader.Content {
+    /// The text of a file.
+    static func file(_ text: String) -> Self { .text(LongText(text, isFixedWidth: true)) }
+}
 
 /// What the Preview has loaded for the Result it shows (ADR 0012), with the
 /// disk and Quick Look replaced by stand-ins the tests answer for.
@@ -101,23 +107,42 @@ final class PreviewLoaderTests: XCTestCase {
 
         model.query = "a"
 
-        try await wait("the text") { loader.loaded?.content == .text("# Café") }
+        try await wait("the text") { loader.loaded?.content == .file("# Café") }
         XCTAssertEqual(loader.loaded?.result.locator, "/a")
         XCTAssertEqual(loader.loaded?.details?.type, "Made-up document")
         XCTAssertEqual(loader.loaded?.details?.preview.size, 14)
         XCTAssertEqual(quickLook.asked, [])
     }
 
-    func testOnlyTheStartOfALongTextIsDrawn() {
-        let lines = Array(repeating: "line", count: 500).joined(separator: "\r\n")
+    func testAnImagesPixelsAreReadAsItIsSeenAndNothingElseHasAny() throws {
+        let folder = try TempFolder("pixels")
+        folders.append(folder)
+        let bitmap = try XCTUnwrap(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 60, pixelsHigh: 40, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+        let image = try XCTUnwrap(bitmap.cgImage)
+        func write(_ name: String, turned: Int) throws -> String {
+            let path = folder.path + "/" + name
+            let file = try XCTUnwrap(
+                CGImageDestinationCreateWithURL(
+                    URL(fileURLWithPath: path) as CFURL, "public.jpeg" as CFString, 1, nil))
+            CGImageDestinationAddImage(
+                file, image, [kCGImagePropertyOrientation: turned] as CFDictionary)
+            XCTAssertTrue(CGImageDestinationFinalize(file))
+            return path
+        }
+
+        let flat = try write("flat.jpg", turned: 1)
         XCTAssertEqual(
-            PreviewLoader.start(of: lines).split(whereSeparator: \.isNewline).count,
-            PreviewLoader.mostLines)
+            PreviewLoader.readFromDisk(flat).pixels, CGSize(width: 60, height: 40))
         XCTAssertEqual(
-            PreviewLoader.start(of: String(repeating: "é", count: 16_000)).count,
-            PreviewLoader.mostCharacters)
-        XCTAssertEqual(PreviewLoader.start(of: "a\n\nb\n"), "a\n\nb\n")
-        XCTAssertEqual(PreviewLoader.start(of: ""), "")
+            PreviewLoader.readFromDisk(try write("turned.jpg", turned: 6)).pixels,
+            CGSize(width: 40, height: 60))
+        try FileManager.default.copyItem(atPath: flat, toPath: folder.path + "/a.pdf")
+        XCTAssertNil(PreviewLoader.readFromDisk(folder.path + "/a.pdf").pixels)
+        XCTAssertNil(PreviewLoader.readFromDisk(folder.path + "/gone.jpg").pixels)
     }
 
     func testAPicturesPlaceIsEmptyThenShowsTheIconUntilThePictureIsReady() async throws {
@@ -184,11 +209,11 @@ final class PreviewLoaderTests: XCTestCase {
 
         model.selectNext()
 
-        try await wait("the text") { loader.loaded?.content == .text("two") }
+        try await wait("the text") { loader.loaded?.content == .file("two") }
         try await wait("the request is cancelled") { self.quickLook.cancelled == ["/a 1"] }
         quickLook.answer("/a 1", NSImage(size: NSSize(width: 4, height: 4)))
         try await Task.sleep(for: .milliseconds(30))
-        XCTAssertEqual(loader.loaded?.content, .text("two"))
+        XCTAssertEqual(loader.loaded?.content, .file("two"))
     }
 
     // Holding an arrow key down over a slow disk must not queue a read for
@@ -207,7 +232,7 @@ final class PreviewLoaderTests: XCTestCase {
         }
         for _ in 0..<4 { gate.signal() }
 
-        try await wait("the last text") { loader.loaded?.content == .text("four") }
+        try await wait("the last text") { loader.loaded?.content == .file("four") }
         XCTAssertEqual(disk.reads, ["/a 1", "/a 4"])
     }
 
@@ -236,7 +261,7 @@ final class PreviewLoaderTests: XCTestCase {
         disk.set("/a", .text("one"))
         let (model, loader) = try make(["a"])
         model.query = "a"
-        try await wait("the text") { loader.loaded?.content == .text("one") }
+        try await wait("the text") { loader.loaded?.content == .file("one") }
 
         model.refresh()
         model.toggleActions()
@@ -244,7 +269,7 @@ final class PreviewLoaderTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(30))
 
         XCTAssertEqual(disk.reads, ["/a"])
-        XCTAssertEqual(loader.loaded?.content, .text("one"))
+        XCTAssertEqual(loader.loaded?.content, .file("one"))
     }
 
     func testEverythingIsForgottenWhenThePanelHidesAndReadAgainWhenItShows() async throws {
@@ -261,14 +286,14 @@ final class PreviewLoaderTests: XCTestCase {
         XCTAssertNil(loader.loaded)
         disk.set("/a", .text("two"))
         loader.begin()
-        try await wait("the new text") { loader.loaded?.content == .text("two") }
+        try await wait("the new text") { loader.loaded?.content == .file("two") }
     }
 
     func testTurningThePreviewOffForgetsWhatWasRead() async throws {
         disk.set("/a", .text("one"))
         let (model, loader) = try make(["a"])
         model.query = "a"
-        try await wait("the text") { loader.loaded?.content == .text("one") }
+        try await wait("the text") { loader.loaded?.content == .file("one") }
 
         model.togglePreview()
 
@@ -303,19 +328,19 @@ final class PreviewLoaderTests: XCTestCase {
         return (model, loader)
     }
 
-    private func copiedText(_ loader: PreviewLoader) -> CopiedText? {
-        if case .copied(let text)? = loader.loaded?.content { return text }
+    private func copiedText(_ loader: PreviewLoader) -> LongText? {
+        if case .text(let text)? = loader.loaded?.content { return text }
         return nil
     }
 
-    func testACopiedTextIsShownWhole() async throws {
+    func testALongTextIsShownWhole() async throws {
         let text = String(repeating: "one line of it\n", count: 5_000) + "the end"
         let (_, loader) = try make(copied: [.text(text)])
 
         try await wait("the text") { self.copiedText(loader) != nil }
 
         XCTAssertEqual(copiedText(loader)?.text, text)
-        XCTAssertEqual(copiedText(loader)?.isCode, false)
+        XCTAssertEqual(copiedText(loader)?.isFixedWidth, false)
         XCTAssertEqual(loader.loaded?.heading, "Text · \(75_007.formatted()) characters")
         XCTAssertEqual(disk.reads, [])
     }
@@ -326,9 +351,9 @@ final class PreviewLoaderTests: XCTestCase {
 
         try await wait("the link") { self.copiedText(loader) != nil }
         XCTAssertEqual(loader.loaded?.heading, "Link · 14 characters")
-        XCTAssertEqual(copiedText(loader)?.isCode, false)
+        XCTAssertEqual(copiedText(loader)?.isFixedWidth, false)
         model.selectNext()
-        try await wait("the code") { self.copiedText(loader)?.isCode == true }
+        try await wait("the code") { self.copiedText(loader)?.isFixedWidth == true }
         XCTAssertEqual(loader.loaded?.heading, "Code · 43 characters")
     }
 
@@ -364,7 +389,7 @@ final class PreviewLoaderTests: XCTestCase {
         disk.set("/a/Notes.md", .text("# Café"))
         let (_, loader) = try make(copied: [.files(["/a/Notes.md"])])
 
-        try await wait("the text") { loader.loaded?.content == .text("# Café") }
+        try await wait("the text") { loader.loaded?.content == .file("# Café") }
 
         XCTAssertEqual(loader.loaded?.heading, "Notes.md")
         XCTAssertEqual(loader.loaded?.details?.type, "Made-up document")
@@ -384,7 +409,7 @@ final class PreviewLoaderTests: XCTestCase {
         func pieces(_ text: String) -> [String] {
             var (pieces, next) = ([String](), text.startIndex)
             repeat {
-                let (piece, following) = CopiedText.piece(of: text, from: next)
+                let (piece, following) = LongText.piece(of: text, from: next)
                 pieces.append(String(piece))
                 next = following
             } while next < text.endIndex
@@ -392,7 +417,7 @@ final class PreviewLoaderTests: XCTestCase {
         }
         let lines = Array(repeating: "a line", count: 2_000).joined(separator: "\n")
         let words = String(repeating: "word ", count: 2_000)
-        let most = CopiedText.mostOfAPiece
+        let most = LongText.mostOfAPiece
         let solid = String(repeating: "é", count: 2 * most + 7)
 
         XCTAssertGreaterThan(pieces(lines).count, 1)

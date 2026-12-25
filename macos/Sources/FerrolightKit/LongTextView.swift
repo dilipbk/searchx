@@ -1,14 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// A copied text in the Preview, whole, scrolled in place with the wheel, the
-/// trackpad or Option-Down and Option-Up (ADR 0016).
-struct CopiedTextView: NSViewRepresentable {
-    let text: CopiedText
+/// A text in the Preview, scrolled in place with the wheel, the trackpad or
+/// Option-Down and Option-Up (ADR 0016).
+struct LongTextView: NSViewRepresentable {
+    let text: LongText
     let loader: PreviewLoader
 
-    func makeNSView(context: Context) -> CopiedTextScroller {
-        let scroller = CopiedTextScroller()
+    func makeNSView(context: Context) -> LongTextScroller {
+        let scroller = LongTextScroller()
         // Told after SwiftUI's update, which may not change what it draws.
         scroller.onChange = { [weak loader, weak scroller] in
             DispatchQueue.main.async {
@@ -23,7 +23,7 @@ struct CopiedTextView: NSViewRepresentable {
         return scroller
     }
 
-    func updateNSView(_ scroller: CopiedTextScroller, context: Context) {
+    func updateNSView(_ scroller: LongTextScroller, context: Context) {
         loader.scroller = scroller
         scroller.show(text)
     }
@@ -32,7 +32,7 @@ struct CopiedTextView: NSViewRepresentable {
 /// Shows a text a piece at a time, adding the next as the end comes near, so
 /// that a megabyte costs no more to show than a page. It never takes the
 /// keyboard from the search field, and its text cannot be selected.
-final class CopiedTextScroller: NSScrollView {
+final class LongTextScroller: NSScrollView {
     private final class Words: NSTextView {
         override var acceptsFirstResponder: Bool { false }
     }
@@ -41,7 +41,7 @@ final class CopiedTextScroller: NSScrollView {
     var onChange: () -> Void = {}
     private let storage = NSTextStorage()
     private let words: Words
-    private var shown: CopiedText?
+    private var shown: LongText?
     /// Where the piece after those laid out starts.
     private var next = "".startIndex
 
@@ -89,8 +89,8 @@ final class CopiedTextScroller: NSScrollView {
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
     /// Shows `text` from its start, unless it is shown already.
-    func show(_ text: CopiedText) {
-        guard shown != text else { return }
+    func show(_ text: LongText) {
+        guard shown !== text else { return }
         shown = text
         next = text.text.startIndex
         storage.setAttributedString(NSAttributedString())
@@ -145,14 +145,14 @@ final class CopiedTextScroller: NSScrollView {
 
     private func addPiece() {
         guard let shown else { return }
-        let (piece, following) = CopiedText.piece(of: shown.text, from: next)
+        let (piece, following) = LongText.piece(of: shown.text, from: next)
         next = following
         let size = Tokens.Font.secondary
         storage.append(
             NSAttributedString(
                 string: (storage.length == 0 ? "" : "\n") + piece,
                 attributes: [
-                    .font: shown.isCode
+                    .font: shown.isFixedWidth
                         ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
                         : NSFont.systemFont(ofSize: size),
                     .foregroundColor: Legibility.primaryText,

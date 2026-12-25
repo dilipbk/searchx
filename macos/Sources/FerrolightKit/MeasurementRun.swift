@@ -274,7 +274,7 @@ public final class PerformanceMeasurement: NSObject {
         previewDrawn = []
         let drawing = panel.preview.$loaded.sink { [weak self] loaded in
             switch loaded?.content {
-            case .text?, .picture?, .copied?:
+            case .text?, .picture?:
                 let arrived = CACurrentMediaTime()
                 Self.whenFrameReady { self?.previewDrawn.append(($0 - arrived) * 1000) }
             case .icon?, .nothingYet?, .colour?, nil: break
