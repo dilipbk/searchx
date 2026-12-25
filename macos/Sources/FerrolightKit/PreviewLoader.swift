@@ -18,7 +18,7 @@ public final class CopiedText: Equatable, Sendable {
 
     /// The most characters laid out at once: a few times what fits, and little
     /// enough to lay out within a keystroke.
-    static let mostOfAPiece = 4_000
+    static let mostOfAPiece = 2_000
 
     /// The next piece of `text` from `start`, at most `mostOfAPiece` long, and
     /// where the one after it starts. It ends with a line, or else after a word,

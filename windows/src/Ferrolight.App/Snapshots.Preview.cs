@@ -76,7 +76,11 @@ internal static partial class Snapshots
         "",
         "Budget stays as agreed in October. If the venue asks for a deposit before Monday, send it to me and I will pay it the same day.",
         "",
-        "After the launch we take a week with no new work, only answers to what people write in. The list of what comes next is in the shared folder; add to it, and we choose from it together on the 28th.");
+        "After the launch we take a week with no new work, only answers to what people write in. The list of what comes next is in the shared folder; add to it, and we choose from it together on the 28th.",
+        "",
+        "For the demo itself: open with the search, then the clipboard, then the answers. Keep each under a minute and leave the last five for questions.",
+        "",
+        "Ana has the guest list. Two people cannot come and would like the recording, so please check that it is running before we start, and send it round the same evening.");
 
     /// <summary>What was copied, each thing the Preview shows its own way (ADR 0016), as on the Mac.</summary>
     private static readonly (string Name, Action<SearchModel> Apply, PreviewExpect Expect)[] CopiedPreviewStates =

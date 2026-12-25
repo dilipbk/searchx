@@ -19,7 +19,7 @@ public static class PreviewText
     public static readonly PreviewRead AppRead = new(new Preview(PreviewShows.Icon, "", null, null), "Application");
 
     /// <summary>The most characters of a copied text laid out at once: a few times what fits, and little enough to lay out within a keystroke.</summary>
-    public const int MostOfAPiece = 4_000;
+    public const int MostOfAPiece = 2_000;
 
     /// <summary>The ways the Preview writes a copied colour, in order, with the name designers write each by.</summary>
     public static readonly IReadOnlyList<(string Label, ColourNotation Notation)> Notations =

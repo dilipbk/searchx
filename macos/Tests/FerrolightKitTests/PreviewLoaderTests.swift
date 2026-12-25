@@ -392,14 +392,15 @@ final class PreviewLoaderTests: XCTestCase {
         }
         let lines = Array(repeating: "a line", count: 2_000).joined(separator: "\n")
         let words = String(repeating: "word ", count: 2_000)
-        let solid = String(repeating: "é", count: 10_000)
+        let most = CopiedText.mostOfAPiece
+        let solid = String(repeating: "é", count: 2 * most + 7)
 
         XCTAssertGreaterThan(pieces(lines).count, 1)
         XCTAssertEqual(pieces(lines).joined(separator: "\n"), lines)
         XCTAssertEqual(pieces(words).joined(), words)
         XCTAssertTrue(pieces(words).allSatisfy { $0.hasSuffix("word ") })
-        XCTAssertEqual(pieces(solid).map(\.count), [4_000, 4_000, 2_000])
-        XCTAssertEqual(pieces(String(repeating: "é", count: 4_000) + "\r\nnext").last, "next")
+        XCTAssertEqual(pieces(solid).map(\.count), [most, most, 7])
+        XCTAssertEqual(pieces(String(repeating: "é", count: most) + "\r\nnext").last, "next")
         XCTAssertEqual(pieces(""), [""])
         XCTAssertEqual(pieces("\n"), ["\n"])
     }
