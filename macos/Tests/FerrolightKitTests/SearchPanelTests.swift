@@ -204,18 +204,58 @@ extension SearchPanelTests {
     /// Types `query` into the model and makes the panel's search field the
     /// first responder, as showing the panel does, with the caret after the
     /// Query; returns the field editor. The panel is never shown.
-    private func editQuery(_ query: String, in panel: SearchPanel, model: SearchModel) throws
-        -> NSTextView
-    {
+    private func editQuery(
+        _ query: String, expecting text: String? = nil, in panel: SearchPanel, model: SearchModel
+    ) throws -> NSTextView {
         model.query = query
         panel.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         let field = try XCTUnwrap(panel.queryField, "the panel has no search field")
         XCTAssertTrue(panel.makeFirstResponder(field))
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
-        XCTAssertEqual(editor.string, query)
-        editor.setSelectedRange(NSRange(location: (query as NSString).length, length: 0))
+        XCTAssertEqual(editor.string, text ?? query)
+        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
         return editor
+    }
+
+    /// The greys of the search field of `panel` as it is drawn now.
+    private func fieldPixels(of panel: SearchPanel) throws -> [CGFloat] {
+        let field = try XCTUnwrap(panel.queryField)
+        // The caret would blink in some pictures and not in others.
+        (field.currentEditor() as? NSTextView)?.insertionPointColor = .clear
+        panel.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let bitmap = try XCTUnwrap(field.bitmapImageRepForCachingDisplay(in: field.bounds))
+        field.cacheDisplay(in: field.bounds, to: bitmap)
+        // The words' own width: the field's changes with what is at its right.
+        return (0..<min(bitmap.pixelsWide, 300)).flatMap { x in
+            (0..<bitmap.pixelsHigh).map { y in
+                (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).map {
+                    $0.alphaComponent * (1 - $0.brightnessComponent / 2)
+                } ?? 0
+            }
+        }
+    }
+
+    func testThePlaceholderDrawnFollowsTheScopeWhileTheFieldIsEdited() throws {
+        let (panel, model) = try makePanel()
+        _ = try editQuery("", in: panel, model: model)
+        let everything = try fieldPixels(of: panel)
+
+        model.query = "/clipboard "
+
+        let entered = try fieldPixels(of: panel)
+        let (fresh, freshModel) = try makePanel()
+        freshModel.query = "/clipboard "
+        _ = try editQuery("/clipboard ", expecting: "", in: fresh, model: freshModel)
+        let clipboard = try fieldPixels(of: fresh)
+        func difference(_ one: [CGFloat], _ other: [CGFloat]) -> CGFloat {
+            zip(one, other).reduce(0) { $0 + abs($1.0 - $1.1) }
+        }
+        XCTAssertGreaterThan(difference(everything, clipboard), 50, "the two texts look alike")
+        XCTAssertLessThan(
+            difference(entered, clipboard), difference(everything, clipboard) / 10,
+            "\"Search clipboard history\" is not what is drawn")
     }
 
     func testTheQueryStartsWhereTheNamesUnderItDo() throws {
