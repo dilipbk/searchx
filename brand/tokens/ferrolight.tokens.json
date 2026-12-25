@@ -363,6 +363,10 @@
       "$value": "{space.u3}",
       "$description": "From the Preview's picture to the name under it."
     },
+    "previewFade": {
+      "$value": "{space.u6}",
+      "$description": "How much of a copied text's end fades in the Preview while there is more to scroll to."
+    },
     "previewIcon": {
       "$value": {
         "value": 112,

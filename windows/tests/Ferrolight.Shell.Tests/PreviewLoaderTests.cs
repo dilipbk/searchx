@@ -18,6 +18,8 @@ public sealed class PreviewLoaderTests
     private readonly Dictionary<string, Preview> _files = [];
     private readonly List<string> _readPaths = [], _picturePaths = [];
     private readonly Dictionary<string, BgraImage?> _pictures = [];
+    private readonly Dictionary<long, Copied> _copies = [];
+    private (int, int)? _imagePixels;
     private readonly PreviewLoader _loader;
     private int _changes;
 
@@ -29,7 +31,7 @@ public sealed class PreviewLoaderTests
         _files[@"C:\me\Trip"] = new Preview(PreviewShows.Icon, "", null, Modified);
         _pictures[@"C:\me\photo.png"] = Photo;
         _pictures[@"C:\me\other.png"] = Photo;
-        _loader = new PreviewLoader(Read, MakePicture, _work);
+        _loader = new PreviewLoader(Read, MakePicture, _work, id => _copies.GetValueOrDefault(id), (_, pixels) => { _imagePixels = pixels; return Photo; });
         _loader.Changed += () => _changes++;
     }
 
@@ -103,7 +105,7 @@ public sealed class PreviewLoaderTests
     public void The_picture_is_asked_for_at_the_size_given()
     {
         (int, int)? asked = null;
-        var loader = new PreviewLoader(Read, (_, pixels) => { asked = pixels; return Photo; }, _work) { PicturePixels = (616, 528) };
+        var loader = new PreviewLoader(Read, (_, pixels) => { asked = pixels; return Photo; }, _work, _ => null, (_, _) => null) { PicturePixels = (616, 528) };
 
         loader.Show(File(@"C:\me\photo.png"));
         _work.RunAll();
@@ -228,6 +230,87 @@ public sealed class PreviewLoaderTests
         Assert.Empty(_readPaths);
     }
 
+    /// <summary>A clipboard entry of <paramref name="type"/> holding <paramref name="copied"/> (ADR 0016).</summary>
+    private Result Entry(EntryType type, Copied copied, uint colour = 0)
+    {
+        _copies[7] = copied;
+        return new Result("its name", "", Kind.Clipboard, Tier.None,
+            Entry: new ClipboardEntry(7, Modified, "Notepad", copied.Content, false) { Type = type, Colour = colour });
+    }
+
+    [Fact]
+    public void A_copied_text_is_shown_whole_and_said_to_be_what_it_is()
+    {
+        var text = string.Concat(Enumerable.Repeat("one line of it\r\n", 5_000)) + "the end";
+        _loader.Show(Entry(EntryType.Text, new Copied(ContentKind.Text) { Text = text }));
+
+        Assert.Equal(PreviewContent.NothingYet, _loader.Shown!.Content);
+        _work.RunAll();
+        Assert.Equal(PreviewContent.Copied, _loader.Shown.Content);
+        Assert.Equal(text, _loader.Shown.Text);
+        Assert.StartsWith("Text · ", _loader.Shown.Heading);
+        Assert.Empty(_readPaths);
+    }
+
+    [Fact]
+    public void A_colour_is_shown_at_once_with_nothing_read()
+    {
+        _loader.Show(Entry(EntryType.Colour, new Copied(ContentKind.Text) { Text = "#F5A524" }, 0xF5A524FF));
+
+        Assert.Equal(PreviewContent.Colour, _loader.Shown!.Content);
+        Assert.Equal("Color", _loader.Shown.Heading);
+    }
+
+    [Fact]
+    public void A_copied_image_shows_its_small_picture_until_the_large_one_is_made()
+    {
+        _loader.PicturePixels = (616, 528);
+        _loader.Show(Entry(EntryType.Image, new Copied(ContentKind.Image) { Image = new byte[2048], ImageWidth = 1200, ImageHeight = 800 }));
+
+        Assert.Equal(PreviewContent.Icon, _loader.Shown!.Content);
+        _work.RunAll();
+        Assert.Equal(PreviewContent.Picture, _loader.Shown.Content);
+        Assert.Equal(Photo, _loader.Shown.Picture);
+        Assert.Equal((616, 528), _imagePixels);
+        Assert.StartsWith("Image · 1200 × 800 · 2", _loader.Shown.Heading);
+    }
+
+    [Fact]
+    public void One_copied_file_is_previewed_as_in_a_search()
+    {
+        _loader.Show(Entry(EntryType.Image, new Copied(ContentKind.Files) { Paths = [@"C:\me\photo.png"] }));
+        _work.RunAll();
+
+        Assert.Equal(PreviewContent.Picture, _loader.Shown!.Content);
+        Assert.Equal("photo.png", _loader.Shown.Heading);
+        Assert.Equal(1536UL, _loader.Shown.Details!.Preview.Size);
+        Assert.Equal(@"C:\me\photo.png", _loader.Shown.File!.Locator);
+        Assert.Null(_imagePixels);
+    }
+
+    [Fact]
+    public void Several_copied_files_are_listed_by_name_and_not_read()
+    {
+        _loader.Show(Entry(EntryType.File, new Copied(ContentKind.Files) { Paths = [@"C:\me\Notes.md", @"C:\me\Trip\"] }));
+        _work.RunAll();
+
+        Assert.Equal(PreviewContent.Copied, _loader.Shown!.Content);
+        Assert.Equal("Notes.md\nTrip", _loader.Shown.Text);
+        Assert.Equal("2 items", _loader.Shown.Heading);
+        Assert.Empty(_readPaths);
+    }
+
+    [Fact]
+    public void An_entry_that_is_gone_shows_its_icon()
+    {
+        var gone = Entry(EntryType.Text, new Copied(ContentKind.Text) { Text = "x" });
+        _copies.Clear();
+        _loader.Show(gone);
+        _work.RunAll();
+
+        Assert.Equal(PreviewContent.Icon, _loader.Shown!.Content);
+    }
+
     [Fact]
     public void Hidden_it_forgets_everything_and_what_arrives_later_is_dropped()
     {
@@ -261,11 +344,13 @@ public sealed class PreviewLoaderTests
     /// <summary>The loader's threads and clock, run by hand.</summary>
     private sealed class ManualWork : IPreviewWork
     {
-        private readonly Queue<Action> _reads = [], _pictures = [], _interface = [];
+        private readonly Queue<Action> _reads = [], _copies = [], _pictures = [], _interface = [];
         private readonly List<(TimeSpan At, Action Act, Timer Timer)> _timers = [];
         private TimeSpan _now;
 
         public void Read(Action work) => _reads.Enqueue(work);
+
+        public void ReadCopy(Action work) => _copies.Enqueue(work);
 
         public void MakePicture(Action work) => _pictures.Enqueue(work);
 
@@ -286,8 +371,10 @@ public sealed class PreviewLoaderTests
 
         public void RunAll()
         {
-            while (_reads.Count + _pictures.Count + _interface.Count > 0)
+            while (_reads.Count + _copies.Count + _pictures.Count + _interface.Count > 0)
             {
+                Drain(_copies);
+                RunInterface();
                 RunReads();
                 RunInterface();
                 RunPictures();

@@ -379,8 +379,9 @@ final class ClipboardPictures {
     }
 
     /// `data`, an encoded image, scaled down to at most `maxPixels` on its
-    /// longest side; nil if it is not an image ImageIO reads.
-    static func thumbnail(of data: Data, maxPixels: Int) -> NSImage? {
+    /// longest side, for a screen of `scale`; nil if it is not an image ImageIO
+    /// reads.
+    static func thumbnail(of data: Data, maxPixels: Int, scale: CGFloat = 2) -> NSImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -391,6 +392,6 @@ final class ClipboardPictures {
         else { return nil }
         return NSImage(
             cgImage: image,
-            size: NSSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
+            size: NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
     }
 }

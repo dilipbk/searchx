@@ -91,6 +91,17 @@ public static class ClipboardImages
     }
 
     /// <summary>
+    /// The longest side, in pixels, of an image of <paramref name="width"/> by
+    /// <paramref name="height"/> pixels drawn as large as <paramref name="box"/>
+    /// allows, never larger than it is: the size <see cref="Thumbnail"/> takes.
+    /// </summary>
+    public static int LongestSideIn((int Width, int Height) box, int width, int height)
+    {
+        var scale = Math.Min(1.0, Math.Min((double)box.Width / width, (double)box.Height / height));
+        return Math.Max(1, (int)Math.Floor(Math.Max(width, height) * scale));
+    }
+
+    /// <summary>
     /// A clipboard image's thumbnail for its row: <paramref name="width"/> by
     /// <paramref name="height"/> pixels of top-down straight-alpha BGRA, fitted
     /// within <paramref name="size"/> pixels square keeping its shape, each pixel

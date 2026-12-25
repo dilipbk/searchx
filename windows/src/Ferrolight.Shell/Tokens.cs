@@ -117,6 +117,8 @@ public static class Tokens
         public const double PreviewPadding = 16;
         /// <summary>From the Preview's picture to the name under it. (<c>panel.previewGap</c>)</summary>
         public const double PreviewGap = 12;
+        /// <summary>How much of a copied text's end fades in the Preview while there is more to scroll to. (<c>panel.previewFade</c>)</summary>
+        public const double PreviewFade = 24;
         /// <summary>An icon shown large in the Preview: four row icons. (<c>panel.previewIcon</c>)</summary>
         public const double PreviewIcon = 112;
         /// <summary>A symbol shown in the Preview for a Result with no icon: two row icons. (<c>panel.previewSymbol</c>)</summary>

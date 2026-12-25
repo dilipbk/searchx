@@ -880,6 +880,17 @@ public sealed class SearchModel(
                 Copied?.Invoke(text);
                 dismiss();
                 break;
+            case var _ when ResultActions.NotationOf(action) is { } notation && result.Entry is { } colour:
+                var written = CoreLibrary.WriteColour(colour.Colour, notation);
+                ActionList = null;
+                if (!Copies(result, written))
+                {
+                    Changed?.Invoke();
+                    break;
+                }
+                Copied?.Invoke(written);
+                dismiss();
+                break;
             case ResultAction.OpenWith:
                 ActionList = list with { IsOpenWith = true, SelectedIndex = 0 };
                 Changed?.Invoke();

@@ -35,7 +35,7 @@ The keys shown at the right of the **Selected Result** for what they would do to
 _Avoid_: Shortcut label, footer, legend
 
 **Preview**:
-The part of the **Panel** beside the **Results** that shows what the **Selected Result** holds: a still picture, the first lines of its text, or its icon.
+The part of the **Panel** beside the **Results** that shows what the **Selected Result** holds: a still picture, the first lines of its text, or its icon; for a clipboard entry, all that was copied.
 _Avoid_: Quick Look, thumbnail, preview pane
 
 **Tip**:

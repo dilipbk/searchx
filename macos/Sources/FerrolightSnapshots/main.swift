@@ -60,6 +60,7 @@ enum Sample {
     case clipboard
     case emptyClipboard
     case clipboardTypes
+    case clipboardPreview
     case learned
     case commands
     case preview
@@ -70,7 +71,7 @@ enum Sample {
 /// What the Preview is drawn showing: the name of the Result selected first, if
 /// not the first one, and what must have been loaded for it.
 struct PreviewStep {
-    enum Shows { case picture, text, icon, nothing }
+    enum Shows { case picture, text, copied, colour, icon, nothing }
 
     var selecting: String? = nil
     let shows: Shows
@@ -80,8 +81,10 @@ struct PreviewStep {
         if let loaded, [.app, .file, .folder].contains(loaded.result.kind), loaded.details == nil {
             return false
         }
+        if let loaded, loaded.result.clipboard != nil, loaded.heading == nil { return false }
         switch (shows, loaded?.content) {
-        case (.picture, .picture?), (.text, .text?), (.icon, .icon?), (.nothing, nil): return true
+        case (.picture, .picture?), (.text, .text?), (.copied, .copied?), (.colour, .colour?),
+            (.icon, .icon?), (.nothing, nil): return true
         default: return false
         }
     }
@@ -302,6 +305,34 @@ let states: [SnapshotState] = [
     SnapshotState(
         "preview-not-downloaded", "trip", 0, .preview,
         preview: PreviewStep(selecting: "Trip video.mov", shows: .icon)),
+    // What was copied (ADR 0016).
+    SnapshotState(
+        "preview-copied-text", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "Notes for Thursday", shows: .copied)),
+    SnapshotState(
+        "preview-copied-link", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "https://", shows: .copied)),
+    SnapshotState(
+        "preview-copied-code", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "let total", shows: .copied)),
+    SnapshotState(
+        "preview-copied-color", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "#F5A524", shows: .colour)),
+    SnapshotState(
+        "preview-copied-color-actions", "/clipboard ", 0, .clipboardPreview,
+        actionList: .actions(down: 2), preview: PreviewStep(selecting: "#F5A524", shows: .colour)),
+    SnapshotState(
+        "preview-copied-image", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "Image", shows: .picture)),
+    SnapshotState(
+        "preview-copied-file", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "Trip photo.png", shows: .picture)),
+    SnapshotState(
+        "preview-copied-file-gone", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "Invoice 2304.pdf", shows: .icon)),
+    SnapshotState(
+        "preview-copied-files", "/clipboard ", 0, .clipboardPreview,
+        preview: PreviewStep(selecting: "Notes.md", shows: .copied)),
     SnapshotState("preview-command", "restart", 0, .preview, preview: PreviewStep(shows: .icon)),
     SnapshotState(
         "preview-actions", "trip", 0, .preview, actionList: .actions(down: 5),
@@ -579,6 +610,13 @@ func clipboardTypesCore(data: String) throws -> Core {
         (.text("https://example.com/images/header.jpg"), "Safari"),
         (.text("Release is right. Now undoing the temporary build"), "Notes"),
     ]
+    try record(copies, in: core)
+    return core
+}
+
+/// Has `core` keep each of `copies`, copied a minute apart, the last the latest.
+@MainActor
+func record(_ copies: [(ClipboardContent, String)], in core: Core) throws {
     for (index, (content, app)) in copies.enumerated() {
         let recorded = core.recordClipboard(
             Copied(
@@ -588,6 +626,39 @@ func clipboardTypesCore(data: String) throws -> Core {
             throw SnapshotError.render("a sample \(content.kind) was not kept: \(recorded)")
         }
     }
+}
+
+/// The text copied in the Preview's screenshots: more than it has room for.
+let copiedNote = """
+    Notes for Thursday: the launch moves to the 14th so the release notes can be read by everyone first.
+
+    What is left:
+    • Record the two short clips for the website
+    • Ask Ana to check the Spanish translation
+    • Confirm the room for the demo, and that the projector takes USB-C
+
+    Budget stays as agreed in October. If the venue asks for a deposit before Monday, send it to me and I will pay it the same day.
+
+    After the launch we take a week with no new work, only answers to what people write in. The list of what comes next is in the shared folder; add to it, and we choose from it together on the 28th.
+    """
+
+/// A core with the Preview on whose clipboard history in `data` holds one of
+/// each thing the Preview shows its own way.
+@MainActor
+func clipboardPreviewCore(data: String) throws -> Core {
+    let core = try emptyClipboardCore(data: data)
+    let photo = data + "/Trip photo.png"
+    try sampleImage().write(to: URL(fileURLWithPath: photo))
+    let sum = "let total = items\n    .map(\\.price)\n    .reduce(0, +)\nprint(\"Total: \\(total)\")"
+    try record(
+        [
+            (.files(["/a/Notes.md", "/a/Trip.mp4", "/a/Receipts"]), "Finder"),
+            (.files(["/a/Invoice 2304.pdf"]), "Finder"), (.files([photo]), "Finder"),
+            (.text(sum), "Xcode"), (.text("https://example.com/images/header.jpg"), "Safari"),
+            (.image(try sampleImage(), format: .png, width: 1200, height: 800), "Preview"),
+            (.text("#F5A524"), "Figma"), (.text(copiedNote), "Notes"),
+        ], in: core)
+    core.setShowsPreview(true)
     return core
 }
 
@@ -713,7 +784,8 @@ func learnedCore(home: String, data: String) throws -> Core {
         }
         let chooser = SearchModel(core: core, open: { _ in }, copy: { _ in })
         chooser.query = query
-        guard let index = chooser.results.firstIndex(where: { $0.name == name }) else {
+        guard let index = chooser.results.firstIndex(where: { $0.name == name })
+            ?? model.results.firstIndex(where: { $0.name.hasPrefix(name) }) else {
             throw SnapshotError.render("\(query) does not find \(name)")
         }
         chooser.select(at: index)
@@ -744,6 +816,7 @@ struct SampleCores {
     let clipboard: Core
     let emptyClipboard: Core
     let clipboardTypes: Core
+    let clipboardPreview: Core
     let learned: Core
     let commands: Core
     let preview: Core
@@ -757,6 +830,7 @@ struct SampleCores {
         case .clipboard: return clipboard
         case .emptyClipboard: return emptyClipboard
         case .clipboardTypes: return clipboardTypes
+        case .clipboardPreview: return clipboardPreview
         case .learned: return learned
         case .commands: return commands
         case .preview: return preview
@@ -1011,6 +1085,8 @@ func run() throws {
         emptyClipboard: emptyClipboardCore(data: emptyClipboardData),
         clipboardTypes: clipboardTypesCore(
             data: scratch.appendingPathComponent("data-clipboard-types", isDirectory: true).path),
+        clipboardPreview: clipboardPreviewCore(
+            data: scratch.appendingPathComponent("data-clipboard-preview", isDirectory: true).path),
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
         preview: previewCore(home: previewHome),
         previewOpened: previewOpenedCore(home: previewOpenedHome))

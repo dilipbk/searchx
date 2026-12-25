@@ -128,4 +128,68 @@ public sealed class PreviewTextTests
 
         Assert.Equal(1999, PreviewText.Start(text).Length);
     }
+
+    private static readonly ClipboardEntry FromNotepad = new(7, Modified, "Notepad", ContentKind.Files, false);
+
+    private static Result Entry(ClipboardEntry entry) => new("its name", "", Kind.Clipboard, Tier.None, Entry: entry);
+
+    [Fact]
+    public void A_clipboard_entry_says_where_and_when_it_was_copied_and_whether_its_file_is_gone()
+    {
+        var gone = new PreviewRead(new Preview(PreviewShows.Icon, "", null, null, IsGone: true), "Text Document");
+        var now = Modified.AddMinutes(1);
+
+        Assert.Equal(["File no longer there", "Copied from Notepad · 1 min ago"],
+            PreviewText.Lines(new PreviewShown(Entry(FromNotepad), PreviewContent.Icon, Details: gone), British, TimeZoneInfo.Utc, now));
+        Assert.Equal(["Copied 1 min ago"],
+            PreviewText.Lines(new PreviewShown(Entry(FromNotepad with { SourceApp = "" }), PreviewContent.Copied), British, TimeZoneInfo.Utc, now));
+        // A file found by a search is not said to be gone: it only has no details.
+        Assert.DoesNotContain("File no longer there",
+            PreviewText.Lines(new PreviewShown(File("a.txt"), PreviewContent.Icon, Details: gone), British, TimeZoneInfo.Utc, now));
+    }
+
+    [Theory]
+    [InlineData(EntryType.Text, "héllo", "Text · 5 characters")]
+    [InlineData(EntryType.Email, "a", "Email · 1 character")]
+    [InlineData(EntryType.Code, "a\r\nb", "Code · 3 characters")]
+    [InlineData(EntryType.Link, "👩‍👩‍👧", "Link · 1 character")]
+    public void A_copied_text_is_named_with_its_length_as_a_person_counts_it(EntryType type, string text, string heading) =>
+        Assert.Equal(heading, PreviewText.Heading(new Copied(ContentKind.Text) { Text = text }, type, British));
+
+    [Fact]
+    public void A_long_text_is_laid_out_in_pieces_that_end_with_a_line_or_a_word()
+    {
+        static List<string> Pieces(string text)
+        {
+            var pieces = new List<string>();
+            var next = 0;
+            do
+            {
+                (var piece, next) = PreviewText.Piece(text, next);
+                pieces.Add(piece);
+            }
+            while (next < text.Length);
+            return pieces;
+        }
+        var lines = string.Join("\r\n", Enumerable.Repeat("a line", 2_000));
+        var words = string.Concat(Enumerable.Repeat("word ", 2_000));
+        var solid = string.Concat(Enumerable.Repeat("😀", 5_001));
+
+        Assert.True(Pieces(lines).Count > 1);
+        Assert.Equal(lines, string.Join("\r\n", Pieces(lines)));
+        Assert.Equal(words, string.Concat(Pieces(words)));
+        Assert.All(Pieces(words), piece => Assert.EndsWith("word ", piece));
+        Assert.Equal(solid, string.Concat(Pieces(solid)));
+        Assert.All(Pieces("x" + solid), piece => Assert.False(char.IsLowSurrogate(piece[0])));
+        Assert.Equal("next", Pieces(new string('x', PreviewText.MostOfAPiece) + "\r\nnext")[^1]);
+        Assert.Equal("next", Pieces(new string('x', PreviewText.MostOfAPiece - 1) + "\r\nnext")[^1]);
+        Assert.Equal([""], Pieces(""));
+    }
+
+    [Theory]
+    [InlineData(1200, 800, 616)]
+    [InlineData(800, 1200, 528)]
+    [InlineData(40, 30, 40)]
+    public void A_copied_image_fits_the_room_and_is_never_enlarged(int width, int height, int side) =>
+        Assert.Equal(side, ClipboardImages.LongestSideIn((616, 528), width, height));
 }

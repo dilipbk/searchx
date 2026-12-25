@@ -19,9 +19,23 @@ public enum PreviewShows : uint
 /// <summary>
 /// What the Preview of one app, file or folder shows beside the Results, as the
 /// core decided (ADR 0012): its text, empty unless it shows text; its size in
-/// bytes, null for a folder; and when it last changed, null when not known.
+/// bytes, null for a folder; when it last changed, null when not known; and
+/// whether it is no longer there, false when that is not known.
 /// </summary>
-public sealed record Preview(PreviewShows Shows, string Text, ulong? Size, DateTimeOffset? Modified);
+public sealed record Preview(PreviewShows Shows, string Text, ulong? Size, DateTimeOffset? Modified, bool IsGone = false);
+
+/// <summary>A way of writing a copied colour, in the order the Preview lists them: a FERROLIGHT_NOTATION_ code.</summary>
+public enum ColourNotation : uint
+{
+    /// <summary>"#F5A524".</summary>
+    Hex = Native.FERROLIGHT_NOTATION_HEX,
+    /// <summary>"rgb(245 165 36)".</summary>
+    Rgb = Native.FERROLIGHT_NOTATION_RGB,
+    /// <summary>"hsl(37 91% 55%)".</summary>
+    Hsl = Native.FERROLIGHT_NOTATION_HSL,
+    /// <summary>"oklch(78.2% 0.158 72.3)".</summary>
+    Oklch = Native.FERROLIGHT_NOTATION_OKLCH,
+}
 
 /// <summary>The Preview: what it shows of a path, and whether it is on.</summary>
 public sealed unsafe partial class Core
@@ -56,12 +70,23 @@ public sealed unsafe partial class Core
                 throw new InvalidOperationException("The core gave no contents for the Preview.");
             }
             return new Preview((PreviewShows)read.shows, Utf8.Read(read.text, read.text_len), read.has_size ? read.size : null,
-                read.has_modified && read.modified >= s_firstDate && read.modified <= s_lastDate ? DateTimeOffset.FromUnixTimeSeconds(read.modified) : null);
+                read.has_modified && read.modified >= s_firstDate && read.modified <= s_lastDate ? DateTimeOffset.FromUnixTimeSeconds(read.modified) : null, read.is_gone);
         }
         finally
         {
             Native.ferrolight_preview_free(preview);
         }
+    }
+
+    /// <summary><paramref name="colour"/> (0xRRGGBBAA), as the core writes it in <paramref name="notation"/>.</summary>
+    /// <exception cref="InvalidOperationException">The loaded core speaks another boundary version.</exception>
+    public static string WriteColour(uint colour, ColourNotation notation)
+    {
+        CheckAbiVersion();
+        const int Longest = 40;
+        var written = stackalloc byte[Longest];
+        var length = Native.ferrolight_write_colour(colour, (uint)notation, written, Longest);
+        return Utf8.Read(written, length);
     }
 
     /// <summary>

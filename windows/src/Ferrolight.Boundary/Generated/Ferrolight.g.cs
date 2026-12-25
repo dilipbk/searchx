@@ -183,6 +183,9 @@ public unsafe partial struct FerrolightPreviewContents
 
     [NativeTypeName("_Bool")]
     public bool has_modified;
+
+    [NativeTypeName("_Bool")]
+    public bool is_gone;
 }
 
 public unsafe partial struct FerrolightTip
@@ -487,6 +490,10 @@ public static unsafe partial class Native
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ferrolight_clipboard_entry_free(FerrolightClipboardEntry* entry);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("size_t")]
+    public static extern nuint ferrolight_write_colour([NativeTypeName("uint32_t")] uint colour, [NativeTypeName("uint32_t")] uint notation, [NativeTypeName("uint8_t *")] byte* @out, [NativeTypeName("size_t")] nuint capacity);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
@@ -849,6 +856,18 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_ENTRY_FILE 13u")]
     public const uint FERROLIGHT_ENTRY_FILE = 13U;
+
+    [NativeTypeName("#define FERROLIGHT_NOTATION_HEX 1u")]
+    public const uint FERROLIGHT_NOTATION_HEX = 1U;
+
+    [NativeTypeName("#define FERROLIGHT_NOTATION_RGB 2u")]
+    public const uint FERROLIGHT_NOTATION_RGB = 2U;
+
+    [NativeTypeName("#define FERROLIGHT_NOTATION_HSL 3u")]
+    public const uint FERROLIGHT_NOTATION_HSL = 3U;
+
+    [NativeTypeName("#define FERROLIGHT_NOTATION_OKLCH 4u")]
+    public const uint FERROLIGHT_NOTATION_OKLCH = 4U;
 
     [NativeTypeName("#define FERROLIGHT_IMAGE_PNG 1u")]
     public const uint FERROLIGHT_IMAGE_PNG = 1U;

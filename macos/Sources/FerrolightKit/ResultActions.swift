@@ -17,6 +17,8 @@ public enum ResultAction: Hashable, Sendable {
     case openWith
     /// Pastes a clipboard entry of formatted text with its formatting.
     case pasteWithFormatting
+    /// Copies a copied colour written another way.
+    case copyAs(ColourNotation)
     /// Pins a clipboard entry, or unpins it.
     case togglePin
     /// Deletes a clipboard entry.
@@ -27,9 +29,10 @@ public enum ResultAction: Hashable, Sendable {
     /// What can be done with `result`, what Return does first: for an app,
     /// also revealing it, copying its path or name, and showing or hiding the
     /// Preview; for a file or folder, opening it with another app too; for a
-    /// clipboard entry, pasting formatted text with its formatting, pinning and
-    /// deleting. Every other Result lists
-    /// only what Return does, and a notice that cannot be chosen lists nothing.
+    /// clipboard entry, pasting formatted text with its formatting, copying a
+    /// colour each way it is written, pinning, deleting and the Preview. Every
+    /// other Result lists only what Return does, and a notice that cannot be
+    /// chosen lists nothing.
     public static func actions(for result: SearchResult) -> [ResultAction] {
         guard result.isChoosable else { return [] }
         switch result.kind {
@@ -40,7 +43,10 @@ public enum ResultAction: Hashable, Sendable {
         case .clipboard:
             var actions: [ResultAction] = [.choose]
             if result.clipboard?.content == .richText { actions.append(.pasteWithFormatting) }
-            actions += [.togglePin, .delete]
+            if case .colour? = result.clipboard?.type {
+                actions += ColourNotation.allCases.map(ResultAction.copyAs)
+            }
+            actions += [.togglePin, .delete, .togglePreview]
             return actions
         case .settingsPage, .command, .answer, .suggestion, .webSearch, .scope:
             return [.choose]
@@ -57,6 +63,7 @@ public enum ResultAction: Hashable, Sendable {
         case .copyName: return "Copy Name"
         case .openWith: return "Open With…"
         case .pasteWithFormatting: return "Paste with Formatting"
+        case .copyAs(let notation): return "Copy as \(notation.label)"
         case .togglePin: return result.clipboard?.isPinned == true ? "Unpin" : "Pin"
         case .delete: return "Delete"
         case .togglePreview: return showsPreview ? "Hide Preview" : "Show Preview"
@@ -92,15 +99,15 @@ public enum ResultAction: Hashable, Sendable {
         }
     }
 
-    /// The keys that do it at once, shown beside it; nil for Open With, which
-    /// is reached from the list.
+    /// The keys that do it at once, shown beside it; nil for Open With and for
+    /// copying a colour another way, which are reached from the list.
     public var shortcut: String? {
         switch self {
         case .choose: return "↩"
         case .revealInFinder: return "⌘↩"
         case .copyPath: return "⌥⌘C"
         case .copyName: return "⇧⌘C"
-        case .openWith: return nil
+        case .openWith, .copyAs: return nil
         case .pasteWithFormatting: return "⌥↩"
         case .togglePin: return "⌘P"
         case .delete: return "⌘⌫"
@@ -113,7 +120,7 @@ public enum ResultAction: Hashable, Sendable {
         switch self {
         case .choose: return "return"
         case .revealInFinder: return "folder"
-        case .copyPath: return "doc.on.doc"
+        case .copyPath, .copyAs: return "doc.on.doc"
         case .copyName: return "textformat"
         case .openWith: return "square.grid.2x2"
         case .pasteWithFormatting: return "doc.richtext"

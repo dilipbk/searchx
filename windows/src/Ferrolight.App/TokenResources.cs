@@ -37,6 +37,8 @@ internal static class TokenResources
             ("PreviewSymbolSize", Tokens.Panel.PreviewSymbol),
             ("IconTextGap", Tokens.Panel.IconTextGap),
             ("LineGap", Tokens.Panel.LineGap),
+            ("PreviewGap", Tokens.Panel.PreviewGap),
+            ("NotationGap", Tokens.Panel.PreviewGap / 2),
             ("ParagraphGap", Tokens.Panel.ParagraphGap),
             ("SeparatorSize", Tokens.Panel.Separator),
             ("FieldRowHeight", new GridLength(Tokens.Panel.FieldHeight)),

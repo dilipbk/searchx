@@ -50,7 +50,7 @@ public sealed partial class PanelWindow : Window
     private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
     private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowAnswerStyle, _rowSubtitleStyle, _keyHintStyle, _scopeTileStyle;
     private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle, _previewGlyphStyle;
-    private readonly Style _swatchStyle, _previewSwatchStyle;
+    private readonly Style _swatchStyle;
     private PixelRect _workArea;
     private double _scale = 1.0;
     private IReadOnlyList<Result>? _listed;
@@ -115,6 +115,7 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>The Preview's reads and pictures, each on a thread of its own, made once for every panel.</summary>
     private static readonly Lazy<StaWorker> s_previewReads = new(() => new StaWorker("Ferrolight preview reads"));
+    private static readonly Lazy<StaWorker> s_previewCopies = new(() => new StaWorker("Ferrolight preview copies"));
     private static readonly Lazy<StaWorker> s_previewPictures = new(() => new StaWorker("Ferrolight preview pictures"));
     /// <summary>Makes the pictures of clipboard entries, one at a time, on a thread of its own.</summary>
     private static readonly Lazy<StaWorker> s_clipboardPictures = new(() => new StaWorker("Ferrolight clipboard pictures"));
@@ -181,7 +182,8 @@ public sealed partial class PanelWindow : Window
         _field = new FieldSync(model);
         _model.Changed += Render;
         var previewWork = new PreviewWork(DispatcherQueue);
-        _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), previewWork);
+        _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), previewWork,
+            id => ReadClipboardEntry?.Invoke(id), PictureOfCopied);
         _preview.Changed += DrawPreview;
         // While no Result is selected, the Preview shows a Tip (ADR 0013).
         SetUpTips(previewWork);
@@ -205,7 +207,6 @@ public sealed partial class PanelWindow : Window
         _inlineAnswerSelectedStyle = Resource<Style>(styles, "InlineAnswerSelectedStyle");
         _previewGlyphStyle = Resource<Style>(styles, "PreviewGlyphStyle");
         _swatchStyle = Resource<Style>(styles, "SwatchStyle");
-        _previewSwatchStyle = Resource<Style>(styles, "PreviewSwatchStyle");
 
         AppWindow.Title = "Ferrolight";
         var presenter = OverlappedPresenter.Create();
@@ -640,26 +641,40 @@ public sealed partial class PanelWindow : Window
         PreviewIcon.Child = null;
         PreviewWords.Visibility = Visibility.Collapsed;
         PreviewWords.Text = "";
+        PreviewColour.Visibility = Visibility.Collapsed;
+        PreviewScroller.Visibility = PreviewScrollHint.Visibility = Visibility.Collapsed;
+        PreviewPieces.Children.Clear();
+        _copiedText = null;
+        // Only a copied text takes the wheel; the rest of the Preview lets it through.
+        PreviewPane.IsHitTestVisible = shown?.Content == PreviewContent.Copied;
         _previewIconRequest = null;
         if (shown is null)
         {
             PreviewName.Text = "";
-            PreviewDetails.Text = PreviewChanged.Text = "";
+            PreviewDetails.Text = PreviewChanged.Text = PreviewOrigin.Text = "";
             AutomationProperties.SetName(PreviewPane, TipNow is { } tip ? TipPicture.Spoken(tip) : "");
             return;
         }
         var result = shown.Result;
-        var details = shown.Details is { } read ? PreviewText.Details(read, result, CultureInfo.CurrentCulture, TimeZoneInfo.Local) : Array.Empty<string>();
-        var isFile = result.Kind is Kind.App or Kind.File or Kind.Folder;
-        PreviewName.Text = PreviewText.Name(result);
+        var details = PreviewText.Lines(shown, CultureInfo.CurrentCulture, TimeZoneInfo.Local, DateTimeOffset.Now);
+        PreviewName.Text = result.Entry is null ? PreviewText.Name(result) : shown.Heading;
         // A line read later keeps its room meanwhile, so the name above it does not move.
-        PreviewDetails.Text = details.Count > 0 ? details[0] : " ";
-        PreviewChanged.Text = details.Count > 1 ? details[1] : " ";
-        PreviewDetails.Visibility = PreviewChanged.Visibility = isFile ? Visibility.Visible : Visibility.Collapsed;
+        var room = result.Kind is Kind.App or Kind.File or Kind.Folder ? 2 : details.Count;
+        var lines = new[] { PreviewDetails, PreviewChanged, PreviewOrigin };
+        for (var i = 0; i < lines.Length; i++)
+        {
+            lines[i].Text = i < details.Count ? details[i] : " ";
+            lines[i].Visibility = i < room ? Visibility.Visible : Visibility.Collapsed;
+        }
+        var spoken = new List<string>();
+        if (result.Entry is not null && shown.Heading.Length > 0 && shown.Heading != PreviewText.Name(result))
+        {
+            spoken.Add(shown.Heading);
+        }
         switch (shown.Content)
         {
             case PreviewContent.Icon:
-                PreviewIcon.Child = LargeIcon(result);
+                PreviewIcon.Child = LargeIcon(shown.Details?.Preview.IsGone == true ? result : shown.File ?? result);
                 PreviewIcon.Visibility = Visibility.Visible;
                 break;
             case PreviewContent.Picture when shown.Picture is BgraImage picture:
@@ -676,8 +691,150 @@ public sealed partial class PanelWindow : Window
                 PreviewWords.Text = shown.Text;
                 PreviewWords.Visibility = Visibility.Visible;
                 break;
+            case PreviewContent.Copied:
+                _copiedText = shown.Text;
+                _nextPiece = 0;
+                AddPiece();
+                PreviewScroller.ChangeView(null, 0, null, disableAnimation: true);
+                PreviewScroller.Visibility = Visibility.Visible;
+                // Laid out now, as a text as tall as the one before it raises no change of size.
+                PreviewScroller.UpdateLayout();
+                FollowScroll();
+                break;
+            case PreviewContent.Colour when result.Entry is { } entry:
+                PreviewSwatch.Background = Brush(entry.Colour);
+                spoken.AddRange(DrawNotations(entry.Colour));
+                PreviewColour.Visibility = Visibility.Visible;
+                break;
         }
-        AutomationProperties.SetName(PreviewPane, PreviewText.Spoken(PreviewName.Text, details));
+        AutomationProperties.SetName(PreviewPane, PreviewText.Spoken(PreviewText.Name(result), spoken.Concat(details).ToArray()));
+    }
+
+    /// <summary>The copied text the Preview shows, and where the piece after those laid out starts; null while it shows none.</summary>
+    private string? _copiedText;
+    private int _nextPiece;
+
+    /// <summary>Lays out the next piece of the copied text under the ones before it (ADR 0016).</summary>
+    private void AddPiece()
+    {
+        if (_copiedText is not { } text)
+        {
+            return;
+        }
+        var (piece, next) = PreviewText.Piece(text, _nextPiece);
+        _nextPiece = next;
+        var block = new TextBlock { Text = piece, FontSize = Tokens.Font.Caption, TextWrapping = TextWrapping.Wrap };
+        if (_drawnPreview?.Result.Entry?.Type == EntryType.Code)
+        {
+            block.FontFamily = PreviewWords.FontFamily;
+        }
+        PreviewPieces.Children.Add(block);
+    }
+
+    private void OnPreviewScrolled(object? sender, ScrollViewerViewChangedEventArgs e) => FollowScroll();
+
+    private void OnPreviewPiecesSized(object sender, SizeChangedEventArgs e) => FollowScroll();
+
+    /// <summary>
+    /// Keeps a screenful more than is seen laid out, a piece at a time: each one
+    /// added sizes the pieces again, which calls this again. Says how to scroll
+    /// while there is more below.
+    /// </summary>
+    private void FollowScroll()
+    {
+        if (_copiedText is not { } text || PreviewScroller.ViewportHeight <= 0)
+        {
+            return;
+        }
+        var below = PreviewPieces.ActualHeight - PreviewScroller.VerticalOffset - PreviewScroller.ViewportHeight;
+        if (_nextPiece < text.Length && below < PreviewScroller.ViewportHeight)
+        {
+            AddPiece();
+        }
+        var hasMore = _nextPiece < text.Length || below > 1;
+        PreviewScrollHint.Text = PreviewText.ScrollHint;
+        PreviewScrollHint.Visibility = hasMore ? Visibility.Visible : Visibility.Collapsed;
+        FadeEnd(hasMore && !_accessibility.HighContrast);
+    }
+
+    /// <summary>
+    /// Fades the text out at the bottom while there is more below: by the text's
+    /// own colour, as the panel behind it is see-through. Not in a contrast theme
+    /// (rule C5), where the hint alone says so.
+    /// </summary>
+    private void FadeEnd(bool fades)
+    {
+        var end = PreviewScroller.VerticalOffset + PreviewScroller.ViewportHeight;
+        foreach (var piece in PreviewPieces.Children.OfType<TextBlock>())
+        {
+            var top = piece.ActualOffset.Y;
+            if (!fades || top >= end || top + piece.ActualHeight <= end - Tokens.Panel.PreviewFade)
+            {
+                piece.ClearValue(TextBlock.ForegroundProperty);
+                continue;
+            }
+            var ink = (PreviewName.Foreground as SolidColorBrush)?.Color ?? default;
+            piece.Foreground = new LinearGradientBrush
+            {
+                MappingMode = BrushMappingMode.Absolute,
+                StartPoint = new(0, end - Tokens.Panel.PreviewFade - top),
+                EndPoint = new(0, end - top),
+                GradientStops =
+                {
+                    new GradientStop { Offset = 0, Color = ink },
+                    new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) },
+                },
+            };
+        }
+    }
+
+    /// <summary>Scrolls the copied text by what is seen less a line, down or up; false when none is shown or all of it is seen.</summary>
+    internal bool ScrollPreview(bool down)
+    {
+        if (_copiedText is null || PreviewScroller.ScrollableHeight <= 0)
+        {
+            return false;
+        }
+        const double Line = Tokens.Font.Caption * 2;
+        var step = Math.Max(PreviewScroller.ViewportHeight - Line, Line);
+        var to = Math.Clamp(PreviewScroller.VerticalOffset + (down ? step : -step), 0, PreviewScroller.ScrollableHeight);
+        PreviewScroller.ChangeView(null, to, null, disableAnimation: true);
+        return true;
+    }
+
+    /// <summary>Writes the colour each way under its swatch; returns what was written.</summary>
+    private IReadOnlyList<string> DrawNotations(uint colour)
+    {
+        PreviewNotations.Children.Clear();
+        PreviewNotations.RowDefinitions.Clear();
+        var written = new List<string>();
+        foreach (var (label, notation) in PreviewText.Notations)
+        {
+            var row = PreviewNotations.RowDefinitions.Count;
+            PreviewNotations.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var text = Core.WriteColour(colour, notation);
+            written.Add(text);
+            var name = new TextBlock { Style = _rowSubtitleStyle, Text = label };
+            var value = new TextBlock { Text = text, FontFamily = PreviewWords.FontFamily, FontSize = Tokens.Font.Caption, TextTrimming = TextTrimming.CharacterEllipsis };
+            Grid.SetRow(name, row);
+            Grid.SetRow(value, row);
+            Grid.SetColumn(value, 1);
+            PreviewNotations.Children.Add(name);
+            PreviewNotations.Children.Add(value);
+        }
+        return written;
+    }
+
+    /// <summary>A copied image as large as <paramref name="box"/> allows, in pixels, never larger than it is; null if Windows cannot read it. Made off the interface's thread.</summary>
+    private static BgraImage? PictureOfCopied(byte[] encoded, (int Width, int Height) box)
+    {
+        if (ImageCodec.Decode(encoded) is not { } image)
+        {
+            return null;
+        }
+        var side = ClipboardImages.LongestSideIn(box, image.Width, image.Height);
+        var (width, height, bgra) = ClipboardImages.Thumbnail(image.Width, image.Height, image.Bgra, side);
+        return new BgraImage(bgra, width, height);
     }
 
     /// <summary>The Result's icon large, as its row draws it, asking for it at this size if not fetched; its glyph until then and for anything with no icon.</summary>
@@ -699,9 +856,12 @@ public sealed partial class PanelWindow : Window
                 _icons.Request(key, request.Size);
             }
         }
-        if (result.Entry is { Type: EntryType.Colour } named)
+        // A copied image's small picture, as its row draws it, until the large one is made.
+        if (result.Entry is { HasPicture: true } copied && _thumbnails.TryGet((copied.Id, IconSize.For(_scale)), out var small) && small is not null)
         {
-            return Swatch(named.Colour, _previewSwatchStyle);
+            var image = Thumbnail(small);
+            image.Width = image.Height = PreviewIconSide;
+            return image;
         }
         return new FontIcon { Style = _previewGlyphStyle, Glyph = Glyphs.For(result) };
     }
@@ -724,13 +884,29 @@ public sealed partial class PanelWindow : Window
 
     /// <summary>The words the Preview draws under its picture: the name, then each line of details drawn.</summary>
     internal IReadOnlyList<string> PreviewWordsShown =>
-        new[] { PreviewName.Text, PreviewDetails.Visibility == Visibility.Visible ? PreviewDetails.Text : "", PreviewChanged.Visibility == Visibility.Visible ? PreviewChanged.Text : "" }
+        new[] { PreviewName.Text, PreviewDetails.Visibility == Visibility.Visible ? PreviewDetails.Text : "", PreviewChanged.Visibility == Visibility.Visible ? PreviewChanged.Text : "",
+                PreviewOrigin.Visibility == Visibility.Visible ? PreviewOrigin.Text : "", PreviewScrollHint.Visibility == Visibility.Visible ? PreviewScrollHint.Text : "" }
             .Where(text => text.Trim().Length > 0).ToArray();
 
-    /// <summary>The Preview's reads, pictures and timers: two threads of their own, and the panel's thread.</summary>
+    /// <summary>Whether all of the copied text has been laid out and scrolled to.</summary>
+    internal bool PreviewReadToTheEnd => _copiedText is { } text && _nextPiece >= text.Length && PreviewScrollHint.Visibility == Visibility.Collapsed;
+
+    /// <summary>How long drawing and laying out what the Preview shows takes, in milliseconds, drawn again now.</summary>
+    internal double TimePreview()
+    {
+        _drawnPreview = null;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        DrawPreview();
+        Root.UpdateLayout();
+        return System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+    }
+
+    /// <summary>The Preview's reads, pictures and timers: three threads of their own, and the panel's thread.</summary>
     private sealed class PreviewWork(Microsoft.UI.Dispatching.DispatcherQueue queue) : IPreviewWork
     {
         public void Read(Action work) => s_previewReads.Value.Run(work);
+
+        public void ReadCopy(Action work) => s_previewCopies.Value.Run(work);
 
         public void MakePicture(Action work) => s_previewPictures.Value.Run(work);
 
@@ -1693,8 +1869,11 @@ public sealed partial class PanelWindow : Window
     private static Border Swatch(uint rgba, Style style) => new()
     {
         Style = style,
-        Background = new SolidColorBrush(Windows.UI.Color.FromArgb((byte)rgba, (byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8))),
+        Background = Brush(rgba),
     };
+
+    private static SolidColorBrush Brush(uint rgba) =>
+        new(Windows.UI.Color.FromArgb((byte)rgba, (byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8)));
 
     /// <summary>A clipboard entry's own picture, drawn as an icon is.</summary>
     private Image Thumbnail(IconImage thumbnail)
@@ -1863,6 +2042,9 @@ public sealed partial class PanelWindow : Window
                 {
                     _model.Perform(action);
                 }
+                break;
+            case VirtualKey.Down or VirtualKey.Up when ActionKeys.ScrollsPreview((int)e.Key, HeldModifiers()) is bool down && ScrollPreview(down):
+                // Alt+Down and Alt+Up scroll a copied text in the Preview, while there is more of it than is seen.
                 break;
             case VirtualKey.Down:
                 _model.SelectNext();

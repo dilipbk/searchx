@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod colour;
 mod content;
 mod database;
 mod encoding;
@@ -13,6 +14,7 @@ mod fold;
 pub mod limits;
 mod seal;
 
+pub use crate::colour::Notation;
 pub use crate::content::{Content, ContentKind, Copied, Dimensions, ImageFormat, SourceApp};
 pub use crate::entry_type::EntryType;
 
@@ -20,7 +22,7 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
@@ -249,7 +251,7 @@ struct Inner {
     deleted: Vec<(database::WholeRow, Listed)>,
     /// The `recency` the next entry copied gets.
     next_recency: i64,
-    keys: Keys,
+    keys: Arc<Keys>,
     paused: bool,
     retention_days: u32,
 }
@@ -367,7 +369,7 @@ impl ClipboardStore {
                 listed,
                 deleted: Vec::new(),
                 next_recency,
-                keys,
+                keys: Arc::new(keys),
                 paused,
                 retention_days: settings.retention_days,
             }),
@@ -599,14 +601,17 @@ impl ClipboardStore {
         Ok(())
     }
 
-    /// The whole entry `id`, if it is still in the history.
+    /// The whole entry `id`, if it is still in the history. A large one is
+    /// decrypted while other calls go on, so reading it never holds up a search.
     pub fn get(&self, id: EntryId) -> Result<Option<Entry>, StoreError> {
-        let inner = self.lock();
-        let Some(row) = database::whole(&inner.connection, id.0)? else {
-            return Ok(None);
+        let (row, keys) = {
+            let inner = self.lock();
+            let Some(row) = database::whole(&inner.connection, id.0)? else {
+                return Ok(None);
+            };
+            (row, Arc::clone(&inner.keys))
         };
         let unreadable = || StoreError(Reason::Unreadable);
-        let keys = &inner.keys;
         let kind = encoding::kind_from_code(row.kind).ok_or_else(unreadable)?;
         let about = keys
             .open(Part::About, &row.fingerprint, &row.about)

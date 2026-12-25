@@ -9,6 +9,15 @@ public sealed class ActionKeysTests
     private const int Enter = 0x0D, K = 0x4B, C = 0x43, P = 0x50, Digit1 = 0x31, Digit9 = 0x39, Digit0 = 0x30, NumPad3 = 0x63, F1 = 0x70;
 
     [Fact]
+    public void Alt_and_the_arrows_scroll_the_preview_and_the_arrows_alone_do_not()
+    {
+        Assert.True(ActionKeys.ScrollsPreview(0x28, Modifiers.Alt));
+        Assert.False(ActionKeys.ScrollsPreview(0x26, Modifiers.Alt));
+        Assert.Null(ActionKeys.ScrollsPreview(0x28, Modifiers.None));
+        Assert.Null(ActionKeys.ScrollsPreview(0x28, Modifiers.Alt | Modifiers.Control));
+    }
+
+    [Fact]
     public void Ctrl_and_a_digit_on_the_top_row_or_the_keypad_is_that_row()
     {
         Assert.Equal(1, ActionKeys.RowNumber(Digit1, Modifiers.Control));

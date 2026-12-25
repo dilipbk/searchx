@@ -65,6 +65,100 @@ internal static partial class Snapshots
         ("preview-no-matches", model => model.Edit("/app zqxw"), new(false, null)),
     ];
 
+    /// <summary>The text copied in the pictures: more than the Preview has room for.</summary>
+    private static readonly string CopiedNote = string.Join("\r\n",
+        "Notes for Thursday: the launch moves to the 14th so the release notes can be read by everyone first.",
+        "",
+        "What is left:",
+        "• Record the two short clips for the website",
+        "• Ask Ana to check the Spanish translation",
+        "• Confirm the room for the demo, and that the projector takes USB-C",
+        "",
+        "Budget stays as agreed in October. If the venue asks for a deposit before Monday, send it to me and I will pay it the same day.",
+        "",
+        "After the launch we take a week with no new work, only answers to what people write in. The list of what comes next is in the shared folder; add to it, and we choose from it together on the 28th.");
+
+    /// <summary>What was copied, each thing the Preview shows its own way (ADR 0016), as on the Mac.</summary>
+    private static readonly (string Name, Action<SearchModel> Apply, PreviewExpect Expect)[] CopiedPreviewStates =
+    [
+        ("preview-copied-text", model => PickCopy(model, "Notes for Thursday"), new(true, PreviewContent.Copied)),
+        ("preview-copied-link", model => PickCopy(model, "https://"), new(true, PreviewContent.Copied)),
+        ("preview-copied-code", model => PickCopy(model, "var total"), new(true, PreviewContent.Copied)),
+        ("preview-copied-color", model => PickCopy(model, "#F5A524"), new(true, PreviewContent.Colour)),
+        ("preview-copied-color-actions", model => { PickCopy(model, "#F5A524"); model.ToggleActions(); model.SelectNext(); model.SelectNext(); }, new(true, PreviewContent.Colour)),
+        ("preview-copied-image", model => PickCopy(model, "Image"), new(true, PreviewContent.Picture)),
+        ("preview-copied-file", model => PickCopy(model, "Trip photo.png"), new(true, PreviewContent.Picture)),
+        ("preview-copied-file-gone", model => PickCopy(model, "Invoice 2304.pdf"), new(true, PreviewContent.Icon)),
+        ("preview-copied-files", model => PickCopy(model, "Notes.md"), new(true, PreviewContent.Copied)),
+    ];
+
+    private static void PickCopy(SearchModel model, string start)
+    {
+        model.ShowClipboardHistory();
+        var index = model.Results.ToList().FindIndex(result => result.Name.StartsWith(start, StringComparison.Ordinal));
+        if (index >= 0)
+        {
+            model.Select(index);
+        }
+    }
+
+    /// <summary>Records what <see cref="CopiedPreviewStates"/> pictures, a minute apart, over a text too long to read at once; false if one was not recorded.</summary>
+    private static bool RecordCopiesToPreview(CoreLibrary core, string photo, DateTimeOffset now)
+    {
+        var copies = new[]
+        {
+            new Copied(ContentKind.Text) { Text = string.Concat(Enumerable.Repeat("A line of a very long text, about as wide as the Preview is.\r\n", 14_000)), SourceAppName = "Notepad" },
+            new Copied(ContentKind.Files) { Paths = new[] { @"C:\a\Notes.md", @"C:\a\Trip.mp4", @"C:\a\Receipts" }, SourceAppName = "File Explorer" },
+            new Copied(ContentKind.Files) { Paths = new[] { @"C:\a\Invoice 2304.pdf" }, SourceAppName = "File Explorer" },
+            new Copied(ContentKind.Files) { Paths = new[] { photo }, SourceAppName = "File Explorer" },
+            new Copied(ContentKind.Text) { Text = "var total = items\r\n    .Select(item => item.Price)\r\n    .Sum();\r\nConsole.WriteLine($\"Total: {total}\");", SourceAppName = "Visual Studio Code" },
+            new Copied(ContentKind.Text) { Text = "https://example.com/images/header.jpg", SourceAppName = "Microsoft Edge" },
+            new Copied(ContentKind.Image) { Image = File.ReadAllBytes(photo), ImageFormat = ImageFormat.Png, ImageWidth = 1200, ImageHeight = 800, SourceAppName = "Snipping Tool" },
+            new Copied(ContentKind.Text) { Text = "#F5A524", SourceAppName = "Figma" },
+            new Copied(ContentKind.Text) { Text = CopiedNote, SourceAppName = "Notepad" },
+        };
+        return copies.Index().All(copy =>
+            core.RecordClipboard(copy.Item with { CopiedAt = now.AddMinutes(copy.Index - copies.Length) }, out _) == RecordClipboardOutcome.Added);
+    }
+
+    /// <summary>Scrolls the copied text to its end, as Alt+Down does, picturing it there, and times drawing the costliest things to preview.</summary>
+    private static async Task ScrollAndTimeCopiesAsync(PanelWindow panel, SearchModel model, string folder, string themeName, double scale,
+        (int Width, int Height) panelSize, CheckReport report)
+    {
+        async Task ShowAsync(string start, PreviewContent content)
+        {
+            PickCopy(model, start);
+            for (var waited = 0; waited < 50 && (panel.PreviewNow?.Content != content || panel.PreviewNow.Result != model.Selected); waited++)
+            {
+                await Task.Delay(100);
+            }
+            await Task.Delay(300);
+        }
+        await ShowAsync("Notes for Thursday", PreviewContent.Copied);
+        report.Check(!panel.PreviewReadToTheEnd, "a copied text longer than the Preview says there is more");
+        for (var presses = 0; presses < 20 && !panel.PreviewReadToTheEnd; presses++)
+        {
+            panel.ScrollPreview(down: true);
+            await Task.Delay(150);
+        }
+        report.Check(panel.PreviewReadToTheEnd, "scrolled to its end, it no longer says there is more");
+        await SaveTipAsync(panel, folder, $"search-preview-copied-text-end-{themeName}.png", scale, panelSize, report);
+
+        foreach (var (what, start, content) in new[]
+        {
+            ("a copied text of 860,000 characters", "A line of a very long", PreviewContent.Copied),
+            ("a copied image", "Image", PreviewContent.Picture),
+            ("a copied colour", "#F5A524", PreviewContent.Colour),
+        })
+        {
+            await ShowAsync(start, content);
+            report.Check(panel.PreviewNow?.Content == content, $"{what} is shown in the Preview");
+            var times = Enumerable.Range(0, 30).Select(_ => panel.TimePreview()).Order().ToArray();
+            report.Note(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"drawing the Preview of {what} takes {times[15]:0.00} ms at the median, {times[28]:0.00} ms at the 95th percentile"));
+        }
+    }
+
     private static void Pick(SearchModel model, string query, string name)
     {
         model.Edit(query);
@@ -337,7 +431,9 @@ internal static partial class Snapshots
             try
             {
                 var wide = Math.Min((int)Math.Round((PanelLayout.Width + PanelLayout.PreviewWidth) * scale), workArea.Width);
-                foreach (var (name, apply, expect) in PreviewStates)
+                async Task PictureStatesAsync((string, Action<SearchModel>, PreviewExpect)[] states)
+                {
+                foreach (var (name, apply, expect) in states)
                 {
                     apply(model);
                     // Until what the state shows is loaded: a file's details, then its picture or text.
@@ -346,7 +442,8 @@ internal static partial class Snapshots
                     {
                         await Task.Delay(100);
                         var shown = panel.PreviewNow;
-                        var hasDetails = shown is null || shown.Result.Kind is not (Kind.File or Kind.Folder) || shown.Details is not null;
+                        var isFile = shown is { File: not null } or { Result.Kind: Kind.File or Kind.Folder };
+                        var hasDetails = shown is null || ((!isFile || shown.Details is not null) && (shown.Result.Entry is null || shown.Heading.Length > 0));
                         loaded = panel.PreviewPlace.HasPlace == expect.HasPlace && shown?.Content == expect.Shows && hasDetails;
                     }
                     await Task.Delay(300);
@@ -389,6 +486,18 @@ internal static partial class Snapshots
                             + (list.IsOpenWith ? "" : $" (\"{list.Actions[list.SelectedIndex].Title(list.Result, model.ShowsPreview)}\")"));
                     }
                 }
+                }
+                await PictureStatesAsync(PreviewStates);
+
+                // What was copied, in a history of its own with a key of zeros (ADR 0016).
+                report.Check(core.OpenClipboard(Path.Combine(home, "clipboard"), new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened
+                    && RecordCopiesToPreview(core, photo, DateTimeOffset.Now), "the copies to preview were recorded");
+                panel.ReadClipboardEntry = core.ClipboardEntry;
+                await PictureStatesAsync(CopiedPreviewStates);
+                await ScrollAndTimeCopiesAsync(panel, model, folder, themeName, scale, panelSize, report);
+                core.CloseClipboard();
+                model.Edit("");
+
                 await PictureTipsAsync(panel, model, folder, themeName, workArea, scale, panelSize, report);
 
                 // Hidden, it forgets what it read; turned off, the panel is as narrow as before.

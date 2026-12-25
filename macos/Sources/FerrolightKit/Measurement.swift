@@ -817,6 +817,16 @@ public struct PerformanceReport {
                     format: "Drawing what the Preview loaded, after the keystroke's own frame: median %.1f ms, 95%% %.1f ms, worst %.1f ms (%.0f texts and pictures).",
                     median, p95, worst, count))
         }
+        if let on = number("app.copies_preview_arrow_frame_ms.p95"),
+            let off = number("app.copies_arrow_frame_ms.p95"),
+            let median = number("app.copies_preview_draw_ms.median"),
+            let worst = number("app.copies_preview_draw_ms.worst")
+        {
+            lines.append(
+                String(
+                    format: "The Preview's cost in the clipboard history, 95th percentile of the down arrow over long texts and photos: %.1f ms with it on, %.1f ms with it off, in the same run; drawing each once it is read: median %.1f ms, worst %.1f ms.",
+                    on, off, median, worst))
+        }
         for (key, when) in [
             ("app.idle_threads", "while hidden"),
             ("app.idle_clipboard_threads", "while hidden with clipboard history on"),

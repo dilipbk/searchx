@@ -8,8 +8,8 @@ use ferrolight_ffi::{
     ferrolight_core_free, ferrolight_core_new, ferrolight_core_reset_settings,
     ferrolight_core_set_data_directory, ferrolight_core_set_show_preview, ferrolight_core_settings,
     ferrolight_core_show_preview, ferrolight_preview_contents, ferrolight_preview_free,
-    ferrolight_read_preview, ferrolight_settings_free, ferrolight_settings_refusal, FerrolightCore,
-    FerrolightPreviewContents,
+    ferrolight_read_preview, ferrolight_settings_free, ferrolight_settings_refusal,
+    ferrolight_write_colour, FerrolightCore, FerrolightPreviewContents,
 };
 
 use crate::support::TempFolder;
@@ -19,8 +19,8 @@ const TEXT: u32 = 1;
 const PICTURE: u32 = 2;
 
 /// The Preview of the path written as `bytes`: what it shows, its text, its
-/// size, and whether it has a date.
-fn read(bytes: &[u8]) -> (u32, String, Option<u64>, bool) {
+/// size, whether it has a date, and whether it is gone.
+fn read(bytes: &[u8]) -> (u32, String, Option<u64>, bool, bool) {
     // SAFETY: `bytes` outlives the call, and the Preview is freed once, after its
     // text is copied.
     unsafe {
@@ -39,6 +39,7 @@ fn read(bytes: &[u8]) -> (u32, String, Option<u64>, bool) {
             text,
             read.has_size.then_some(read.size),
             read.has_modified && read.modified > 1_700_000_000,
+            read.is_gone,
         );
         ferrolight_preview_free(preview);
         shown
@@ -77,15 +78,19 @@ fn text_a_picture_and_an_icon_cross_with_their_details() {
     }
     let at = |name: &str| read(folder.at(name).as_bytes());
 
-    assert_eq!(at("a.rs"), (TEXT, "fn é() {}".into(), Some(10), true));
-    assert_eq!(at("a.png"), (PICTURE, String::new(), Some(1), true));
-    assert_eq!(at(""), (ICON, String::new(), None, true), "a folder");
-    assert_eq!(at("gone"), (ICON, String::new(), None, false));
+    assert_eq!(
+        at("a.rs"),
+        (TEXT, "fn é() {}".into(), Some(10), true, false)
+    );
+    assert_eq!(at("a.png"), (PICTURE, String::new(), Some(1), true, false));
+    assert_eq!(at(""), (ICON, String::new(), None, true, false), "a folder");
+    assert_eq!(at("gone"), (ICON, String::new(), None, false, true));
 }
 
 #[test]
 fn a_path_that_cannot_be_read_gets_an_icon() {
-    assert_eq!(read(b"/tmp/\xFF"), (ICON, String::new(), None, false));
+    let (shows, _, size, has_date, _) = read(b"/tmp/\xFF");
+    assert_eq!((shows, size, has_date), (ICON, None, false));
     // SAFETY: a null path is allowed.
     let preview = unsafe { ferrolight_read_preview(ptr::null(), 9) };
     let mut contents = std::mem::MaybeUninit::<FerrolightPreviewContents>::uninit();
@@ -203,4 +208,27 @@ fn without_a_data_directory_it_can_still_be_turned_on() {
 
     assert!(is_on(core));
     free(core);
+}
+
+#[test]
+fn a_colour_is_written_in_each_notation() {
+    let write = |notation: u32, capacity: usize| {
+        let mut bytes = [0; 40];
+        // SAFETY: `bytes` has room for the `capacity` it is said to have.
+        let len =
+            unsafe { ferrolight_write_colour(0xF5A5_2480, notation, bytes.as_mut_ptr(), capacity) };
+        String::from_utf8(bytes[..len].to_vec()).unwrap()
+    };
+
+    assert_eq!(write(1, 40), "#F5A52480");
+    assert_eq!(write(2, 40), "rgb(245 165 36 / 50%)");
+    assert_eq!(write(3, 40), "hsl(37 91% 55% / 50%)");
+    assert_eq!(write(4, 40), "oklch(78.2% 0.158 72.3 / 50%)");
+    assert_eq!(write(1, 8), "", "no room");
+    assert_eq!(write(5, 40), "", "no such notation");
+    // SAFETY: null is allowed.
+    assert_eq!(
+        unsafe { ferrolight_write_colour(0, 1, ptr::null_mut(), 40) },
+        0
+    );
 }

@@ -24,6 +24,14 @@ public enum ResultAction
     RunAsAdministrator,
     /// <summary>Pastes a clipboard entry of formatted text with its formatting.</summary>
     PasteWithFormatting,
+    /// <summary>Copies a copied colour written as "#F5A524".</summary>
+    CopyAsHex,
+    /// <summary>Copies a copied colour written as "rgb(245 165 36)".</summary>
+    CopyAsRgb,
+    /// <summary>Copies a copied colour written as "hsl(37 91% 55%)".</summary>
+    CopyAsHsl,
+    /// <summary>Copies a copied colour written as "oklch(78.2% 0.158 72.3)".</summary>
+    CopyAsOklch,
     /// <summary>Pins a clipboard entry, or unpins it.</summary>
     TogglePin,
     /// <summary>Deletes a clipboard entry.</summary>
@@ -44,8 +52,9 @@ public static class ResultActions
     /// can run as administrator (see <see cref="RunAsAdministrator"/>) that too;
     /// <paramref name="powerShellCommand"/> is what Windows registers to run a
     /// PowerShell script. A clipboard entry lists pasting formatted text with
-    /// its formatting, pinning and deleting. An app, file or folder lists showing
-    /// or hiding the Preview last. Every other Result lists only what Enter does,
+    /// its formatting, copying a colour each way it is written, pinning and
+    /// deleting. An app, file, folder or clipboard entry lists showing or hiding
+    /// the Preview last. Every other Result lists only what Enter does,
     /// and a notice that cannot be chosen lists nothing.
     /// </summary>
     public static IReadOnlyList<ResultAction> For(Result result, ShellApp? app, string? powerShellCommand)
@@ -81,7 +90,11 @@ public static class ResultActions
                 {
                     actions.Add(ResultAction.PasteWithFormatting);
                 }
-                actions.AddRange([ResultAction.TogglePin, ResultAction.Delete]);
+                if (entry.Type == EntryType.Colour)
+                {
+                    actions.AddRange([ResultAction.CopyAsHex, ResultAction.CopyAsRgb, ResultAction.CopyAsHsl, ResultAction.CopyAsOklch]);
+                }
+                actions.AddRange([ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview]);
                 break;
         }
         return actions;
@@ -98,6 +111,16 @@ public static class ResultActions
         _ => null,
     };
 
+    /// <summary>The way <paramref name="action"/> writes a copied colour; null for an action that copies none.</summary>
+    public static ColourNotation? NotationOf(ResultAction action) => action switch
+    {
+        ResultAction.CopyAsHex => ColourNotation.Hex,
+        ResultAction.CopyAsRgb => ColourNotation.Rgb,
+        ResultAction.CopyAsHsl => ColourNotation.Hsl,
+        ResultAction.CopyAsOklch => ColourNotation.Oklch,
+        _ => null,
+    };
+
     /// <summary>How <paramref name="action"/> is worded in the list for <paramref name="result"/>, while the Preview is on if <paramref name="showsPreview"/>.</summary>
     public static string Title(this ResultAction action, Result result, bool showsPreview = false) => action switch
     {
@@ -108,6 +131,10 @@ public static class ResultActions
         ResultAction.OpenWith => "Open with…",
         ResultAction.RunAsAdministrator => "Run as administrator",
         ResultAction.PasteWithFormatting => "Paste with formatting",
+        ResultAction.CopyAsHex => "Copy as HEX",
+        ResultAction.CopyAsRgb => "Copy as RGB",
+        ResultAction.CopyAsHsl => "Copy as HSL",
+        ResultAction.CopyAsOklch => "Copy as OKLCH",
         ResultAction.TogglePin => result.Entry?.Pinned == true ? "Unpin" : "Pin",
         ResultAction.Delete => "Delete",
         ResultAction.TogglePreview => showsPreview ? "Hide Preview" : "Show Preview",

@@ -166,7 +166,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 23);
+    assert_eq!(ferrolight_abi_version(), 24);
 }
 
 #[test]
@@ -860,6 +860,7 @@ fn header_declares_every_exported_function_and_code() {
         "void ferrolight_release_check_free(FerrolightReleaseCheck *check);",
         "FerrolightPreview *ferrolight_read_preview(const uint8_t *path, size_t path_len);",
         "bool ferrolight_preview_contents(const FerrolightPreview *preview, FerrolightPreviewContents *out);",
+        "size_t ferrolight_write_colour(uint32_t colour, uint32_t notation, uint8_t *out, size_t capacity);",
         "void ferrolight_preview_free(FerrolightPreview *preview);",
         "bool ferrolight_core_show_preview(const FerrolightCore *core);",
         "bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);",
@@ -920,6 +921,10 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_ENTRY_ARCHIVE 11u",
         "#define FERROLIGHT_ENTRY_APP 12u",
         "#define FERROLIGHT_ENTRY_FILE 13u",
+        "#define FERROLIGHT_NOTATION_HEX 1u",
+        "#define FERROLIGHT_NOTATION_RGB 2u",
+        "#define FERROLIGHT_NOTATION_HSL 3u",
+        "#define FERROLIGHT_NOTATION_OKLCH 4u",
         "#define FERROLIGHT_IMAGE_PNG 1u",
         "#define FERROLIGHT_IMAGE_TIFF 2u",
         "#define FERROLIGHT_IMAGE_JPEG 3u",
@@ -1001,7 +1006,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 79, "every exported function was checked");
+    assert_eq!(exported, 80, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

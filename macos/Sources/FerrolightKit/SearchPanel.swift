@@ -265,6 +265,19 @@ public final class SearchPanel: NSPanel {
         case action(ResultAction)
     }
 
+    /// Whether the key scrolls a copied text in the Preview down (Option-Down)
+    /// or up (Option-Up); nil for any other key. The arrows alone move the
+    /// selection.
+    static func scrollsPreview(for event: NSEvent) -> Bool? {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard event.type == .keyDown, modifiers == .option else { return nil }
+        switch Int(event.keyCode) {
+        case kVK_DownArrow: return true
+        case kVK_UpArrow: return false
+        default: return nil
+        }
+    }
+
     /// What a key equivalent does with the selected Result: Command-K opens
     /// the list of actions, Command-Y shows or hides the Preview of it,
     /// Command-Return reveals it in Finder,
@@ -397,6 +410,14 @@ public final class SearchPanel: NSPanel {
     // shortcuts, whichever view has the keyboard.
     override public func sendEvent(_ event: NSEvent) {
         switch event.type {
+        case .keyDown:
+            if let down = Self.scrollsPreview(for: event),
+                (firstResponder as? NSTextView)?.hasMarkedText() != true,
+                preview.scroll(down: down)
+            {
+                return
+            }
+            super.sendEvent(event)
         case .flagsChanged:
             let shows = Self.showsRowShortcuts(event.modifierFlags)
             if model.showsRowShortcuts != shows { model.showsRowShortcuts = shows }

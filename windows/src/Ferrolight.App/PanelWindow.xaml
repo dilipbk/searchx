@@ -98,10 +98,6 @@
                 <Setter Property="BorderThickness" Value="{StaticResource SwatchEdge}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
-            <Style x:Key="PreviewSwatchStyle" TargetType="Border" BasedOn="{StaticResource SwatchStyle}">
-                <Setter Property="Width" Value="{StaticResource PreviewSymbolSize}" />
-                <Setter Property="Height" Value="{StaticResource PreviewSymbolSize}" />
-            </Style>
             <Style x:Key="RowLeadStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="{StaticResource FontBody}" />
                 <Setter Property="Margin" Value="{StaticResource WordGapAfter}" />
@@ -296,7 +292,10 @@
           The Preview (ADR 0012): the picture Windows made, the first lines of a text,
           or a large icon or glyph; under it the name and, for an app, file or folder,
           two lines of details, which keep their room while they are read so nothing
-          above them moves. It takes no clicks and never the keyboard. Narrator reads
+          above them moves. For a clipboard entry (ADR 0016), a copied text, whole,
+          in pieces added as it is scrolled; or a colour over each way it is written;
+          under it what it is, and where it was copied from.
+          It takes no clicks and never the keyboard. Narrator reads
           it as one element, "Preview of" the name with the details, set in code.
           While no Result is selected it shows a Tip instead (ADR 0013): Flick, drawn
           in code from FlickDrawing, in a soft glow of Heat at its top, and the Tip's
@@ -314,6 +313,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid x:Name="PreviewLarge" Margin="{StaticResource PreviewPictureMargin}" AutomationProperties.AccessibilityView="Raw">
                     <Image x:Name="PreviewPicture" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -321,14 +321,45 @@
                     <Border x:Name="PreviewIcon" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                     <TextBlock x:Name="PreviewWords" FontFamily="Cascadia Mono, Consolas" FontSize="{StaticResource FontCaption}"
                                TextWrapping="Wrap" TextTrimming="Clip" Visibility="Collapsed" />
+                    <ScrollViewer x:Name="PreviewScroller" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                                  IsTabStop="False" AllowFocusOnInteraction="False"
+                                  ViewChanged="OnPreviewScrolled">
+                        <StackPanel x:Name="PreviewPieces" SizeChanged="OnPreviewPiecesSized" />
+                    </ScrollViewer>
+                    <Grid x:Name="PreviewColour" RowSpacing="{StaticResource PreviewGap}" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Border x:Name="PreviewSwatch" CornerRadius="{StaticResource DropRadius}" BorderThickness="{StaticResource SwatchEdge}"
+                                BorderBrush="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Grid x:Name="PreviewNotations" Grid.Row="1" ColumnSpacing="{StaticResource PreviewGap}" RowSpacing="{StaticResource NotationGap}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                    </Grid>
                 </Grid>
-                <TextBlock x:Name="PreviewName" Grid.Row="1" FontSize="{StaticResource FontBody}" FontWeight="{StaticResource WeightEmphasis}" MaxLines="2"
-                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                           AutomationProperties.AccessibilityView="Raw" />
+                <Grid Grid.Row="1" ColumnSpacing="{StaticResource PreviewGap}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="PreviewName" FontSize="{StaticResource FontBody}" FontWeight="{StaticResource WeightEmphasis}" MaxLines="2"
+                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock x:Name="PreviewScrollHint" Grid.Column="1" FontSize="{StaticResource FontCaption}" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed"
+                               AutomationProperties.AccessibilityView="Raw" />
+                </Grid>
                 <TextBlock x:Name="PreviewDetails" Grid.Row="2" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AccessibilityView="Raw" />
                 <TextBlock x:Name="PreviewChanged" Grid.Row="3" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="PreviewOrigin" Grid.Row="4" FontSize="{StaticResource FontCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AccessibilityView="Raw" />
             </Grid>
