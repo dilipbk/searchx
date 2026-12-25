@@ -13,6 +13,8 @@ struct PreviewView: View {
     let result: SearchResult
     @ObservedObject var loader: PreviewLoader
     let icons: IconProvider
+    /// Counts the pictures made of copied files, to draw one once it is ready.
+    @State private var picturesMade = 0
 
     /// What `loaded` gives to draw for `result`, if it was loaded for it.
     static func content(
@@ -75,6 +77,9 @@ struct PreviewView: View {
                 .frame(width: SearchView.separatorHeight)
         }
         .allowsHitTesting(false)
+        .onReceive(NotificationCenter.default.publisher(for: ClipboardPictures.made)) { _ in
+            picturesMade += 1
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Preview of \(Self.name(of: result))")
         .accessibilityValue(details.joined(separator: ", "))
@@ -103,11 +108,18 @@ struct PreviewView: View {
         switch ResultRows.icon(of: result) {
         case .workspace: picture(icons.icon(for: result))
         case .clipboard(let entry, let fallback):
+            // Read so that a picture made later is drawn.
+            let _ = picturesMade
             if let image = entry.flatMap(icons.clipboardIcon(for:)) {
                 picture(image)
             } else {
                 symbol(fallback)
             }
+        case .swatch(let colour):
+            let square = RoundedRectangle(cornerRadius: Tokens.Radius.control)
+            square.fill(Color(nsColor: NSColor(rgba: colour)))
+                .strokeBorder(Legibility.secondary, lineWidth: Tokens.Panel.edge)
+                .frame(width: Self.symbolSide, height: Self.symbolSide)
         case .answerSymbol: symbol(ResultRows.answerSymbol)
         case .suggestionSymbol: symbol(ResultRows.suggestionSymbol)
         case .symbol(let name): symbol(name)

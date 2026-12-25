@@ -78,9 +78,14 @@ public sealed record Result(
 /// Which clipboard entry a Result is, as the clipboard Scope lists it: its
 /// <see cref="Id"/>, which the clipboard calls take, when it was last copied,
 /// the name of the app it was copied from (empty when not known), what it
-/// holds, and whether it is pinned.
+/// holds, whether it is pinned, and what it is to a person. <see cref="Colour"/>
+/// is the colour it names, as 0xRRGGBBAA; <see cref="HasPicture"/> is whether it
+/// has a picture of its own to show in place of its type's glyph: a copied
+/// image, or one image file or app alone.
 /// </summary>
-public sealed record ClipboardEntry(long Id, DateTimeOffset CopiedAt, string SourceApp, ContentKind Content, bool Pinned);
+public sealed record ClipboardEntry(
+    long Id, DateTimeOffset CopiedAt, string SourceApp, ContentKind Content, bool Pinned,
+    EntryType Type = EntryType.Text, uint Colour = 0, bool HasPicture = false);
 
 /// <summary>
 /// The Scope a Query is narrowed to, for the panel to show before its field:
@@ -158,7 +163,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 22;
+    public const uint ExpectedAbiVersion = 23;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -300,7 +305,10 @@ public sealed unsafe partial class Core : IDisposable
                             DateTimeOffset.FromUnixTimeMilliseconds(result.copied_at_ms),
                             Utf8.Read(result.source_app, result.source_app_len),
                             (ContentKind)result.content_kind,
-                            result.pinned)));
+                            result.pinned,
+                            (EntryType)result.entry_type,
+                            result.colour,
+                            result.has_picture)));
             }
             nuint completionLength;
             var completion = Native.ferrolight_results_completion(results, &completionLength);

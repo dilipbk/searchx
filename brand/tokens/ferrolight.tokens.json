@@ -457,6 +457,13 @@
           "unit": "px"
         },
         "$description": "The glass tile behind the icon on Setup's welcome page."
+      },
+      "thumbnail": {
+        "$value": {
+          "value": 4,
+          "unit": "px"
+        },
+        "$description": "The thumbnail of a copied image, and the swatch of a copied colour, in a row's icon box."
       }
     },
     "font": {

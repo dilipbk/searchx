@@ -40,13 +40,14 @@ use crate::files::{EntryKind, Files, FILE_KEY};
 use crate::indexer::{Indexer, Shared};
 use crate::learned::Memory;
 use crate::names::{
-    Names, APP, AUDIO, CLASS, COMMAND, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE, ROOT, SETTINGS_PAGE,
-    VIDEO,
+    class_of, Names, APP, AUDIO, CLASS, COMMAND, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE, ROOT,
+    SETTINGS_PAGE, VIDEO,
 };
 use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
 
+pub use crate::disk::is_folder;
 pub use crate::preview::{preview, Preview, Shows};
 
 /// The category an Item belongs to.
@@ -79,6 +80,19 @@ pub enum FileType {
     Image,
     Audio,
     Document,
+}
+
+impl FileType {
+    /// The type the extension of `name` says a file is, if one of these.
+    pub fn of(name: &str) -> Option<FileType> {
+        match class_of(name.to_lowercase().as_bytes()) {
+            VIDEO => Some(FileType::Video),
+            IMAGE => Some(FileType::Image),
+            AUDIO => Some(FileType::Audio),
+            DOCUMENT => Some(FileType::Document),
+            _ => None,
+        }
+    }
 }
 
 /// What a Scope narrows a search to.

@@ -33,6 +33,16 @@ const CONTENT_TEXT: u32 = 1;
 const CONTENT_RICH_TEXT: u32 = 2;
 const CONTENT_IMAGE: u32 = 3;
 const CONTENT_FILES: u32 = 4;
+
+const ENTRY_NONE: u32 = 0;
+const ENTRY_TEXT: u32 = 1;
+const ENTRY_LINK: u32 = 2;
+const ENTRY_EMAIL: u32 = 3;
+const ENTRY_COLOUR: u32 = 4;
+const ENTRY_CODE: u32 = 5;
+const ENTRY_IMAGE: u32 = 6;
+const ENTRY_VIDEO: u32 = 7;
+const ENTRY_FILE: u32 = 13;
 const IMAGE_PNG: u32 = 1;
 const OPEN_CLIPBOARD_OPENED: u32 = 0;
 const OPEN_CLIPBOARD_WRONG_KEY: u32 = 1;
@@ -75,6 +85,9 @@ struct Shown {
     copied_at_ms: i64,
     source_app: String,
     content_kind: u32,
+    entry_type: u32,
+    colour: u32,
+    has_picture: bool,
     pinned: bool,
     choosable: bool,
     may_show_in_field: bool,
@@ -111,6 +124,9 @@ fn unwritten_result() -> FerrolightResult {
         source_app: ptr::null(),
         source_app_len: 0,
         content_kind: u32::MAX - 1,
+        entry_type: u32::MAX - 1,
+        colour: u32::MAX - 1,
+        has_picture: true,
         pinned: true,
         forgettable: true,
         choosable: false,
@@ -142,6 +158,9 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
                 copied_at_ms: result.copied_at_ms,
                 source_app: text(result.source_app, result.source_app_len),
                 content_kind: result.content_kind,
+                entry_type: result.entry_type,
+                colour: result.colour,
+                has_picture: result.has_picture,
                 pinned: result.pinned,
                 choosable: result.choosable,
                 may_show_in_field: result.may_show_in_field,
@@ -158,7 +177,8 @@ fn search(core: *const FerrolightCore, query: &str) -> Vec<Shown> {
     search_limited(core, query, 50)
 }
 
-/// A clipboard entry as it should cross the boundary.
+/// A clipboard entry as it should cross the boundary: plain words, an image, or
+/// files of several types.
 fn entry(name: &str, id: i64, content_kind: u32, source_app: &str, copied_at_ms: i64) -> Shown {
     Shown {
         name: name.to_string(),
@@ -172,6 +192,13 @@ fn entry(name: &str, id: i64, content_kind: u32, source_app: &str, copied_at_ms:
         copied_at_ms,
         source_app: source_app.to_string(),
         content_kind,
+        entry_type: match content_kind {
+            CONTENT_IMAGE => ENTRY_IMAGE,
+            CONTENT_FILES => ENTRY_FILE,
+            _ => ENTRY_TEXT,
+        },
+        colour: 0,
+        has_picture: content_kind == CONTENT_IMAGE,
         pinned: false,
         choosable: true,
         may_show_in_field: false,
@@ -640,6 +667,9 @@ fn notice(name: &str, hint: &str) -> Shown {
         copied_at_ms: 0,
         source_app: String::new(),
         content_kind: CONTENT_NONE,
+        entry_type: ENTRY_NONE,
+        colour: 0,
+        has_picture: false,
         pinned: false,
         choosable: false,
         may_show_in_field: false,
@@ -955,6 +985,41 @@ fn each_kind_of_content_is_listed_and_given_back_whole() {
     );
     for (id, copy) in ids.iter().zip([&text, &rich, &image, &files]) {
         assert_eq!(entry_content(core, *id).as_ref(), Some(copy));
+    }
+    free(core);
+}
+
+#[test]
+fn each_entry_says_what_it_is_to_a_person() {
+    let folder = TempFolder::new("clip-types");
+    let core = core_with_history(&folder);
+    let now = now_ms();
+    for (text, entry_type, colour) in [
+        ("https://example.com/a.jpg", ENTRY_LINK, 0),
+        ("ana@example.com", ENTRY_EMAIL, 0),
+        ("#F5A524", ENTRY_COLOUR, 0xF5A524FF),
+        ("let total = sum();", ENTRY_CODE, 0),
+        ("Hello", ENTRY_TEXT, 0),
+    ] {
+        added(core, &Copy::text(text, "Mail", now));
+        let shown = &search(core, "/clipboard ")[0];
+        assert_eq!(
+            (shown.entry_type, shown.colour, shown.has_picture),
+            (entry_type, colour, false),
+            "{text}"
+        );
+    }
+    for (path, entry_type, has_picture) in [
+        ("/a/b.mp4", ENTRY_VIDEO, false),
+        ("/a/b.jpg", ENTRY_IMAGE, true),
+    ] {
+        added(core, &Copy::files(&[path], "Finder", now));
+        let shown = &search(core, "/clipboard ")[0];
+        assert_eq!(
+            (shown.entry_type, shown.has_picture),
+            (entry_type, has_picture),
+            "{path}"
+        );
     }
     free(core);
 }

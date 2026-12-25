@@ -72,6 +72,11 @@ let glassStates: [GlassState] = [
     // A Scope entered, and one offered, as the screen draws them.
     GlassState(name: "scope-chip", query: "/file notes", downPresses: 0, sample: .files),
     GlassState(name: "scope-offered", query: "app", downPresses: 0, sample: .apps),
+    // One of each type of thing people copy, with the real thumbnail of the
+    // image file and the real icon of the app.
+    GlassState(name: "clipboard-types", query: "/clipboard ", downPresses: 0, sample: .clipboardTypes),
+    GlassState(
+        name: "clipboard-types-end", query: "/clipboard ", downPresses: 13, sample: .clipboardTypes),
 ]
 
 /// Shows the real panel over the backdrop in each appearance and captures it
@@ -89,7 +94,10 @@ func renderOnGlass(to directory: URL) -> Int {
     let data = scratch.appendingPathComponent("data", isDirectory: true).path
     let cores: [Sample: Core]
     do {
-        cores = [.apps: try appsCore(), .files: try filesCore(home: home, data: data)]
+        cores = [
+            .apps: try appsCore(), .files: try filesCore(home: home, data: data),
+            .clipboardTypes: try clipboardTypesCore(data: scratch.appendingPathComponent("clipboard").path),
+        ]
     } catch {
         print("FAILED glass samples: \(error)")
         return 1
@@ -120,7 +128,9 @@ func renderOnGlass(to directory: URL) -> Int {
                 appsToOpen: { _ in sampleOpenWithApps })
             model.query = state.query
             for _ in 0..<state.downPresses { model.selectNext() }
-            let panel = SearchPanel(model: model, icons: .placeholder, home: home)
+            let icons: IconProvider =
+                state.sample == .clipboardTypes ? .workspace(clipboardEntries: core) : .placeholder
+            let panel = SearchPanel(model: model, icons: icons, home: home)
             panel.show(selectingQuery: false)
             panel.orderFrontRegardless()
             // The glass settles, and the window server composites it.

@@ -362,12 +362,14 @@ extension CoreTests {
     /// A clipboard entry as a Result lists it.
     private func entry(
         _ name: String, id: Int64, app: String?, at time: Date, content: ClipboardContentKind,
-        pinned: Bool = false
+        type: ClipboardEntryType? = nil, pinned: Bool = false
     ) -> SearchResult {
         SearchResult(
             name: name, locator: "", kind: .clipboard, tier: nil,
             clipboard: ClipboardDetails(
-                entryID: id, copiedAt: time, sourceApp: app, content: content, isPinned: pinned))
+                entryID: id, copiedAt: time, sourceApp: app, content: content,
+                type: type ?? (content == .image ? .image : content == .files ? .file : .text),
+                hasPicture: content == .image, isPinned: pinned))
     }
 
     func testACopiedTextIsListedByTheClipboardScopeWithItsAppAndTime() throws {
@@ -418,6 +420,34 @@ extension CoreTests {
         XCTAssertEqual(
             core.search("/clipboard ", limit: 50).compactMap(\.clipboard?.content),
             [.files, .image, .richText, .text])
+    }
+
+    func testAClipboardEntrySaysWhatItIsToAPerson() throws {
+        let folder = try TempFolder("core-clip-types")
+        let core = try coreWithClipboardHistory(in: folder)
+        let copies: [(ClipboardContent, ClipboardEntryType, Bool)] = [
+            (.text("https://example.com/a.jpg"), .link, false),
+            (.text("ana@example.com"), .email, false),
+            (.text("#F5A524"), .colour(0xF5A5_24FF), false),
+            (.text("let total = sum();"), .code, false),
+            (.files(["/a/b.mp4"]), .video, false),
+            (.files(["/a/b.mp3"]), .audio, false),
+            (.files(["/a/b.pdf"]), .document, false),
+            (.files(["/a/b.zip"]), .archive, false),
+            (.files(["/a/b.app"]), .app, true),
+            (.files(["/a/b.jpg"]), .image, true),
+            (.files([folder.path]), .folder, false),
+            (.files(["/a/b"]), .file, false),
+        ]
+
+        for (content, type, hasPicture) in copies {
+            guard case .added = core.recordClipboard(copying(content, in: "Notes")) else {
+                return XCTFail("\(content) was not added")
+            }
+            let listed = core.search("/clipboard ", limit: 50).compactMap(\.clipboard)
+            XCTAssertTrue(
+                listed.contains { $0.type == type && $0.hasPicture == hasPicture }, "\(content)")
+        }
     }
 
     func testConcealedAndTransientCopiesAreRefusedWithoutTheirContent() throws {

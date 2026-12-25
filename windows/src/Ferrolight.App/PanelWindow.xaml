@@ -89,6 +89,18 @@
                 <Setter Property="Height" Value="{StaticResource IconSide}" />
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
             </Style>
+            <!-- A copied colour, the size of a glyph, edged so that one like the panel's own is still seen. -->
+            <Style x:Key="SwatchStyle" TargetType="Border">
+                <Setter Property="Width" Value="{StaticResource IconGlyphSize}" />
+                <Setter Property="Height" Value="{StaticResource IconGlyphSize}" />
+                <Setter Property="CornerRadius" Value="{StaticResource DropRadius}" />
+                <Setter Property="BorderThickness" Value="{StaticResource SwatchEdge}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="PreviewSwatchStyle" TargetType="Border" BasedOn="{StaticResource SwatchStyle}">
+                <Setter Property="Width" Value="{StaticResource PreviewSymbolSize}" />
+                <Setter Property="Height" Value="{StaticResource PreviewSymbolSize}" />
+            </Style>
             <Style x:Key="RowLeadStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="{StaticResource FontBody}" />
                 <Setter Property="Margin" Value="{StaticResource WordGapAfter}" />

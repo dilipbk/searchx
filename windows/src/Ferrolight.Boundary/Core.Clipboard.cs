@@ -16,6 +16,30 @@ public enum ContentKind : uint
     Files = Native.FERROLIGHT_CONTENT_FILES,
 }
 
+/// <summary>What a clipboard entry is to a person, for the icon beside it: a FERROLIGHT_ENTRY_ code.</summary>
+public enum EntryType : uint
+{
+    Text = Native.FERROLIGHT_ENTRY_TEXT,
+    /// <summary>One web or other address and nothing else.</summary>
+    Link = Native.FERROLIGHT_ENTRY_LINK,
+    /// <summary>One email address and nothing else.</summary>
+    Email = Native.FERROLIGHT_ENTRY_EMAIL,
+    /// <summary>One colour and nothing else: <see cref="ClipboardEntry.Colour"/>.</summary>
+    Colour = Native.FERROLIGHT_ENTRY_COLOUR,
+    /// <summary>Text that looks like code: a guess.</summary>
+    Code = Native.FERROLIGHT_ENTRY_CODE,
+    /// <summary>A copied image, or image files.</summary>
+    Image = Native.FERROLIGHT_ENTRY_IMAGE,
+    Video = Native.FERROLIGHT_ENTRY_VIDEO,
+    Audio = Native.FERROLIGHT_ENTRY_AUDIO,
+    Document = Native.FERROLIGHT_ENTRY_DOCUMENT,
+    Folder = Native.FERROLIGHT_ENTRY_FOLDER,
+    Archive = Native.FERROLIGHT_ENTRY_ARCHIVE,
+    App = Native.FERROLIGHT_ENTRY_APP,
+    /// <summary>A file of any other type, or files of several.</summary>
+    File = Native.FERROLIGHT_ENTRY_FILE,
+}
+
 /// <summary>How an image's bytes are encoded: a FERROLIGHT_IMAGE_ code.</summary>
 public enum ImageFormat : uint
 {

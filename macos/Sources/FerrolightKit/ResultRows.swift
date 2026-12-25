@@ -54,6 +54,8 @@ struct ResultRow: Equatable {
         case symbol(String)
         /// A clipboard entry's picture, or `fallback`'s symbol when it has none.
         case clipboard(ClipboardDetails?, fallback: String)
+        /// The colour a clipboard entry names, as `0xRRGGBBAA`.
+        case swatch(UInt32)
         /// The icon macOS shows for an app, file, folder or settings page.
         case workspace(Kind, String)
     }
@@ -120,13 +122,23 @@ enum ResultRows {
     static let unknownScopeSymbol = "magnifyingglass"
 
     /// The symbol beside a clipboard entry with no picture of its own, by what
-    /// it holds, or beside a notice about the clipboard history.
-    static func clipboardSymbol(_ content: ClipboardContentKind?) -> String {
-        switch content {
-        case .text?: return "text.alignleft"
-        case .richText?: return "doc.richtext"
-        case .image?: return "photo"
-        case .files?: return "doc"
+    /// it is, or beside a notice about the clipboard history. What a Scope
+    /// lists too has that Scope's symbol.
+    static func clipboardSymbol(_ type: ClipboardEntryType?) -> String {
+        switch type {
+        // A colour's row draws the colour itself.
+        case .text?, .colour?: return "text.alignleft"
+        case .link?: return "link"
+        case .email?: return "envelope"
+        case .code?: return "chevron.left.forwardslash.chevron.right"
+        case .image?: return scopeSymbol("Images")
+        case .video?: return scopeSymbol("Videos")
+        case .audio?: return scopeSymbol("Audio")
+        case .document?: return scopeSymbol("Documents")
+        case .folder?: return scopeSymbol("Folders")
+        case .archive?: return "doc.zipper"
+        case .app?: return scopeSymbol("Apps")
+        case .file?: return scopeSymbol("Files")
         case nil: return "doc.on.clipboard"
         }
     }
@@ -195,8 +207,9 @@ enum ResultRows {
         switch result.kind {
         case .answer: return .answerSymbol
         case .clipboard:
+            if case .colour(let colour)? = result.clipboard?.type { return .swatch(colour) }
             return .clipboard(
-                result.clipboard, fallback: clipboardSymbol(result.clipboard?.content))
+                result.clipboard, fallback: clipboardSymbol(result.clipboard?.type))
         case .suggestion: return .suggestionSymbol
         case .webSearch: return .symbol(IconProvider.webSearchSymbolName)
         case .scope: return .symbol(scopeSymbol(result.name))

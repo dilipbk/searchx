@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import FerrolightKit
@@ -169,10 +170,41 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(rows(results, selected: 0).map(\.keyHint), [tab, nil, nil])
     }
 
+    func testEachTypeOfClipboardEntryHasItsOwnIcon() {
+        func icon(_ type: ClipboardEntryType) -> ResultRow.Icon {
+            let details = ClipboardDetails(
+                entryID: 1, copiedAt: now, sourceApp: nil, content: .text, type: type,
+                isPinned: false)
+            let icon = ResultRows.icon(
+                of: SearchResult(
+                    name: "x", locator: "", kind: .clipboard, tier: nil, clipboard: details))
+            if case .clipboard(details, let symbol) = icon {
+                // Every one of them is a symbol macOS has.
+                XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), symbol)
+                return .symbol(symbol)
+            }
+            return icon
+        }
+
+        XCTAssertEqual(icon(.text), .symbol("text.alignleft"))
+        XCTAssertEqual(icon(.link), .symbol("link"))
+        XCTAssertEqual(icon(.email), .symbol("envelope"))
+        XCTAssertEqual(icon(.colour(0xF5A5_24FF)), .swatch(0xF5A5_24FF))
+        XCTAssertEqual(icon(.code), .symbol("chevron.left.forwardslash.chevron.right"))
+        XCTAssertEqual(icon(.archive), .symbol("doc.zipper"))
+        // What a Scope lists has the Scope's icon.
+        for (type, scope) in [
+            (.image, "Images"), (.video, "Videos"), (.audio, "Audio"), (.document, "Documents"),
+            (.folder, "Folders"), (.app, "Apps"), (.file, "Files"),
+        ] as [(ClipboardEntryType, String)] {
+            XCTAssertEqual(icon(type), .symbol(ResultRows.scopeSymbol(scope)))
+        }
+    }
+
     func testAClipboardEntryTakesItsPictureOrElseASymbolForWhatItHolds() {
         let details = ClipboardDetails(
             entryID: 3, copiedAt: now.addingTimeInterval(-300), sourceApp: "Preview",
-            content: .image, isPinned: false)
+            content: .image, type: .image, hasPicture: true, isPinned: false)
         let image = SearchResult(
             name: "Image 1200 × 800", locator: "", kind: .clipboard, tier: nil,
             clipboard: details)
@@ -246,7 +278,7 @@ final class ResultRowsTests: XCTestCase {
         let text = SearchResult(
             name: "Invoice 42", locator: "", kind: .clipboard, tier: nil,
             clipboard: ClipboardDetails(
-                entryID: 1, copiedAt: now, sourceApp: "Mail", content: .text, isPinned: false))
+                entryID: 1, copiedAt: now, sourceApp: "Mail", content: .text, type: .text, isPinned: false))
 
         func hint(_ result: SearchResult, query: String = "x") -> String? {
             rows([result], query: query).first?.keyHint

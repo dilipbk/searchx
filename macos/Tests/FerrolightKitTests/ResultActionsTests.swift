@@ -19,7 +19,7 @@ final class ResultActionsTests: XCTestCase {
         result(
             .clipboard, name: "Invoice 2291", locator: "",
             clipboard: ClipboardDetails(
-                entryID: 7, copiedAt: Date(), sourceApp: "Mail", content: content,
+                entryID: 7, copiedAt: Date(), sourceApp: "Mail", content: content, type: .text,
                 isPinned: pinned))
     }
 

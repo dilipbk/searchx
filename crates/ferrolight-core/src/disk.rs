@@ -487,6 +487,21 @@ pub(crate) fn is_on_this_computer(_path: &Path) -> bool {
     true
 }
 
+/// Whether there is a folder at `path`. A link is not followed, nothing is
+/// opened on Windows, and no other computer is reached from there: what is on
+/// one is taken for no folder.
+pub fn is_folder(path: &Path) -> bool {
+    if !is_on_this_computer(path) {
+        return false;
+    }
+    if cfg!(windows) {
+        let folder = |attributes: u32| attributes & attributes::DIRECTORY != 0;
+        own_attributes(path).is_some_and(folder)
+    } else {
+        fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+    }
+}
+
 /// What a folder's listing says of one entry in it.
 pub(crate) struct Listed {
     /// Its Windows file attributes.

@@ -107,6 +107,9 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         source_app: ptr::null(),
         source_app_len: 0,
         content_kind: 0,
+        entry_type: 0,
+        colour: 0,
+        has_picture: false,
         pinned: false,
         forgettable: false,
         choosable: false,
@@ -163,7 +166,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 22);
+    assert_eq!(ferrolight_abi_version(), 23);
 }
 
 #[test]
@@ -903,6 +906,20 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_CONTENT_RICH_TEXT 2u",
         "#define FERROLIGHT_CONTENT_IMAGE 3u",
         "#define FERROLIGHT_CONTENT_FILES 4u",
+        "#define FERROLIGHT_ENTRY_NONE 0u",
+        "#define FERROLIGHT_ENTRY_TEXT 1u",
+        "#define FERROLIGHT_ENTRY_LINK 2u",
+        "#define FERROLIGHT_ENTRY_EMAIL 3u",
+        "#define FERROLIGHT_ENTRY_COLOUR 4u",
+        "#define FERROLIGHT_ENTRY_CODE 5u",
+        "#define FERROLIGHT_ENTRY_IMAGE 6u",
+        "#define FERROLIGHT_ENTRY_VIDEO 7u",
+        "#define FERROLIGHT_ENTRY_AUDIO 8u",
+        "#define FERROLIGHT_ENTRY_DOCUMENT 9u",
+        "#define FERROLIGHT_ENTRY_FOLDER 10u",
+        "#define FERROLIGHT_ENTRY_ARCHIVE 11u",
+        "#define FERROLIGHT_ENTRY_APP 12u",
+        "#define FERROLIGHT_ENTRY_FILE 13u",
         "#define FERROLIGHT_IMAGE_PNG 1u",
         "#define FERROLIGHT_IMAGE_TIFF 2u",
         "#define FERROLIGHT_IMAGE_JPEG 3u",
@@ -1076,6 +1093,9 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "const uint8_t *source_app;",
             "size_t source_app_len;",
             "uint32_t content_kind;",
+            "uint32_t entry_type;",
+            "uint32_t colour;",
+            "bool has_picture;",
             "bool pinned;",
             "bool forgettable;",
             "bool choosable;",

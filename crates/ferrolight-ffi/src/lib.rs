@@ -33,7 +33,8 @@ use std::{ptr, slice};
 
 use ferrolight_answers::EXCHANGE_RATES_URL;
 use ferrolight_clipboard::{
-    Content, ContentKind, Copied, Dimensions, Entry, ImageFormat, Recorded, Refusal, SourceApp,
+    Content, ContentKind, Copied, Dimensions, Entry, EntryType, ImageFormat, Recorded, Refusal,
+    SourceApp,
 };
 use ferrolight_core::{Core, Corrected, IndexState, Item, Kind, Picked, SearchResult, Tier};
 use ferrolight_settings::Value;
@@ -50,7 +51,7 @@ use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 22;
+pub const ABI_VERSION: u32 = 23;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -106,6 +107,21 @@ const CONTENT_RICH_TEXT: u32 = 2;
 const CONTENT_IMAGE: u32 = 3;
 const CONTENT_FILES: u32 = 4;
 
+const ENTRY_NONE: u32 = 0;
+const ENTRY_TEXT: u32 = 1;
+const ENTRY_LINK: u32 = 2;
+const ENTRY_EMAIL: u32 = 3;
+const ENTRY_COLOUR: u32 = 4;
+const ENTRY_CODE: u32 = 5;
+const ENTRY_IMAGE: u32 = 6;
+const ENTRY_VIDEO: u32 = 7;
+const ENTRY_AUDIO: u32 = 8;
+const ENTRY_DOCUMENT: u32 = 9;
+const ENTRY_FOLDER: u32 = 10;
+const ENTRY_ARCHIVE: u32 = 11;
+const ENTRY_APP: u32 = 12;
+const ENTRY_FILE: u32 = 13;
+
 /// The length of the clipboard history's key, in bytes.
 const CLIPBOARD_KEY_BYTES: usize = 32;
 
@@ -148,6 +164,9 @@ struct Row {
     copied_at_ms: i64,
     source_app: String,
     content_kind: u32,
+    entry_type: u32,
+    colour: u32,
+    has_picture: bool,
     pinned: bool,
     forgettable: bool,
     /// A notice, which cannot be chosen: an answer with nothing to copy, or a
@@ -177,6 +196,10 @@ impl From<AnswerRow> for Row {
 
 impl From<ClipboardRow> for Row {
     fn from(entry: ClipboardRow) -> Row {
+        let colour = match entry.entry_type {
+            Some(EntryType::Colour(colour)) => colour,
+            _ => 0,
+        };
         Row {
             name: entry.name,
             kind: KIND_CLIPBOARD,
@@ -186,6 +209,9 @@ impl From<ClipboardRow> for Row {
             copied_at_ms: entry.copied_at_ms,
             source_app: entry.source_app,
             content_kind: entry.content_kind.map_or(CONTENT_NONE, content_code),
+            entry_type: entry.entry_type.map_or(ENTRY_NONE, entry_code),
+            colour,
+            has_picture: entry.has_picture,
             pinned: entry.pinned,
             notice: entry.entry_id == 0,
             ..Row::default()
@@ -199,6 +225,24 @@ fn content_code(kind: ContentKind) -> u32 {
         ContentKind::RichText => CONTENT_RICH_TEXT,
         ContentKind::Image => CONTENT_IMAGE,
         ContentKind::Files => CONTENT_FILES,
+    }
+}
+
+fn entry_code(entry_type: EntryType) -> u32 {
+    match entry_type {
+        EntryType::Text => ENTRY_TEXT,
+        EntryType::Link => ENTRY_LINK,
+        EntryType::Email => ENTRY_EMAIL,
+        EntryType::Colour(_) => ENTRY_COLOUR,
+        EntryType::Code => ENTRY_CODE,
+        EntryType::Image => ENTRY_IMAGE,
+        EntryType::Video => ENTRY_VIDEO,
+        EntryType::Audio => ENTRY_AUDIO,
+        EntryType::Document => ENTRY_DOCUMENT,
+        EntryType::Folder => ENTRY_FOLDER,
+        EntryType::Archive => ENTRY_ARCHIVE,
+        EntryType::App => ENTRY_APP,
+        EntryType::File => ENTRY_FILE,
     }
 }
 
@@ -357,6 +401,15 @@ pub struct FerrolightResult {
     /// What a clipboard entry holds, as a `FERROLIGHT_CONTENT_` code;
     /// `FERROLIGHT_CONTENT_NONE` for every other Result.
     pub content_kind: u32,
+    /// What a clipboard entry is to a person, as a `FERROLIGHT_ENTRY_` code;
+    /// `FERROLIGHT_ENTRY_NONE` for every other Result.
+    pub entry_type: u32,
+    /// The colour a clipboard entry names, as `0xRRGGBBAA`; 0 for every other
+    /// Result.
+    pub colour: u32,
+    /// Whether a clipboard entry has a picture of its own to show in place of
+    /// its type's icon; false for every other Result.
+    pub has_picture: bool,
     /// Whether a clipboard entry is pinned; false for every other Result.
     pub pinned: bool,
     /// Whether what was learned put an app, file or folder where it is, so
@@ -1290,6 +1343,9 @@ pub unsafe extern "C" fn ferrolight_results_get(
             source_app: row.source_app.as_ptr(),
             source_app_len: row.source_app.len(),
             content_kind: row.content_kind,
+            entry_type: row.entry_type,
+            colour: row.colour,
+            has_picture: row.has_picture,
             pinned: row.pinned,
             forgettable: row.forgettable,
             choosable: !row.notice,

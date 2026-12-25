@@ -400,6 +400,13 @@ final class ResultCellView: NSView {
         identifier = Self.identifier
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(pictureMade), name: ClipboardPictures.made, object: nil)
+    }
+
+    /// A copied file's picture is ready, perhaps this row's.
+    @objc private func pictureMade() {
+        if case .clipboard? = row?.icon { needsDisplay = true }
     }
 
     @available(*, unavailable)
@@ -605,16 +612,35 @@ final class ResultCellView: NSView {
             }
             let fitted = Self.aspectFit(picture.size, in: rect)
             NSGraphicsContext.saveGraphicsState()
-            if entry.content == .image {
-                NSBezierPath(roundedRect: fitted, xRadius: 4, yRadius: 4).addClip()
+            if entry.type == .image {
+                let radius = Tokens.Radius.thumbnail
+                NSBezierPath(roundedRect: fitted, xRadius: radius, yRadius: radius).addClip()
             }
             drawImage(picture, in: fitted)
             NSGraphicsContext.restoreGraphicsState()
+        case .swatch(let colour):
+            drawSwatch(
+                NSColor(rgba: colour), edge: grey,
+                in: rect.insetBy(dx: Tokens.Panel.symbolInset, dy: Tokens.Panel.symbolInset))
         case .workspace(let kind, let locator):
             // Asked for here, as the row is drawn, so only rows on screen fetch icons.
             guard let image = icons?.icon(kind: kind, locator: locator) else { return }
             drawImage(image, in: rect)
         }
+    }
+
+    /// A square of `colour`, with a hairline round it so that one like the
+    /// Panel's own is still seen.
+    private func drawSwatch(_ colour: NSColor, edge: NSColor, in rect: NSRect) {
+        let width = Tokens.Panel.edge
+        let square = NSBezierPath(
+            roundedRect: rect.insetBy(dx: width / 2, dy: width / 2),
+            xRadius: Tokens.Radius.thumbnail, yRadius: Tokens.Radius.thumbnail)
+        colour.setFill()
+        square.fill()
+        square.lineWidth = width
+        edge.setStroke()
+        square.stroke()
     }
 
     private func drawImage(_ image: NSImage, in rect: NSRect) {
@@ -666,5 +692,13 @@ final class ResultCellView: NSView {
         return NSRect(
             x: rect.midX - fitted.width / 2, y: rect.midY - fitted.height / 2,
             width: fitted.width, height: fitted.height)
+    }
+}
+
+extension NSColor {
+    /// The colour written `0xRRGGBBAA`.
+    convenience init(rgba: UInt32) {
+        func part(_ shift: UInt32) -> CGFloat { CGFloat((rgba >> shift) & 0xFF) / 255 }
+        self.init(srgbRed: part(24), green: part(16), blue: part(8), alpha: part(0))
     }
 }

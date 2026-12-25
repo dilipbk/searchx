@@ -30,9 +30,9 @@ public struct IconProvider {
         image(kind, locator)
     }
 
-    /// The picture beside a clipboard entry: a small thumbnail of an image, or
-    /// the icon of the first of its files; nil for text, whose row draws a
-    /// symbol instead.
+    /// The picture beside a clipboard entry the core says has one: a small
+    /// thumbnail of an image or an image file, or an app's icon; nil for any
+    /// other, whose row draws a symbol instead, and until a file's is made.
     public func clipboardIcon(for entry: ClipboardDetails) -> NSImage? {
         clipboardImage(entry)
     }
@@ -66,7 +66,7 @@ public struct IconProvider {
 
     /// The icon macOS shows for the app, file or folder at the locator, as in
     /// Finder, and for a clipboard entry, a thumbnail of its image or the
-    /// Finder icon of its first file, made from the entry `core` gives back.
+    /// icon of its app, made from the entry `core` gives back.
     public static func workspace(clipboardEntries core: Core?) -> IconProvider {
         workspace(
             clipboardEntries: core,
@@ -110,7 +110,7 @@ public struct IconProvider {
             cache.setObject(shared, forKey: path as NSString)
             return shared
         }
-        let pictures = ClipboardPictures(core: core, fileIcon: icon)
+        let pictures = ClipboardPictures(core: core, appIcon: icon)
         let suggestion = suggestionSymbol
         let settingsApp = systemSettingsApp
         return IconProvider(
@@ -184,7 +184,7 @@ public struct IconProvider {
         placeholder(clipboardEntries: nil)
     }
 
-    /// One fixed, plain icon for each Kind and for copied files, so screenshots
+    /// One fixed, plain icon for each Kind and for a copied app, so screenshots
     /// look the same on every machine, and a real thumbnail of a copied image,
     /// made from the entry `core` gives back.
     public static func placeholder(clipboardEntries core: Core?) -> IconProvider {
@@ -194,7 +194,8 @@ public struct IconProvider {
         let answer =
             NSImage(systemSymbolName: "equal.circle.fill", accessibilityDescription: "Answer")
             ?? app
-        let pictures = ClipboardPictures(core: core, fileIcon: { _ in file })
+        let pictures = ClipboardPictures(
+            core: core, appIcon: { _ in app }, filePicture: { _ in nil })
         let suggestion = suggestionSymbol
         return IconProvider(
             { kind, locator in
@@ -210,7 +211,7 @@ public struct IconProvider {
                 case .scope: return NSImage()
                 }
             },
-            clipboard: { entry in entry.content == .files ? file : pictures.picture(for: entry) })
+            clipboard: pictures.picture(for:))
     }
 
     private static let side: CGFloat = 64
@@ -293,7 +294,8 @@ public struct IconProvider {
 
 /// Pictures of clipboard entries, made from what the core gives back of each
 /// and kept by the entry's id: a thumbnail of an image, scaled down from its
-/// bytes without decoding it at full size, or the icon of a first file.
+/// bytes without decoding it at full size; the picture of an image file, read
+/// off the main thread; or the icon of an app.
 final class ClipboardPictures {
     /// The longest side of a thumbnail, in pixels: a row's icon at 2x.
     static let thumbnailPixels = 64
@@ -301,32 +303,79 @@ final class ClipboardPictures {
     static let cachedPictures = 128
 
     private let core: Core?
-    private let fileIcon: (String) -> NSImage
+    /// Posted, on the main thread, when the picture of an image file is ready.
+    static let made = Notification.Name("io.github.dilipbk.ferrolight.clipboard-picture-made")
+
+    /// Makes a small picture of the image file at a path; nil if there is none.
+    typealias FilePicture = (String) async -> NSImage?
+
+    private let appIcon: (String) -> NSImage
+    private let filePicture: FilePicture
+    /// The entries whose file's picture was asked for and is not kept: being
+    /// made, or not to be had.
+    private var asked: Set<Int64> = []
     private let cache = NSCache<NSNumber, NSImage>()
 
-    init(core: Core?, fileIcon: @escaping (String) -> NSImage) {
+    init(
+        core: Core?, appIcon: @escaping (String) -> NSImage,
+        filePicture: @escaping FilePicture = ClipboardPictures.picture(ofFile:)
+    ) {
         self.core = core
-        self.fileIcon = fileIcon
+        self.appIcon = appIcon
+        self.filePicture = filePicture
         cache.countLimit = Self.cachedPictures
     }
 
-    /// The picture of `entry`; nil for text, and when the entry is gone.
+    /// The picture of `entry`; nil when it has none, when the entry is gone,
+    /// and for an image file until its picture is made, which `made` tells.
+    /// Called on the main thread.
     func picture(for entry: ClipboardDetails) -> NSImage? {
-        guard entry.content == .image || entry.content == .files, let core else { return nil }
+        guard entry.hasPicture, let core else { return nil }
         let key = NSNumber(value: entry.entryID)
         if let kept = cache.object(forKey: key) { return kept }
+        guard !asked.contains(entry.entryID) else { return nil }
         guard let whole = core.clipboardEntry(entry.entryID) else { return nil }
         let picture: NSImage?
         switch whole.content {
         case .image(let data, _, _, _):
             picture = Self.thumbnail(of: data, maxPixels: Self.thumbnailPixels)
         case .files(let paths):
-            picture = paths.first.map(fileIcon)
+            guard let path = paths.first else { return nil }
+            if entry.type == .image {
+                make(path, for: entry.entryID)
+                return nil
+            }
+            picture = appIcon(path)
         case .text, .richText:
             picture = nil
         }
         if let picture { cache.setObject(picture, forKey: key) }
         return picture
+    }
+
+    private func make(_ path: String, for id: Int64) {
+        asked.insert(id)
+        Task { @MainActor [weak self, filePicture] in
+            guard let picture = await filePicture(path), let self else { return }
+            self.cache.setObject(picture, forKey: NSNumber(value: id))
+            self.asked.remove(id)
+            NotificationCenter.default.post(name: Self.made, object: nil)
+        }
+    }
+
+    /// One file at a time: a disk that never answers holds one thread.
+    private static let queue = DispatchQueue(
+        label: "io.github.dilipbk.ferrolight.clipboard-pictures", qos: .userInitiated)
+
+    /// Quick Look's picture of the image file at `path`, if the core says one
+    /// may be asked for: never of a file that is not downloaded, or that is gone.
+    static func picture(ofFile path: String) async -> NSImage? {
+        let mayAsk = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            queue.async { done.resume(returning: Core.preview(of: path).shows == .picture) }
+        }
+        guard mayAsk else { return nil }
+        let side = CGFloat(thumbnailPixels) / 2
+        return await PreviewLoader.quickLookPicture(path, CGSize(width: side, height: side), 2)
     }
 
     /// `data`, an encoded image, scaled down to at most `maxPixels` on its

@@ -160,6 +160,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - The **Calculation History** is reached by typing `=`, or from "Show calculation history" in the menu-bar menu; with nothing in it, `=` says how it fills up.
 
 ### Clipboard history
+- Each entry's icon says what was copied: text, a link, an email address, a colour (a swatch of it), code, an image (its thumbnail), a video, audio, a document, a folder, an archive, an app (its own icon) or another file. Several files show what they all are, or a plain file when they differ. Whether text is code is a guess from the text and the app it came from; what is in doubt is text. *(added)*
 - First run asks whether to keep clipboard history; it is never silently on. History is kept for 30 days by default.
 - A hotkey of its own, the clipboard hotkey, shows the **Panel** in the clipboard history from any app, and hides it when pressed there again. There is none until the person chooses the keys: setup offers it to someone who keeps a history, and Settings sets, changes and removes it. It cannot be the same as the hotkey that shows Ferrolight, and keys another app holds are said in setup, in settings and in the menu ([ADR 0008](adr/0008-hotkey-registered-never-hooked.md)). *(added)*
 - Text, images and copied files are kept and searchable.
