@@ -58,6 +58,8 @@ final class CopiedTextScroller: NSScrollView {
         hasVerticalScroller = true
         scrollerStyle = .overlay
         verticalScrollElasticity = .allowed
+        // Or AppKit starts the text lower, as if something lay over its top.
+        automaticallyAdjustsContentInsets = false
         words.isEditable = false
         words.isSelectable = false
         words.drawsBackground = false

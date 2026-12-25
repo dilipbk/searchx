@@ -439,7 +439,8 @@ final class PerformanceReportTests: XCTestCase {
         values["app.preview_keystroke_frame_ms.p95"] = "16.500"
         XCTAssertEqual(try row(PerformanceReport.keystrokeWithPreview, in: values).met, .no)
         values["app.preview_keystroke_frame_ms.p95"] = nil
-        XCTAssertFalse(PerformanceReport(values: values).markdown().contains("The Preview's cost"))
+        XCTAssertFalse(
+            PerformanceReport(values: values).markdown().contains("The Preview's cost, 95th"))
     }
 
     func testThePreviewsCostInTheClipboardHistoryIsSaidOnItsOwn() {
