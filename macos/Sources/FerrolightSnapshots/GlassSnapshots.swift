@@ -129,6 +129,8 @@ func renderOnGlass(to directory: URL) -> Int {
             panel.hide()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
+        failures += pictureScopeEntered(
+            core: cores[.apps], home: home, appearanceName: appearanceName, to: directory)
         // The line that says what was copied, where the panel was: an answer, a path
         // too long for it, and how to paste when Ferrolight may not.
         let line = CopiedLine()
@@ -153,6 +155,62 @@ func renderOnGlass(to directory: URL) -> Int {
     }
     failures += measureGlass(over: backdropView, core: cores[.files], home: home, to: directory)
     backdrop.orderOut(nil)
+    return failures
+}
+
+/// The real panel entering the clipboard history while it is open, by its
+/// shortcut and with Tab, and shown again in it: what the empty field says must
+/// follow, on screen and not only when it is drawn anew (#235). Returns how many
+/// pictures failed.
+@MainActor
+func pictureScopeEntered(
+    core: Core?, home: String, appearanceName: String, to directory: URL
+) -> Int {
+    guard let core else { return 1 }
+    var failures = 0
+    let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+    let panel = SearchPanel(model: model, icons: .placeholder, home: home)
+    func picture(_ name: String) {
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        let file = directory.appendingPathComponent("glass-entered-\(name)-\(appearanceName).png")
+        if !screenshot(panel.frame.insetBy(dx: -24, dy: -24), to: file) { failures += 1 }
+    }
+    func showEmpty() {
+        model.query = ""
+        panel.show()
+        panel.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+    }
+    showEmpty()
+    model.showClipboardHistory()
+    picture("by-shortcut")
+    func field(in view: NSView?) -> NSView? {
+        guard let view else { return nil }
+        if view is QueryTextField { return view }
+        return view.subviews.lazy.compactMap { field(in: $0) }.first
+    }
+    let queryField = field(in: panel.contentView)
+    print("field \(String(describing: queryField)) subviews \(String(describing: queryField?.subviews)) says \((queryField as? QueryTextField)?.placeholderAttributedString?.string ?? "nothing")")
+    queryField?.needsDisplay = true
+    picture("probe-field-redrawn")
+    (queryField as? QueryTextField)?.currentEditor()?.needsDisplay = true
+    picture("probe-editor-redrawn")
+    panel.hide()
+
+    showEmpty()
+    panel.hide()
+    model.showClipboardHistory()
+    panel.show(selectingQuery: false)
+    panel.orderFrontRegardless()
+    picture("shown-again")
+    panel.hide()
+
+    showEmpty()
+    model.edit(fieldText: "clip")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    _ = model.enterScope()
+    picture("with-tab")
+    panel.hide()
     return failures
 }
 
