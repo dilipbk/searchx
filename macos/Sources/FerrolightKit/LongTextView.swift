@@ -58,8 +58,6 @@ final class LongTextScroller: NSScrollView {
         hasVerticalScroller = true
         scrollerStyle = .overlay
         verticalScrollElasticity = .allowed
-        // Or AppKit starts the text lower, as if something lay over its top.
-        automaticallyAdjustsContentInsets = false
         words.isEditable = false
         words.isSelectable = false
         words.drawsBackground = false
@@ -74,10 +72,14 @@ final class LongTextScroller: NSScrollView {
             width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         words.setAccessibilityElement(false)
         documentView = words
+        // Empty and in no view yet, it has already grown by a line, upwards.
+        words.setFrameOrigin(.zero)
         words.postsFrameChangedNotifications = true
+        contentView.postsFrameChangedNotifications = true
         contentView.postsBoundsChangedNotifications = true
         for (name, view) in [
             (NSView.boundsDidChangeNotification, contentView as NSView),
+            (NSView.frameDidChangeNotification, contentView),
             (NSView.frameDidChangeNotification, words),
         ] {
             NotificationCenter.default.addObserver(

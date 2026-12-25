@@ -163,7 +163,7 @@ extension SearchPanelTests {
         defer { withExtendedLifetime(folder) { panel.hide() } }
         let scroller = try XCTUnwrap(panel.preview.scroller)
         XCTAssertTrue(panel.preview.hasMoreToRead)
-        XCTAssertEqual(scroller.contentView.bounds.minY, 0)
+        XCTAssertEqual(scroller.contentView.bounds.minY, 0, Self.geometry(of: scroller))
 
         try press(kVK_DownArrow, .option, in: panel)
         let once = scroller.contentView.bounds.minY
@@ -184,13 +184,17 @@ extension SearchPanelTests {
         XCTAssertEqual(model.selectedIndex, 1)
     }
 
+    private static func geometry(of scroller: NSScrollView) -> String {
+        "text \(scroller.documentView?.frame ?? .null), seen \(scroller.contentView.bounds), insets \(scroller.contentInsets)"
+    }
+
     func testAShortTextHasNothingToScrollTo() throws {
         let (panel, _, folder) = try self.panel(copied: "short")
         defer { withExtendedLifetime(folder) { panel.hide() } }
 
-        XCTAssertNotNil(panel.preview.scroller)
-        XCTAssertFalse(panel.preview.hasMoreToRead)
-        XCTAssertFalse(panel.preview.scroll(down: true))
+        let scroller = try XCTUnwrap(panel.preview.scroller)
+        XCTAssertFalse(panel.preview.hasMoreToRead, Self.geometry(of: scroller))
+        XCTAssertFalse(panel.preview.scroll(down: true), Self.geometry(of: scroller))
     }
 
     func testAClickOnThePreviewLeavesTheKeyboardInTheField() throws {
