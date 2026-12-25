@@ -323,8 +323,8 @@
                     <Border x:Name="PreviewIcon" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                     <ScrollViewer x:Name="PreviewScroller" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                                   IsTabStop="False" AllowFocusOnInteraction="False"
-                                  ViewChanged="OnPreviewScrolled">
-                        <StackPanel x:Name="PreviewPieces" SizeChanged="OnPreviewPiecesSized" />
+                                  ViewChanged="OnPreviewScrolled" SizeChanged="OnPreviewSized">
+                        <StackPanel x:Name="PreviewPieces" SizeChanged="OnPreviewSized" />
                     </ScrollViewer>
                     <Grid x:Name="PreviewColour" RowSpacing="{StaticResource PreviewGap}" Visibility="Collapsed">
                         <Grid.RowDefinitions>

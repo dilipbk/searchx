@@ -748,7 +748,8 @@ public sealed partial class PanelWindow : Window
 
     private void OnPreviewScrolled(object? sender, ScrollViewerViewChangedEventArgs e) => FollowScroll();
 
-    private void OnPreviewPiecesSized(object sender, SizeChangedEventArgs e) => FollowScroll();
+    // The first text shown is laid out before its Preview has a height.
+    private void OnPreviewSized(object sender, SizeChangedEventArgs e) => FollowScroll();
 
     /// <summary>
     /// Keeps a screenful more than is seen laid out, a piece at a time: each one
@@ -757,12 +758,12 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private void FollowScroll()
     {
-        if (_longText is not { } text || PreviewScroller.ViewportHeight <= 0)
+        if (_longText is not { } text || PreviewScroller.ActualHeight <= 0)
         {
             return;
         }
-        var below = PreviewPieces.ActualHeight - PreviewScroller.VerticalOffset - PreviewScroller.ViewportHeight;
-        if (_nextPiece < text.Length && below < PreviewScroller.ViewportHeight)
+        var below = PreviewPieces.ActualHeight - PreviewScroller.VerticalOffset - PreviewScroller.ActualHeight;
+        if (_nextPiece < text.Length && below < PreviewScroller.ActualHeight)
         {
             AddPiece();
         }
@@ -779,7 +780,7 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private void FadeEnd(bool fades)
     {
-        var end = PreviewScroller.VerticalOffset + PreviewScroller.ViewportHeight;
+        var end = PreviewScroller.VerticalOffset + PreviewScroller.ActualHeight;
         foreach (var piece in PreviewPieces.Children.OfType<TextBlock>())
         {
             var top = piece.ActualOffset.Y;
@@ -811,7 +812,7 @@ public sealed partial class PanelWindow : Window
             return false;
         }
         const double Line = Tokens.Font.Caption * 2;
-        var step = Math.Max(PreviewScroller.ViewportHeight - Line, Line);
+        var step = Math.Max(PreviewScroller.ActualHeight - Line, Line);
         var to = Math.Clamp(PreviewScroller.VerticalOffset + (down ? step : -step), 0, PreviewScroller.ScrollableHeight);
         PreviewScroller.ChangeView(null, to, null, disableAnimation: true);
         return true;
