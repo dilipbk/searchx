@@ -356,7 +356,7 @@ extension SearchModelActionTests {
     func testPinFromTheListPinsTheEntryAndClosesTheList() throws {
         let model = try modelWithClipboard()
         model.toggleActions()
-        XCTAssertEqual(model.actionList?.actions, [.choose, .togglePin, .delete])
+        XCTAssertEqual(model.actionList?.actions, [.choose, .togglePin, .delete, .togglePreview])
         model.selectNext()
 
         model.openSelection()
@@ -364,6 +364,23 @@ extension SearchModelActionTests {
         XCTAssertNil(model.actionList)
         XCTAssertEqual(model.selectedResult?.clipboard?.isPinned, true)
         XCTAssertEqual(dismissals, 0)
+    }
+
+    func testAColourIsCopiedTheWayChosenAndSaidToBe() throws {
+        let folder = try TempFolder("model-actions-colour")
+        folders.append(folder)
+        let core = try coreWithClipboardHistory(in: folder)
+        recordText("#F5A524", in: "Figma", secondsAgo: 60, core: core)
+        var copied: [String] = []
+        let model = SearchModel(core: core, open: { _ in }, copy: { copied.append($0) })
+        var said: [String] = []
+        model.onCopied = { said.append($0) }
+        model.query = SearchModel.clipboardHistoryQuery
+
+        XCTAssertTrue(model.perform(.copyAs(.oklch)))
+
+        XCTAssertEqual(copied, ["oklch(78.2% 0.158 72.3)"])
+        XCTAssertEqual(said, copied)
     }
 
     func testDeleteFromTheListDeletesTheEntry() throws {

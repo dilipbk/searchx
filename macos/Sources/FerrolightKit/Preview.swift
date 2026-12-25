@@ -20,11 +20,14 @@ extension Core {
         public let size: UInt64?
         /// When it last changed; nil when not known.
         public let modified: Date?
+        /// Whether it is no longer there; false when that is not known.
+        public let isGone: Bool
 
-        public init(shows: Shows, size: UInt64?, modified: Date?) {
+        public init(shows: Shows, size: UInt64?, modified: Date?, isGone: Bool = false) {
             self.shows = shows
             self.size = size
             self.modified = modified
+            self.isGone = isGone
         }
     }
 
@@ -48,7 +51,8 @@ extension Core {
         return Preview(
             shows: shows, size: read.has_size ? read.size : nil,
             modified: read.has_modified
-                ? Date(timeIntervalSince1970: TimeInterval(read.modified)) : nil)
+                ? Date(timeIntervalSince1970: TimeInterval(read.modified)) : nil,
+            isGone: read.is_gone)
     }
 
     /// Whether the Preview is on, as it was last left; off at first.
@@ -60,5 +64,36 @@ extension Core {
     /// written, it holds until the app quits. Writes one small file.
     public func setShowsPreview(_ shows: Bool) {
         _ = ferrolight_core_set_show_preview(handle, shows)
+    }
+}
+
+/// A way of writing a copied colour, in the order the Preview lists them.
+public enum ColourNotation: Sendable, Hashable, CaseIterable {
+    case hex, rgb, hsl, oklch
+
+    /// Its name, as designers write it.
+    var label: String {
+        switch self {
+        case .hex: return "HEX"
+        case .rgb: return "RGB"
+        case .hsl: return "HSL"
+        case .oklch: return "OKLCH"
+        }
+    }
+
+    private var code: UInt32 {
+        switch self {
+        case .hex: return UInt32(FERROLIGHT_NOTATION_HEX)
+        case .rgb: return UInt32(FERROLIGHT_NOTATION_RGB)
+        case .hsl: return UInt32(FERROLIGHT_NOTATION_HSL)
+        case .oklch: return UInt32(FERROLIGHT_NOTATION_OKLCH)
+        }
+    }
+
+    /// `colour`, given as `0xRRGGBBAA`, as the core writes it this way.
+    public func text(of colour: UInt32) -> String {
+        String(unsafeUninitializedCapacity: 40) {
+            ferrolight_write_colour(colour, code, $0.baseAddress, $0.count)
+        }
     }
 }

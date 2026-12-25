@@ -1,0 +1,161 @@
+import AppKit
+import SwiftUI
+
+/// A copied text in the Preview, whole, scrolled in place with the wheel, the
+/// trackpad or Option-Down and Option-Up (ADR 0016).
+struct CopiedTextView: NSViewRepresentable {
+    let text: CopiedText
+    let loader: PreviewLoader
+
+    func makeNSView(context: Context) -> CopiedTextScroller {
+        let scroller = CopiedTextScroller()
+        // Told after SwiftUI's update, which may not change what it draws.
+        scroller.onChange = { [weak loader, weak scroller] in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let loader, let scroller, loader.scroller === scroller else { return }
+                    if loader.hasMoreToRead != scroller.hasMoreBelow {
+                        loader.hasMoreToRead = scroller.hasMoreBelow
+                    }
+                }
+            }
+        }
+        return scroller
+    }
+
+    func updateNSView(_ scroller: CopiedTextScroller, context: Context) {
+        loader.scroller = scroller
+        scroller.show(text)
+    }
+}
+
+/// Shows a text a piece at a time, adding the next as the end comes near, so
+/// that a megabyte costs no more to show than a page. It never takes the
+/// keyboard from the search field, and its text cannot be selected.
+final class CopiedTextScroller: NSScrollView {
+    private final class Words: NSTextView {
+        override var acceptsFirstResponder: Bool { false }
+    }
+
+    /// Called when it is scrolled or its text grows.
+    var onChange: () -> Void = {}
+    private let storage = NSTextStorage()
+    private let words: Words
+    private var shown: CopiedText?
+    /// Where the piece after those laid out starts.
+    private var next = "".startIndex
+
+    init() {
+        // Laid out by an NSLayoutManager, which knows a piece's height as soon
+        // as it is added; the newer kind only estimates it.
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        words = Words(frame: .zero, textContainer: container)
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasVerticalScroller = true
+        scrollerStyle = .overlay
+        verticalScrollElasticity = .allowed
+        // Or AppKit starts the text lower, as if something lay over its top.
+        automaticallyAdjustsContentInsets = false
+        words.isEditable = false
+        words.isSelectable = false
+        words.drawsBackground = false
+        words.textContainerInset = .zero
+        words.textContainer?.lineFragmentPadding = 0
+        words.textContainer?.widthTracksTextView = true
+        words.isVerticallyResizable = true
+        words.isHorizontallyResizable = false
+        words.autoresizingMask = .width
+        words.minSize = .zero
+        words.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        words.setAccessibilityElement(false)
+        documentView = words
+        words.postsFrameChangedNotifications = true
+        contentView.postsBoundsChangedNotifications = true
+        for (name, view) in [
+            (NSView.boundsDidChangeNotification, contentView as NSView),
+            (NSView.frameDidChangeNotification, words),
+        ] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(moved), name: name, object: view)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    /// Shows `text` from its start, unless it is shown already.
+    func show(_ text: CopiedText) {
+        guard shown != text else { return }
+        shown = text
+        next = text.text.startIndex
+        storage.setAttributedString(NSAttributedString())
+        addPiece()
+        words.sizeToFit()
+        contentView.scroll(to: .zero)
+        reflectScrolledClipView(contentView)
+        moved()
+    }
+
+    /// Whether there is more below what is seen.
+    var hasMoreBelow: Bool {
+        guard let shown, bounds.height > 0 else { return false }
+        return next < shown.text.endIndex
+            || words.frame.height - contentView.bounds.maxY > 1
+    }
+
+    /// Scrolls by what is seen less one line, down or up; false if all of the
+    /// text is seen.
+    func scrollPage(down: Bool) -> Bool {
+        let seen = contentView.bounds
+        guard hasMoreBelow || seen.minY > 0 else { return false }
+        let line = Tokens.Font.secondary * 2
+        let step = max(seen.height - line, line)
+        if down { fill(to: seen.maxY + step) }
+        let lowest = max(words.frame.height - seen.height, 0)
+        let top = min(max(seen.minY + (down ? step : -step), 0), lowest)
+        contentView.scroll(to: NSPoint(x: 0, y: top))
+        reflectScrolledClipView(contentView)
+        flashScrollers()
+        return true
+    }
+
+    @objc private func moved() {
+        // A screenful more than is seen is always laid out.
+        fill(to: contentView.bounds.maxY + contentView.bounds.height)
+        onChange()
+    }
+
+    private var isFilling = false
+
+    /// Adds pieces until the text reaches down to `bottom` or ends.
+    private func fill(to bottom: CGFloat) {
+        guard let shown, !isFilling, bounds.width > 0 else { return }
+        isFilling = true
+        defer { isFilling = false }
+        while words.frame.height < bottom, next < shown.text.endIndex {
+            addPiece()
+            words.sizeToFit()
+        }
+    }
+
+    private func addPiece() {
+        guard let shown else { return }
+        let (piece, following) = CopiedText.piece(of: shown.text, from: next)
+        next = following
+        let size = Tokens.Font.secondary
+        storage.append(
+            NSAttributedString(
+                string: (storage.length == 0 ? "" : "\n") + piece,
+                attributes: [
+                    .font: shown.isCode
+                        ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+                        : NSFont.systemFont(ofSize: size),
+                    .foregroundColor: Legibility.primaryText,
+                ]))
+    }
+}

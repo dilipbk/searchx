@@ -274,10 +274,10 @@ public final class PerformanceMeasurement: NSObject {
         previewDrawn = []
         let drawing = panel.preview.$loaded.sink { [weak self] loaded in
             switch loaded?.content {
-            case .text?, .picture?:
+            case .text?, .picture?, .copied?:
                 let arrived = CACurrentMediaTime()
                 Self.whenFrameReady { self?.previewDrawn.append(($0 - arrived) * 1000) }
-            case .icon?, .nothingYet?, nil: break
+            case .icon?, .nothingYet?, .colour?, nil: break
             }
         }
         defer {
@@ -370,6 +370,20 @@ public final class PerformanceMeasurement: NSObject {
             if let line = MeasureProgress.shown(run: run + 1, of: shows.count) { print(line) }
         }
 
+        let drawnOfFiles = previewDrawn
+        previewDrawn = []
+        let arrows = try await arrowThroughCopies()
+        let drawnOfCopies = previewDrawn
+        for (name, times) in [
+            ("app.copies_arrow_frame_ms", arrows.off),
+            ("app.copies_preview_arrow_frame_ms", arrows.on),
+            ("app.copies_preview_draw_ms", drawnOfCopies),
+        ] {
+            if let summary = LatencySummary(times) {
+                values.merge(summary.values(named: name)) { $1 }
+            }
+        }
+
         guard let frame = LatencySummary(hotkeyFrame), let keys = LatencySummary(keyFrame) else {
             throw Failure("nothing was timed")
         }
@@ -378,7 +392,7 @@ public final class PerformanceMeasurement: NSObject {
         if let keys = LatencySummary(previewKeyFrame) {
             values.merge(keys.values(named: "app.preview_keystroke_frame_ms")) { $1 }
         }
-        if let drawn = LatencySummary(previewDrawn) {
+        if let drawn = LatencySummary(drawnOfFiles) {
             values.merge(drawn.values(named: "app.preview_draw_ms")) { $1 }
         }
         if let split = KeystrokeSplit(keySplit) {
@@ -403,6 +417,87 @@ public final class PerformanceMeasurement: NSObject {
         if let hz = screen?.maximumFramesPerSecond, hz > 0 {
             values["app.display_hz"] = String(hz)
         }
+    }
+
+    /// Times the down arrow through a clipboard history of the costliest things
+    /// to preview, texts of nearly a megabyte and photos of 12 megapixels, with
+    /// the Preview off and on in turn. The history is made up, in the workspace.
+    private func arrowThroughCopies() async throws -> (off: [Double], on: [Double]) {
+        let core = controller.core
+        let photo = try Self.photo()
+        let key = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
+        guard core.openClipboard(directory: options.data + "/copies", key: key) == .opened else {
+            throw Failure("could not make a clipboard history to measure")
+        }
+        defer { core.closeClipboard() }
+        let now = Date()
+        for number in 0..<6 {
+            let line = "\(number): a line of a long note, about as wide as the Preview is\n"
+            let text = String(repeating: line, count: 900_000 / line.utf8.count)
+            // Each photo differs by a byte after its end, which is not drawn.
+            let contents: [ClipboardContent] = [
+                .text(text), .text("#F5A52\(number)"),
+                .image(photo + [UInt8(number)], format: .jpeg, width: 4000, height: 3000),
+            ]
+            for (index, content) in contents.enumerated() {
+                let copied = Copied(
+                    content: content, copiedAt: now.addingTimeInterval(Double(number * 3 + index)))
+                guard case .added = core.recordClipboard(copied) else {
+                    throw Failure("the made-up clipboard history did not keep a \(content.kind)")
+                }
+            }
+        }
+        var times: (off: [Double], on: [Double]) = ([], [])
+        for run in 0..<6 {
+            let shows = run % 2 == 1
+            setShowsPreview(shows)
+            controller.model.query = SearchModel.clipboardHistoryQuery
+            panel.show()
+            // The rows' own small pictures are made as they first show.
+            try await pause(1)
+            for _ in 1..<controller.model.results.count {
+                let started = CACurrentMediaTime()
+                panel.sendEvent(try Self.downArrow(in: panel))
+                let took = (await frameReady() - started) * 1000
+                if shows { times.on.append(took) } else { times.off.append(took) }
+                try await pause(0.15)
+            }
+            panel.hide()
+            try await pause(0.2)
+        }
+        return times
+    }
+
+    private static func downArrow(in panel: SearchPanel) throws -> NSEvent {
+        let key = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+        guard
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                keyCode: UInt16(kVK_DownArrow))
+        else { throw Failure("could not make a down arrow key event") }
+        return event
+    }
+
+    /// A made-up photo of 4,000 by 3,000 pixels, as JPEG.
+    private static func photo() throws -> Data {
+        guard
+            let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 4000, pixelsHigh: 3000, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0), let pixels = bitmap.bitmapData
+        else { throw Failure("could not make a photo to measure") }
+        var noise: UInt32 = 1
+        for index in 0..<bitmap.bytesPerRow * bitmap.pixelsHigh {
+            noise = noise &* 1_664_525 &+ 1_013_904_223
+            pixels[index] = index % 4 == 3 ? 255 : UInt8((index / 16_000) & 0xC0) | UInt8(noise >> 27)
+        }
+        guard
+            let photo = bitmap.representation(
+                using: .jpeg, properties: [.compressionFactor: 0.8])
+        else { throw Failure("could not write a photo to measure") }
+        return photo
     }
 
     /// Types the Queries again for `options.profileSeconds`, untimed, while

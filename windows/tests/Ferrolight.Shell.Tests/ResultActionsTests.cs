@@ -125,8 +125,13 @@ public sealed class ResultActionsTests
         var plain = new Result("note", "", Kind.Clipboard, Tier.None, Entry: new ClipboardEntry(1, DateTimeOffset.Now, "", ContentKind.Text, false));
         var rich = plain with { Entry = new ClipboardEntry(2, DateTimeOffset.Now, "", ContentKind.RichText, true) };
 
-        Assert.Equal([ResultAction.Choose, ResultAction.TogglePin, ResultAction.Delete], ResultActions.For(plain, null, null));
-        Assert.Equal([ResultAction.Choose, ResultAction.PasteWithFormatting, ResultAction.TogglePin, ResultAction.Delete], ResultActions.For(rich, null, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview], ResultActions.For(plain, null, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.PasteWithFormatting, ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview], ResultActions.For(rich, null, null));
+        var colour = plain with { Entry = plain.Entry! with { Type = EntryType.Colour } };
+        Assert.Equal(
+            [ResultAction.Choose, ResultAction.CopyAsHex, ResultAction.CopyAsRgb, ResultAction.CopyAsHsl, ResultAction.CopyAsOklch, ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview],
+            ResultActions.For(colour, null, null));
+        Assert.Equal("Copy as OKLCH", ResultAction.CopyAsOklch.Title(colour));
         Assert.Equal("Pin", ResultAction.TogglePin.Title(plain));
         Assert.Equal("Unpin", ResultAction.TogglePin.Title(rich));
     }

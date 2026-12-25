@@ -78,6 +78,17 @@ let glassStates: [GlassState] = [
     GlassState(
         name: "clipboard-types-files", query: "/clipboard finder", downPresses: 0,
         sample: .clipboardTypes),
+    // What was copied, in the Preview, on real glass: a text with more to read,
+    // a colour and an image.
+    GlassState(
+        name: "preview-copied-text", query: "/clipboard ", downPresses: 0,
+        sample: .clipboardPreview),
+    GlassState(
+        name: "preview-copied-color", query: "/clipboard ", downPresses: 1,
+        sample: .clipboardPreview),
+    GlassState(
+        name: "preview-copied-image", query: "/clipboard ", downPresses: 2,
+        sample: .clipboardPreview),
 ]
 
 /// Shows the real panel over the backdrop in each appearance and captures it
@@ -98,6 +109,8 @@ func renderOnGlass(to directory: URL) -> Int {
         cores = [
             .apps: try appsCore(), .files: try filesCore(home: home, data: data),
             .clipboardTypes: try clipboardTypesCore(data: scratch.appendingPathComponent("clipboard").path),
+            .clipboardPreview: try clipboardPreviewCore(
+                data: scratch.appendingPathComponent("clipboard-preview").path),
         ]
     } catch {
         print("FAILED glass samples: \(error)")
@@ -130,7 +143,7 @@ func renderOnGlass(to directory: URL) -> Int {
             model.query = state.query
             for _ in 0..<state.downPresses { model.selectNext() }
             let icons: IconProvider =
-                state.sample == .clipboardTypes ? .workspace(clipboardEntries: core) : .placeholder
+                [.clipboardTypes, .clipboardPreview].contains(state.sample) ? .workspace(clipboardEntries: core) : .placeholder
             let panel = SearchPanel(model: model, icons: icons, home: home)
             panel.show(selectingQuery: false)
             panel.orderFrontRegardless()

@@ -75,6 +75,7 @@ public unsafe class LayoutTests
         Assert.Equal(32, Offset(ref p, ref Unsafe.As<uint, byte>(ref p.shows)));
         Assert.Equal(36, Offset(ref p, ref Unsafe.As<bool, byte>(ref p.has_size)));
         Assert.Equal(37, Offset(ref p, ref Unsafe.As<bool, byte>(ref p.has_modified)));
+        Assert.Equal(38, Offset(ref p, ref Unsafe.As<bool, byte>(ref p.is_gone)));
     }
 
     [Fact]

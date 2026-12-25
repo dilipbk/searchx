@@ -379,6 +379,9 @@ final class PerformanceReportTests: XCTestCase {
         "app.preview_keystroke_frame_ms.worst": "9.500",
         "app.preview_keystroke_frame_ms.count": "180",
         "app.preview_draw_ms.median": "2.000", "app.preview_draw_ms.p95": "5.000",
+        "app.copies_preview_arrow_frame_ms.p95": "5.500",
+        "app.copies_arrow_frame_ms.p95": "4.500",
+        "app.copies_preview_draw_ms.median": "3.000", "app.copies_preview_draw_ms.worst": "9.000",
         "app.preview_draw_ms.worst": "8.000", "app.preview_draw_ms.count": "120",
         "app.index_files": "500000", "app.index_folders": "50000", "app.index_seconds": "21.4",
         "app.memory_footprint_mb": "92.4", "app.memory_resident_mb": "110.0",
@@ -436,7 +439,14 @@ final class PerformanceReportTests: XCTestCase {
         values["app.preview_keystroke_frame_ms.p95"] = "16.500"
         XCTAssertEqual(try row(PerformanceReport.keystrokeWithPreview, in: values).met, .no)
         values["app.preview_keystroke_frame_ms.p95"] = nil
-        XCTAssertFalse(PerformanceReport(values: values).markdown().contains("The Preview's cost"))
+        XCTAssertFalse(
+            PerformanceReport(values: values).markdown().contains("The Preview's cost, 95th"))
+    }
+
+    func testThePreviewsCostInTheClipboardHistoryIsSaidOnItsOwn() {
+        XCTAssertTrue(
+            PerformanceReport(values: full).markdown().contains(
+                "- The Preview's cost in the clipboard history, 95th percentile of the down arrow over long texts and photos: 5.5 ms with it on, 4.5 ms with it off, in the same run; drawing each once it is read: median 3.0 ms, worst 9.0 ms."))
     }
 
     func testEachQueryIsTypedWithThePreviewOffAndOnEachFirstAsOften() {

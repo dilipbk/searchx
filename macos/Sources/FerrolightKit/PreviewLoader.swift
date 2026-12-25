@@ -3,11 +3,46 @@ import Combine
 import QuickLookThumbnailing
 import os
 
-/// Loads what the Preview shows of the Result it is about (ADR 0012): the core
-/// says which of text, a picture and an icon that is and reads the text, and
-/// Quick Look makes the picture. Nothing is read on the main thread, a picture
-/// for a Result no longer shown is cancelled, and everything is forgotten when
-/// the panel hides.
+/// The whole of a copied text, or the names of several copied files, one on
+/// each line. Told apart by which one it is, so that nothing compares the words.
+public final class CopiedText: Equatable, Sendable {
+    let text: String
+    let isCode: Bool
+
+    init(_ text: String, isCode: Bool) {
+        self.text = text
+        self.isCode = isCode
+    }
+
+    public static func == (first: CopiedText, second: CopiedText) -> Bool { first === second }
+
+    /// The most characters laid out at once: a few times what fits, and little
+    /// enough to lay out within a keystroke.
+    static let mostOfAPiece = 2_000
+
+    /// The next piece of `text` from `start`, at most `mostOfAPiece` long, and
+    /// where the one after it starts. It ends with a line, or else after a word,
+    /// so that a piece is laid out without the ones before it.
+    static func piece(of text: String, from start: String.Index) -> (Substring, String.Index) {
+        guard
+            let limit = text.unicodeScalars.index(
+                start, offsetBy: mostOfAPiece, limitedBy: text.endIndex), limit < text.endIndex
+        else { return (text[start...], text.endIndex) }
+        let most = text[start..<limit]
+        if let line = most.lastIndex(where: \.isNewline) {
+            return (most[..<line], text.index(after: line))
+        }
+        let end = most.lastIndex(where: \.isWhitespace).map(text.index(after:)) ?? limit
+        // A line that ends just where the piece does is not begun again by its line break.
+        return (text[start..<end], text[end].isNewline ? text.index(after: end) : end)
+    }
+}
+
+/// Loads what the Preview shows of the Result it is about (ADR 0012, ADR 0016):
+/// the core says which of text, a picture and an icon that is and reads the
+/// text, and Quick Look makes the picture; what a clipboard entry holds is asked
+/// of the core. Nothing is read on the main thread, a picture for a Result no
+/// longer shown is cancelled, and everything is forgotten when the panel hides.
 @MainActor
 public final class PreviewLoader: ObservableObject {
     /// What fills the large part of the Preview.
@@ -19,6 +54,10 @@ public final class PreviewLoader: ObservableObject {
         case icon
         case picture(NSImage)
         case text(String)
+        /// A copied text, whole, scrolled in place.
+        case copied(CopiedText)
+        /// A copied colour, as `0xRRGGBBAA`.
+        case colour(UInt32)
     }
 
     /// What was read of an app, file or folder.
@@ -39,6 +78,9 @@ public final class PreviewLoader: ObservableObject {
         public fileprivate(set) var content: Content
         /// Nil until it is read, and for a Result that is no file.
         public fileprivate(set) var details: Read?
+        /// For a clipboard entry, what it is in a line, such as
+        /// "Text · 1,284 characters"; nil until it is read.
+        public fileprivate(set) var heading: String?
     }
 
     /// Makes a picture of the file at a path that fits a size in points, at a
@@ -51,9 +93,13 @@ public final class PreviewLoader: ObservableObject {
     static let mostCharacters = 2_000
 
     /// The room for the picture, in points.
-    static let pictureBox = CGSize(width: 308, height: 264)
+    nonisolated static let pictureBox = CGSize(width: 308, height: 264)
 
     @Published public private(set) var loaded: Loaded?
+    /// Whether there is more of the copied text shown below what is seen.
+    @Published var hasMoreToRead = false
+    /// The copied text drawn, which Option-Down and Option-Up scroll.
+    weak var scroller: CopiedTextScroller?
 
     private let model: SearchModel
     private let read: @Sendable (String) -> Read
@@ -70,6 +116,10 @@ public final class PreviewLoader: ObservableObject {
     /// for every file the arrow keys pass.
     private let queue = DispatchQueue(
         label: "io.github.dilipbk.ferrolight.preview", qos: .userInitiated)
+    /// Clipboard entries are read apart, so that a copied file on a disk that
+    /// never answers holds up no text.
+    private let copies = DispatchQueue(
+        label: "io.github.dilipbk.ferrolight.preview-copies", qos: .userInitiated)
     /// The number of the newest load: a read for an older one is skipped.
     private let newest = OSAllocatedUnfairLock(initialState: 0)
 
@@ -127,16 +177,38 @@ public final class PreviewLoader: ObservableObject {
             if loaded != nil { loaded = nil }
             return
         }
-        switch result.kind {
-        case .app, .file, .folder:
-            loaded = Loaded(result: result, content: .nothingYet)
+        let first = Self.first(for: result)
+        loaded = Loaded(result: result, content: first)
+        if first == .nothingYet {
             after(iconAfter) { [weak self] in
                 if self?.loaded?.content == .nothingYet { self?.loaded?.content = .icon }
             }
-            tasks.append(Task { [weak self] in await self?.read(result.locator, load: load) })
-        case .settingsPage, .command, .answer, .suggestion, .webSearch, .clipboard, .scope:
-            loaded = Loaded(result: result, content: .icon)
         }
+        if case .colour = first {
+            loaded?.heading = "Color"
+        } else if let entry = result.clipboard {
+            tasks.append(Task { [weak self] in await self?.read(entry, load: load) })
+        } else if [.app, .file, .folder].contains(result.kind) {
+            tasks.append(Task { [weak self] in await self?.read(result.locator, load: load) })
+        }
+    }
+
+    /// What is shown of `result` before anything of it is read: a colour, which
+    /// its row holds; the small picture of an image; nothing for what is read
+    /// in a moment; and the icon of every other Result.
+    static func first(for result: SearchResult) -> Content {
+        if let entry = result.clipboard {
+            if case .colour(let colour) = entry.type { return .colour(colour) }
+            return entry.content == .image ? .icon : .nothingYet
+        }
+        return [.app, .file, .folder].contains(result.kind) ? .nothingYet : .icon
+    }
+
+    /// Scrolls the copied text shown by a page, down or up; false when none is
+    /// shown or all of it is seen.
+    func scroll(down: Bool) -> Bool {
+        guard case .copied? = loaded?.content else { return false }
+        return scroller?.scrollPage(down: down) ?? false
     }
 
     /// Runs `act` after `time`, unless another Result is shown by then.
@@ -148,13 +220,86 @@ public final class PreviewLoader: ObservableObject {
             })
     }
 
-    private func read(_ path: String, load: Int) async {
-        let found = await withCheckedContinuation { (done: CheckedContinuation<Read?, Never>) in
-            queue.async { [newest, read] in
+    /// What `work` gives on `queue`; nil if another Result is shown by the time
+    /// it is its turn.
+    private func on<Found>(
+        _ queue: DispatchQueue, load: Int, _ work: @escaping @Sendable () -> Found?
+    ) async -> Found? {
+        await withCheckedContinuation { (done: CheckedContinuation<Found?, Never>) in
+            queue.async { [newest] in
                 let isNewest = newest.withLock { $0 == load }
-                done.resume(returning: isNewest ? read(path) : nil)
+                done.resume(returning: isNewest ? work() : nil)
             }
         }
+    }
+
+    /// What a clipboard entry was found to hold.
+    private struct Copy {
+        var heading: String
+        /// What to show; nil to leave what is shown.
+        var content: Content?
+        /// The one file, folder or app it holds, whose Preview is shown.
+        var path: String?
+    }
+
+    private func read(_ entry: ClipboardDetails, load: Int) async {
+        let scale = Self.screenScale
+        let found = await on(copies, load: load) { [core = model.core] in
+            core.clipboardEntry(entry.entryID).map {
+                Self.copy($0.content, type: entry.type, scale: scale)
+            }
+        }
+        guard !Task.isCancelled, let found, var shown = loaded else { return }
+        shown.heading = found.heading
+        if let content = found.content { shown.content = content }
+        loaded = shown
+        if let path = found.path { await read(path, load: load) }
+    }
+
+    /// What is shown of `content`, whose type is `type`, on a screen of `scale`.
+    nonisolated private static func copy(
+        _ content: ClipboardContent, type: ClipboardEntryType, scale: CGFloat
+    ) -> Copy {
+        switch content {
+        case .text(let text), .richText(let text, _, _):
+            let count = text.count
+            return Copy(
+                heading: "\(name(ofText: type)) · \(count.formatted()) "
+                    + (count == 1 ? "character" : "characters"),
+                content: .copied(CopiedText(text, isCode: type == .code)))
+        case .image(let data, _, let width, let height):
+            let size = Int64(data.count).formatted(.byteCount(style: .file))
+            let pixels = width > 0 && height > 0 ? ["\(width) × \(height)"] : []
+            let side = max(pictureBox.width, pictureBox.height) * scale
+            return Copy(
+                heading: (["Image"] + pixels + [size]).joined(separator: " · "),
+                content: ClipboardPictures.thumbnail(
+                    of: data, maxPixels: Int(side), scale: scale
+                ).map(Content.picture))
+        case .files(let paths):
+            let names = paths.map { ($0 as NSString).lastPathComponent }
+            if paths.count == 1 { return Copy(heading: names[0], path: paths[0]) }
+            return Copy(
+                heading: "\(paths.count.formatted()) items",
+                content: .copied(CopiedText(names.joined(separator: "\n"), isCode: false)))
+        }
+    }
+
+    nonisolated private static func name(ofText type: ClipboardEntryType) -> String {
+        switch type {
+        case .link: return "Link"
+        case .email: return "Email"
+        case .code: return "Code"
+        default: return "Text"
+        }
+    }
+
+    private static var screenScale: CGFloat {
+        NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+    }
+
+    private func read(_ path: String, load: Int) async {
+        let found = await on(queue, load: load) { [read] in read(path) }
         guard !Task.isCancelled, let found, var shown = loaded else { return }
         shown.details = found
         switch found.preview.shows {
@@ -168,7 +313,7 @@ public final class PreviewLoader: ObservableObject {
     /// Asks for the picture of the file at `path`; the icon stays if there is
     /// none, or it takes too long.
     private func makePicture(_ path: String) {
-        let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        let scale = Self.screenScale
         let making = Task { [weak self, picture] in
             let made = await picture(path, Self.pictureBox, scale)
             guard !Task.isCancelled else { return }

@@ -222,7 +222,7 @@ public final class SearchModel: ObservableObject {
     /// Called when the window should go away: after choosing a Result, or on Esc.
     public var onDismiss: () -> Void = {}
 
-    private let core: Core
+    let core: Core
     private let open: (SearchResult) -> Void
     private let copy: (String) -> Void
     private let paste: (ClipboardPaste) -> Void
@@ -818,6 +818,13 @@ public final class SearchModel: ObservableObject {
             let text = action == .copyPath ? result.locator : result.name
             guard does(result, { copy(text) }) else { return }
             core.recordPick(query: query, result: result)
+            onCopied(text)
+            onDismiss()
+        case .copyAs(let notation):
+            actionList = nil
+            guard case .colour(let colour)? = result.clipboard?.type else { return }
+            let text = notation.text(of: colour)
+            guard does(result, { copy(text) }) else { return }
             onCopied(text)
             onDismiss()
         case .openWith:

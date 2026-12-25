@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 import XCTest
 
@@ -30,6 +31,43 @@ final class PreviewViewTests: XCTestCase {
 
     func testAFileThatIsGoneHasNoDetails() {
         XCTAssertEqual(PreviewView.details(read(size: nil, type: nil), for: report), [])
+    }
+
+    // Only a copied file is known to have been there.
+    func testACopiedFileThatIsGoneSaysSoAndWhereItWasCopiedFrom() {
+        let copied = SearchResult(
+            name: "report.pdf", locator: "", kind: .clipboard, tier: nil,
+            clipboard: entry(from: "Finder", type: .document, content: .files))
+        let gone = PreviewLoader.Read(
+            preview: Core.Preview(shows: .icon, size: nil, modified: nil, isGone: true), type: nil)
+
+        XCTAssertEqual(PreviewView.details(gone, for: copied), ["File no longer there"])
+        XCTAssertEqual(PreviewView.details(gone, for: report), [])
+    }
+
+    private func entry(
+        from app: String?, type: ClipboardEntryType, content: ClipboardContentKind = .text
+    ) -> ClipboardDetails {
+        ClipboardDetails(
+            entryID: 1, copiedAt: modified, sourceApp: app, content: content, type: type,
+            isPinned: false)
+    }
+
+    func testAClipboardEntrySaysWhereAndWhenItWasCopied() {
+        let now = modified.addingTimeInterval(60)
+
+        XCTAssertEqual(
+            PreviewView.origin(of: entry(from: "Notes", type: .text), now: now),
+            "Copied from Notes · 1 min ago")
+        XCTAssertEqual(
+            PreviewView.origin(of: entry(from: nil, type: .text), now: now), "Copied 1 min ago")
+    }
+
+    func testAColourIsReadOutEachWayItIsWritten() {
+        XCTAssertEqual(
+            PreviewView.spoken(.colour(0xF5A5_24FF), heading: "Color", lines: ["Copied just now"]),
+            "Color, #F5A524, rgb(245 165 36), hsl(37 91% 55%), oklch(78.2% 0.158 72.3), Copied just now")
+        XCTAssertEqual(PreviewView.spoken(.icon, heading: nil, lines: ["Folder"]), "Folder")
     }
 
     // Safari in the Applications folder is a link to where macOS keeps it.
@@ -84,6 +122,70 @@ extension SearchPanelTests {
         panel.hide()
 
         XCTAssertNil(panel.preview.loaded)
+    }
+
+    /// A panel with the Preview of `text`, copied, drawn beside its row.
+    private func panel(copied text: String) throws -> (SearchPanel, SearchModel, TempFolder) {
+        let folder = try TempFolder("panel-copied")
+        let core = try coreWithClipboardHistory(in: folder)
+        recordText("older", in: "Notes", secondsAgo: 60, core: core)
+        recordText(text, in: "Notes", secondsAgo: 5, core: core)
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        let panel = SearchPanel(model: model, icons: .placeholder)
+        model.togglePreview()
+        model.query = SearchModel.clipboardHistoryQuery
+        panel.show()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        return (panel, model, folder)
+    }
+
+    private func press(_ code: Int, _ modifiers: NSEvent.ModifierFlags, in panel: SearchPanel) throws {
+        let function = code == kVK_DownArrow ? NSDownArrowFunctionKey : NSUpArrowFunctionKey
+        let key = String(try XCTUnwrap(UnicodeScalar(function)))
+        panel.sendEvent(
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero,
+                    modifierFlags: modifiers.union([.function, .numericPad]), timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: key,
+                    charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(code))))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+
+    func testOptionAndTheArrowsScrollACopiedTextToItsEndAndTheArrowsAloneMoveOn() throws {
+        let text = (1...300).map { "line \($0)" }.joined(separator: "\n")
+        let (panel, model, folder) = try self.panel(copied: text)
+        defer { withExtendedLifetime(folder) { panel.hide() } }
+        let scroller = try XCTUnwrap(panel.preview.scroller)
+        XCTAssertTrue(panel.preview.hasMoreToRead)
+        XCTAssertEqual(scroller.contentView.bounds.minY, 0)
+
+        try press(kVK_DownArrow, .option, in: panel)
+        let once = scroller.contentView.bounds.minY
+        XCTAssertGreaterThan(once, 0)
+        XCTAssertLessThan(once, scroller.contentView.bounds.height)
+        XCTAssertEqual(model.selectedIndex, 0)
+        for _ in 0..<100 where scroller.hasMoreBelow {
+            try press(kVK_DownArrow, .option, in: panel)
+        }
+        XCTAssertFalse(scroller.hasMoreBelow)
+        XCTAssertFalse(panel.preview.hasMoreToRead)
+        XCTAssertGreaterThan(scroller.contentView.bounds.minY, once)
+        try press(kVK_UpArrow, .option, in: panel)
+        XCTAssertTrue(panel.preview.hasMoreToRead)
+
+        XCTAssertTrue(panel.firstResponder is NSTextView)
+        try press(kVK_DownArrow, [], in: panel)
+        XCTAssertEqual(model.selectedIndex, 1)
+    }
+
+    func testAShortTextHasNothingToScrollTo() throws {
+        let (panel, _, folder) = try self.panel(copied: "short")
+        defer { withExtendedLifetime(folder) { panel.hide() } }
+
+        XCTAssertNotNil(panel.preview.scroller)
+        XCTAssertFalse(panel.preview.hasMoreToRead)
+        XCTAssertFalse(panel.preview.scroll(down: true))
     }
 
     func testAClickOnThePreviewLeavesTheKeyboardInTheField() throws {

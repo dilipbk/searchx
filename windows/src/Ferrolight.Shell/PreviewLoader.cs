@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ferrolight.Boundary;
 
 namespace Ferrolight.Shell;
@@ -13,20 +14,30 @@ public enum PreviewContent
     Picture,
     /// <summary>The first lines of the file.</summary>
     Text,
+    /// <summary>A copied text, whole, or the names of several copied files, scrolled in place.</summary>
+    Copied,
+    /// <summary>A copied colour, over each way it is written.</summary>
+    Colour,
 }
 
 /// <summary>
 /// What the Preview shows of <paramref name="Result"/>: its content, the picture
 /// or text that content is, and what was read of it; Details are null until read,
-/// and for a Result that is no app, file or folder.
+/// and for a Result that is no app, file or folder. For a clipboard entry (ADR
+/// 0016), <paramref name="Heading"/> says what it is, empty until it is read, and
+/// <paramref name="File"/> is the one file, folder or app it holds, if it does.
 /// </summary>
-public sealed record PreviewShown(Result Result, PreviewContent Content, BgraImage? Picture = null, string Text = "", PreviewRead? Details = null);
+public sealed record PreviewShown(Result Result, PreviewContent Content, BgraImage? Picture = null, string Text = "", PreviewRead? Details = null,
+    string Heading = "", Result? File = null);
 
 /// <summary>Where the Preview's work runs: the panel gives it threads and a clock, and the tests run it by hand.</summary>
 public interface IPreviewWork
 {
     /// <summary>Runs <paramref name="work"/> off the interface's thread, one read at a time, in order.</summary>
     void Read(Action work);
+
+    /// <summary>Runs <paramref name="work"/> off the interface's thread, one clipboard entry at a time, in order, apart from the reads, so that a disk that does not answer holds up no copied text.</summary>
+    void ReadCopy(Action work);
 
     /// <summary>Runs <paramref name="work"/> off the interface's thread, one picture at a time, in order, apart from the reads.</summary>
     void MakePicture(Action work);
@@ -51,7 +62,10 @@ public interface IPreviewWork
 /// <param name="read">Reads a file or folder Result for its Preview, at its path; may throw.</param>
 /// <param name="picture">Makes Windows' picture of the file at a path, fitting a size in pixels; null if it has none. May throw.</param>
 /// <param name="work">Where the reads, pictures and timers run.</param>
-public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (int Width, int Height), BgraImage?> picture, IPreviewWork work)
+/// <param name="copied">Reads a clipboard entry, whole, by its id; null if it is gone. May throw.</param>
+/// <param name="image">Makes a picture of a copied image's bytes, fitting a size in pixels; null if it cannot. May throw.</param>
+public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (int Width, int Height), BgraImage?> picture, IPreviewWork work,
+    Func<long, Copied?> copied, Func<byte[], (int Width, int Height), BgraImage?> image)
 {
     /// <summary>How long a file's picture place stays empty before its icon shows.</summary>
     public static readonly TimeSpan IconAfter = TimeSpan.FromMilliseconds(100);
@@ -97,32 +111,24 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
         switch (result.Kind)
         {
             case Kind.File or Kind.Folder:
-                Set(new PreviewShown(result, PreviewContent.NothingYet));
-                _timers.Add(work.After(IconAfter, () =>
+                ShowNothingYet(result, load);
+                ReadFile(load, result);
+                break;
+            // Its row holds the colour, so there is nothing to read.
+            case Kind.Clipboard when result.Entry is { Type: EntryType.Colour }:
+                Set(new PreviewShown(result, PreviewContent.Colour, Heading: "Color"));
+                break;
+            case Kind.Clipboard when result.Entry is { } entry:
+                if (entry.Content == ContentKind.Image)
                 {
-                    if (IsNewest(load) && Shown is { Content: PreviewContent.NothingYet } shown)
-                    {
-                        Set(shown with { Content = PreviewContent.Icon });
-                    }
-                }));
-                var path = result.Locator;
-                work.Read(() =>
+                    // Its row's small picture, until the large one is made.
+                    Set(new PreviewShown(result, PreviewContent.Icon));
+                }
+                else
                 {
-                    if (!IsNewest(load))
-                    {
-                        return;
-                    }
-                    PreviewRead? found;
-                    try
-                    {
-                        found = read(result);
-                    }
-                    catch (Exception)
-                    {
-                        found = null;
-                    }
-                    work.OnInterface(() => Arrived(load, path, found));
-                });
+                    ShowNothingYet(result, load);
+                }
+                work.ReadCopy(() => ReadCopied(load, entry));
                 break;
             case Kind.App:
                 Set(new PreviewShown(result, PreviewContent.Icon, Details: PreviewText.AppRead));
@@ -131,6 +137,88 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
                 Set(new PreviewShown(result, PreviewContent.Icon));
                 break;
         }
+    }
+
+    /// <summary>Leaves the place empty for a moment, then shows the icon if nothing was read by then.</summary>
+    private void ShowNothingYet(Result result, int load)
+    {
+        Set(new PreviewShown(result, PreviewContent.NothingYet));
+        _timers.Add(work.After(IconAfter, () =>
+        {
+            if (IsNewest(load) && Shown is { Content: PreviewContent.NothingYet } shown)
+            {
+                Set(shown with { Content = PreviewContent.Icon });
+            }
+        }));
+    }
+
+    private void ReadFile(int load, Result file) => work.Read(() =>
+    {
+        if (IsNewest(load))
+        {
+            var found = Try(() => read(file));
+            work.OnInterface(() => Arrived(load, file.Locator, found));
+        }
+    });
+
+    /// <summary>What <paramref name="get"/> gives; null if it throws.</summary>
+    private static T? Try<T>(Func<T?> get)
+    {
+        try
+        {
+            return get();
+        }
+        catch (Exception)
+        {
+            return default;
+        }
+    }
+
+    /// <summary>Reads clipboard entry <paramref name="entry"/>, off the interface's thread, then the one file it holds, if it does.</summary>
+    private void ReadCopied(int load, ClipboardEntry entry)
+    {
+        if (!IsNewest(load))
+        {
+            return;
+        }
+        var whole = Try(() => copied(entry.Id));
+        var heading = whole is null ? "" : PreviewText.Heading(whole, entry.Type, CultureInfo.CurrentCulture);
+        if (whole?.Paths is [var path])
+        {
+            var file = new Result(heading, path, entry.Type == EntryType.Folder ? Kind.Folder : Kind.File, Tier.None);
+            work.OnInterface(() =>
+            {
+                if (IsNewest(load) && Shown is { } shown)
+                {
+                    Set(shown with { Heading = heading, File = file });
+                    ReadFile(load, file);
+                }
+            });
+            return;
+        }
+        work.OnInterface(() =>
+        {
+            if (!IsNewest(load) || Shown is not { } shown)
+            {
+                return;
+            }
+            switch (whole)
+            {
+                case { Content: ContentKind.Text or ContentKind.RichText }:
+                    Set(shown with { Content = PreviewContent.Copied, Text = whole.Text, Heading = heading });
+                    break;
+                case { Content: ContentKind.Files }:
+                    Set(shown with { Content = PreviewContent.Copied, Text = string.Join('\n', whole.Paths.Select(PreviewText.NameOf)), Heading = heading });
+                    break;
+                case { Image: byte[] bytes }:
+                    Set(shown with { Heading = heading });
+                    MakePicture(load, pixels => image(bytes, pixels));
+                    break;
+                default:
+                    Set(shown with { Content = PreviewContent.Icon });
+                    break;
+            }
+        });
     }
 
     private bool IsNewest(int load) => Volatile.Read(ref _load) == load;
@@ -154,7 +242,7 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
                 break;
             case PreviewShows.Picture:
                 Set(shown with { Details = found });
-                MakePicture(load, path);
+                MakePicture(load, pixels => picture(path, pixels));
                 break;
             default:
                 Set(shown with { Content = PreviewContent.Icon, Details = found });
@@ -162,8 +250,8 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
         }
     }
 
-    /// <summary>Asks Windows for the picture of the file at <paramref name="path"/>; the icon stays if there is none, or it takes too long.</summary>
-    private void MakePicture(int load, string path)
+    /// <summary>Has <paramref name="make"/> make the picture; the icon stays if there is none, or it takes too long.</summary>
+    private void MakePicture(int load, Func<(int Width, int Height), BgraImage?> make)
     {
         var givenUp = false;
         var pixels = PicturePixels;
@@ -181,15 +269,7 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
             {
                 return;
             }
-            BgraImage? made;
-            try
-            {
-                made = picture(path, pixels);
-            }
-            catch (Exception)
-            {
-                made = null;
-            }
+            var made = Try(() => make(pixels));
             work.OnInterface(() =>
             {
                 // Windows cannot cancel it: one for a Result no longer shown, or too late, is dropped here.

@@ -41,6 +41,9 @@ pub struct Preview {
     pub size: Option<u64>,
     /// When it last changed, in seconds since 1970.
     pub modified: Option<i64>,
+    /// Whether it is no longer there. False when that is not known, as for a
+    /// file on another computer.
+    pub is_gone: bool,
 }
 
 /// What the Preview of the app, file or folder at `path` shows. Reads the disk,
@@ -60,6 +63,7 @@ fn look(path: &Path) -> Preview {
         shows: Shows::Icon,
         size: None,
         modified: None,
+        is_gone: false,
     };
     if !disk::is_on_this_computer(path) {
         return nothing;
@@ -72,17 +76,25 @@ fn look(path: &Path) -> Preview {
             shows: Shows::Icon,
             size: (!is_folder).then_some(listed.size),
             modified: Some(listed.modified),
+            is_gone: false,
         };
     }
     // Of a link itself, never of what it leads to: following it could reach
     // another computer, and on Windows sign in to it, with nothing opened.
-    let Ok(metadata) = fs::symlink_metadata(path) else {
-        return nothing;
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            return Preview {
+                is_gone: error.kind() == io::ErrorKind::NotFound,
+                ..nothing
+            }
+        }
     };
     Preview {
         shows: shows(path, &metadata),
         size: metadata.is_file().then_some(metadata.len()),
         modified: metadata.modified().ok().map(seconds),
+        is_gone: false,
     }
 }
 

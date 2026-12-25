@@ -509,6 +509,7 @@ jobs:
         run: |
           report="$(ls "$RUNNER_TEMP"/performance/*.md)"
           grep -q "^- The Preview's cost, 95th percentile of keystrokes: " "$report"
+          grep -q "^- The Preview's cost in the clipboard history, 95th percentile of the down arrow " "$report"
           grep -q "^- Processor time while hidden, by thread: " "$report"
           grep -q "^- Processor time while hidden with clipboard history on, by thread: " "$report"
       # If the measurement hangs on someone's Mac, its watchdog stops the app and

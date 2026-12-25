@@ -22,7 +22,16 @@ final class PreviewTests: XCTestCase {
         XCTAssertNil(here.size)
         XCTAssertEqual(
             Core.preview(of: folder.at("gone")),
-            Core.Preview(shows: .icon, size: nil, modified: nil))
+            Core.Preview(shows: .icon, size: nil, modified: nil, isGone: true))
+    }
+
+    func testAColourCrossesInEachNotation() {
+        XCTAssertEqual(
+            ColourNotation.allCases.map { $0.text(of: 0xF5A5_2480) },
+            [
+                "#F5A52480", "rgb(245 165 36 / 50%)", "hsl(37 91% 55% / 50%)",
+                "oklch(78.2% 0.158 72.3 / 50%)",
+            ])
     }
 
     func testWhetherItIsOnIsKeptForTheNextStart() throws {

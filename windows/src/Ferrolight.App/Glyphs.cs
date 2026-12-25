@@ -50,7 +50,7 @@ internal static class Glyphs
     public static string For(ResultAction action, Result result) => action switch
     {
         ResultAction.RevealInExplorer => "\uE838",
-        ResultAction.CopyPath => "\uE8C8",
+        ResultAction.CopyPath or ResultAction.CopyAsHex or ResultAction.CopyAsRgb or ResultAction.CopyAsHsl or ResultAction.CopyAsOklch => "\uE8C8",
         ResultAction.CopyName => "\uE8AC",
         ResultAction.OpenWith => "\uE7AC",
         ResultAction.RunAsAdministrator => "\uEA18",

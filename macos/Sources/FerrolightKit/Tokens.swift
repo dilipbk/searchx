@@ -103,6 +103,8 @@ public enum Tokens {
         public static let previewPadding: CGFloat = 16
         /// From the Preview's picture to the name under it. (`panel.previewGap`)
         public static let previewGap: CGFloat = 12
+        /// How much of a copied text's end fades in the Preview while there is more to scroll to. (`panel.previewFade`)
+        public static let previewFade: CGFloat = 24
         /// An icon shown large in the Preview: four row icons. (`panel.previewIcon`)
         public static let previewIcon: CGFloat = 112
         /// A symbol shown in the Preview for a Result with no icon: two row icons. (`panel.previewSymbol`)

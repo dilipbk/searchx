@@ -116,7 +116,8 @@ its symbol. Under it are the name and, for an app, file or folder, its type,
 size and when it last changed. A file not downloaded from a cloud folder shows
 its icon, and is never downloaded for the Preview. While it is on, the panel is
 1,020 points wide instead of 680 (less on a narrow screen), and as tall as eight
-rows whenever there are rows. Nothing in it plays, scrolls or takes a click.
+rows whenever there are rows. Nothing in it plays or takes a click, and only a
+copied text scrolls.
 What it reads is kept only in memory, and forgotten when the panel hides; macOS
 may keep its own pictures, as it does for Finder.
 
@@ -491,6 +492,12 @@ press a global hotkey or watch a window come and go. A person checks that:
   is still on.
 - With the Preview on, select an iCloud Drive file that Finder shows with a
   cloud: the Preview shows its icon, and Finder still shows the cloud after it.
+- With the Preview on in the clipboard history, a long copied text fades out at
+  the bottom beside "⌥↓ Scroll"; Option-Down, Option-Up and the trackpad scroll
+  it, the arrows alone move the selection, and at its end the hint goes. A color
+  shows its swatch over HEX, RGB, HSL and OKLCH, and Command-K copies each. A
+  screenshot is sharp. Holding the down arrow never stutters, and a copied file
+  since moved says "File no longer there".
 - With VoiceOver on, the Preview is one element, read as "Preview of", the name,
   and the details; the arrow keys still read the rows.
 - Command-K on a file lists Open, Reveal in Finder, Copy Path, Copy Name, Open

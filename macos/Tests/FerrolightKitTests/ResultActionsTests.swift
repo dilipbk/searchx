@@ -15,11 +15,13 @@ final class ResultActionsTests: XCTestCase {
             clipboard: clipboard, isChoosable: isChoosable)
     }
 
-    private func entry(_ content: ClipboardContentKind, pinned: Bool = false) -> SearchResult {
+    private func entry(
+        _ content: ClipboardContentKind, pinned: Bool = false, type: ClipboardEntryType = .text
+    ) -> SearchResult {
         result(
             .clipboard, name: "Invoice 2291", locator: "",
             clipboard: ClipboardDetails(
-                entryID: 7, copiedAt: Date(), sourceApp: "Mail", content: content, type: .text,
+                entryID: 7, copiedAt: Date(), sourceApp: "Mail", content: content, type: type,
                 isPinned: pinned))
     }
 
@@ -41,11 +43,29 @@ final class ResultActionsTests: XCTestCase {
     }
 
     func testAClipboardEntryCanBePastedPinnedAndDeletedAndRichTextPastedWithItsFormatting() {
-        XCTAssertEqual(ResultAction.actions(for: entry(.text)), [.choose, .togglePin, .delete])
+        XCTAssertEqual(ResultAction.actions(for: entry(.text)), [.choose, .togglePin, .delete, .togglePreview])
         XCTAssertEqual(
             ResultAction.actions(for: entry(.richText)),
-            [.choose, .pasteWithFormatting, .togglePin, .delete])
-        XCTAssertEqual(ResultAction.actions(for: entry(.image)), [.choose, .togglePin, .delete])
+            [.choose, .pasteWithFormatting, .togglePin, .delete, .togglePreview])
+        XCTAssertEqual(
+            ResultAction.actions(for: entry(.image)),
+            [.choose, .togglePin, .delete, .togglePreview])
+    }
+
+    func testAColourCanAlsoBeCopiedEachWayItIsWritten() {
+        let colour = entry(.text, type: .colour(0xF5A5_24FF))
+
+        XCTAssertEqual(
+            ResultAction.actions(for: colour),
+            [
+                .choose, .copyAs(.hex), .copyAs(.rgb), .copyAs(.hsl), .copyAs(.oklch), .togglePin,
+                .delete, .togglePreview,
+            ])
+        XCTAssertEqual(
+            ColourNotation.allCases.map {
+                ResultAction.copyAs($0).title(for: colour, showsPreview: false)
+            }, ["Copy as HEX", "Copy as RGB", "Copy as HSL", "Copy as OKLCH"])
+        XCTAssertNil(ResultAction.copyAs(.hex).shortcut)
     }
 
     func testEveryOtherResultListsOnlyWhatReturnDoes() {

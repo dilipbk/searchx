@@ -153,7 +153,12 @@ fn a_file_on_another_computer_gets_an_icon_and_is_not_asked_for() {
 }
 
 #[test]
-fn a_missing_file_gets_an_icon_and_no_details() {
+fn a_file_that_is_there_is_not_gone() {
+    assert!(!of("there.bin", &[0, 1]).is_gone);
+}
+
+#[test]
+fn a_missing_file_gets_an_icon_and_is_said_to_be_gone() {
     let folder = TempFolder::new("preview-missing");
 
     let shown = preview(&folder.at("gone.txt"));
@@ -163,7 +168,8 @@ fn a_missing_file_gets_an_icon_and_no_details() {
         Preview {
             shows: Shows::Icon,
             size: None,
-            modified: None
+            modified: None,
+            is_gone: true
         }
     );
 }

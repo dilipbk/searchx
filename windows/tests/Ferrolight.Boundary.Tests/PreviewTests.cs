@@ -10,6 +10,11 @@ public sealed class PreviewTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     [Fact]
+    public void A_colour_crosses_in_each_notation() => Assert.Equal(
+        ["#F5A52480", "rgb(245 165 36 / 50%)", "hsl(37 91% 55% / 50%)", "oklch(78.2% 0.158 72.3 / 50%)"],
+        Enum.GetValues<ColourNotation>().Select(notation => Core.WriteColour(0xF5A52480, notation)));
+
+    [Fact]
     public void Text_a_picture_and_an_icon_cross_with_their_details()
     {
         File.WriteAllText(_folder.At("a.md"), "# Café 東京");
@@ -22,7 +27,7 @@ public sealed class PreviewTests : IDisposable
         Assert.Equal(PreviewShows.Picture, Core.ReadPreview(_folder.At("a.png")).Shows);
         var here = Core.ReadPreview(_folder.Path);
         Assert.Equal((PreviewShows.Icon, null), (here.Shows, here.Size));
-        Assert.Equal(new Preview(PreviewShows.Icon, "", null, null), Core.ReadPreview(_folder.At("gone")));
+        Assert.Equal(new Preview(PreviewShows.Icon, "", null, null, IsGone: true), Core.ReadPreview(_folder.At("gone")));
     }
 
     [Fact]

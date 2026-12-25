@@ -63,6 +63,7 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 1. The core says what a **Preview** shows, reads its text, and keeps whether it is on ([#172](https://github.com/dilipbk/searchx/issues/172)).
 2. The macOS **Preview** ([#173](https://github.com/dilipbk/searchx/issues/173)). It does not wait for the rest of the redesign.
 3. The Windows **Preview** ([#174](https://github.com/dilipbk/searchx/issues/174)), after the Windows **Panel** of the redesign ([#155](https://github.com/dilipbk/searchx/issues/155)), which changes the same window.
+4. Clipboard entries on both ([#238](https://github.com/dilipbk/searchx/issues/238)), designed in [ADR 0016](adr/0016-a-copied-thing-is-previewed-whole.md).
 
 ## Build order for Tips
 
@@ -169,6 +170,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - Pin entries, pause recording, and choose how long history is kept. *(added)*
 - Deleting an entry asks nothing: for a few seconds the field says "Deleted. ⌘Z to undo" (Ctrl+Z on Windows), which puts the entry back where it was. The entry leaves the disk at once; until the offer ends it is held only in memory, still encrypted. *(added)*
 - History is encrypted on disk, with the key kept by the operating system: in the Keychain on macOS, protected with DPAPI on Windows. This protects it in backups and from other accounts on the machine, not from malware running as you. *(added)*
+- The **Preview** shows all that was copied ([ADR 0016](adr/0016-a-copied-thing-is-previewed-whole.md)): a whole text, scrolled with the wheel or `⌥↓` (`Alt+↓` on Windows); an image, large; a color with its HEX, RGB, HSL and OKLCH, each of which `⌘K` (`Ctrl+K`) can copy; a copied file as in any search. A link is never followed.
 
 ### Acting on a Result *(added)*
 - Every **Result** has secondary actions: reveal in folder, copy path, copy name, open with another app. Copying a path or a name says so, as copying an answer does.
@@ -197,7 +199,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 
 ## Next
 
-- **File preview** before opening (ADR 0012): beside the **Results**, a still picture of an image, PDF, video, audio or Office file, or the first lines of text, code and Markdown. Turned on and off with `⌘Y` on macOS and `Alt+P` on Windows. Nothing plays or scrolls in it, and a cloud file is never downloaded for it.
+- **File preview** before opening (ADR 0012): beside the **Results**, a still picture of an image, PDF, video, audio or Office file, or the first lines of text, code and Markdown. Turned on and off with `⌘Y` on macOS and `Alt+P` on Windows. Nothing plays in it, only a copied text scrolls, and a cloud file is never downloaded for it.
 - **AI Answers** for open questions such as "How can I maintain weight", shown with sources, using your own API key or a local model; follow-up questions. *(follow-ups added)*
   - Ferrolight decides on the device whether a **Query** is an open question. There is no separate "Ask AI" button and nothing is sent per keystroke.
   - If nothing local matches strongly, the **AI Answer** starts by itself after about half a second without typing. If a strong local match exists, it stays first and the **AI Answer** waits below until selected.

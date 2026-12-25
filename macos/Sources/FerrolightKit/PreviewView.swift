@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 /// The Preview beside the Results: what the Result it is about holds, its
-/// name, and for an app, file or folder its details (ADR 0012). It only draws;
-/// it takes no clicks and no keys. It alone watches the loader, so that a
+/// name, and for an app, file or folder its details (ADR 0012); for a clipboard
+/// entry, what was copied, and from where (ADR 0016). It only draws; it takes no
+/// clicks and no keys, though a copied text scrolls under the pointer. It alone watches the loader, so that a
 /// picture arriving never draws the Results again.
 struct PreviewView: View {
     static let padding = Tokens.Panel.previewPadding
@@ -21,7 +22,7 @@ struct PreviewView: View {
         _ loaded: PreviewLoader.Loaded?, for result: SearchResult
     ) -> PreviewLoader.Content {
         if let loaded, loaded.result.isSame(as: result) { return loaded.content }
-        return isFile(result) ? .nothingYet : .icon
+        return PreviewLoader.first(for: result)
     }
 
     /// Whether `result` has details to read: an app, file or folder.
@@ -36,6 +37,8 @@ struct PreviewView: View {
 
     /// The lines under the name: the type and size, then when it last changed.
     static func details(_ read: PreviewLoader.Read, for result: SearchResult) -> [String] {
+        // Only what was copied is known to have been there.
+        if result.kind == .clipboard, read.preview.isGone { return ["File no longer there"] }
         // An app can be a link, as Safari is, which Finder calls an alias.
         let type = read.type.map { result.kind == .app ? "Application" : $0 }
         let size = read.preview.size.map { Int64(clamping: $0).formatted(.byteCount(style: .file)) }
@@ -46,27 +49,61 @@ struct PreviewView: View {
         return [first, changed ?? ""].filter { !$0.isEmpty }
     }
 
+    /// Where a clipboard entry was copied from, if known, and how long before
+    /// `now`: "Copied from Notes · 1 min ago".
+    static func origin(of entry: ClipboardDetails, now: Date) -> String {
+        let ago = SearchView.timeAgo(entry.copiedAt, now: now)
+        return entry.sourceApp.map { "Copied from \($0) · \(ago)" } ?? "Copied \(ago)"
+    }
+
+    /// The lines under the heading, and how many keep their room while they are
+    /// read, so that what is above them does not move.
+    static func lines(
+        _ loaded: PreviewLoader.Loaded?, for result: SearchResult, now: Date = Date()
+    ) -> (lines: [String], room: Int) {
+        let details = loaded?.details.map { Self.details($0, for: result) } ?? []
+        guard let entry = result.clipboard else { return (details, isFile(result) ? 2 : 0) }
+        let lines = details + [origin(of: entry, now: now)]
+        return (lines, lines.count)
+    }
+
+    /// What VoiceOver reads after the name: the lines, and a colour each way it
+    /// is written.
+    static func spoken(
+        _ content: PreviewLoader.Content, heading: String?, lines: [String]
+    ) -> String {
+        var parts = [heading].compactMap { $0 }
+        if case .colour(let colour) = content {
+            parts += ColourNotation.allCases.map { $0.text(of: colour) }
+        }
+        return (parts + lines).joined(separator: ", ")
+    }
+
     var body: some View {
         let loaded = loader.loaded.flatMap { $0.result.isSame(as: result) ? $0 : nil }
-        let details = loaded?.details.map { Self.details($0, for: result) } ?? []
+        let content = Self.content(loaded, for: result)
+        let (details, room) = Self.lines(loaded, for: result)
+        let heading = result.clipboard == nil ? Self.name(of: result) : loaded?.heading
+        let scrolls = if case .copied = content { true } else { false }
         VStack(alignment: .leading, spacing: Tokens.Panel.lineGap) {
-            large(Self.content(loaded, for: result))
+            large(content)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.bottom, Tokens.Panel.previewGap - Tokens.Panel.lineGap)
             // A name is the same size wherever it is shown (rule T1).
-            Text(Self.name(of: result))
-                .font(.system(size: Tokens.Font.body, weight: Font.Weight(Tokens.Weight.emphasis)))
-                .lineLimit(2)
-                .truncationMode(.middle)
-            if Self.isFile(result) {
-                // Both lines keep their room while they are read, so that what
-                // is above them does not move.
-                ForEach(0..<2, id: \.self) { line in
-                    Text(line < details.count ? details[line] : " ")
-                        .font(.system(size: Tokens.Font.secondary))
-                        .foregroundStyle(Legibility.secondary)
-                        .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Panel.previewGap) {
+                Text(heading ?? " ")
+                    .font(
+                        .system(size: Tokens.Font.body, weight: Font.Weight(Tokens.Weight.emphasis))
+                    )
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                if scrolls, loader.hasMoreToRead {
+                    Spacer(minLength: 0)
+                    line("⌥↓ Scroll").fixedSize()
                 }
+            }
+            ForEach(0..<room, id: \.self) { index in
+                line(index < details.count ? details[index] : " ")
             }
         }
         .padding(Self.padding)
@@ -76,13 +113,22 @@ struct PreviewView: View {
                 .fill(Color(nsColor: .separatorColor))
                 .frame(width: SearchView.separatorHeight)
         }
-        .allowsHitTesting(false)
+        .allowsHitTesting(scrolls)
         .onReceive(NotificationCenter.default.publisher(for: ClipboardPictures.made)) { _ in
             picturesMade += 1
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Preview of \(Self.name(of: result))")
-        .accessibilityValue(details.joined(separator: ", "))
+        .accessibilityValue(
+            Self.spoken(
+                content, heading: result.clipboard == nil ? nil : heading, lines: details))
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: Tokens.Font.secondary))
+            .foregroundStyle(Legibility.secondary)
+            .lineLimit(1)
     }
 
     @ViewBuilder private func large(_ content: PreviewLoader.Content) -> some View {
@@ -100,6 +146,42 @@ struct PreviewView: View {
             Text(text)
                 .font(.system(size: Tokens.Font.secondary, design: .monospaced))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        case .copied(let text):
+            CopiedTextView(text: text, loader: loader)
+                .mask {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(
+                            colors: [.black, loader.hasMoreToRead ? .clear : .black],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                        .frame(height: Tokens.Panel.previewFade)
+                    }
+                }
+        case .colour(let colour): swatch(colour)
+        }
+    }
+
+    /// A copied colour, as large as there is room for, over each way it is written.
+    private func swatch(_ colour: UInt32) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Panel.previewGap) {
+            RoundedRectangle(cornerRadius: Tokens.Radius.control)
+                .fill(Color(nsColor: NSColor(rgba: colour)))
+                .strokeBorder(Legibility.secondary, lineWidth: Tokens.Panel.edge)
+            Grid(
+                alignment: .leadingFirstTextBaseline, horizontalSpacing: Tokens.Panel.previewGap,
+                verticalSpacing: Tokens.Panel.previewGap / 2
+            ) {
+                ForEach(ColourNotation.allCases, id: \.self) { notation in
+                    GridRow {
+                        line(notation.label)
+                        Text(notation.text(of: colour))
+                            .font(.system(size: Tokens.Font.secondary, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+            }
         }
     }
 

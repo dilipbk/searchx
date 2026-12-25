@@ -275,6 +275,136 @@ final class PreviewLoaderTests: XCTestCase {
         try await wait("nothing") { loader.loaded == nil }
     }
 
+    // What was copied (ADR 0016).
+
+    /// A model with the Preview on over a history of `contents`, the last copied
+    /// first, and its loader.
+    private func make(copied contents: [ClipboardContent]) throws -> (SearchModel, PreviewLoader) {
+        let folder = try TempFolder("preview-copied")
+        folders.append(folder)
+        let core = try coreWithClipboardHistory(in: folder)
+        for (index, content) in contents.enumerated() {
+            let recorded = core.recordClipboard(
+                copying(content, in: "Notes", secondsAgo: Double(contents.count - index) * 60))
+            guard case .added = recorded else {
+                XCTFail("not kept: \(recorded)")
+                continue
+            }
+        }
+        let model = SearchModel(core: core, open: { _ in }, copy: { _ in })
+        model.togglePreview()
+        let disk = self.disk
+        let quickLook = self.quickLook
+        let loader = PreviewLoader(
+            model: model, read: { disk.read($0) },
+            picture: { path, _, _ in await quickLook.picture(path) })
+        loader.begin()
+        model.query = SearchModel.clipboardHistoryQuery
+        return (model, loader)
+    }
+
+    private func copiedText(_ loader: PreviewLoader) -> CopiedText? {
+        if case .copied(let text)? = loader.loaded?.content { return text }
+        return nil
+    }
+
+    func testACopiedTextIsShownWhole() async throws {
+        let text = String(repeating: "one line of it\n", count: 5_000) + "the end"
+        let (_, loader) = try make(copied: [.text(text)])
+
+        try await wait("the text") { self.copiedText(loader) != nil }
+
+        XCTAssertEqual(copiedText(loader)?.text, text)
+        XCTAssertEqual(copiedText(loader)?.isCode, false)
+        XCTAssertEqual(loader.loaded?.heading, "Text · \(75_007.formatted()) characters")
+        XCTAssertEqual(disk.reads, [])
+    }
+
+    func testACopiedLinkAndCodeAreNamedAndOnlyCodeIsFixedWidth() async throws {
+        let (model, loader) = try make(
+            copied: [.text("let total = items.map(\\.price).reduce(0, +)"), .text("https://a.io/b")])
+
+        try await wait("the link") { self.copiedText(loader) != nil }
+        XCTAssertEqual(loader.loaded?.heading, "Link · 14 characters")
+        XCTAssertEqual(copiedText(loader)?.isCode, false)
+        model.selectNext()
+        try await wait("the code") { self.copiedText(loader)?.isCode == true }
+        XCTAssertEqual(loader.loaded?.heading, "Code · 43 characters")
+    }
+
+    func testAColourIsShownAtOnce() throws {
+        let (_, loader) = try make(copied: [.text("#F5A524")])
+        loader.forget()
+        loader.begin()
+
+        XCTAssertEqual(loader.loaded?.content, .colour(0xF5A5_24FF))
+        XCTAssertEqual(loader.loaded?.heading, "Color")
+    }
+
+    func testACopiedImageShowsItsSmallPictureUntilTheLargeOneIsMade() async throws {
+        let image = try pngImage(width: 1200, height: 600)
+        let (_, loader) = try make(
+            copied: [.image(image, format: .png, width: 1200, height: 600)])
+        loader.forget()
+        loader.begin()
+        XCTAssertEqual(loader.loaded?.content, .icon)
+
+        try await wait("the picture") { loader.loaded?.heading != nil }
+
+        guard case .picture(let picture)? = loader.loaded?.content else {
+            return XCTFail("\(String(describing: loader.loaded?.content))")
+        }
+        XCTAssertEqual(picture.size.width, 308, accuracy: 1)
+        XCTAssertEqual(picture.size.height, 154, accuracy: 1)
+        let size = Int64(image.count).formatted(.byteCount(style: .file))
+        XCTAssertEqual(loader.loaded?.heading, "Image · 1200 × 600 · \(size)")
+    }
+
+    func testOneCopiedFileIsPreviewedAsInASearch() async throws {
+        disk.set("/a/Notes.md", .text("# Café"))
+        let (_, loader) = try make(copied: [.files(["/a/Notes.md"])])
+
+        try await wait("the text") { loader.loaded?.content == .text("# Café") }
+
+        XCTAssertEqual(loader.loaded?.heading, "Notes.md")
+        XCTAssertEqual(loader.loaded?.details?.type, "Made-up document")
+    }
+
+    func testSeveralCopiedFilesAreListedByNameAndNotRead() async throws {
+        let (_, loader) = try make(copied: [.files(["/a/Notes.md", "/b/Trip.mp4"])])
+
+        try await wait("the names") { self.copiedText(loader) != nil }
+
+        XCTAssertEqual(copiedText(loader)?.text, "Notes.md\nTrip.mp4")
+        XCTAssertEqual(loader.loaded?.heading, "2 items")
+        XCTAssertEqual(disk.reads, [])
+    }
+
+    func testALongTextIsLaidOutInPiecesThatEndWithALineOrAWord() {
+        func pieces(_ text: String) -> [String] {
+            var (pieces, next) = ([String](), text.startIndex)
+            repeat {
+                let (piece, following) = CopiedText.piece(of: text, from: next)
+                pieces.append(String(piece))
+                next = following
+            } while next < text.endIndex
+            return pieces
+        }
+        let lines = Array(repeating: "a line", count: 2_000).joined(separator: "\n")
+        let words = String(repeating: "word ", count: 2_000)
+        let most = CopiedText.mostOfAPiece
+        let solid = String(repeating: "é", count: 2 * most + 7)
+
+        XCTAssertGreaterThan(pieces(lines).count, 1)
+        XCTAssertEqual(pieces(lines).joined(separator: "\n"), lines)
+        XCTAssertEqual(pieces(words).joined(), words)
+        XCTAssertTrue(pieces(words).allSatisfy { $0.hasSuffix("word ") })
+        XCTAssertEqual(pieces(solid).map(\.count), [most, most, 7])
+        XCTAssertEqual(pieces(String(repeating: "é", count: most) + "\r\nnext").last, "next")
+        XCTAssertEqual(pieces(""), [""])
+        XCTAssertEqual(pieces("\n"), ["\n"])
+    }
+
     // The real disk and the real Quick Look.
 
     func testQuickLookMakesAPictureOfAnImageAndNoneOfAFileItCannotRead() async throws {

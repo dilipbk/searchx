@@ -1,6 +1,8 @@
 //! The speed gate for the clipboard history: a full history of 5,000 mixed
 //! entries must open in under 300 ms, answer a one-word and a three-word Query
-//! in under 5 ms and record an entry in under 10 ms, each at the median.
+//! in under 5 ms and record an entry in under 10 ms, each at the median. The
+//! largest text and image it keeps must be read back for the Preview in under
+//! 16 ms and 100 ms.
 //!
 //! Ignored by plain `cargo test`; CI runs it in release mode with
 //! `cargo test --release -p ferrolight-clipboard --test speed -- --ignored --nocapture`.
@@ -11,13 +13,18 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use ferrolight_clipboard::{ClipboardStore, Content, Copied, ImageFormat, Settings};
+use ferrolight_clipboard::{
+    limits, ClipboardStore, Content, Copied, ImageFormat, Recorded, Settings,
+};
 use support::{app, at, TempFolder, KEY};
 
 const ENTRIES: u64 = 5_000;
 const OPEN_BUDGET: Duration = Duration::from_millis(300);
 const SEARCH_BUDGET: Duration = Duration::from_millis(5);
 const RECORD_BUDGET: Duration = Duration::from_millis(10);
+const READ_TEXT_BUDGET: Duration = Duration::from_millis(16);
+const READ_IMAGE_BUDGET: Duration = Duration::from_millis(100);
+const READS: usize = 21;
 const OPENS: usize = 7;
 const SEARCHES: usize = 51;
 const RECORDS: u64 = 101;
@@ -349,6 +356,42 @@ fn a_full_history_opens_searches_and_records_within_budget() {
         RECORD_BUDGET,
         &mut slow,
     );
+
+    let text = "a line of a very long note\n".repeat(limits::MAX_TEXT_BYTES / 27);
+    let mut image = vec![0; limits::MAX_IMAGE_BYTES];
+    image.fill_with(|| random.next() as u8);
+    for (what, content, budget) in [
+        (
+            "read the largest text",
+            Content::Text(text),
+            READ_TEXT_BUDGET,
+        ),
+        (
+            "read the largest image",
+            Content::Image {
+                bytes: image,
+                format: ImageFormat::Png,
+                dimensions: None,
+            },
+            READ_IMAGE_BUDGET,
+        ),
+    ] {
+        let copied = Copied {
+            content,
+            ..Copied::text(String::new())
+        };
+        let Recorded::Added(id) = store.record(copied, at(ENTRIES + RECORDS)).unwrap() else {
+            panic!("the largest entry was not kept");
+        };
+        let reads = (0..READS)
+            .map(|_| {
+                let start = Instant::now();
+                assert!(store.get(id).unwrap().is_some());
+                start.elapsed()
+            })
+            .collect();
+        row(what, reads, budget, &mut slow);
+    }
 
     assert!(slow.is_empty(), "over budget at the median: {slow:?}");
 }

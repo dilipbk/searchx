@@ -33,8 +33,8 @@ use std::{ptr, slice};
 
 use ferrolight_answers::EXCHANGE_RATES_URL;
 use ferrolight_clipboard::{
-    Content, ContentKind, Copied, Dimensions, Entry, EntryType, ImageFormat, Recorded, Refusal,
-    SourceApp,
+    Content, ContentKind, Copied, Dimensions, Entry, EntryType, ImageFormat, Notation, Recorded,
+    Refusal, SourceApp,
 };
 use ferrolight_core::{Core, Corrected, IndexState, Item, Kind, Picked, SearchResult, Tier};
 use ferrolight_settings::Value;
@@ -51,7 +51,7 @@ use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 23;
+pub const ABI_VERSION: u32 = 24;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -121,6 +121,12 @@ const ENTRY_FOLDER: u32 = 10;
 const ENTRY_ARCHIVE: u32 = 11;
 const ENTRY_APP: u32 = 12;
 const ENTRY_FILE: u32 = 13;
+
+// The `FERROLIGHT_NOTATION_` codes for the ways of writing a colour.
+const NOTATION_HEX: u32 = 1;
+const NOTATION_RGB: u32 = 2;
+const NOTATION_HSL: u32 = 3;
+const NOTATION_OKLCH: u32 = 4;
 
 /// The length of the clipboard history's key, in bytes.
 const CLIPBOARD_KEY_BYTES: usize = 32;
@@ -2394,6 +2400,8 @@ pub struct FerrolightPreviewContents {
     pub has_size: bool,
     /// Whether `modified` is known.
     pub has_modified: bool,
+    /// Whether it is no longer there.
+    pub is_gone: bool,
 }
 
 /// Reads what the Preview of the app, file or folder at `path` shows. Reads the
@@ -2444,6 +2452,7 @@ pub unsafe extern "C" fn ferrolight_preview_contents(
             shows,
             has_size: preview.size().is_some(),
             has_modified: preview.modified().is_some(),
+            is_gone: preview.is_gone(),
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one FerrolightPreviewContents.
@@ -2917,6 +2926,40 @@ pub unsafe extern "C" fn ferrolight_clipboard_entry_free(entry: *mut FerrolightC
             // in ferrolight_core_clipboard_entry and is freed only here, once.
             drop(unsafe { Box::from_raw(entry) });
         }
+    })
+}
+
+/// Writes `colour`, as a Result's `colour` gives it, in the notation a
+/// `FERROLIGHT_NOTATION_` code names, to the `capacity` bytes at `out`, as UTF-8
+/// with no zero after it, and returns its length: at most 40 bytes. Writes
+/// nothing and returns 0 if `out` is null or too small, or the code is unknown.
+///
+/// # Safety
+///
+/// `out` is null or valid for writes of `capacity` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_write_colour(
+    colour: u32,
+    notation: u32,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    guard(0, || {
+        let notation = match notation {
+            NOTATION_HEX => Notation::Hex,
+            NOTATION_RGB => Notation::Rgb,
+            NOTATION_HSL => Notation::Hsl,
+            NOTATION_OKLCH => Notation::Oklch,
+            _ => return 0,
+        };
+        let written = notation.write(colour);
+        if out.is_null() || written.len() > capacity {
+            return 0;
+        }
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writes of `capacity` bytes, which hold what is written.
+        unsafe { ptr::copy_nonoverlapping(written.as_ptr(), out, written.len()) };
+        written.len()
     })
 }
 

@@ -269,7 +269,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 21. Check it before making any other call. */
+/* The version of this boundary: 24. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -784,6 +784,8 @@ typedef struct FerrolightPreviewContents {
     bool has_size;
     /* Whether `modified` is known. */
     bool has_modified;
+    /* Whether it is no longer there; false when that is not known, as on another computer. */
+    bool is_gone;
 } FerrolightPreviewContents;
 
 /*
@@ -986,6 +988,12 @@ bool ferrolight_core_clear_calculations(FerrolightCore *core);
 #define FERROLIGHT_ENTRY_APP 12u
 #define FERROLIGHT_ENTRY_FILE 13u
 
+/* Ways of writing a colour, for ferrolight_write_colour: "#F5A524", "rgb(245 165 36)", "hsl(37 91% 55%)" and "oklch(78.2% 0.158 72.3)". One that is not opaque ends with its opacity. */
+#define FERROLIGHT_NOTATION_HEX 1u
+#define FERROLIGHT_NOTATION_RGB 2u
+#define FERROLIGHT_NOTATION_HSL 3u
+#define FERROLIGHT_NOTATION_OKLCH 4u
+
 /* Image format codes: how an image's bytes are encoded. */
 #define FERROLIGHT_IMAGE_PNG 1u
 #define FERROLIGHT_IMAGE_TIFF 2u
@@ -1134,6 +1142,15 @@ bool ferrolight_clipboard_entry_read(const FerrolightClipboardEntry *entry, Ferr
 
 /* Frees an entry and its bytes. Null is ignored. */
 void ferrolight_clipboard_entry_free(FerrolightClipboardEntry *entry);
+
+/*
+ * Writes `colour`, as a FerrolightResult's `colour` gives it, in the notation
+ * the FERROLIGHT_NOTATION_ code `notation` names, to the `capacity` bytes at
+ * `out`, as UTF-8 with no zero after it, and returns its length: at most 40
+ * bytes. Writes nothing and returns 0 if `out` is null or too small, or the
+ * code is unknown. Reads nothing; needs no core.
+ */
+size_t ferrolight_write_colour(uint32_t colour, uint32_t notation, uint8_t *out, size_t capacity);
 
 /*
  * Managing the open history. Each of these returns false, changing nothing,

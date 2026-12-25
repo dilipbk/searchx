@@ -38,6 +38,10 @@ impl FerrolightPreview {
         self.preview.size
     }
 
+    pub(crate) fn is_gone(&self) -> bool {
+        self.preview.is_gone
+    }
+
     pub(crate) fn modified(&self) -> Option<i64> {
         self.preview.modified
     }
