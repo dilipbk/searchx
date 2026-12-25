@@ -237,25 +237,48 @@ extension SearchPanelTests {
         }
     }
 
-    func testThePlaceholderDrawnFollowsTheScopeWhileTheFieldIsEdited() throws {
-        let (panel, model) = try makePanel()
-        _ = try editQuery("", in: panel, model: model)
-        let everything = try fieldPixels(of: panel)
-
-        model.query = "/clipboard "
-
-        let entered = try fieldPixels(of: panel)
-        let (fresh, freshModel) = try makePanel()
-        freshModel.query = "/clipboard "
-        _ = try editQuery("/clipboard ", expecting: "", in: fresh, model: freshModel)
-        let clipboard = try fieldPixels(of: fresh)
+    /// Checks that `panel` draws the placeholder of `query`, as a panel opened
+    /// on it does, and not the one of `other`.
+    private func assertPlaceholder(
+        drawnIn panel: SearchPanel, isThatOf query: String, not other: String,
+        line: UInt = #line
+    ) throws {
+        func opened(on query: String) throws -> [CGFloat] {
+            let (panel, model) = try makePanel()
+            _ = try editQuery(query, expecting: "", in: panel, model: model)
+            return try fieldPixels(of: panel)
+        }
         func difference(_ one: [CGFloat], _ other: [CGFloat]) -> CGFloat {
             zip(one, other).reduce(0) { $0 + abs($1.0 - $1.1) }
         }
-        XCTAssertGreaterThan(difference(everything, clipboard), 50, "the two texts look alike")
+        let expected = try opened(on: query)
+        let apart = difference(expected, try opened(on: other))
+        XCTAssertGreaterThan(apart, 50, "the two placeholders look alike", line: line)
         XCTAssertLessThan(
-            difference(entered, clipboard), difference(everything, clipboard) / 10,
-            "\"Search clipboard history\" is not what is drawn")
+            difference(try fieldPixels(of: panel), expected), apart / 10,
+            "another placeholder is drawn", line: line)
+    }
+
+    func testThePlaceholderDrawnFollowsAScopeEnteredWithTab() throws {
+        let (panel, model) = try makePanel()
+        _ = try editQuery("clip", in: panel, model: model)
+
+        XCTAssertTrue(model.enterScope())
+
+        try assertPlaceholder(drawnIn: panel, isThatOf: "/clipboard ", not: "")
+    }
+
+    func testThePlaceholderDrawnFollowsAScopeLeftWithWordsInTheField() throws {
+        let (panel, model) = try makePanel()
+        let editor = try editQuery("/clipboard x", expecting: "x", in: panel, model: model)
+        XCTAssertTrue(model.removeScope())
+        panel.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        editor.selectAll(nil)
+        editor.insertText("", replacementRange: editor.selectedRange())
+
+        try assertPlaceholder(drawnIn: panel, isThatOf: "", not: "/clipboard ")
     }
 
     func testTheQueryStartsWhereTheNamesUnderItDo() throws {

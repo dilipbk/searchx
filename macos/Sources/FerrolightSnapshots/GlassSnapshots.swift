@@ -159,9 +159,8 @@ func renderOnGlass(to directory: URL) -> Int {
 }
 
 /// The real panel entering the clipboard history while it is open, by its
-/// shortcut and with Tab, and shown again in it: what the empty field says must
-/// follow, on screen and not only when it is drawn anew (#235). Returns how many
-/// pictures failed.
+/// shortcut and with Tab: what the empty field says must follow (#235). Returns
+/// how many pictures failed.
 @MainActor
 func pictureScopeEntered(
     core: Core?, home: String, appearanceName: String, to directory: URL
@@ -184,25 +183,6 @@ func pictureScopeEntered(
     showEmpty()
     model.showClipboardHistory()
     picture("by-shortcut")
-    func field(in view: NSView?) -> NSView? {
-        guard let view else { return nil }
-        if view is QueryTextField { return view }
-        return view.subviews.lazy.compactMap { field(in: $0) }.first
-    }
-    let queryField = field(in: panel.contentView)
-    print("field \(String(describing: queryField)) subviews \(String(describing: queryField?.subviews)) says \((queryField as? QueryTextField)?.placeholderAttributedString?.string ?? "nothing")")
-    queryField?.needsDisplay = true
-    picture("probe-field-redrawn")
-    (queryField as? QueryTextField)?.currentEditor()?.needsDisplay = true
-    picture("probe-editor-redrawn")
-    panel.hide()
-
-    showEmpty()
-    panel.hide()
-    model.showClipboardHistory()
-    panel.show(selectingQuery: false)
-    panel.orderFrontRegardless()
-    picture("shown-again")
     panel.hide()
 
     showEmpty()
