@@ -108,6 +108,17 @@ final class PreviewViewTests: XCTestCase {
         XCTAssertEqual(PreviewView.content(nil, for: report), .nothingYet)
         XCTAssertEqual(PreviewView.content(loaded, for: command), .icon)
     }
+
+    func testTheResultLoadedIsDrawnUntilTheLoaderFollowsTheSelection() {
+        let other = SearchResult(
+            name: "other.txt", locator: "/Users/ana/other.txt", kind: .file, tier: nil)
+        let loaded = PreviewLoader.Loaded(
+            result: other, content: .icon, details: read(size: 1, type: "Text"))
+
+        XCTAssertEqual(PreviewView.drawn(loaded, whileSelected: report).name, "other.txt")
+        XCTAssertEqual(PreviewView.drawn(loaded, whileSelected: other).name, "other.txt")
+        XCTAssertEqual(PreviewView.drawn(nil, whileSelected: report).name, "report.pdf")
+    }
 }
 
 extension SearchPanelTests {
