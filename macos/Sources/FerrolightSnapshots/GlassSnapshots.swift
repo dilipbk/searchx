@@ -76,7 +76,8 @@ let glassStates: [GlassState] = [
     // image file and the real icon of the app.
     GlassState(name: "clipboard-types", query: "/clipboard ", downPresses: 0, sample: .clipboardTypes),
     GlassState(
-        name: "clipboard-types-end", query: "/clipboard ", downPresses: 13, sample: .clipboardTypes),
+        name: "clipboard-types-files", query: "/clipboard finder", downPresses: 0,
+        sample: .clipboardTypes),
 ]
 
 /// Shows the real panel over the backdrop in each appearance and captures it

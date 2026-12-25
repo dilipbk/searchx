@@ -200,9 +200,9 @@ let states: [SnapshotState] = [
     SnapshotState("clipboard-image-selected", "/clipboard ", 2, .clipboard),
     SnapshotState("clipboard-filtered", "/c invoice", 0, .clipboard),
     // One of each type of thing people copy, each with its own icon: the
-    // newest, then the oldest.
+    // newest, then the files alone.
     SnapshotState("clipboard-types", "/clipboard ", 0, .clipboardTypes),
-    SnapshotState("clipboard-types-end", "/clipboard ", 13, .clipboardTypes),
+    SnapshotState("clipboard-types-files", "/clipboard finder", 0, .clipboardTypes),
     // An entry deleted, then the only one the words find: the field says how to undo it.
     SnapshotState("clipboard-deleted", "/clipboard ", 1, .clipboard, deletes: true),
     SnapshotState("clipboard-deleted-nothing-left", "/c ssh", 0, .clipboard, deletes: true),

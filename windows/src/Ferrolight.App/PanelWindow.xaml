@@ -82,9 +82,10 @@
                 <Setter Property="Padding" Value="{StaticResource RowContentPadding}" />
                 <Setter Property="ColumnSpacing" Value="{StaticResource IconTextGap}" />
             </Style>
-            <!-- A glyph, the same size whatever the text size: only words grow with it. -->
+            <!-- A glyph, grey as on the Mac, the same size whatever the text size: only words grow with it. -->
             <Style x:Key="RowIconStyle" TargetType="FontIcon">
                 <Setter Property="FontSize" Value="{StaticResource IconGlyphSize}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Width" Value="{StaticResource IconSide}" />
                 <Setter Property="Height" Value="{StaticResource IconSide}" />
                 <Setter Property="IsTextScaleFactorEnabled" Value="False" />
