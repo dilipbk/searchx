@@ -7,9 +7,11 @@ import SwiftUI
 /// Liquid Glass lets a bright wallpaper through at most of its brightness, and
 /// the system's secondary and tertiary greys, drawn straight onto it, nearly
 /// disappear over a bright sky. So a veil is laid inside the glass, under the
-/// contents: dark in dark appearance and light in light appearance, enough
+/// contents: a dark grey in dark appearance and white in light appearance, enough
 /// that the Panel's greys keep their contrast over any wallpaper, while the
-/// glass still shows what is behind it. The text is drawn in greys a little
+/// glass still shows what is behind it. The grey is not black, which would
+/// make the glass far darker than the system's over a dark wallpaper too,
+/// where the text reads without it (ADR 0017). The text is drawn in greys a little
 /// stronger than the system's, measured against the veil (LegibilityTests).
 public enum Legibility {
     /// Whether Reduce Transparency is on, which makes the glass solid. The
@@ -22,9 +24,11 @@ public enum Legibility {
     /// Transparency, where the glass is already solid.
     public static func veilColor(for appearance: NSAppearance) -> NSColor? {
         if reducesTransparency() { return nil }
-        return isDark(appearance)
-            ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: Tokens.Opacity.Veil.dark)
-            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: Tokens.Opacity.Veil.light)
+        let (level, alpha) =
+            isDark(appearance)
+            ? (Tokens.Opacity.Veil.darkLevel, Tokens.Opacity.Veil.dark)
+            : (1, Tokens.Opacity.Veil.light)
+        return NSColor(srgbRed: level, green: level, blue: level, alpha: alpha)
     }
 
     /// Names, titles and what was typed: the system's own label colour; under

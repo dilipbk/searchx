@@ -19,15 +19,17 @@ public enum Tokens {
             /// Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. (`opacity.text.primary`)
             public static let primary: Double = 0.85
             /// Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. (`opacity.text.secondary`)
-            public static let secondary: Double = 0.75
+            public static let secondary: Double = 0.77
             /// Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. (`opacity.text.faint`)
             public static let faint: Double = 0.55
         }
         public enum Veil {
             /// White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency. (`opacity.veil.light`)
             public static let light: Double = 0.67
-            /// Black laid inside the glass in dark appearance. (`opacity.veil.dark`)
-            public static let dark: Double = 0.55
+            /// Dark grey laid inside the glass in dark appearance, for the same (ADR 0017). (`opacity.veil.dark`)
+            public static let dark: Double = 0.65
+            /// How light that grey is, from black at 0 to white at 1: about #242424, so that a dark wallpaper does not come through darker still. (`opacity.veil.darkLevel`)
+            public static let darkLevel: Double = 0.14
         }
         public enum Drop {
             /// Heat at the top of the drop's fill. (`opacity.drop.top`)

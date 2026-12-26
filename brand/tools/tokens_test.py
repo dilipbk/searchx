@@ -102,6 +102,13 @@ class TokensTest(unittest.TestCase):
         tree["opacity"]["veil"]["dark"]["$value"] = 0
         self.assertIn("C1", failing(tree))
 
+    def test_the_dark_veil_can_be_no_lighter_a_grey(self):
+        # The lighter the grey, the nearer the system's own glass; at 0.18 Heat
+        # and the paths no longer read over a white wallpaper (ADR 0017).
+        tree = copy.deepcopy(self.tree)
+        tree["opacity"]["veil"]["darkLevel"]["$value"] = 0.18
+        self.assertIn("C4", failing(tree))
+
     def test_heat_needs_the_stronger_light_veil(self):
         # At 0.6, the veil first laid, the glass over a black wallpaper leaves a
         # ground of 213 on a Mac, where Ember reads 2.92:1 (#217, ADR 0015).

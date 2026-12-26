@@ -27,10 +27,11 @@ A px is a point on macOS and an effective pixel on Windows.
 | Token | Value | Use |
 |---|---|---|
 | `opacity.text.primary` | 0.85 | Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. |
-| `opacity.text.secondary` | 0.75 | Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. |
+| `opacity.text.secondary` | 0.77 | Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. |
 | `opacity.text.faint` | 0.55 | Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. |
 | `opacity.veil.light` | 0.67 | White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency. |
-| `opacity.veil.dark` | 0.55 | Black laid inside the glass in dark appearance. |
+| `opacity.veil.dark` | 0.65 | Dark grey laid inside the glass in dark appearance, for the same (ADR 0017). |
+| `opacity.veil.darkLevel` | 0.14 | How light that grey is, from black at 0 to white at 1: about #242424, so that a dark wallpaper does not come through darker still. |
 | `opacity.drop.top` | 0.18 | Heat at the top of the drop's fill. |
 | `opacity.drop.bottom` | 0.1 | Heat at the bottom of the drop's fill. |
 | `opacity.drop.edge` | 1 | Heat in the drop's 1 px edge, at full strength: the fill alone cannot show the selection, so the edge keeps 3:1 against the Panel and the fill (rule C8). |
@@ -228,23 +229,23 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | T3 | must | `windows.font.query` is on Fluent 2's ramp | 20 | Fluent | pass |
 | T3 | must | `windows.font.title` is on Fluent 2's ramp | 28 | Fluent | pass |
 | C1 | must | primary text over the glass, light, worst wallpaper | 11.77 | 4.5 | pass |
-| C1 | must | primary text over the glass, dark, worst wallpaper | 5.40 | 4.5 | pass |
-| C1 | must | secondary text over the glass, light, worst wallpaper | 8.70 | 4.5 | pass |
-| C1 | must | secondary text over the glass, dark, worst wallpaper | 4.62 | 4.5 | pass |
+| C1 | must | primary text over the glass, dark, worst wallpaper | 5.19 | 4.5 | pass |
+| C1 | must | secondary text over the glass, light, worst wallpaper | 9.29 | 4.5 | pass |
+| C1 | must | secondary text over the glass, dark, worst wallpaper | 4.60 | 4.5 | pass |
 | C2 | must | faint text over the glass, light, worst wallpaper | 4.39 | 3 | pass |
-| C2 | must | faint text over the glass, dark, worst wallpaper | 3.29 | 3 | pass |
-| C9 | must | faint text under Increase Contrast, on `color.paper` | 9.94 | 7 | pass |
-| C9 | must | faint text under Increase Contrast, on `color.white` | 10.41 | 7 | pass |
-| C9 | must | faint text under Increase Contrast, on `color.ink` | 10.79 | 7 | pass |
-| C9 | must | faint text under Increase Contrast, on `color.black` | 11.45 | 7 | pass |
+| C2 | must | faint text over the glass, dark, worst wallpaper | 3.20 | 3 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.paper` | 10.71 | 7 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.white` | 11.26 | 7 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.ink` | 11.34 | 7 | pass |
+| C9 | must | faint text under Increase Contrast, on `color.black` | 12.08 | 7 | pass |
 | C3 | must | Heat on `color.paper`, light | 3.94 | 3 | pass |
 | C3 | must | Heat on `color.white`, light | 4.29 | 3 | pass |
 | C3 | must | Heat on `color.ink`, dark | 9.28 | 3 | pass |
 | C3 | must | Heat on `color.black`, dark | 10.29 | 3 | pass |
 | C4 | must | Heat as the caret over the glass, light, worst wallpaper | 3.14 | 3 | pass |
 | C4 | must | Heat as the drop's edge over the glass, light, worst wallpaper | 3.14 | 3 | pass |
-| C4 | must | Heat as the caret over the glass, dark, worst wallpaper | 3.29 | 3 | pass |
-| C4 | must | Heat as the drop's edge over the glass, dark, worst wallpaper | 3.29 | 3 | pass |
+| C4 | must | Heat as the caret over the glass, dark, worst wallpaper | 3.15 | 3 | pass |
+| C4 | must | Heat as the drop's edge over the glass, dark, worst wallpaper | 3.15 | 3 | pass |
 | C8 | must | the drop's edge against the Panel, on `color.paper` | 3.94 | 3 | pass |
 | C8 | must | the drop's edge against its fill, on `color.paper` | 3.11 | 3 | pass |
 | C8 | must | the drop's edge against the Panel, on `color.white` | 4.29 | 3 | pass |
