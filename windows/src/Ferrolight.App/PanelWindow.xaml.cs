@@ -1505,7 +1505,7 @@ public sealed partial class PanelWindow : Window
     /// </summary>
     private void PlaceDrop(int? row)
     {
-        var motion = SelectionDrop.Motion(_dropRow, row, sameList: _dropListing == _listing, animationsOn: _uiSettings.AnimationsEnabled);
+        var motion = SelectionDrop.Motion(_dropRow, row, sameList: _dropListing == _listing, animationsOn: AnimationsOn);
         var (wasShown, fromTop) = (Drop.Visibility == Visibility.Visible, Drop.Margin.Top);
         (_dropRow, _dropListing) = (row, _listing);
         if (motion == DropMotion.Hidden || row is not int at)

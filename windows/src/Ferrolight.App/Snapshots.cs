@@ -718,6 +718,11 @@ internal static partial class Snapshots
             panel.UseAcrylic();
             await ShowAndSaveAsync(panel, workArea, scale, 1000, folder, $"window-composited-{themeName}.png", panelSize, report);
 
+            if (theme == PanelTheme.Light)
+            {
+                await CheckDropMovesAsync(panel, model, workArea, scale, report);
+            }
+
             // The line that says what was copied, in the place the panel left: an answer, and a path too long for it.
             panel.HidePanel();
             var copiedLine = new CopiedLine();
