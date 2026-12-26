@@ -172,6 +172,60 @@ final class ResultTableTests: XCTestCase {
         XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: 0)), "row 0 is not on screen")
     }
 
+    /// How far the list is scrolled past the space under its last row.
+    private func pastTheEnd(_ table: ResultTableView) throws -> CGFloat {
+        let scrollView = try XCTUnwrap(table.enclosingScrollView)
+        let rows = CGFloat(table.numberOfRows) * SearchView.rowHeight
+        let end = max(rows + scrollView.contentInsets.bottom, scrollView.contentView.bounds.height - scrollView.contentInsets.top)
+        return scrollView.contentView.bounds.maxY - end
+    }
+
+    /// A trackpad's scroll of `points` up the list, in `phase` of its gesture.
+    private func swipe(_ points: Int32, _ phase: NSEvent.Phase) throws -> NSEvent {
+        let event = try XCTUnwrap(
+            CGEvent(
+                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -points,
+                wheel2: 0, wheel3: 0))
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+        return try XCTUnwrap(NSEvent(cgEvent: event))
+    }
+
+    func testFewerResultsLeaveNoSpaceUnderTheLastOfAListScrolledToItsEnd() throws {
+        let (panel, model) = try makePanel(apps: 40)
+        model.query = "ap"
+        update(panel)
+        let table = try table(in: panel)
+        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+        clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 39).maxY + SearchView.listPadding - clip.bounds.height))
+        XCTAssertEqual(try pastTheEnd(table), 0, accuracy: 0.5)
+
+        model.query = "app 1"
+        update(panel)
+
+        XCTAssertLessThan(table.numberOfRows, 40)
+        XCTAssertLessThanOrEqual(try pastTheEnd(table), 0.5)
+    }
+
+    func testATrackpadCannotPullTheListPastItsLastRow() throws {
+        let (panel, model) = try makePanel(apps: 40)
+        model.query = "ap"
+        update(panel)
+        let table = try table(in: panel)
+        let scrollView = try XCTUnwrap(table.enclosingScrollView)
+
+        scrollView.scrollWheel(with: try swipe(0, .began))
+        var furthest = CGFloat.zero
+        for _ in 0..<20 {
+            scrollView.scrollWheel(with: try swipe(200, .changed))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            furthest = max(furthest, try pastTheEnd(table))
+        }
+        XCTAssertLessThanOrEqual(furthest, 0.5)
+        XCTAssertEqual(try pastTheEnd(table), 0, accuracy: 0.5, "the swipe did not reach the end")
+        scrollView.scrollWheel(with: try swipe(0, .ended))
+    }
+
     // The drop behind the Selected Result.
 
     func testTheDropSitsUnderTheSelectedRowBelowEveryRow() throws {
