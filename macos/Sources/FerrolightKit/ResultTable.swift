@@ -257,21 +257,10 @@ final class ResultTableView: NSTableView {
         drop.rest(on: SelectionDrop.rect(forRow: row), animated: animated)
     }
 
-    // Keeps the resting drop as wide as its row when the list's width changes,
-    // and the list within its rows when it gets shorter.
+    // Keeps the resting drop as wide as its row when the list's width changes.
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if !drop.isMoving { placeDrop(animated: false) }
-        // Fewer rows than before: AppKit leaves a list scrolled to its end
-        // where it was, past the last of them.
-        if let scrollView = enclosingScrollView {
-            let clip = scrollView.contentView
-            let within = clip.constrainBoundsRect(clip.bounds).origin
-            if clip.bounds.origin.y > within.y {
-                clip.scroll(to: within)
-                scrollView.reflectScrolledClipView(clip)
-            }
-        }
     }
 
     // The search field keeps the keyboard.

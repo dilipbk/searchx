@@ -201,6 +201,31 @@ final class ResultTableTests: XCTestCase {
         XCTAssertLessThanOrEqual(past, 0.5, "\(later) a second later, \(table.numberOfRows) rows\n\(how)")
     }
 
+    func testResultsThatComeAndGoLeaveTheListAsTallAsItsRows() throws {
+        let (panel, model) = try makePanel(apps: 40)
+        var wrong: [String] = []
+        // Typing on and back again, at once or a few frames later.
+        for (few, many) in [("app 1", "ap"), ("ap", "app 1")] {
+            for wait in [0, 0.02, 0.06, 0.12] {
+                model.query = few
+                update(panel)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+                model.query = many
+                panel.contentView?.layoutSubtreeIfNeeded()
+                if wait > 0 { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
+                model.query = few
+                update(panel)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+                let table = try table(in: panel)
+                let rows = CGFloat(table.numberOfRows) * SearchView.rowHeight
+                if abs(table.frame.height - rows) > 0.5 {
+                    wrong.append("\(few), \(many) for \(wait) s, \(few): \(table.frame.height), not \(rows)")
+                }
+            }
+        }
+        XCTAssertEqual(wrong, [])
+    }
+
     func testANewQuerysListShowsItsSelectedResultThoughTheLastWasScrolled() throws {
         let (panel, model) = try makePanel(apps: 40)
         model.query = "ap"
