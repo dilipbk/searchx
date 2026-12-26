@@ -23,6 +23,7 @@ using Windows.System;
 using Windows.UI.Text;
 using Windows.UI.ViewManagement;
 using WinRT;
+using LogicalDirection = Microsoft.UI.Xaml.Documents.LogicalDirection;
 using TextHighlighter = Microsoft.UI.Xaml.Documents.TextHighlighter;
 using TextRange = Microsoft.UI.Xaml.Documents.TextRange;
 
@@ -670,6 +671,7 @@ public sealed partial class PanelWindow : Window
         PreviewColour.Visibility = Visibility.Collapsed;
         PreviewScroller.Visibility = PreviewScrollHint.Visibility = Visibility.Collapsed;
         PreviewPieces.Children.Clear();
+        _pieces.Clear();
         _longText = null;
         // Only a text takes the wheel; the rest of the Preview lets it through.
         PreviewPane.IsHitTestVisible = shown?.Content == PreviewContent.Text;
@@ -751,21 +753,52 @@ public sealed partial class PanelWindow : Window
         {
             block.FontFamily = _fixedWidthFont;
         }
+        ColourCode(block, start, piece.Length);
+        PreviewPieces.Children.Add(block);
+        _pieces.Add((start, piece.Length));
+    }
+
+    /// <summary>Where each piece starts in the text, and how many of its characters have the colours of code.</summary>
+    private readonly List<(int Start, int Coloured)> _pieces = [];
+
+    /// <summary>Draws what is code in the first <paramref name="length"/> characters of the piece from <paramref name="start"/> in its colours, and the rest of it in ink.</summary>
+    private void ColourCode(TextBlock piece, int start, int length)
+    {
         // A contrast theme's text has one colour (rule C10).
-        if (_drawnPreview?.Code is { Count: > 0 } code && !_accessibility.HighContrast)
+        if (_drawnPreview?.Code is not { Count: > 0 } code || _accessibility.HighContrast)
         {
-            foreach (var parts in PreviewText.Parts(code, start, piece.Length).GroupBy(part => part.Kind))
+            return;
+        }
+        piece.TextHighlighters.Clear();
+        foreach (var parts in PreviewText.Parts(code, start, length).GroupBy(part => part.Kind))
+        {
+            // Not a Run for each part, of which a piece has hundreds.
+            var colour = new TextHighlighter { Foreground = CodeBrush(parts.Key), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            foreach (var part in parts)
             {
-                // Not a Run for each part, of which a piece has hundreds.
-                var colour = new TextHighlighter { Foreground = CodeBrush(parts.Key), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-                foreach (var part in parts)
-                {
-                    colour.Ranges.Add(new TextRange { StartIndex = part.Start, Length = part.Length });
-                }
-                block.TextHighlighters.Add(colour);
+                colour.Ranges.Add(new TextRange { StartIndex = part.Start, Length = part.Length });
+            }
+            piece.TextHighlighters.Add(colour);
+        }
+    }
+
+    /// <summary>How many of <paramref name="piece"/>'s characters are on lines that end above <paramref name="y"/>, looked for by halves.</summary>
+    private static int CharactersAbove(TextBlock piece, double y)
+    {
+        var (low, high) = (0, piece.Text.Length);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (piece.ContentStart.GetPositionAtOffset(middle, LogicalDirection.Forward) is { } at && at.GetCharacterRect(LogicalDirection.Forward).Bottom <= y)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
             }
         }
-        PreviewPieces.Children.Add(block);
+        return low;
     }
 
     /// <summary>What a part of code is drawn in, in the theme the panel is drawn in.</summary>
@@ -816,48 +849,40 @@ public sealed partial class PanelWindow : Window
     private void FadeEnd(bool fades)
     {
         var end = PreviewScroller.VerticalOffset + PreviewScroller.ActualHeight;
-        foreach (var piece in PreviewPieces.Children.OfType<TextBlock>())
+        for (var i = 0; i < _pieces.Count; i++)
         {
+            var piece = (TextBlock)PreviewPieces.Children[i];
             var top = piece.ActualOffset.Y;
-            if (!fades || top >= end || top + piece.ActualHeight <= end - Tokens.Panel.PreviewFade)
+            var start = end - Tokens.Panel.PreviewFade - top;
+            var fading = fades && top < end && piece.ActualHeight > start;
+            // A highlighter takes no gradient, so the lines that fade are in ink alone.
+            if (_drawnPreview?.Code is { Count: > 0 })
+            {
+                var coloured = fading ? CharactersAbove(piece, start) : piece.Text.Length;
+                if (coloured != _pieces[i].Coloured)
+                {
+                    ColourCode(piece, _pieces[i].Start, coloured);
+                    _pieces[i] = (_pieces[i].Start, coloured);
+                }
+            }
+            if (!fading)
             {
                 piece.ClearValue(TextBlock.ForegroundProperty);
-                foreach (var part in piece.TextHighlighters)
-                {
-                    if (part.Foreground is not SolidColorBrush)
-                    {
-                        part.Foreground = new SolidColorBrush(Ink(part.Foreground));
-                    }
-                }
                 continue;
             }
-            piece.Foreground = Fading(Ink(PreviewName.Foreground), end - top);
-            foreach (var part in piece.TextHighlighters)
+            var ink = (PreviewName.Foreground as SolidColorBrush)?.Color ?? default;
+            piece.Foreground = new LinearGradientBrush
             {
-                part.Foreground = Fading(Ink(part.Foreground), end - top);
-            }
+                MappingMode = BrushMappingMode.Absolute,
+                StartPoint = new(0, start),
+                EndPoint = new(0, end - top),
+                GradientStops =
+                {
+                    new GradientStop { Offset = 0, Color = ink },
+                    new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) },
+                },
+            };
         }
-
-        // The colour of a brush, faded or not.
-        static Windows.UI.Color Ink(Brush brush) => brush switch
-        {
-            SolidColorBrush solid => solid.Color,
-            LinearGradientBrush faded => faded.GradientStops[0].Color,
-            _ => default,
-        };
-
-        // `ink`, fading to nothing at `bottom` of what it draws.
-        static LinearGradientBrush Fading(Windows.UI.Color ink, double bottom) => new()
-        {
-            MappingMode = BrushMappingMode.Absolute,
-            StartPoint = new(0, bottom - Tokens.Panel.PreviewFade),
-            EndPoint = new(0, bottom),
-            GradientStops =
-            {
-                new GradientStop { Offset = 0, Color = ink },
-                new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) },
-            },
-        };
     }
 
     /// <summary>Scrolls the text by what is seen less a line, down or up; false when none is shown or all of it is seen.</summary>
