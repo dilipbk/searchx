@@ -808,7 +808,8 @@ public sealed partial class PanelWindow : Window
         while (low < high)
         {
             var middle = (low + high) / 2;
-            if (piece.ContentStart.GetPositionAtOffset(middle, LogicalDirection.Forward) is { } at && at.GetCharacterRect(LogicalDirection.Forward).Bottom <= y)
+            // The text's start and its run's count as two positions before the first character.
+            if (piece.ContentStart.GetPositionAtOffset(middle + 2, LogicalDirection.Forward) is { } at && at.GetCharacterRect(LogicalDirection.Forward).Bottom <= y)
             {
                 low = middle + 1;
             }
@@ -882,7 +883,8 @@ public sealed partial class PanelWindow : Window
             if (fades && piece.ActualHeight > start)
             {
                 whole = CharactersAbove(piece, start);
-                half = CharactersAbove(piece, start + Tokens.Panel.PreviewFade / 2);
+                // Far enough down that a line, about 14 high, always ends between the two.
+                half = CharactersAbove(piece, start + Tokens.Panel.PreviewFade * 3 / 4);
             }
             if ((whole, half) != (_pieces[i].Whole, _pieces[i].Half))
             {
