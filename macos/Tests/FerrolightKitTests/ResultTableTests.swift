@@ -172,6 +172,63 @@ final class ResultTableTests: XCTestCase {
         XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: 0)), "row 0 is not on screen")
     }
 
+    /// How far the list is scrolled past the space under its last row.
+    private func pastTheEnd(_ table: ResultTableView) throws -> CGFloat {
+        let scrollView = try XCTUnwrap(table.enclosingScrollView)
+        let rows = CGFloat(table.numberOfRows) * SearchView.rowHeight
+        let end = max(rows + scrollView.contentInsets.bottom, scrollView.contentView.bounds.height - scrollView.contentInsets.top)
+        return scrollView.contentView.bounds.maxY - end
+    }
+
+    func testFewerResultsLeaveNoSpaceUnderTheLastOfAListScrolledToItsEnd() throws {
+        let (panel, model) = try makePanel(apps: 40)
+        model.query = "ap"
+        update(panel)
+        let table = try table(in: panel)
+        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+        clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 39).maxY + SearchView.listPadding - clip.bounds.height))
+        XCTAssertEqual(try pastTheEnd(table), 0, accuracy: 0.5)
+
+        model.query = "app 1"
+        panel.contentView?.layoutSubtreeIfNeeded()
+
+        // At once, with no animation to wait for.
+        XCTAssertLessThan(table.numberOfRows, 40)
+        XCTAssertEqual(table.frame.height, CGFloat(table.numberOfRows) * SearchView.rowHeight)
+        XCTAssertLessThanOrEqual(try pastTheEnd(table), 0.5)
+    }
+
+    func testANewQuerysListShowsItsSelectedResultThoughTheLastWasScrolled() throws {
+        let (panel, model) = try makePanel(apps: 40)
+        model.query = "ap"
+        update(panel)
+        let table = try table(in: panel)
+        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+        clip.scroll(to: NSPoint(x: 0, y: 20 * SearchView.rowHeight))
+        XCTAssertFalse(table.visibleRect.contains(table.rect(ofRow: 0)))
+
+        // Another Result, selected in the same place.
+        model.query = "app 2"
+        update(panel)
+
+        XCTAssertEqual(model.selectedIndex, 0)
+        XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: 0)), "row 0 is not on screen")
+    }
+
+    func testTheSameResultsAgainLeaveTheListWhereItWasScrolled() throws {
+        let (panel, model) = try makePanel(apps: 40)
+        model.query = "ap"
+        update(panel)
+        let clip = try XCTUnwrap(try table(in: panel).enclosingScrollView?.contentView)
+        clip.scroll(to: NSPoint(x: 0, y: 20 * SearchView.rowHeight))
+        let scrolled = clip.bounds.origin
+
+        model.refresh()
+        update(panel)
+
+        XCTAssertEqual(clip.bounds.origin, scrolled)
+    }
+
     // The drop behind the Selected Result.
 
     func testTheDropSitsUnderTheSelectedRowBelowEveryRow() throws {

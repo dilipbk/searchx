@@ -193,15 +193,15 @@ WCAG 2's contrast ratio is `(L1 + 0.05) / (L2 + 0.05)`, where L is each colour's
 
 | ID | Rule | Checked by |
 |---|---|---|
-| C1 | Names and secondary text keep 4.5:1 over the worst wallpaper, in light and dark. Today: primary 11.77 and 5.40, secondary 8.70 and 4.62. | tokens.py, LegibilityTests |
-| C2 | Faint text (the placeholder, the **Completion**, a note) keeps 3:1 over the worst wallpaper: faint on purpose, still readable. Today: 4.39 and 3.29. | tokens.py, LegibilityTests |
+| C1 | Names and secondary text keep 4.5:1 over the worst wallpaper, in light and dark. Today: primary 11.77 and 5.19, secondary 9.29 and 4.60. The dark veil is a dark grey, not black, so that the glass is not far darker than the system's over a dark wallpaper (ADR 0017). | tokens.py, LegibilityTests |
+| C2 | Faint text (the placeholder, the **Completion**, a note) keeps 3:1 over the worst wallpaper: faint on purpose, still readable. Today: 4.39 and 3.20. | tokens.py, LegibilityTests |
 | C3 | Heat keeps 3:1 on the grounds it is drawn on: Ember on near-white 3.94, on white 4.29; Molten on near-black 9.28, on black 10.29. | tokens.py |
-| C4 | Heat as the caret and the drop's edge keeps 3:1 over the worst wallpaper: 3.14 in light appearance and 3.29 in dark. In light the worst is a black wallpaper, which the glass and the veil turn to a ground of 220; Ember is below 3:1 on any ground between L\* 20.7 and 86.2, so the light veil is 0.67, not 0.6, which left 213 and 2.92 (ADR 0015). | tokens.py, LegibilityTests |
+| C4 | Heat as the caret and the drop's edge keeps 3:1 over the worst wallpaper: 3.14 in light appearance and 3.15 in dark. In light the worst is a black wallpaper, which the glass and the veil turn to a ground of 220; Ember is below 3:1 on any ground between L\* 20.7 and 86.2, so the light veil is 0.67, not 0.6, which left 213 and 2.92 (ADR 0015). | tokens.py, LegibilityTests |
 | C8 | The drop's tint alone cannot show the selection (it differs from the **Panel** by under 1.5:1), so its 1 px edge is Heat at full strength, keeping 3:1 against both the **Panel** and its own fill: 3.94 and 3.11 on near-white, 9.28 and 6.69 on near-black. The tint stays at or under 18% in light appearance, or the edge loses its 3:1 against it. | tokens.py |
 | C5 | Colour is never the only sign of anything. The **Selected Result** is shown by the drop *and* its **Key Hint**; an entered **Scope** by its icon *and* its word, in the placeholder or at the right of the field. | review |
 | C6 | Text is never drawn in Heat (ADR 0010). Text strength comes from three levels only: primary, secondary and faint (`opacity.text.*`). | review |
 | C7 | Under Increase Contrast or a contrast theme, the system's colours replace Heat; on the Mac, primary and secondary text turn solid and faint text takes the secondary strength; the drop is drawn as a 2 px edge in the system highlight. | LegibilityTests, screenshots |
-| C9 | Under Increase Contrast or a contrast theme, the **Completion** is underlined: its grey is too near the typed text it touches to be the only sign (C5). On the Mac, faint text keeps 7:1 there, WCAG's enhanced contrast, on the solid ground Reduce Transparency gives: 9.94 on near-white, 10.79 on near-black. The placeholder is not underlined: it is never beside typed text, and the caret stands before it. An answer has its gap and equals sign. | tokens.py, LegibilityTests, screenshots |
+| C9 | Under Increase Contrast or a contrast theme, the **Completion** is underlined: its grey is too near the typed text it touches to be the only sign (C5). On the Mac, faint text keeps 7:1 there, WCAG's enhanced contrast, on the solid ground Reduce Transparency gives: 10.71 on near-white, 11.34 on near-black. The placeholder is not underlined: it is never beside typed text, and the caret stands before it. An answer has its gap and equals sign. | tokens.py, LegibilityTests, screenshots |
 
 ---
 
@@ -372,7 +372,7 @@ Motion in Ferrolight explains a change of place and nothing else. Most of the **
 | ID | Rule |
 |---|---|
 | M1 | While typing, nothing moves but the drop. Rows, the **Panel**'s height and the field never animate. |
-| M2 | The drop moves on a spring, `motion.drop.response` 0.3 s with a damping ratio of 0.78, so it settles with a small overshoot, like a liquid; it stretches up to 6 px while moving fast. A spring keeps its speed when retargeted, so a held arrow key moves it smoothly. The same spring in each system's terms: stiffness (2π / 0.3)² ≈ 438.6; in SwiftUI a duration of 0.3 s with a bounce of 0.22 (bounce = 1 − damping ratio); in WinUI a `Period` of 0.3 s and a `DampingRatio` of 0.78 (`design_systems_and_tokens.md` §6). |
+| M2 | The drop moves on a spring, `motion.drop.response` 0.3 s with a damping ratio of 0.78, so it settles with a small overshoot, like a liquid; it stretches up to 6 px while moving fast. A spring keeps its speed when retargeted, so a held arrow key moves it smoothly. The same spring in each system's terms: stiffness (2π / 0.3)² ≈ 438.6; in SwiftUI a duration of 0.3 s with a bounce of 0.22 (bounce = 1 − damping ratio); on Windows the same curve worked out by the interface (`DropSpring`) and drawn through one point for each frame, as WinUI's own spring cannot be asked where it is, or how fast it moves, when the next key comes. |
 | M3 | No motion delays a key, and nothing waits for a motion to end. |
 | M4 | Flick's motions are slow and small (`motion.tip.*`), stop while the **Panel** is hidden, and none is needed to read the **Tip** (ADR 0013). |
 | M5 | Under Reduce Motion or with animations off, every motion is replaced by its end state, at once. |

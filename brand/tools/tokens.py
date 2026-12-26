@@ -155,7 +155,7 @@ def over(top, alpha, below):
 def worst_over_glass(tokens, ink, alpha, appearance):
     """The lowest contrast `ink` at `alpha` has with what is behind it, over every
     grey the glass lets through in `appearance`, with the veil between."""
-    veil = [1.0] * 3 if appearance == "light" else [0.0] * 3
+    veil = [1.0 if appearance == "light" else number(tokens, "opacity.veil.darkLevel")] * 3
     strength = number(tokens, f"opacity.veil.{appearance}")
     worst = float("inf")
     for step in through(appearance):

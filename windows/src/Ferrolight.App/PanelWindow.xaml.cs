@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -85,7 +86,9 @@ public sealed partial class PanelWindow : Window
     /// <summary>The row the drop rests behind, of the rows made in listing <see cref="_dropListing"/>; null for none.</summary>
     private int? _dropRow;
     private int _listing, _dropListing = -1;
-    private Microsoft.UI.Composition.CompositionAnimation? _dropSpring, _dropStretch;
+    private Microsoft.UI.Composition.CompositionAnimation? _dropSlide, _dropStretch;
+    /// <summary>The spring the drop last set off by, and when.</summary>
+    private (DropSpring Spring, long At) _dropMoving;
     private Result? _announced;
     /// <summary>The Command asking before it runs when the rows were made, whose row says so.</summary>
     private Result? _listedConfirming;
@@ -1500,12 +1503,13 @@ public sealed partial class PanelWindow : Window
     /// <summary>
     /// Puts the drop behind row <paramref name="row"/> of those drawn, or hides it
     /// for none. It rests there by layout; when <see cref="SelectionDrop.Motion"/>
-    /// says it slides, it sets off from the row it rested behind, by a Translation
-    /// that springs back to nothing while it stretches slightly and settles.
+    /// says it slides, it sets off from where it is, at the speed it has on the way
+    /// to another row, by a Translation that springs back to nothing while it
+    /// stretches slightly and settles.
     /// </summary>
     private void PlaceDrop(int? row)
     {
-        var motion = SelectionDrop.Motion(_dropRow, row, sameList: _dropListing == _listing, animationsOn: _uiSettings.AnimationsEnabled);
+        var motion = SelectionDrop.Motion(_dropRow, row, sameList: _dropListing == _listing, animationsOn: AnimationsOn);
         var (wasShown, fromTop) = (Drop.Visibility == Visibility.Visible, Drop.Margin.Top);
         (_dropRow, _dropListing) = (row, _listing);
         if (motion == DropMotion.Hidden || row is not int at)
@@ -1518,51 +1522,62 @@ public sealed partial class PanelWindow : Window
         // The drop sits inside its row, as far from the rows beside it as from the Panel's sides.
         var top = _rows.Take(at).Sum(made => made.Root.Height) + PanelLayout.DropInset;
         var height = _rows[at].Root.Height - 2 * PanelLayout.DropInset;
+        var (moving, passed) = (_dropMoving.Spring, Stopwatch.GetElapsedTime(_dropMoving.At).TotalSeconds);
         StopDrop();
         Drop.Margin = new Thickness(0, top, 0, 0);
         Drop.Height = height;
         Drop.Visibility = Visibility.Visible;
         if (motion == DropMotion.Slide && wasShown && fromTop != top)
         {
-            Slide(fromTop - top, height);
+            var spring = moving.IsSettledAt(passed)
+                ? new DropSpring(fromTop - top)
+                : new DropSpring(fromTop - top + moving.OffsetAt(passed), moving.VelocityAt(passed));
+            // Sent back as it set off, it has nowhere to go.
+            if (!spring.IsSettledAt(0))
+            {
+                Slide(spring, height);
+            }
         }
     }
 
-    /// <summary>Starts the drop's slide from <paramref name="offset"/> pixels away, a spring as on the Mac, and its stretch on the way.</summary>
-    private void Slide(double offset, double height)
+    /// <summary>Has the drop slide back to where it rests by <paramref name="spring"/>, as on the Mac, stretching as it goes.</summary>
+    private void Slide(DropSpring spring, double height)
     {
+        _dropMoving = (spring, Stopwatch.GetTimestamp());
         // The compositor of the panel's root, which uses no Translation or Scale of its own.
         var compositor = ElementCompositionPreview.GetElementVisual(Root).Compositor;
-        var spring = compositor.CreateSpringVector3Animation();
-        spring.Target = "Translation";
-        spring.InitialValue = new Vector3(0, (float)offset, 0);
-        spring.FinalValue = Vector3.Zero;
-        spring.Period = SelectionDrop.Period;
-        spring.DampingRatio = SelectionDrop.DampingRatio;
+        var linear = compositor.CreateLinearEasingFunction();
+        var slide = compositor.CreateVector3KeyFrameAnimation();
+        slide.Target = "Translation";
         var stretch = compositor.CreateVector3KeyFrameAnimation();
         stretch.Target = "Scale";
-        stretch.InsertKeyFrame(0f, Vector3.One);
-        stretch.InsertKeyFrame(0.35f, new Vector3(1, SelectionDrop.StretchAt(height), 1));
-        stretch.InsertKeyFrame(1f, Vector3.One);
-        stretch.Duration = SelectionDrop.Period;
+        var moments = spring.Moments();
+        foreach (var moment in moments)
+        {
+            var progress = (float)(moment / moments[^1]);
+            slide.InsertKeyFrame(progress, new Vector3(0, progress < 1 ? (float)spring.OffsetAt(moment) : 0, 0), linear);
+            stretch.InsertKeyFrame(progress, new Vector3(1, progress < 1 ? (float)((height + spring.StretchAt(moment)) / height) : 1, 1), linear);
+        }
+        slide.Duration = stretch.Duration = TimeSpan.FromSeconds(moments[^1]);
         Drop.CenterPoint = new Vector3(0, (float)height / 2, 0);
-        (_dropSpring, _dropStretch) = (spring, stretch);
-        Drop.StartAnimation(spring);
+        (_dropSlide, _dropStretch) = (slide, stretch);
+        Drop.StartAnimation(slide);
         Drop.StartAnimation(stretch);
     }
 
     /// <summary>Stops the drop where it is meant to rest: no slide or stretch left.</summary>
     private void StopDrop()
     {
-        if (_dropSpring is not null)
+        if (_dropSlide is not null)
         {
-            Drop.StopAnimation(_dropSpring);
+            Drop.StopAnimation(_dropSlide);
         }
         if (_dropStretch is not null)
         {
             Drop.StopAnimation(_dropStretch);
         }
-        (_dropSpring, _dropStretch) = (null, null);
+        (_dropSlide, _dropStretch) = (null, null);
+        _dropMoving = default;
         Drop.Translation = Vector3.Zero;
         Drop.Scale = Vector3.One;
     }

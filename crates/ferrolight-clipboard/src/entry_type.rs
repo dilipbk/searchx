@@ -131,6 +131,77 @@ const COMMANDS: &[&str] = &[
     "python3", "rm", "ssh", "sudo", "swift", "yarn",
 ];
 
+/// The commands above that take a command of their own after them.
+const COMMANDS_WITH_SUBCOMMANDS: &[&str] = &[
+    "apt", "brew", "cargo", "docker", "dotnet", "gh", "git", "kubectl", "npm", "pip", "pnpm",
+    "yarn",
+];
+
+/// What follows one of `COMMANDS_WITH_SUBCOMMANDS`, whichever it is: together
+/// they are a command, with or without an option.
+const SUBCOMMANDS: &[&str] = &[
+    "add",
+    "apply",
+    "bisect",
+    "blame",
+    "branch",
+    "build",
+    "check",
+    "checkout",
+    "cherry-pick",
+    "clean",
+    "clippy",
+    "clone",
+    "commit",
+    "compose",
+    "config",
+    "create",
+    "delete",
+    "describe",
+    "diff",
+    "exec",
+    "fetch",
+    "fmt",
+    "get",
+    "images",
+    "init",
+    "install",
+    "issue",
+    "log",
+    "logs",
+    "merge",
+    "mv",
+    "pr",
+    "ps",
+    "publish",
+    "pull",
+    "push",
+    "rebase",
+    "reflog",
+    "release",
+    "remote",
+    "repo",
+    "reset",
+    "restore",
+    "rev-parse",
+    "revert",
+    "rm",
+    "run",
+    "show",
+    "start",
+    "stash",
+    "status",
+    "stop",
+    "submodule",
+    "switch",
+    "tag",
+    "test",
+    "uninstall",
+    "update",
+    "upgrade",
+    "worktree",
+];
+
 const OPERATORS: &[&str] = &[
     "=>", "->", "==", "!=", "&&", "||", "::", "()", "+=", ":=", " = ",
 ];
@@ -418,7 +489,7 @@ fn signs_of_code(text: &str) -> usize {
     if looked_at.starts_with("SELECT ") && looked_at.contains(" FROM ") {
         signs += 2;
     }
-    // A command, and an option given to it.
+    // A command, and its own command or an option given to it.
     let is_option = |word: &str| {
         word.starts_with('-')
             && word
@@ -426,11 +497,13 @@ fn signs_of_code(text: &str) -> usize {
                 .starts_with(|first: char| first.is_ascii_alphabetic())
     };
     let mut words = lines[0].trim_start_matches("$ ").split_whitespace();
-    if words
-        .next()
-        .is_some_and(|command| COMMANDS.contains(&command))
-    {
-        signs += 1 + usize::from(words.any(is_option));
+    if let Some(command) = words.next().filter(|word| COMMANDS.contains(word)) {
+        let has_subcommand = COMMANDS_WITH_SUBCOMMANDS.contains(&command)
+            && words
+                .clone()
+                .next()
+                .is_some_and(|word| SUBCOMMANDS.contains(&word));
+        signs += 1 + usize::from(has_subcommand || words.any(is_option));
     }
     signs
 }
@@ -553,6 +626,12 @@ mod tests {
                 "SELECT name FROM people",
                 "#!/bin/sh\necho hello",
                 "git commit -m \"Fix it\"",
+                "git push origin v1.6.0",
+                "git remote -v",
+                "git tag v1.6.0 7571e17a935b751943e8723674dc476ff4280e55",
+                "$ git status",
+                "npm install react",
+                "docker compose up",
                 "if (a == b) { return; }",
             ],
         );
@@ -579,6 +658,8 @@ mod tests {
                 "public transport\nprivate cars",
                 "Invoice 2291 for March: 1,240.00 EUR due 15 April",
                 "<3 you <3",
+                "git is hard to learn",
+                "make install notes for Ana",
             ],
         );
     }
@@ -591,11 +672,11 @@ mod tests {
             "Visual Studio Code",
             "IntelliJ IDEA CE",
         ] {
-            assert!(of_text("npm install react", Some(app)) == Code, "{app}");
+            assert!(of_text("cd notes", Some(app)) == Code, "{app}");
             assert!(of_text("Hello there", Some(app)) == Text, "{app}");
         }
         for app in ["Mail", "Codex Notes", "Novation"] {
-            assert!(of_text("npm install react", Some(app)) == Text, "{app}");
+            assert!(of_text("cd notes", Some(app)) == Text, "{app}");
         }
     }
 

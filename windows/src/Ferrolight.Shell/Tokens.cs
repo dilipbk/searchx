@@ -26,7 +26,7 @@ public static class Tokens
             /// <summary>Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast. (<c>opacity.text.primary</c>)</summary>
             public const double Primary = 0.85;
             /// <summary>Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast. (<c>opacity.text.secondary</c>)</summary>
-            public const double Secondary = 0.75;
+            public const double Secondary = 0.77;
             /// <summary>Fainter on purpose, so it does not read as typed: the placeholder, the Completion, an answer's note. At the secondary strength under Increase Contrast. (<c>opacity.text.faint</c>)</summary>
             public const double Faint = 0.55;
         }
@@ -34,8 +34,10 @@ public static class Tokens
         {
             /// <summary>White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency. (<c>opacity.veil.light</c>)</summary>
             public const double Light = 0.67;
-            /// <summary>Black laid inside the glass in dark appearance. (<c>opacity.veil.dark</c>)</summary>
-            public const double Dark = 0.55;
+            /// <summary>Dark grey laid inside the glass in dark appearance, for the same (ADR 0017). (<c>opacity.veil.dark</c>)</summary>
+            public const double Dark = 0.65;
+            /// <summary>How light that grey is, from black at 0 to white at 1: about #242424, so that a dark wallpaper does not come through darker still. (<c>opacity.veil.darkLevel</c>)</summary>
+            public const double DarkLevel = 0.14;
         }
         public static class Drop
         {

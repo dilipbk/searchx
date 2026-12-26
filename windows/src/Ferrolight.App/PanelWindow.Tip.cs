@@ -54,7 +54,7 @@ public sealed partial class PanelWindow
         [.. new[] { "armRightRest", "armRightRaised", "signCard" }
             .Concat(Enum.GetValues<Sign>().SelectMany(sign => SignParts(sign)).Select(part => part.Name))];
 
-    /// <summary>Windows' animations for the screenshots, which picture the Tip with them on and off whatever the runner has; null follows Windows.</summary>
+    /// <summary>Windows' animations for the screenshots, which picture the Tip with them on and off, and watch the drop move, whatever the runner has; null follows Windows.</summary>
     internal bool? AnimationsForced { get; set; }
 
     /// <summary>Whether Windows' animations are on (Settings, Accessibility, Visual effects).</summary>

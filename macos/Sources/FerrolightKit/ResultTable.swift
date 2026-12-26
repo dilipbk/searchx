@@ -116,7 +116,15 @@ struct ResultTable: NSViewRepresentable {
         func show(_ new: [ResultRow], selected newSelected: Int?) {
             let old = rows
             rows = new
-            if old.count != new.count { table.noteNumberOfRowsChanged() }
+            if old.count != new.count {
+                // At once (rule M1): to animate to fewer rows, AppKit first makes
+                // the list a whole view taller, and leaves that as empty space
+                // under the last row if the animation is cut short.
+                NSAnimationContext.beginGrouping()
+                NSAnimationContext.current.duration = 0
+                table.noteNumberOfRowsChanged()
+                NSAnimationContext.endGrouping()
+            }
             let changed = ResultRows.changedRows(from: old, to: new)
             if !changed.isEmpty {
                 table.enumerateAvailableRowViews { rowView, row in
@@ -139,8 +147,13 @@ struct ResultTable: NSViewRepresentable {
                 animated: sameList && oldChosen != nil && table.chosenRow != oldChosen)
 
             // Rows shown where there were none start at the top, whichever is
-            // selected, as the SwiftUI list did, made afresh each time.
-            let previous = old.isEmpty ? newSelected : selected
+            // selected, as the SwiftUI list did, made afresh each time. Another
+            // Result selected in the same place, as by a new Query, is scrolled
+            // to as if the selection had moved.
+            let sameResult =
+                oldChosen.map { old[$0].title } == table.chosenRow.map { new[$0].title }
+            let previous =
+                old.isEmpty ? newSelected : sameResult || newSelected == nil ? selected : nil
             selected = newSelected
             if let row = ResultRows.rowToReveal(
                 selected: newSelected, previousSelected: previous,

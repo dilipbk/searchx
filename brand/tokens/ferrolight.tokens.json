@@ -103,7 +103,7 @@
         "$description": "Names, titles and what was typed. The system's label colour: black or white at this strength. Solid under Increase Contrast."
       },
       "secondary": {
-        "$value": 0.75,
+        "$value": 0.77,
         "$description": "Paths, Key Hints, the shortcut column, headings, the name of the Scope entered. Solid under Increase Contrast."
       },
       "faint": {
@@ -117,8 +117,12 @@
         "$description": "White laid inside the glass in light appearance, so the greys and Heat read over any wallpaper (ADR 0015). None under Reduce Transparency."
       },
       "dark": {
-        "$value": 0.55,
-        "$description": "Black laid inside the glass in dark appearance."
+        "$value": 0.65,
+        "$description": "Dark grey laid inside the glass in dark appearance, for the same (ADR 0017)."
+      },
+      "darkLevel": {
+        "$value": 0.14,
+        "$description": "How light that grey is, from black at 0 to white at 1: about #242424, so that a dark wallpaper does not come through darker still."
       }
     },
     "drop": {
