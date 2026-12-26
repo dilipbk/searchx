@@ -139,8 +139,13 @@ struct ResultTable: NSViewRepresentable {
                 animated: sameList && oldChosen != nil && table.chosenRow != oldChosen)
 
             // Rows shown where there were none start at the top, whichever is
-            // selected, as the SwiftUI list did, made afresh each time.
-            let previous = old.isEmpty ? newSelected : selected
+            // selected, as the SwiftUI list did, made afresh each time. Another
+            // Result selected in the same place, as by a new Query, is scrolled
+            // to as if the selection had moved.
+            let sameResult =
+                oldChosen.map { old[$0].title } == table.chosenRow.map { new[$0].title }
+            let previous =
+                old.isEmpty ? newSelected : sameResult || newSelected == nil ? selected : nil
             selected = newSelected
             if let row = ResultRows.rowToReveal(
                 selected: newSelected, previousSelected: previous,
@@ -252,10 +257,21 @@ final class ResultTableView: NSTableView {
         drop.rest(on: SelectionDrop.rect(forRow: row), animated: animated)
     }
 
-    // Keeps the resting drop as wide as its row when the list's width changes.
+    // Keeps the resting drop as wide as its row when the list's width changes,
+    // and the list within its rows when it gets shorter.
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if !drop.isMoving { placeDrop(animated: false) }
+        // Fewer rows than before: AppKit leaves a list scrolled to its end
+        // where it was, past the last of them.
+        if let scrollView = enclosingScrollView {
+            let clip = scrollView.contentView
+            let within = clip.constrainBoundsRect(clip.bounds).origin
+            if clip.bounds.origin.y > within.y {
+                clip.scroll(to: within)
+                scrollView.reflectScrolledClipView(clip)
+            }
+        }
     }
 
     // The search field keeps the keyboard.
