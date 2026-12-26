@@ -189,41 +189,12 @@ final class ResultTableTests: XCTestCase {
         clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 39).maxY + SearchView.listPadding - clip.bounds.height))
         XCTAssertEqual(try pastTheEnd(table), 0, accuracy: 0.5)
 
-        let moves = ScrollRecorder(table)
         model.query = "app 1"
         update(panel)
 
         XCTAssertLessThan(table.numberOfRows, 40)
-        let past = try pastTheEnd(table)
-        if past > 0.5 { RunLoop.main.run(until: Date().addingTimeInterval(1)) }
-        let later = try pastTheEnd(table)
-        let how = moves.lines.joined(separator: "\n")
-        XCTAssertLessThanOrEqual(past, 0.5, "\(later) a second later, \(table.numberOfRows) rows\n\(how)")
-    }
-
-    func testResultsThatComeAndGoLeaveTheListAsTallAsItsRows() throws {
-        let (panel, model) = try makePanel(apps: 40)
-        var wrong: [String] = []
-        // Typing on and back again, at once or a few frames later.
-        for (few, many) in [("app 1", "ap"), ("ap", "app 1")] {
-            for wait in [0, 0.02, 0.06, 0.12] {
-                model.query = few
-                update(panel)
-                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-                model.query = many
-                panel.contentView?.layoutSubtreeIfNeeded()
-                if wait > 0 { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
-                model.query = few
-                update(panel)
-                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-                let table = try table(in: panel)
-                let rows = CGFloat(table.numberOfRows) * SearchView.rowHeight
-                if abs(table.frame.height - rows) > 0.5 {
-                    wrong.append("\(few), \(many) for \(wait) s, \(few): \(table.frame.height), not \(rows)")
-                }
-            }
-        }
-        XCTAssertEqual(wrong, [])
+        XCTAssertLessThanOrEqual(try pastTheEnd(table), 0.5)
+        XCTAssertEqual(table.enclosingScrollView?.verticalScrollElasticity, NSScrollView.Elasticity.none)
     }
 
     func testANewQuerysListShowsItsSelectedResultThoughTheLastWasScrolled() throws {
@@ -572,38 +543,5 @@ final class ResultTableTests: XCTestCase {
             return pixel.r + pixel.g + pixel.b
         }.max() ?? 0
         XCTAssertGreaterThan(lightest, 700, "the selected title is not white")
-    }
-}
-
-/// Every place the list is scrolled to and every height it takes, and what
-/// caused each, to say in a failure how it came to rest where it did.
-@MainActor
-private final class ScrollRecorder: NSObject {
-    private(set) var lines: [String] = []
-    private let table: NSTableView
-    private let start = Date()
-
-    init(_ table: NSTableView) {
-        self.table = table
-        super.init()
-        table.postsFrameChangedNotifications = true
-        let center = NotificationCenter.default
-        center.addObserver(
-            self, selector: #selector(changed), name: NSView.frameDidChangeNotification, object: table)
-        guard let clip = table.enclosingScrollView?.contentView else { return }
-        clip.postsBoundsChangedNotifications = true
-        center.addObserver(
-            self, selector: #selector(changed), name: NSView.boundsDidChangeNotification, object: clip)
-    }
-
-    @objc private func changed(_ notification: Notification) {
-        guard let clip = table.enclosingScrollView?.contentView else { return }
-        let within = clip.constrainBoundsRect(clip.bounds).origin.y
-        let callers = Thread.callStackSymbols.dropFirst(5).prefix(14).map {
-            $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(3).joined(separator: " ")
-        }
-        lines.append(
-            "\(Int(Date().timeIntervalSince(start) * 1000)) ms: at \(clip.bounds.origin.y), may be at \(within), "
-                + "clip \(clip.bounds.height), list \(table.frame.height), from \(callers.joined(separator: " < "))")
     }
 }

@@ -94,6 +94,8 @@ struct ResultTable: NSViewRepresentable {
             scrollView.hasVerticalScroller = false
             scrollView.hasHorizontalScroller = false
             scrollView.horizontalScrollElasticity = .none
+            // Pulled past its end, the list showed most of a Panel of empty space.
+            scrollView.verticalScrollElasticity = .none
             // The space above the first row and below the last scrolls with them.
             scrollView.automaticallyAdjustsContentInsets = false
             scrollView.contentInsets = NSEdgeInsets(
@@ -262,6 +264,11 @@ final class ResultTableView: NSTableView {
         super.setFrameSize(newSize)
         if !drop.isMoving { placeDrop(animated: false) }
     }
+
+    // AppKit would shrink the list over a quarter of a second when there are
+    // fewer rows, leaving it past its last row meanwhile; only the drop, which
+    // moves itself, may move (rule M1).
+    override func animation(forKey key: NSAnimatablePropertyKey) -> Any? { nil }
 
     // The search field keeps the keyboard.
     override var acceptsFirstResponder: Bool { false }
