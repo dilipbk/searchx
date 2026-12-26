@@ -372,7 +372,7 @@ Motion in Ferrolight explains a change of place and nothing else. Most of the **
 | ID | Rule |
 |---|---|
 | M1 | While typing, nothing moves but the drop. Rows, the **Panel**'s height and the field never animate. |
-| M2 | The drop moves on a spring, `motion.drop.response` 0.3 s with a damping ratio of 0.78, so it settles with a small overshoot, like a liquid; it stretches up to 6 px while moving fast. A spring keeps its speed when retargeted, so a held arrow key moves it smoothly. The same spring in each system's terms: stiffness (2π / 0.3)² ≈ 438.6; in SwiftUI a duration of 0.3 s with a bounce of 0.22 (bounce = 1 − damping ratio); on Windows the same curve worked out by the interface (`DropSpring`) and drawn through one point for each frame, as WinUI's own spring cannot be asked where it is, or how fast it moves, when the next key comes. |
+| M2 | The drop moves on a spring, `motion.drop.response` 0.3 s with a damping ratio of 0.78, so it settles with a small overshoot, like a liquid; it stretches up to 6 px while moving fast. A spring keeps its speed when retargeted, so a held arrow key moves it smoothly. The same spring in each system's terms: stiffness (2π / 0.3)² ≈ 438.6; in SwiftUI a duration of 0.3 s with a bounce of 0.22 (bounce = 1 − damping ratio); in WinUI a `Period` of 0.3 s and a `DampingRatio` of 0.78 (`design_systems_and_tokens.md` §6). |
 | M3 | No motion delays a key, and nothing waits for a motion to end. |
 | M4 | Flick's motions are slow and small (`motion.tip.*`), stop while the **Panel** is hidden, and none is needed to read the **Tip** (ADR 0013). |
 | M5 | Under Reduce Motion or with animations off, every motion is replaced by its end state, at once. |
