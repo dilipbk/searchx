@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 /// The Results list under the search field, drawn by AppKit's `NSTableView`
@@ -118,7 +119,7 @@ struct ResultTable: NSViewRepresentable {
         func show(_ new: [ResultRow], selected newSelected: Int?) {
             let old = rows
             rows = new
-            if old.count != new.count { table.noteNumberOfRowsChanged() }
+            if old.count != new.count { table.rowsChanged(from: old.count, to: new.count) }
             let changed = ResultRows.changedRows(from: old, to: new)
             if !changed.isEmpty {
                 table.enumerateAvailableRowViews { rowView, row in
@@ -261,14 +262,63 @@ final class ResultTableView: NSTableView {
 
     // Keeps the resting drop as wide as its row when the list's width changes.
     override func setFrameSize(_ newSize: NSSize) {
+        if newSize.height != frame.height { Self.note("height \(frame.height) to \(newSize.height)") }
         super.setFrameSize(newSize)
         if !drop.isMoving { placeDrop(animated: false) }
+    }
+
+    // Temporary: how to resize the list without an animation, tried in CI.
+    static var probe = 0
+    static var log: [String]?
+    static func note(_ what: String) {
+        guard log != nil else { return }
+        let callers = Thread.callStackSymbols.dropFirst(2).prefix(24).map {
+            $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(2).joined(separator: " ")
+        }
+        log?.append("\(Int(CACurrentMediaTime() * 1000) % 100_000) \(what) < \(callers.joined(separator: " < "))")
+    }
+    func rowsChanged(from old: Int, to new: Int) {
+        Self.note("rows \(old) to \(new), implicit \(NSAnimationContext.current.allowsImplicitAnimation), lasting \(NSAnimationContext.current.duration)")
+        switch Self.probe {
+        case 1:
+            NSAnimationContext.beginGrouping()
+            NSAnimationContext.current.duration = 0
+            noteNumberOfRowsChanged()
+            NSAnimationContext.endGrouping()
+        case 2:
+            NSAnimationContext.beginGrouping()
+            NSAnimationContext.current.duration = 0
+            NSAnimationContext.current.allowsImplicitAnimation = false
+            noteNumberOfRowsChanged()
+            layoutSubtreeIfNeeded()
+            NSAnimationContext.endGrouping()
+        case 3:
+            noteNumberOfRowsChanged()
+            let least = (enclosingScrollView?.contentView.bounds.height ?? 0) - 2 * SearchView.listPadding
+            setFrameSize(NSSize(width: frame.width, height: max(CGFloat(new) * rowHeight, least)))
+        case 4:
+            noteNumberOfRowsChanged()
+            tile()
+        case 5:
+            reloadData()
+        case 6:
+            if new < old {
+                removeRows(at: IndexSet(integersIn: new..<old), withAnimation: [])
+            } else {
+                insertRows(at: IndexSet(integersIn: old..<new), withAnimation: [])
+            }
+        default:
+            noteNumberOfRowsChanged()
+        }
     }
 
     // AppKit would shrink the list over a quarter of a second when there are
     // fewer rows, leaving it past its last row meanwhile; only the drop, which
     // moves itself, may move (rule M1).
-    override func animation(forKey key: NSAnimatablePropertyKey) -> Any? { nil }
+    override func animation(forKey key: NSAnimatablePropertyKey) -> Any? {
+        Self.note("asked for the animation of \(key)")
+        return nil
+    }
 
     // The search field keeps the keyboard.
     override var acceptsFirstResponder: Bool { false }

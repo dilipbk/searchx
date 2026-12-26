@@ -197,6 +197,33 @@ final class ResultTableTests: XCTestCase {
         XCTAssertEqual(table.enclosingScrollView?.verticalScrollElasticity, NSScrollView.Elasticity.none)
     }
 
+    // Temporary: which way of resizing the list animates nothing.
+    func testWaysToResizeTheList() throws {
+        defer { (ResultTableView.probe, ResultTableView.log) = (0, nil) }
+        var report: [String] = []
+        for probe in 0...6 {
+            ResultTableView.probe = probe
+            let (panel, model) = try makePanel(apps: 40)
+            model.query = "ap"
+            update(panel)
+            let table = try table(in: panel)
+            let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+            clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 39).maxY + SearchView.listPadding - clip.bounds.height))
+            ResultTableView.log = []
+            model.query = "app 1"
+            panel.contentView?.layoutSubtreeIfNeeded()
+            let atOnce = try "\(pastTheEnd(table)) of \(table.frame.height)"
+            update(panel)
+            let soon = try "\(pastTheEnd(table)) of \(table.frame.height)"
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            let later = try "\(pastTheEnd(table)) of \(table.frame.height)"
+            report.append("WAY \(probe): at once \(atOnce), soon \(soon), a second later \(later), \(table.numberOfRows) rows")
+            report += (ResultTableView.log ?? []).prefix(6).map { "  \($0)" }
+            ResultTableView.log = nil
+        }
+        XCTFail(report.joined(separator: "\n"))
+    }
+
     func testANewQuerysListShowsItsSelectedResultThoughTheLastWasScrolled() throws {
         let (panel, model) = try makePanel(apps: 40)
         model.query = "ap"
