@@ -50,12 +50,37 @@ public class SelectionDropTests
     }
 
     [Fact]
-    public void Its_spring_is_the_macs_and_it_stretches_only_slightly()
+    public void It_sets_off_still_from_the_row_it_was_on_and_rests_within_half_a_second()
     {
-        Assert.Equal(TimeSpan.FromSeconds(0.3), SelectionDrop.Period);
-        Assert.Equal(0.78f, SelectionDrop.DampingRatio);
-        // A 44-pixel row grows by at most 6 pixels as the drop passes between rows.
-        Assert.Equal(50f / 44f, SelectionDrop.StretchAt(rowHeight: 44), 4);
-        Assert.Equal(1f, SelectionDrop.StretchAt(rowHeight: 0));
+        var spring = new DropSpring(From: -44);
+        Assert.Equal(-44, spring.OffsetAt(0), 3);
+        Assert.Equal(0, spring.VelocityAt(0), 3);
+        Assert.False(spring.IsSettledAt(0.05));
+        Assert.True(spring.IsSettledAt(0.5));
+        Assert.Equal(0, spring.Moments()[0]);
+        Assert.InRange(spring.Moments()[^1], 0.2, 0.5);
     }
+
+    [Fact]
+    public void It_passes_its_row_by_a_pixel_or_so_and_stretches_only_slightly()
+    {
+        var spring = new DropSpring(From: -44);
+        Assert.InRange(spring.Moments().Max(spring.OffsetAt), 0.1, 2);
+        Assert.InRange(spring.Moments().Max(spring.StretchAt), 2, 6);
+        Assert.Equal(6, new DropSpring(From: -7 * 44).Moments().Max(new DropSpring(From: -7 * 44).StretchAt));
+    }
+
+    [Fact]
+    public void Sent_on_before_it_rests_it_keeps_its_place_and_its_speed()
+    {
+        var first = new DropSpring(From: -44);
+        var second = new DropSpring(first.OffsetAt(0.033) - 44, first.VelocityAt(0.033));
+        Assert.Equal(first.OffsetAt(0.033) - 44, second.OffsetAt(0), 3);
+        Assert.Equal(first.VelocityAt(0.033), second.VelocityAt(0), 3);
+        Assert.True(second.VelocityAt(0) > 100);
+        Assert.True(second.IsSettledAt(0.6));
+    }
+
+    [Fact]
+    public void One_that_never_set_off_rests() => Assert.True(default(DropSpring).IsSettledAt(0));
 }
