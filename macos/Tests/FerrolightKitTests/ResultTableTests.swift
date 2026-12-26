@@ -196,8 +196,9 @@ final class ResultTableTests: XCTestCase {
         XCTAssertLessThan(table.numberOfRows, 40)
         let past = try pastTheEnd(table)
         if past > 0.5 { RunLoop.main.run(until: Date().addingTimeInterval(1)) }
-        XCTAssertLessThanOrEqual(
-            past, 0.5, "a second later \(try pastTheEnd(table)), \(table.numberOfRows) rows\n\(moves.lines.joined(separator: "\n"))")
+        let later = try pastTheEnd(table)
+        let how = moves.lines.joined(separator: "\n")
+        XCTAssertLessThanOrEqual(past, 0.5, "\(later) a second later, \(table.numberOfRows) rows\n\(how)")
     }
 
     func testANewQuerysListShowsItsSelectedResultThoughTheLastWasScrolled() throws {
