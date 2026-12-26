@@ -189,11 +189,15 @@ final class ResultTableTests: XCTestCase {
         clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 39).maxY + SearchView.listPadding - clip.bounds.height))
         XCTAssertEqual(try pastTheEnd(table), 0, accuracy: 0.5)
 
+        let moves = ScrollRecorder(table)
         model.query = "app 1"
         update(panel)
 
         XCTAssertLessThan(table.numberOfRows, 40)
-        XCTAssertLessThanOrEqual(try pastTheEnd(table), 0.5)
+        let past = try pastTheEnd(table)
+        if past > 0.5 { RunLoop.main.run(until: Date().addingTimeInterval(1)) }
+        XCTAssertLessThanOrEqual(
+            past, 0.5, "a second later \(try pastTheEnd(table)), \(table.numberOfRows) rows\n\(moves.lines.joined(separator: "\n"))")
     }
 
     func testANewQuerysListShowsItsSelectedResultThoughTheLastWasScrolled() throws {
@@ -542,5 +546,38 @@ final class ResultTableTests: XCTestCase {
             return pixel.r + pixel.g + pixel.b
         }.max() ?? 0
         XCTAssertGreaterThan(lightest, 700, "the selected title is not white")
+    }
+}
+
+/// Every place the list is scrolled to and every height it takes, and what
+/// caused each, to say in a failure how it came to rest where it did.
+@MainActor
+private final class ScrollRecorder: NSObject {
+    private(set) var lines: [String] = []
+    private let table: NSTableView
+    private let start = Date()
+
+    init(_ table: NSTableView) {
+        self.table = table
+        super.init()
+        table.postsFrameChangedNotifications = true
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(changed), name: NSView.frameDidChangeNotification, object: table)
+        guard let clip = table.enclosingScrollView?.contentView else { return }
+        clip.postsBoundsChangedNotifications = true
+        center.addObserver(
+            self, selector: #selector(changed), name: NSView.boundsDidChangeNotification, object: clip)
+    }
+
+    @objc private func changed(_ notification: Notification) {
+        guard let clip = table.enclosingScrollView?.contentView else { return }
+        let within = clip.constrainBoundsRect(clip.bounds).origin.y
+        let callers = Thread.callStackSymbols.dropFirst(5).prefix(14).map {
+            $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(3).joined(separator: " ")
+        }
+        lines.append(
+            "\(Int(Date().timeIntervalSince(start) * 1000)) ms: at \(clip.bounds.origin.y), may be at \(within), "
+                + "clip \(clip.bounds.height), list \(table.frame.height), from \(callers.joined(separator: " < "))")
     }
 }
