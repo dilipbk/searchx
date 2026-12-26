@@ -47,9 +47,10 @@ internal static partial class Snapshots
                 var rests = seen[^1].Top;
                 var moving = seen.FindLastIndex(at => Math.Abs(at.Top - rests) > 1);
                 var settled = moving < 0 ? 0 : seen[moving].At - last;
+                var way = string.Join(", ", seen.Where((at, i) => at.At >= last - 40 && (i == 0 || at.Top != seen[i - 1].Top))
+                    .Select(at => string.Create(CultureInfo.InvariantCulture, $"{at.At - last:0}:{at.Top}")));
                 report.Note(string.Create(CultureInfo.InvariantCulture,
-                    $"the drop, {name}: each handled in {handling.Average():0.0} ms (at most {handling.Max():0.0}); its top, ms after the last key: "
-                    + string.Join(", ", seen.Where((at, i) => at.At >= last - 40 && (i == 0 || at.Top != seen[i - 1].Top)).Select(at => $"{at.At - last:0}:{at.Top}"))));
+                    $"the drop, {name}: each handled in {handling.Average():0.0} ms (at most {handling.Max():0.0}); its top, ms after the last key: {way}"));
                 report.Check(seen[0].Top >= 0 && rests > seen[0].Top && settled < DropRestsWithin,
                     string.Create(CultureInfo.InvariantCulture, $"the drop, {name}: rests behind the Selected Result {settled:0} ms after the last (within {DropRestsWithin:0})"));
             }
