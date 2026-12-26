@@ -754,30 +754,50 @@ public sealed partial class PanelWindow : Window
             block.FontFamily = _fixedWidthFont;
         }
         PreviewPieces.Children.Add(block);
-        _pieces.Add((start, 0));
+        _pieces.Add((start, -1, -1));
     }
 
-    /// <summary>Where each piece starts in the text, and how many of its characters have the colours of code.</summary>
-    private readonly List<(int Start, int Coloured)> _pieces = [];
+    /// <summary>Where each piece starts in the text, how many of its characters are drawn whole, and where those half faded end; -1 until it is drawn.</summary>
+    private readonly List<(int Start, int Whole, int Half)> _pieces = [];
 
-    /// <summary>Draws what is code in the first <paramref name="length"/> characters of the piece from <paramref name="start"/> in its colours, and the rest of it in ink.</summary>
-    private void ColourCode(TextBlock piece, int start, int length)
+    /// <summary>
+    /// Draws the code in a piece in its colours, and what is after its first
+    /// <paramref name="whole"/> characters fainter, more so after <paramref name="half"/>.
+    /// </summary>
+    private void Ink(TextBlock piece, int start, int whole, int half)
     {
-        // A contrast theme's text has one colour (rule C10).
-        if (_drawnPreview?.Code is not { Count: > 0 } code || _accessibility.HighContrast)
-        {
-            return;
-        }
         piece.TextHighlighters.Clear();
-        foreach (var parts in PreviewText.Parts(code, start, length).GroupBy(part => part.Kind))
+        // A contrast theme's text has one colour (rule C10).
+        var code = _accessibility.HighContrast ? [] : _drawnPreview?.Code ?? [];
+        var ink = (PreviewName.Foreground as SolidColorBrush)?.Color ?? default;
+        // A highlighter for each colour, not a Run for each part, of which a piece has hundreds.
+        // Solid ones: a gradient on a highlighter ends the app, and on the text is not drawn.
+        foreach (var (from, to, opacity) in new[] { (0, whole, 1.0), (whole, half, 2 / 3.0), (half, piece.Text.Length, 1 / 3.0) })
         {
-            // Not a Run for each part, of which a piece has hundreds.
-            var colour = new TextHighlighter { Foreground = CodeBrush(parts.Key), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-            foreach (var part in parts)
+            var colours = new Dictionary<Windows.UI.Color, TextHighlighter>();
+            var at = from;
+            foreach (var part in PreviewText.Parts(code, start + from, to - from))
             {
-                colour.Ranges.Add(new TextRange { StartIndex = part.Start, Length = part.Length });
+                Draw(ink, at, from + part.Start);
+                at = from + part.Start + part.Length;
+                Draw(CodeColour(part.Kind), from + part.Start, at);
             }
-            piece.TextHighlighters.Add(colour);
+            Draw(ink, at, to);
+
+            void Draw(Windows.UI.Color colour, int first, int end)
+            {
+                if (end <= first || (colour == ink && opacity == 1))
+                {
+                    return;
+                }
+                if (!colours.TryGetValue(colour, out var highlighter))
+                {
+                    var faded = Windows.UI.Color.FromArgb((byte)(colour.A * opacity), colour.R, colour.G, colour.B);
+                    highlighter = colours[colour] = new TextHighlighter { Foreground = new SolidColorBrush(faded), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+                    piece.TextHighlighters.Add(highlighter);
+                }
+                highlighter.Ranges.Add(new TextRange { StartIndex = first, Length = end - first });
+            }
         }
     }
 
@@ -801,7 +821,7 @@ public sealed partial class PanelWindow : Window
     }
 
     /// <summary>What a part of code is drawn in, in the theme the panel is drawn in.</summary>
-    private SolidColorBrush CodeBrush(CodeKind kind)
+    private Windows.UI.Color CodeColour(CodeKind kind)
     {
         var (light, dark) = kind switch
         {
@@ -810,7 +830,7 @@ public sealed partial class PanelWindow : Window
             CodeKind.Number => (Tokens.Color.Code.Number.Light, Tokens.Color.Code.Number.Dark),
             _ => (Tokens.Color.Code.Keyword.Light, Tokens.Color.Code.Keyword.Dark),
         };
-        return new SolidColorBrush(TokenResources.Colour(Root.ActualTheme == ElementTheme.Dark ? dark : light, 1));
+        return TokenResources.Colour(Root.ActualTheme == ElementTheme.Dark ? dark : light, 1);
     }
 
     private void OnPreviewScrolled(object? sender, ScrollViewerViewChangedEventArgs e) => FollowScroll();
@@ -858,34 +878,17 @@ public sealed partial class PanelWindow : Window
                 continue;
             }
             var start = end - Tokens.Panel.PreviewFade - top;
-            var fading = fades && piece.ActualHeight > start;
-            // A highlighter takes no gradient, so the lines that fade are in ink alone.
-            if (_drawnPreview?.Code is { Count: > 0 })
+            var (whole, half) = (piece.Text.Length, piece.Text.Length);
+            if (fades && piece.ActualHeight > start)
             {
-                var coloured = fading ? CharactersAbove(piece, start) : piece.Text.Length;
-                if (coloured != _pieces[i].Coloured)
-                {
-                    ColourCode(piece, _pieces[i].Start, coloured);
-                    _pieces[i] = (_pieces[i].Start, coloured);
-                }
+                whole = CharactersAbove(piece, start);
+                half = CharactersAbove(piece, start + Tokens.Panel.PreviewFade / 2);
             }
-            if (!fading)
+            if ((whole, half) != (_pieces[i].Whole, _pieces[i].Half))
             {
-                piece.ClearValue(TextBlock.ForegroundProperty);
-                continue;
+                Ink(piece, _pieces[i].Start, whole, half);
+                _pieces[i] = (_pieces[i].Start, whole, half);
             }
-            var ink = (PreviewName.Foreground as SolidColorBrush)?.Color ?? default;
-            piece.Foreground = new LinearGradientBrush
-            {
-                MappingMode = BrushMappingMode.Absolute,
-                StartPoint = new(0, start),
-                EndPoint = new(0, end - top),
-                GradientStops =
-                {
-                    new GradientStop { Offset = 0, Color = ink },
-                    new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) },
-                },
-            };
         }
     }
 
