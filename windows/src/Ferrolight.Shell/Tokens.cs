@@ -18,6 +18,38 @@ public static class Tokens
             public const uint Dark = 0xFFF5A524;
             public const string Contrast = "SystemColorHighlightColor";
         }
+        /// <summary>What code is drawn in, in the Preview (ADR 0018): parts of a text, each at 4.5:1 or more over any wallpaper (rule C10). None under Increase Contrast or a contrast theme.</summary>
+        public static class Code
+        {
+            /// <summary>A comment: a muted green. (<c>color.code.comment</c>)</summary>
+            public static class Comment
+            {
+                public const uint Light = 0xFF42684F;
+                public const uint Dark = 0xFFB7E6C6;
+                public const string Contrast = "SystemColorWindowTextColor";
+            }
+            /// <summary>A string: olive, or a pale yellow far from Molten. (<c>color.code.string</c>)</summary>
+            public static class String
+            {
+                public const uint Light = 0xFF686209;
+                public const uint Dark = 0xFFE2DE97;
+                public const string Contrast = "SystemColorWindowTextColor";
+            }
+            /// <summary>A number: blue. (<c>color.code.number</c>)</summary>
+            public static class Number
+            {
+                public const uint Light = 0xFF08668F;
+                public const uint Dark = 0xFFB9E1EE;
+                public const string Contrast = "SystemColorWindowTextColor";
+            }
+            /// <summary>A keyword, or the name of a tag: violet. (<c>color.code.keyword</c>)</summary>
+            public static class Keyword
+            {
+                public const uint Light = 0xFF854698;
+                public const uint Dark = 0xFFEED1F2;
+                public const string Contrast = "SystemColorWindowTextColor";
+            }
+        }
     }
     public static class Opacity
     {

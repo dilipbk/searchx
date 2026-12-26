@@ -8,7 +8,7 @@ The core decides which of three things a **Result** gets, and reads the text. Th
 
 | Selected Result | Preview |
 |---|---|
-| Text, code, Markdown, CSV and TSV | The first 16 KB, as written, scrolled in place as a copied text is ([ADR 0016](0016-a-copied-thing-is-previewed-whole.md)): no syntax colours, and Markdown is not rendered |
+| Text, code, Markdown, CSV and TSV | The first 16 KB, as written, scrolled in place as a copied text is ([ADR 0016](0016-a-copied-thing-is-previewed-whole.md)): Markdown is not rendered. Code is drawn in four colours ([ADR 0018](0018-code-in-the-preview-has-four-colours.md)) |
 | Any other file, such as an image, PDF, video, audio or Office file | A still picture from the operating system: the image, the first page, a frame, the artwork. A large icon if it has none |
 | Folder or app | A large icon |
 | A file that is not downloaded from a cloud folder | A large icon. Nothing is ever downloaded for a **Preview** |

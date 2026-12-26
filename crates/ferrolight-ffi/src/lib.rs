@@ -16,6 +16,7 @@
 
 mod answers;
 mod clipboard;
+mod code;
 mod folders;
 mod history;
 mod preview;
@@ -43,6 +44,7 @@ use zeroize::Zeroize;
 
 use crate::answers::{AnswerRow, Answers};
 use crate::clipboard::{Clipboard, ClipboardRow, NotRecorded, Opening};
+pub use crate::code::{FerrolightCode, FerrolightCodePart};
 use crate::folders::Folders;
 pub use crate::preview::FerrolightPreview;
 use crate::scope::{Chosen, Scope};
@@ -51,7 +53,7 @@ use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 24;
+pub const ABI_VERSION: u32 = 25;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -2474,6 +2476,81 @@ pub unsafe extern "C" fn ferrolight_preview_free(preview: *mut FerrolightPreview
             // ferrolight_read_preview and, by this function's contract, is freed
             // only once.
             drop(unsafe { Box::from_raw(preview) });
+        }
+    })
+}
+
+/// Finds the parts of the `text_len` bytes of text at `text` that are drawn in
+/// the colours of code (ADR 0018). `file_name` is the name of the file it was
+/// read from, or null for code that was copied. Can take milliseconds for a
+/// long text, so it is called off the main thread; needs no Core. Read them
+/// with [`ferrolight_code_parts`] and free them with [`ferrolight_code_free`];
+/// null only if the core failed.
+///
+/// # Safety
+///
+/// `text` and `file_name` are each null or valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_read_code(
+    text: *const u8,
+    text_len: usize,
+    file_name: *const u8,
+    file_name_len: usize,
+) -> *mut FerrolightCode {
+    guard(ptr::null_mut(), || {
+        // SAFETY: by this function's contract, `text` is null or valid for reads
+        // of `text_len` bytes, and `file_name` of `file_name_len`.
+        let (text, name) = unsafe {
+            (
+                self::text(text, text_len),
+                self::text(file_name, file_name_len),
+            )
+        };
+        let name = (!file_name.is_null()).then_some(name);
+        Box::into_raw(Box::new(FerrolightCode::read(&text, name.as_deref())))
+    })
+}
+
+/// The parts of `code`, in order and none over another, valid until it is
+/// freed, with how many there are written to `count`. Null, with 0 written to
+/// `count`, if `code` is null or has none.
+///
+/// # Safety
+///
+/// `code` is null or live. `count` is null or valid for writing one count.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_code_parts(
+    code: *const FerrolightCode,
+    count: *mut usize,
+) -> *const FerrolightCodePart {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, `code` is null or live.
+        let parts = unsafe { code.as_ref() }.map_or(&[][..], |code| code.parts());
+        if !count.is_null() {
+            // SAFETY: `count` is not null and, by this function's contract, valid
+            // for writing one count.
+            unsafe { count.write(parts.len()) };
+        }
+        if parts.is_empty() {
+            ptr::null()
+        } else {
+            parts.as_ptr()
+        }
+    })
+}
+
+/// Frees the parts of a text; does nothing for null.
+///
+/// # Safety
+///
+/// `code` is null or came from [`ferrolight_read_code`] and was not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_code_free(code: *mut FerrolightCode) {
+    guard((), || {
+        if !code.is_null() {
+            // SAFETY: `code` came from Box::into_raw in ferrolight_read_code and,
+            // by this function's contract, is freed only once.
+            drop(unsafe { Box::from_raw(code) });
         }
     })
 }

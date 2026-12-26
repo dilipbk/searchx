@@ -13,6 +13,33 @@ public enum Tokens {
             public static let dark: UInt32 = 0xF5A524
             public static var contrast: NSColor { .controlAccentColor }
         }
+        /// What code is drawn in, in the Preview (ADR 0018): parts of a text, each at 4.5:1 or more over any wallpaper (rule C10). None under Increase Contrast or a contrast theme.
+        public enum Code {
+            /// A comment: a muted green. (`color.code.comment`)
+            public enum Comment {
+                public static let light: UInt32 = 0x42684F
+                public static let dark: UInt32 = 0xB7E6C6
+                public static var contrast: NSColor { .labelColor }
+            }
+            /// A string: olive, or a pale yellow far from Molten. (`color.code.string`)
+            public enum String {
+                public static let light: UInt32 = 0x686209
+                public static let dark: UInt32 = 0xE2DE97
+                public static var contrast: NSColor { .labelColor }
+            }
+            /// A number: blue. (`color.code.number`)
+            public enum Number {
+                public static let light: UInt32 = 0x08668F
+                public static let dark: UInt32 = 0xB9E1EE
+                public static var contrast: NSColor { .labelColor }
+            }
+            /// A keyword, or the name of a tag: violet. (`color.code.keyword`)
+            public enum Keyword {
+                public static let light: UInt32 = 0x854698
+                public static let dark: UInt32 = 0xEED1F2
+                public static var contrast: NSColor { .labelColor }
+            }
+        }
     }
     public enum Opacity {
         public enum Text {

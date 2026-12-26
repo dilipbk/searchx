@@ -7,7 +7,7 @@ ADR 0012 left clipboard entries for later: their **Preview** showed a symbol and
 | Copied | Preview |
 |---|---|
 | Text, a link or an email address | The whole text in the system font, with its line breaks, scrolled in place |
-| Code | The same, in the fixed-width font |
+| Code | The same, in the fixed-width font and in four colours ([ADR 0018](0018-code-in-the-preview-has-four-colours.md)) |
 | A color | A swatch as large as there is room for, and under it the color as HEX, RGB, HSL and OKLCH |
 | An image | The image as large as there is room for, never enlarged; its row's small picture until that is ready |
 | One file, folder or app | What ADR 0012 shows of it, or "File no longer there" |

@@ -21,6 +21,10 @@ A px is a point on macOS and an effective pixel on Windows.
 | `color.black` | #000000 |  |
 | `color.white` | #FFFFFF |  |
 | `color.heat` | #D9481F (`{color.ember}`); dark #F5A524 (`{color.molten}`); contrast: macos `controlAccentColor`, windows `SystemColorHighlightColor` | The accent, for the signature moments only: the Selected Result's drop, the caret, keyboard focus and Flick. Never text (ADR 0010). |
+| `color.code.comment` | #42684F; dark #B7E6C6; contrast: macos `labelColor`, windows `SystemColorWindowTextColor` | A comment: a muted green. |
+| `color.code.string` | #686209; dark #E2DE97; contrast: macos `labelColor`, windows `SystemColorWindowTextColor` | A string: olive, or a pale yellow far from Molten. |
+| `color.code.number` | #08668F; dark #B9E1EE; contrast: macos `labelColor`, windows `SystemColorWindowTextColor` | A number: blue. |
+| `color.code.keyword` | #854698; dark #EED1F2; contrast: macos `labelColor`, windows `SystemColorWindowTextColor` | A keyword, or the name of a tag: violet. |
 
 ## opacity
 
@@ -234,6 +238,14 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | C1 | must | secondary text over the glass, dark, worst wallpaper | 4.60 | 4.5 | pass |
 | C2 | must | faint text over the glass, light, worst wallpaper | 4.39 | 3 | pass |
 | C2 | must | faint text over the glass, dark, worst wallpaper | 3.20 | 3 | pass |
+| C10 | must | `color.code.comment` over the glass, light, worst wallpaper | 4.62 | 4.5 | pass |
+| C10 | must | `color.code.comment` over the glass, dark, worst wallpaper | 4.63 | 4.5 | pass |
+| C10 | must | `color.code.string` over the glass, light, worst wallpaper | 4.60 | 4.5 | pass |
+| C10 | must | `color.code.string` over the glass, dark, worst wallpaper | 4.63 | 4.5 | pass |
+| C10 | must | `color.code.number` over the glass, light, worst wallpaper | 4.65 | 4.5 | pass |
+| C10 | must | `color.code.number` over the glass, dark, worst wallpaper | 4.61 | 4.5 | pass |
+| C10 | must | `color.code.keyword` over the glass, light, worst wallpaper | 4.62 | 4.5 | pass |
+| C10 | must | `color.code.keyword` over the glass, dark, worst wallpaper | 4.60 | 4.5 | pass |
 | C9 | must | faint text under Increase Contrast, on `color.paper` | 10.71 | 7 | pass |
 | C9 | must | faint text under Increase Contrast, on `color.white` | 11.26 | 7 | pass |
 | C9 | must | faint text under Increase Contrast, on `color.ink` | 11.34 | 7 | pass |

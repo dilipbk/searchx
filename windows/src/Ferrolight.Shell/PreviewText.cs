@@ -132,6 +132,34 @@ public static class PreviewText
     }
 
     /// <summary>
+    /// The parts of <paramref name="code"/> in the <paramref name="length"/> characters
+    /// of a text from <paramref name="start"/>, each cut to them and counted from there.
+    /// </summary>
+    public static IEnumerable<CodePart> Parts(IReadOnlyList<CodePart> code, int start, int length)
+    {
+        // The first that ends after the start, looked for by halves.
+        var (low, high) = (0, code.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (code[middle].Start + code[middle].Length <= start)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+        for (var i = low; i < code.Count && code[i].Start < start + length; i++)
+        {
+            var from = Math.Max(code[i].Start, start);
+            var to = Math.Min(code[i].Start + code[i].Length, start + length);
+            yield return new CodePart(code[i].Kind, from - start, to - from);
+        }
+    }
+
+    /// <summary>
     /// <paramref name="bytes"/> as Windows writes a size: bytes below a kilobyte,
     /// then kilobytes of 1,024 bytes and so on, in three figures, cut rather than rounded.
     /// </summary>

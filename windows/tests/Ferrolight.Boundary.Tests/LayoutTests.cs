@@ -31,6 +31,15 @@ public unsafe class LayoutTests
     public void Text() => Assert.Equal(16, sizeof(FerrolightText));
 
     [Fact]
+    public void CodePart()
+    {
+        Assert.Equal(12, sizeof(FerrolightCodePart));
+        var p = new FerrolightCodePart();
+        Assert.Equal(4, Offset(ref p, ref Unsafe.As<uint, byte>(ref p.length)));
+        Assert.Equal(8, Offset(ref p, ref Unsafe.As<uint, byte>(ref p.kind)));
+    }
+
+    [Fact]
     public void Result()
     {
         Assert.Equal(144, sizeof(FerrolightResult));

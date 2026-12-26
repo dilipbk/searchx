@@ -170,14 +170,24 @@ final class LongTextScroller: NSScrollView {
         let (piece, following) = LongText.piece(of: shown.text, from: next)
         next = following
         let size = Tokens.Font.secondary
-        storage.append(
-            NSAttributedString(
-                string: (storage.length == 0 ? "" : "\n") + piece,
-                attributes: [
-                    .font: shown.isFixedWidth
-                        ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
-                        : NSFont.systemFont(ofSize: size),
-                    .foregroundColor: Legibility.primaryText,
-                ]))
+        let lead = storage.length == 0 ? "" : "\n"
+        let words = NSMutableAttributedString(
+            string: lead + piece,
+            attributes: [
+                .font: shown.isFixedWidth
+                    ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+                    : NSFont.systemFont(ofSize: size),
+                .foregroundColor: Legibility.primaryText,
+            ])
+        if !shown.code.isEmpty {
+            let place = NSRange(piece.startIndex..<piece.endIndex, in: shown.text)
+            for part in LongText.parts(of: shown.code, in: place) {
+                words.addAttribute(
+                    .foregroundColor, value: Legibility.color(ofCode: part.kind),
+                    range: NSRange(
+                        location: part.range.location + lead.utf16.count, length: part.range.length))
+            }
+        }
+        storage.append(words)
     }
 }

@@ -607,7 +607,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 24
+    public static let expectedABIVersion: UInt32 = 25
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {

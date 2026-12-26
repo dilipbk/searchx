@@ -23,6 +23,8 @@ using Windows.System;
 using Windows.UI.Text;
 using Windows.UI.ViewManagement;
 using WinRT;
+using TextHighlighter = Microsoft.UI.Xaml.Documents.TextHighlighter;
+using TextRange = Microsoft.UI.Xaml.Documents.TextRange;
 
 namespace Ferrolight.App;
 
@@ -208,6 +210,8 @@ public sealed partial class PanelWindow : Window
         _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), previewWork,
             id => ReadClipboardEntry?.Invoke(id), PictureOfCopied);
         _preview.Changed += DrawPreview;
+        // The colours of code are the theme's, and set as it is drawn.
+        Root.ActualThemeChanged += (_, _) => { _drawnPreview = null; DrawPreview(); };
         // While no Result is selected, the Preview shows a Tip (ADR 0013).
         SetUpTips(previewWork);
         // What the empty field says, and its name to Narrator, until a chip changes them.
@@ -739,14 +743,42 @@ public sealed partial class PanelWindow : Window
         {
             return;
         }
-        var (piece, next) = PreviewText.Piece(text, _nextPiece);
+        var start = _nextPiece;
+        var (piece, next) = PreviewText.Piece(text, start);
         _nextPiece = next;
         var block = new TextBlock { Text = piece, FontSize = Tokens.Font.Caption, TextWrapping = TextWrapping.Wrap };
         if (_drawnPreview?.IsFixedWidth == true)
         {
             block.FontFamily = _fixedWidthFont;
         }
+        // A contrast theme's text has one colour (rule C10).
+        if (_drawnPreview?.Code is { Count: > 0 } code && !_accessibility.HighContrast)
+        {
+            foreach (var parts in PreviewText.Parts(code, start, piece.Length).GroupBy(part => part.Kind))
+            {
+                // Not a Run for each part, of which a piece has hundreds.
+                var colour = new TextHighlighter { Foreground = CodeBrush(parts.Key), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+                foreach (var part in parts)
+                {
+                    colour.Ranges.Add(new TextRange { StartIndex = part.Start, Length = part.Length });
+                }
+                block.TextHighlighters.Add(colour);
+            }
+        }
         PreviewPieces.Children.Add(block);
+    }
+
+    /// <summary>What a part of code is drawn in, in the theme the panel is drawn in.</summary>
+    private SolidColorBrush CodeBrush(CodeKind kind)
+    {
+        var (light, dark) = kind switch
+        {
+            CodeKind.Comment => (Tokens.Color.Code.Comment.Light, Tokens.Color.Code.Comment.Dark),
+            CodeKind.String => (Tokens.Color.Code.String.Light, Tokens.Color.Code.String.Dark),
+            CodeKind.Number => (Tokens.Color.Code.Number.Light, Tokens.Color.Code.Number.Dark),
+            _ => (Tokens.Color.Code.Keyword.Light, Tokens.Color.Code.Keyword.Dark),
+        };
+        return new SolidColorBrush(TokenResources.Colour(Root.ActualTheme == ElementTheme.Dark ? dark : light, 1));
     }
 
     private void OnPreviewScrolled(object? sender, ScrollViewerViewChangedEventArgs e) => FollowScroll();
@@ -790,21 +822,42 @@ public sealed partial class PanelWindow : Window
             if (!fades || top >= end || top + piece.ActualHeight <= end - Tokens.Panel.PreviewFade)
             {
                 piece.ClearValue(TextBlock.ForegroundProperty);
+                foreach (var part in piece.TextHighlighters)
+                {
+                    if (part.Foreground is not SolidColorBrush)
+                    {
+                        part.Foreground = new SolidColorBrush(Ink(part.Foreground));
+                    }
+                }
                 continue;
             }
-            var ink = (PreviewName.Foreground as SolidColorBrush)?.Color ?? default;
-            piece.Foreground = new LinearGradientBrush
+            piece.Foreground = Fading(Ink(PreviewName.Foreground), end - top);
+            foreach (var part in piece.TextHighlighters)
             {
-                MappingMode = BrushMappingMode.Absolute,
-                StartPoint = new(0, end - Tokens.Panel.PreviewFade - top),
-                EndPoint = new(0, end - top),
-                GradientStops =
-                {
-                    new GradientStop { Offset = 0, Color = ink },
-                    new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) },
-                },
-            };
+                part.Foreground = Fading(Ink(part.Foreground), end - top);
+            }
         }
+
+        // The colour of a brush, faded or not.
+        static Windows.UI.Color Ink(Brush brush) => brush switch
+        {
+            SolidColorBrush solid => solid.Color,
+            LinearGradientBrush faded => faded.GradientStops[0].Color,
+            _ => default,
+        };
+
+        // `ink`, fading to nothing at `bottom` of what it draws.
+        static LinearGradientBrush Fading(Windows.UI.Color ink, double bottom) => new()
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new(0, bottom - Tokens.Panel.PreviewFade),
+            EndPoint = new(0, bottom),
+            GradientStops =
+            {
+                new GradientStop { Offset = 0, Color = ink },
+                new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) },
+            },
+        };
     }
 
     /// <summary>Scrolls the text by what is seen less a line, down or up; false when none is shown or all of it is seen.</summary>

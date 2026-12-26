@@ -15,6 +15,19 @@ public sealed class PreviewTests : IDisposable
         Enum.GetValues<ColourNotation>().Select(notation => Core.WriteColour(0xF5A52480, notation)));
 
     [Fact]
+    public void The_parts_of_code_cross_where_a_NET_string_has_them()
+    {
+        const string Text = "/* 😀 */ var a = \"b\" + 1";
+        CodePart[] parts = [new(CodeKind.Comment, 0, 8), new(CodeKind.Keyword, 9, 3), new(CodeKind.String, 17, 3), new(CodeKind.Number, 23, 1)];
+
+        Assert.Equal(parts, Core.ReadCode(Text, @"C:\me\a.cs"));
+        Assert.Equal(parts, Core.ReadCode(Text, null));
+        Assert.Empty(Core.ReadCode(Text, "a.txt"));
+        Assert.Empty(Core.ReadCode(Text, ""));
+        Assert.Empty(Core.ReadCode("", null));
+    }
+
+    [Fact]
     public void Text_a_picture_and_an_icon_cross_with_their_details()
     {
         File.WriteAllText(_folder.At("a.md"), "# Café 東京");
