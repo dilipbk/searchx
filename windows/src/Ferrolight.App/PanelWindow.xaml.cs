@@ -753,9 +753,8 @@ public sealed partial class PanelWindow : Window
         {
             block.FontFamily = _fixedWidthFont;
         }
-        ColourCode(block, start, piece.Length);
         PreviewPieces.Children.Add(block);
-        _pieces.Add((start, piece.Length));
+        _pieces.Add((start, 0));
     }
 
     /// <summary>Where each piece starts in the text, and how many of its characters have the colours of code.</summary>
@@ -853,8 +852,13 @@ public sealed partial class PanelWindow : Window
         {
             var piece = (TextBlock)PreviewPieces.Children[i];
             var top = piece.ActualOffset.Y;
+            // Not laid out yet, or below what is seen: drawn once it is scrolled to.
+            if (piece.ActualHeight <= 0 || top >= end)
+            {
+                continue;
+            }
             var start = end - Tokens.Panel.PreviewFade - top;
-            var fading = fades && top < end && piece.ActualHeight > start;
+            var fading = fades && piece.ActualHeight > start;
             // A highlighter takes no gradient, so the lines that fade are in ink alone.
             if (_drawnPreview?.Code is { Count: > 0 })
             {

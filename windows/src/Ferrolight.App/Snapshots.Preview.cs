@@ -35,6 +35,7 @@ internal static partial class Snapshots
         "| 1   | Bandipur |  0 |",
         "| 2   | Ramkot   | 11 |",
         "| 3   | Bandipur | 11 |",
+        "| 4   | Dumre    |  9 |",
         "",
         "## Money",
         "",
