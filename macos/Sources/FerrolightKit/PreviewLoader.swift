@@ -156,13 +156,18 @@ public final class PreviewLoader: ObservableObject {
         update()
     }
 
+    /// Follows the model once the frame of the key that changed it is ready, so
+    /// that no key waits for the Preview to be drawn.
     private func updateSoon() {
         guard isShowing, !isUpdateDue else { return }
         isUpdateDue = true
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                self?.isUpdateDue = false
-                self?.update()
+        RunLoop.whenFrameReady { [weak self] _ in
+            // A turn of its own: this one's frame has been handed over.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.isUpdateDue = false
+                    self?.update()
+                }
             }
         }
     }
@@ -181,15 +186,15 @@ public final class PreviewLoader: ObservableObject {
             return
         }
         let first = Self.first(for: result)
-        loaded = Loaded(result: result, content: first)
+        let isColour = if case .colour = first { true } else { false }
+        loaded = Loaded(result: result, content: first, heading: isColour ? "Color" : nil)
         if first == .nothingYet {
             after(iconAfter) { [weak self] in
                 if self?.loaded?.content == .nothingYet { self?.loaded?.content = .icon }
             }
         }
-        if case .colour = first {
-            loaded?.heading = "Color"
-        } else if let entry = result.clipboard {
+        if isColour { return }
+        if let entry = result.clipboard {
             tasks.append(Task { [weak self] in await self?.read(entry, load: load) })
         } else if [.app, .file, .folder].contains(result.kind) {
             tasks.append(Task { [weak self] in await self?.read(result.locator, load: load) })
@@ -367,5 +372,18 @@ public final class PreviewLoader: ObservableObject {
         } onCancel: {
             QLThumbnailGenerator.shared.cancel(request)
         }
+    }
+}
+
+extension RunLoop {
+    /// Calls `done` once, with the time, when the main run loop has handed over
+    /// the frame being made: after all else that it does before it waits.
+    @MainActor static func whenFrameReady(_ done: @escaping (CFTimeInterval) -> Void) {
+        let observer = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
+        ) { _, _ in
+            done(CACurrentMediaTime())
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 }

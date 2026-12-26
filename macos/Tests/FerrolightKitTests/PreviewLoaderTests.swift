@@ -357,6 +357,33 @@ final class PreviewLoaderTests: XCTestCase {
         XCTAssertEqual(loader.loaded?.heading, "Code · 43 characters")
     }
 
+    func testTheFrameOfAKeyIsReadyBeforeThePreviewFollowsTheSelection() async throws {
+        let (model, loader) = try make(copied: [.text("#F5A524"), .text("#000000")])
+        try await wait("the first color") { loader.loaded?.content == .colour(0xFF) }
+
+        model.selectNext()
+        let waited = await withCheckedContinuation { done in
+            RunLoop.whenFrameReady { _ in
+                done.resume(returning: loader.loaded?.content == .colour(0xFF))
+            }
+        }
+
+        XCTAssertTrue(waited)
+        try await wait("the next color") { loader.loaded?.content == .colour(0xF5A5_24FF) }
+    }
+
+    func testMovingTheSelectionDrawsNothingAnewUntilTheLoaderFollows() async throws {
+        let (model, loader) = try make(copied: [.text("#F5A524"), .text("#000000")])
+        try await wait("the first color") { loader.loaded?.content == .colour(0xFF) }
+        func view(_ row: Int) -> PreviewView {
+            PreviewView(selected: model.results[row], loader: loader, icons: .placeholder)
+        }
+
+        XCTAssertTrue(view(0) == view(1))
+        loader.forget()
+        XCTAssertFalse(view(0) == view(1))
+    }
+
     func testAColourIsShownAtOnce() throws {
         let (_, loader) = try make(copied: [.text("#F5A524")])
         loader.forget()

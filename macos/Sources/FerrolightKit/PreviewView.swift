@@ -11,11 +11,23 @@ struct PreviewView: View {
     static let iconSide = Tokens.Panel.previewIcon
     static let symbolSide = Tokens.Panel.previewSymbol
 
-    let result: SearchResult
+    /// The Result its row shows as selected, which the loader follows a frame later.
+    let selected: SearchResult
     @ObservedObject var loader: PreviewLoader
     let icons: IconProvider
     /// Counts the pictures made of copied files, to draw one once it is ready.
     @State private var picturesMade = 0
+
+    private var result: SearchResult { Self.drawn(loader.loaded, whileSelected: selected) }
+
+    /// The Result to draw: the one loaded until the loader follows the
+    /// selection, so that the frame of a key draws nothing of the Preview anew.
+    static func drawn(
+        _ loaded: PreviewLoader.Loaded?, whileSelected selected: SearchResult
+    ) -> SearchResult {
+        guard let loaded, !loaded.result.isSame(as: selected) else { return selected }
+        return loaded.result
+    }
 
     /// What `loaded` gives to draw for `result`, if it was loaded for it.
     static func content(
@@ -81,7 +93,8 @@ struct PreviewView: View {
     }
 
     var body: some View {
-        let loaded = loader.loaded.flatMap { $0.result.isSame(as: result) ? $0 : nil }
+        let result = self.result
+        let loaded = loader.loaded
         let content = Self.content(loaded, for: result)
         let (details, room) = Self.lines(loaded, for: result)
         let heading = result.clipboard == nil ? Self.name(of: result) : loaded?.heading
@@ -219,5 +232,14 @@ struct PreviewView: View {
             .scaledToFit()
             .frame(width: Self.symbolSide, height: Self.symbolSide)
             .foregroundStyle(Legibility.secondary)
+    }
+}
+
+extension PreviewView: Equatable {
+    /// Whether both draw the same, so that a key which only moves the selection
+    /// does not work out again what is drawn. SwiftUI cannot tell by itself, as
+    /// `icons` holds closures. What the loader loads is drawn all the same.
+    nonisolated static func == (one: PreviewView, other: PreviewView) -> Bool {
+        MainActor.assumeIsolated { one.loader === other.loader && one.result == other.result }
     }
 }

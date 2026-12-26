@@ -274,10 +274,10 @@ public final class PerformanceMeasurement: NSObject {
         previewDrawn = []
         let drawing = panel.preview.$loaded.sink { [weak self] loaded in
             switch loaded?.content {
-            case .text?, .picture?:
+            case .text?, .picture?, .colour?:
                 let arrived = CACurrentMediaTime()
-                Self.whenFrameReady { self?.previewDrawn.append(($0 - arrived) * 1000) }
-            case .icon?, .nothingYet?, .colour?, nil: break
+                RunLoop.whenFrameReady { self?.previewDrawn.append(($0 - arrived) * 1000) }
+            case .icon?, .nothingYet?, nil: break
             }
         }
         defer {
@@ -636,17 +636,8 @@ public final class PerformanceMeasurement: NSObject {
     /// of the run loop, SwiftUI's among them.
     private func frameReady() async -> CFTimeInterval {
         await withCheckedContinuation { continuation in
-            Self.whenFrameReady { continuation.resume(returning: $0) }
+            RunLoop.whenFrameReady { continuation.resume(returning: $0) }
         }
-    }
-
-    private static func whenFrameReady(_ done: @escaping (CFTimeInterval) -> Void) {
-        let observer = CFRunLoopObserverCreateWithHandler(
-            nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
-        ) { _, _ in
-            done(CACurrentMediaTime())
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 
     /// When the screen shows the frame handed over at `after`: the target time
