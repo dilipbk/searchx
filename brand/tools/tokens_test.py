@@ -123,6 +123,13 @@ class TokensTest(unittest.TestCase):
         self.assertEqual(round(tokens.over([1.0], 0.6, [light[0]])[0] * 255), 213)
         self.assertEqual(light[-1], 1.0)
 
+    def test_a_colour_of_code_too_faint_fails(self):
+        # The blue of number in light appearance, a little lighter.
+        tree = copy.deepcopy(self.tree)
+        tree["color"]["code"]["number"]["$value"] = {
+            "colorSpace": "srgb", "components": [0.0627, 0.451, 0.6275], "hex": "#1073a0"}
+        self.assertIn("C10", failing(tree))
+
     def test_colour_components_must_match_hex(self):
         tree = copy.deepcopy(self.tree)
         tree["color"]["ember"]["$value"]["components"][0] = 0.5
@@ -151,7 +158,7 @@ class CodeTest(unittest.TestCase):
     def test_primitives_are_the_grid_and_the_raw_colours(self):
         for path in ("base.unit", "space.u2", "space.half", "color.ember", "color.paper"):
             self.assertTrue(tokens.primitive(self.tokens, path), path)
-        for path in ("color.heat", "panel.inset", "opacity.tile.light", "macos.radius.drop", "budget.core"):
+        for path in ("color.heat", "color.code.comment", "panel.inset", "opacity.tile.light", "macos.radius.drop", "budget.core"):
             self.assertFalse(tokens.primitive(self.tokens, path), path)
 
     def test_every_semantic_and_platform_token_is_written_and_no_primitive(self):
@@ -210,6 +217,14 @@ class CodeTest(unittest.TestCase):
         self.assertEqual(heat("Light").text, "#FFD9481F")
         self.assertEqual(heat("Dark").text, "#FFF5A524")
         self.assertEqual(heat("HighContrast").get("ResourceKey"), "SystemColorHighlightColor")
+
+    def test_the_colours_of_code_come_out_by_their_own_names(self):
+        swift, xaml = tokens.swift_source(self.tree), tokens.xaml_source(self.tree)
+        self.assertIn("public enum Comment {", swift)
+        self.assertIn("public static var contrast: NSColor { .labelColor }\n", swift)
+        self.assertIn("public const uint Dark = 0xFFB7E6C6;", tokens.csharp_source(self.tree))
+        self.assertIn('<Color x:Key="CodeCommentColor">#FF42684F</Color>', xaml)
+        self.assertIn('<StaticResource x:Key="CodeCommentColor" ResourceKey="SystemColorWindowTextColor" />', xaml)
 
 
 if __name__ == "__main__":

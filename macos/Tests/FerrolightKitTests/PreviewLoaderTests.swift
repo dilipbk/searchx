@@ -355,6 +355,64 @@ final class PreviewLoaderTests: XCTestCase {
         model.selectNext()
         try await wait("the code") { self.copiedText(loader)?.isFixedWidth == true }
         XCTAssertEqual(loader.loaded?.heading, "Code · 43 characters")
+        XCTAssertEqual(
+            copiedText(loader)?.code,
+            [part(.keyword, 0, 3), part(.number, 38, 1)])
+    }
+
+    private func part(_ kind: Core.CodePart.Kind, _ start: Int, _ length: Int) -> Core.CodePart {
+        Core.CodePart(kind: kind, range: NSRange(location: start, length: length))
+    }
+
+    func testAFileOfCodeHasItsPartsAndOneOfProseHasNone() async throws {
+        let text = "/* 😀 */ let a = \"b\""
+        for name in ["/a/one.swift", "/a/one.md"] {
+            disk.set(name, .text(text))
+            let (_, loader) = try make(copied: [.files([name])])
+            try await wait("the text") { self.copiedText(loader) != nil }
+
+            XCTAssertEqual(
+                copiedText(loader)?.code,
+                name == "/a/one.md"
+                    ? [] : [part(.comment, 0, 8), part(.keyword, 9, 3), part(.string, 17, 3)])
+        }
+    }
+
+    func testThePartsOfAPieceAreCutToIt() {
+        let code = [part(.comment, 0, 10), part(.string, 12, 6), part(.number, 20, 1)]
+        func parts(_ start: Int, _ length: Int) -> [Core.CodePart] {
+            LongText.parts(of: code, in: NSRange(location: start, length: length))
+        }
+
+        XCTAssertEqual(parts(0, 30), code)
+        XCTAssertEqual(parts(4, 10), [part(.comment, 0, 6), part(.string, 8, 2)])
+        XCTAssertEqual(parts(10, 2), [])
+        XCTAssertEqual(parts(20, 5), [part(.number, 0, 1)])
+        XCTAssertEqual(parts(21, 5), [])
+        XCTAssertEqual(LongText.parts(of: [], in: NSRange(location: 0, length: 5)), [])
+    }
+
+    func testEachPartOfALongCodeIsDrawnInItsColourInWhicheverPieceItIs() throws {
+        let line = "let é = \"😀\" // why\n"
+        let text = String(repeating: line, count: 400)
+        let scroller = LongTextScroller()
+        scroller.frame = NSRect(x: 0, y: 0, width: 300, height: 260)
+        scroller.show(
+            LongText(text, isFixedWidth: true, code: Core.codeParts(of: text, path: "a.swift")))
+        for _ in 0..<200 where scroller.hasMoreBelow { _ = scroller.scrollPage(down: true) }
+
+        let words = try XCTUnwrap((scroller.documentView as? NSTextView)?.textStorage)
+        var drawn: [NSColor: Set<String>] = [:]
+        words.enumerateAttribute(
+            .foregroundColor, in: NSRange(location: 0, length: words.length)
+        ) { colour, range, _ in
+            guard let colour = colour as? NSColor else { return }
+            drawn[colour, default: []].insert((words.string as NSString).substring(with: range))
+        }
+        XCTAssertGreaterThan(words.length, 2 * LongText.mostOfAPiece)
+        XCTAssertEqual(drawn[Legibility.color(ofCode: .keyword)], ["let"])
+        XCTAssertEqual(drawn[Legibility.color(ofCode: .string)], ["\"😀\""])
+        XCTAssertEqual(drawn[Legibility.color(ofCode: .comment)], ["// why"])
     }
 
     func testTheFrameOfAKeyIsReadyBeforeThePreviewFollowsTheSelection() async throws {

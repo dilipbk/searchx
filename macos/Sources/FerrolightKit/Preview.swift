@@ -55,6 +55,51 @@ extension Core {
             isGone: read.is_gone)
     }
 
+    /// A part of a text drawn in one of the colours of code (ADR 0018).
+    public struct CodePart: Equatable, Sendable {
+        public enum Kind: Sendable, CaseIterable {
+            case comment, string, number, keyword
+        }
+
+        public let kind: Kind
+        /// Where it is in the text, in UTF-16 units.
+        public let range: NSRange
+
+        public init(kind: Kind, range: NSRange) {
+            self.kind = kind
+            self.range = range
+        }
+    }
+
+    /// The parts of `text` drawn in the colours of code, in order. `path` is the
+    /// file's it was read from, which has none unless it is code; nil for code
+    /// that was copied. Belongs off the main thread, as a long text can take
+    /// milliseconds; safe on any.
+    public static func codeParts(of text: String, path: String?) -> [CodePart] {
+        var text = text
+        var name = path ?? ""
+        let code = text.withUTF8 { text in
+            name.withUTF8 { name in
+                ferrolight_read_code(
+                    text.baseAddress, text.count, path == nil ? nil : name.baseAddress, name.count)
+            }
+        }
+        defer { ferrolight_code_free(code) }
+        var count = 0
+        let parts = ferrolight_code_parts(code, &count)
+        return UnsafeBufferPointer(start: parts, count: count).map { part in
+            let kind: CodePart.Kind
+            switch part.kind {
+            case UInt32(FERROLIGHT_CODE_COMMENT): kind = .comment
+            case UInt32(FERROLIGHT_CODE_STRING): kind = .string
+            case UInt32(FERROLIGHT_CODE_NUMBER): kind = .number
+            default: kind = .keyword
+            }
+            return CodePart(
+                kind: kind, range: NSRange(location: Int(part.start), length: Int(part.length)))
+        }
+    }
+
     /// Whether the Preview is on, as it was last left; off at first.
     public var showsPreview: Bool {
         ferrolight_core_show_preview(handle)

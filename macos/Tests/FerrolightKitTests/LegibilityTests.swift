@@ -116,6 +116,29 @@ final class LegibilityTests: XCTestCase {
         }
     }
 
+    func testTheColoursOfCodeReadOverAnyWallpaper() throws {
+        for kind in Core.CodePart.Kind.allCases {
+            for name in Self.appearances {
+                XCTAssertGreaterThanOrEqual(
+                    try worstContrast(Legibility.color(ofCode: kind), in: name), 4.5,
+                    "\(kind) \(name.rawValue)")
+            }
+        }
+    }
+
+    func testCodeHasNoColoursUnderIncreaseContrast() throws {
+        Heat.increasesContrast = { true }
+        for name in Self.appearances {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            let text = try resolved(Legibility.primaryText, in: appearance)
+            for kind in Core.CodePart.Kind.allCases {
+                let part = try resolved(Legibility.color(ofCode: kind), in: appearance)
+                XCTAssertEqual(part.rgb, text.rgb, "\(kind) \(name.rawValue)")
+                XCTAssertEqual(part.alpha, text.alpha, "\(kind) \(name.rawValue)")
+            }
+        }
+    }
+
     // Without it, the system's own secondary grey nearly disappears over a
     // bright wallpaper: what was found on a Mac.
     func testTheSystemsGreyOnBareGlassDoesNot() throws {

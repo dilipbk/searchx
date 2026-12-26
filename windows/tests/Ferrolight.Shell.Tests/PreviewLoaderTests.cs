@@ -255,6 +255,28 @@ public sealed class PreviewLoaderTests
     }
 
     [Fact]
+    public void Code_has_its_parts_copied_or_in_a_file_and_other_text_has_none()
+    {
+        const string Text = "var a = 12;";
+        CodePart[] parts = [new(CodeKind.Keyword, 0, 3), new(CodeKind.Number, 8, 2)];
+        _files[@"C:\me\a.cs"] = new Preview(PreviewShows.Text, Text, 11, Modified);
+        _files[@"C:\me\a.txt"] = new Preview(PreviewShows.Text, Text, 11, Modified);
+
+        IReadOnlyList<CodePart> Code(Result result)
+        {
+            _loader.Show(result);
+            _work.RunAll();
+            Assert.Equal((PreviewContent.Text, Text), (_loader.Shown!.Content, _loader.Shown.Text));
+            return _loader.Shown.Code ?? [];
+        }
+        Assert.Equal(parts, Code(File(@"C:\me\a.cs")));
+        Assert.Empty(Code(File(@"C:\me\a.txt")));
+        Assert.Equal(parts, Code(Entry(EntryType.Code, new Copied(ContentKind.Text) { Text = Text })));
+        _loader.Show(null);
+        Assert.Empty(Code(Entry(EntryType.Text, new Copied(ContentKind.Text) { Text = Text })));
+    }
+
+    [Fact]
     public void A_colour_is_shown_at_once_with_nothing_read()
     {
         _loader.Show(Entry(EntryType.Colour, new Copied(ContentKind.Text) { Text = "#F5A524" }, 0xF5A524FF));

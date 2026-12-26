@@ -440,14 +440,17 @@ public final class PerformanceMeasurement: NSObject {
         for number in 0..<6 {
             let line = "\(number): a line of a long note, about as wide as the Preview is\n"
             let text = String(repeating: line, count: 900_000 / line.utf8.count)
+            let codeLine = "let total\(number) = items.map(\"price\", 12); // of each\n"
+            let code = String(repeating: codeLine, count: 900_000 / codeLine.utf8.count)
             // Each photo differs by a byte after its end, which is not drawn.
             let contents: [ClipboardContent] = [
                 .text(text), .text("#F5A52\(number)"),
                 .image(photo + [UInt8(number)], format: .jpeg, width: 4000, height: 3000),
+                .text(code),
             ]
             for (index, content) in contents.enumerated() {
                 let copied = Copied(
-                    content: content, copiedAt: now.addingTimeInterval(Double(number * 3 + index)))
+                    content: content, copiedAt: now.addingTimeInterval(Double(number * contents.count + index)))
                 guard case .added = core.recordClipboard(copied) else {
                     throw Failure("the made-up clipboard history did not keep a \(content.kind)")
                 }
@@ -469,6 +472,7 @@ public final class PerformanceMeasurement: NSObject {
                     switch controller.model.selectedResult?.clipboard?.type {
                     case .image: "image"
                     case .colour: "color"
+                    case .code: "code"
                     default: "text"
                     }
                 if shows {

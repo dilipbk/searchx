@@ -3,6 +3,10 @@
 <!--
   Ferrolight's colours for Windows, per theme (ADR 0014), for the Panel to merge:
   HeatColor: The accent, for the signature moments only: the Selected Result's drop, the caret, keyboard focus and Flick. Never text (ADR 0010). (color.heat)
+  CodeCommentColor: A comment: a muted green. (color.code.comment)
+  CodeStringColor: A string: olive, or a pale yellow far from Molten. (color.code.string)
+  CodeNumberColor: A number: blue. (color.code.number)
+  CodeKeywordColor: A keyword, or the name of a tag: violet. (color.code.keyword)
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -10,12 +14,24 @@
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
             <Color x:Key="HeatColor">#FFD9481F</Color>
+            <Color x:Key="CodeCommentColor">#FF42684F</Color>
+            <Color x:Key="CodeStringColor">#FF686209</Color>
+            <Color x:Key="CodeNumberColor">#FF08668F</Color>
+            <Color x:Key="CodeKeywordColor">#FF854698</Color>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <Color x:Key="HeatColor">#FFF5A524</Color>
+            <Color x:Key="CodeCommentColor">#FFB7E6C6</Color>
+            <Color x:Key="CodeStringColor">#FFE2DE97</Color>
+            <Color x:Key="CodeNumberColor">#FFB9E1EE</Color>
+            <Color x:Key="CodeKeywordColor">#FFEED1F2</Color>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <StaticResource x:Key="HeatColor" ResourceKey="SystemColorHighlightColor" />
+            <StaticResource x:Key="CodeCommentColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="CodeStringColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="CodeNumberColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="CodeKeywordColor" ResourceKey="SystemColorWindowTextColor" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>
