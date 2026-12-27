@@ -166,7 +166,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 24);
+    assert_eq!(ferrolight_abi_version(), 25);
 }
 
 #[test]
@@ -1006,7 +1006,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 80, "every exported function was checked");
+    assert_eq!(exported, 83, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

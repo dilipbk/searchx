@@ -587,7 +587,10 @@ public enum SyntheticTree {
     /// core reads, or an image of a photo's size. Nil for a type left empty.
     static func contents(ofType type: String) -> Data? {
         switch type {
-        case "txt", "md", "csv", "swift":
+        case "swift":
+            let line = "let total = items.map(\"price\", 12)  // a line of code as long as those a person writes\n"
+            return Data(String(repeating: line, count: 400).utf8)
+        case "txt", "md", "csv":
             let line = "A line of text as long as those in a file a person would keep, 0123456789.\n"
             return Data(String(repeating: line, count: 400).utf8)
         case "png", "jpeg":
@@ -827,7 +830,7 @@ public struct PerformanceReport {
                     format: "The Preview's cost in the clipboard history, 95th percentile of the down arrow over long texts and photos: %.1f ms with it on, %.1f ms with it off, in the same run; drawing each once it is read: median %.1f ms, worst %.1f ms.",
                     on, off, median, worst))
         }
-        let kinds = ["text", "color", "image"].compactMap { kind -> String? in
+        let kinds = ["text", "code", "color", "image"].compactMap { kind -> String? in
             guard let on = number("app.copies_preview_arrow_\(kind)_ms.median"),
                 let slowOn = number("app.copies_preview_arrow_\(kind)_ms.p95"),
                 let off = number("app.copies_arrow_\(kind)_ms.median"),

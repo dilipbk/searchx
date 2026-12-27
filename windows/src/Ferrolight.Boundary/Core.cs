@@ -163,7 +163,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 24;
+    public const uint ExpectedAbiVersion = 25;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.

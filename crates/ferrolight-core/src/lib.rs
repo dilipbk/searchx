@@ -3,6 +3,7 @@
 //! Terms such as Query, Item, Kind, Result and Tier are defined in `CONTEXT.md`
 //! at the repository root.
 
+mod code;
 mod correction;
 mod disk;
 mod files;
@@ -47,6 +48,7 @@ use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
 use crate::top::{Candidate, Top};
 
+pub use crate::code::{code_parts, CodeKind, CodePart};
 pub use crate::disk::is_folder;
 pub use crate::preview::{preview, Preview, Shows};
 

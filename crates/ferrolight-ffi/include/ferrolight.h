@@ -269,7 +269,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 24. Check it before making any other call. */
+/* The version of this boundary: 25. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -804,6 +804,47 @@ bool ferrolight_preview_contents(const FerrolightPreview *preview, FerrolightPre
 
 /* Frees a Preview; does nothing for null. */
 void ferrolight_preview_free(FerrolightPreview *preview);
+
+/* What a part of a text drawn in the colours of code is (ADR 0018). */
+#define FERROLIGHT_CODE_COMMENT 0u
+#define FERROLIGHT_CODE_STRING 1u
+#define FERROLIGHT_CODE_NUMBER 2u
+#define FERROLIGHT_CODE_KEYWORD 3u
+
+/* The parts of one text that are drawn in the colours of code; freed by ferrolight_code_free. */
+typedef struct FerrolightCode FerrolightCode;
+
+/* A part of a text drawn in one of the colours of code. */
+typedef struct FerrolightCodePart {
+    /* Where it starts in the text, in UTF-16 units. */
+    uint32_t start;
+    /* How long it is, in UTF-16 units; never 0. */
+    uint32_t length;
+    /* A FERROLIGHT_CODE_ code. */
+    uint32_t kind;
+} FerrolightCodePart;
+
+/*
+ * Finds the parts of the `text_len` bytes of UTF-8 at `text` that are drawn in
+ * the colours of code: its comments, strings, numbers and keywords. `file_name`
+ * is the name of the file it was read from, with or without its folder, which
+ * says what language it is in; a file whose name does not say it is code has no
+ * parts. It is null for code that was copied. Can take milliseconds for a long
+ * text, so call it off the main thread; needs no core.
+ * Returns null only if the core failed.
+ */
+FerrolightCode *ferrolight_read_code(const uint8_t *text, size_t text_len,
+                                     const uint8_t *file_name, size_t file_name_len);
+
+/*
+ * The parts of `code`, in order and none over another, valid until it is freed,
+ * with how many there are written to `count` unless it is null. Null, with 0
+ * written to `count`, if `code` is null or has none.
+ */
+const FerrolightCodePart *ferrolight_code_parts(const FerrolightCode *code, size_t *count);
+
+/* Frees the parts of a text; does nothing for null. */
+void ferrolight_code_free(FerrolightCode *code);
 
 /* Whether the Preview is on, as it was last left; off at first, and false for a null `core`. */
 bool ferrolight_core_show_preview(const FerrolightCore *core);

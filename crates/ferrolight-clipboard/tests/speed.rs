@@ -2,7 +2,7 @@
 //! entries must open in under 300 ms, answer a one-word and a three-word Query
 //! in under 5 ms and record an entry in under 10 ms, each at the median. The
 //! largest text and image it keeps must be read back for the Preview in under
-//! 16 ms and 100 ms.
+//! 16 ms and 100 ms, and the parts of the largest code be found in under 50 ms.
 //!
 //! Ignored by plain `cargo test`; CI runs it in release mode with
 //! `cargo test --release -p ferrolight-clipboard --test speed -- --ignored --nocapture`.
@@ -24,6 +24,7 @@ const SEARCH_BUDGET: Duration = Duration::from_millis(5);
 const RECORD_BUDGET: Duration = Duration::from_millis(10);
 const READ_TEXT_BUDGET: Duration = Duration::from_millis(16);
 const READ_IMAGE_BUDGET: Duration = Duration::from_millis(100);
+const CODE_BUDGET: Duration = Duration::from_millis(50);
 const READS: usize = 21;
 const OPENS: usize = 7;
 const SEARCHES: usize = 51;
@@ -392,6 +393,22 @@ fn a_full_history_opens_searches_and_records_within_budget() {
             .collect();
         row(what, reads, budget, &mut slow);
     }
+
+    let line = "    let total = items.map(\"price\", 12); // of each\n";
+    let code = line.repeat(limits::MAX_TEXT_BYTES / line.len());
+    let finds = (0..READS)
+        .map(|_| {
+            let start = Instant::now();
+            assert!(!ferrolight_core::code_parts(&code, None).is_empty());
+            start.elapsed()
+        })
+        .collect();
+    row(
+        "find the parts of the largest code",
+        finds,
+        CODE_BUDGET,
+        &mut slow,
+    );
 
     assert!(slow.is_empty(), "over budget at the median: {slow:?}");
 }

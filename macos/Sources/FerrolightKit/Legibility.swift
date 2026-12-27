@@ -54,6 +54,30 @@ public enum Legibility {
         named: "LegibleFaintText", alpha: Tokens.Opacity.Text.faint,
         contrastAlpha: Tokens.Opacity.Text.secondary)
 
+    /// What a part of code is drawn in (rule C10); under Increase Contrast, as
+    /// the text around it.
+    static func color(ofCode kind: Core.CodePart.Kind) -> NSColor {
+        switch kind {
+        case .comment: return comment
+        case .string: return string
+        case .number: return number
+        case .keyword: return keyword
+        }
+    }
+
+    private typealias Code = Tokens.Color.Code
+    private static let comment = code("Comment", Code.Comment.light, Code.Comment.dark)
+    private static let string = code("String", Code.String.light, Code.String.dark)
+    private static let number = code("Number", Code.Number.light, Code.Number.dark)
+    private static let keyword = code("Keyword", Code.Keyword.light, Code.Keyword.dark)
+
+    private static func code(_ name: String, _ light: UInt32, _ dark: UInt32) -> NSColor {
+        NSColor(name: "LegibleCode\(name)") { appearance in
+            increasesContrast(appearance)
+                ? ink(appearance, strength: 1) : Heat.srgb(isDark(appearance) ? dark : light)
+        }
+    }
+
     /// White in dark appearance and black in light, at `alpha`, or at
     /// `contrastAlpha` under Increase Contrast, as the system's own greys grow
     /// stronger there.

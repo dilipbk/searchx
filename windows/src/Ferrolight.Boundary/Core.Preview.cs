@@ -24,6 +24,22 @@ public enum PreviewShows : uint
 /// </summary>
 public sealed record Preview(PreviewShows Shows, string Text, ulong? Size, DateTimeOffset? Modified, bool IsGone = false);
 
+/// <summary>What a part of a text drawn in one of the colours of code is: a FERROLIGHT_CODE_ code.</summary>
+public enum CodeKind : uint
+{
+    /// <summary>A comment.</summary>
+    Comment = Native.FERROLIGHT_CODE_COMMENT,
+    /// <summary>A string, with its quotes.</summary>
+    String = Native.FERROLIGHT_CODE_STRING,
+    /// <summary>A number.</summary>
+    Number = Native.FERROLIGHT_CODE_NUMBER,
+    /// <summary>A word of the language, or the name of a tag.</summary>
+    Keyword = Native.FERROLIGHT_CODE_KEYWORD,
+}
+
+/// <summary>A part of a text drawn in one of the colours of code (ADR 0018): what it is, and where, in UTF-16 units as .NET counts them.</summary>
+public readonly record struct CodePart(CodeKind Kind, int Start, int Length);
+
 /// <summary>A way of writing a copied colour, in the order the Preview lists them: a FERROLIGHT_NOTATION_ code.</summary>
 public enum ColourNotation : uint
 {
@@ -75,6 +91,41 @@ public sealed unsafe partial class Core
         finally
         {
             Native.ferrolight_preview_free(preview);
+        }
+    }
+
+    /// <summary>
+    /// The parts of <paramref name="text"/> drawn in the colours of code, in order.
+    /// <paramref name="path"/> is the file's it was read from, which has none unless
+    /// it is code; null for code that was copied. A long text can take milliseconds,
+    /// so it belongs off the UI thread; safe on any.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The loaded core speaks another boundary version.</exception>
+    public static IReadOnlyList<CodePart> ReadCode(string text, string? path)
+    {
+        CheckAbiVersion();
+        var textBytes = Encoding.UTF8.GetBytes(text);
+        // The byte after it keeps an empty name from reading as none.
+        var pathBytes = path is null ? null : Encoding.UTF8.GetBytes(path + '\0');
+        FerrolightCode* code;
+        fixed (byte* textStart = textBytes, pathStart = pathBytes)
+        {
+            code = Native.ferrolight_read_code(textStart, (nuint)textBytes.Length, pathStart, (nuint)(pathBytes is null ? 0 : pathBytes.Length - 1));
+        }
+        try
+        {
+            nuint count;
+            var read = Native.ferrolight_code_parts(code, &count);
+            var parts = new CodePart[(int)count];
+            for (var i = 0; i < parts.Length; i++)
+            {
+                parts[i] = new CodePart((CodeKind)read[i].kind, (int)read[i].start, (int)read[i].length);
+            }
+            return parts;
+        }
+        finally
+        {
+            Native.ferrolight_code_free(code);
         }
     }
 

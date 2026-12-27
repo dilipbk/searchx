@@ -23,6 +23,9 @@ using Windows.System;
 using Windows.UI.Text;
 using Windows.UI.ViewManagement;
 using WinRT;
+using LogicalDirection = Microsoft.UI.Xaml.Documents.LogicalDirection;
+using TextHighlighter = Microsoft.UI.Xaml.Documents.TextHighlighter;
+using TextRange = Microsoft.UI.Xaml.Documents.TextRange;
 
 namespace Ferrolight.App;
 
@@ -208,6 +211,8 @@ public sealed partial class PanelWindow : Window
         _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), previewWork,
             id => ReadClipboardEntry?.Invoke(id), PictureOfCopied);
         _preview.Changed += DrawPreview;
+        // The colours of code are the theme's, and set as it is drawn.
+        Root.ActualThemeChanged += (_, _) => { _drawnPreview = null; DrawPreview(); };
         // While no Result is selected, the Preview shows a Tip (ADR 0013).
         SetUpTips(previewWork);
         // What the empty field says, and its name to Narrator, until a chip changes them.
@@ -666,6 +671,7 @@ public sealed partial class PanelWindow : Window
         PreviewColour.Visibility = Visibility.Collapsed;
         PreviewScroller.Visibility = PreviewScrollHint.Visibility = Visibility.Collapsed;
         PreviewPieces.Children.Clear();
+        _pieces.Clear();
         _longText = null;
         // Only a text takes the wheel; the rest of the Preview lets it through.
         PreviewPane.IsHitTestVisible = shown?.Content == PreviewContent.Text;
@@ -739,7 +745,8 @@ public sealed partial class PanelWindow : Window
         {
             return;
         }
-        var (piece, next) = PreviewText.Piece(text, _nextPiece);
+        var start = _nextPiece;
+        var (piece, next) = PreviewText.Piece(text, start);
         _nextPiece = next;
         var block = new TextBlock { Text = piece, FontSize = Tokens.Font.Caption, TextWrapping = TextWrapping.Wrap };
         if (_drawnPreview?.IsFixedWidth == true)
@@ -747,6 +754,84 @@ public sealed partial class PanelWindow : Window
             block.FontFamily = _fixedWidthFont;
         }
         PreviewPieces.Children.Add(block);
+        _pieces.Add((start, -1, -1));
+    }
+
+    /// <summary>Where each piece starts in the text, how many of its characters are drawn whole, and where those half faded end; -1 until it is drawn.</summary>
+    private readonly List<(int Start, int Whole, int Half)> _pieces = [];
+
+    /// <summary>
+    /// Draws the code in a piece in its colours, and what is after its first
+    /// <paramref name="whole"/> characters fainter, more so after <paramref name="half"/>.
+    /// </summary>
+    private void Ink(TextBlock piece, int start, int whole, int half)
+    {
+        piece.TextHighlighters.Clear();
+        // A contrast theme's text has one colour (rule C10).
+        var code = _accessibility.HighContrast ? [] : _drawnPreview?.Code ?? [];
+        var ink = (PreviewName.Foreground as SolidColorBrush)?.Color ?? default;
+        // A highlighter for each colour, not a Run for each part, of which a piece has hundreds.
+        // Solid ones: a gradient on a highlighter ends the app, and on the text is not drawn.
+        foreach (var (from, to, opacity) in new[] { (0, whole, 1.0), (whole, half, 2 / 3.0), (half, piece.Text.Length, 1 / 3.0) })
+        {
+            var colours = new Dictionary<Windows.UI.Color, TextHighlighter>();
+            var at = from;
+            foreach (var part in PreviewText.Parts(code, start + from, to - from))
+            {
+                Draw(ink, at, from + part.Start);
+                at = from + part.Start + part.Length;
+                Draw(CodeColour(part.Kind), from + part.Start, at);
+            }
+            Draw(ink, at, to);
+
+            void Draw(Windows.UI.Color colour, int first, int end)
+            {
+                if (end <= first || (colour == ink && opacity == 1))
+                {
+                    return;
+                }
+                if (!colours.TryGetValue(colour, out var highlighter))
+                {
+                    var faded = Windows.UI.Color.FromArgb((byte)(colour.A * opacity), colour.R, colour.G, colour.B);
+                    highlighter = colours[colour] = new TextHighlighter { Foreground = new SolidColorBrush(faded), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+                    piece.TextHighlighters.Add(highlighter);
+                }
+                highlighter.Ranges.Add(new TextRange { StartIndex = first, Length = end - first });
+            }
+        }
+    }
+
+    /// <summary>How many of <paramref name="piece"/>'s characters are on lines that end above <paramref name="y"/>, looked for by halves.</summary>
+    private static int CharactersAbove(TextBlock piece, double y)
+    {
+        var (low, high) = (0, piece.Text.Length);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            // The text's start and its run's count as two positions before the first character.
+            if (piece.ContentStart.GetPositionAtOffset(middle + 2, LogicalDirection.Forward) is { } at && at.GetCharacterRect(LogicalDirection.Forward).Bottom <= y)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+        return low;
+    }
+
+    /// <summary>What a part of code is drawn in, in the theme the panel is drawn in.</summary>
+    private Windows.UI.Color CodeColour(CodeKind kind)
+    {
+        var (light, dark) = kind switch
+        {
+            CodeKind.Comment => (Tokens.Color.Code.Comment.Light, Tokens.Color.Code.Comment.Dark),
+            CodeKind.String => (Tokens.Color.Code.String.Light, Tokens.Color.Code.String.Dark),
+            CodeKind.Number => (Tokens.Color.Code.Number.Light, Tokens.Color.Code.Number.Dark),
+            _ => (Tokens.Color.Code.Keyword.Light, Tokens.Color.Code.Keyword.Dark),
+        };
+        return TokenResources.Colour(Root.ActualTheme == ElementTheme.Dark ? dark : light, 1);
     }
 
     private void OnPreviewScrolled(object? sender, ScrollViewerViewChangedEventArgs e) => FollowScroll();
@@ -784,26 +869,28 @@ public sealed partial class PanelWindow : Window
     private void FadeEnd(bool fades)
     {
         var end = PreviewScroller.VerticalOffset + PreviewScroller.ActualHeight;
-        foreach (var piece in PreviewPieces.Children.OfType<TextBlock>())
+        for (var i = 0; i < _pieces.Count; i++)
         {
+            var piece = (TextBlock)PreviewPieces.Children[i];
             var top = piece.ActualOffset.Y;
-            if (!fades || top >= end || top + piece.ActualHeight <= end - Tokens.Panel.PreviewFade)
+            // Not laid out yet, or below what is seen: drawn once it is scrolled to.
+            if (piece.ActualHeight <= 0 || top >= end)
             {
-                piece.ClearValue(TextBlock.ForegroundProperty);
                 continue;
             }
-            var ink = (PreviewName.Foreground as SolidColorBrush)?.Color ?? default;
-            piece.Foreground = new LinearGradientBrush
+            var start = end - Tokens.Panel.PreviewFade - top;
+            var (whole, half) = (piece.Text.Length, piece.Text.Length);
+            if (fades && piece.ActualHeight > start)
             {
-                MappingMode = BrushMappingMode.Absolute,
-                StartPoint = new(0, end - Tokens.Panel.PreviewFade - top),
-                EndPoint = new(0, end - top),
-                GradientStops =
-                {
-                    new GradientStop { Offset = 0, Color = ink },
-                    new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) },
-                },
-            };
+                whole = CharactersAbove(piece, start);
+                // Far enough down that a line, about 14 high, always ends between the two.
+                half = CharactersAbove(piece, start + Tokens.Panel.PreviewFade * 3 / 4);
+            }
+            if ((whole, half) != (_pieces[i].Whole, _pieces[i].Half))
+            {
+                Ink(piece, _pieces[i].Start, whole, half);
+                _pieces[i] = (_pieces[i].Start, whole, half);
+            }
         }
     }
 

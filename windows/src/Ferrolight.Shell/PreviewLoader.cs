@@ -24,9 +24,10 @@ public enum PreviewContent
 /// and for a Result that is no app, file or folder. For a clipboard entry (ADR
 /// 0016), <paramref name="Heading"/> says what it is, empty until it is read, and
 /// <paramref name="File"/> is the one file, folder or app it holds, if it does.
+/// <paramref name="Code"/> is what of the text is drawn in the colours of code (ADR 0018).
 /// </summary>
 public sealed record PreviewShown(Result Result, PreviewContent Content, BgraImage? Picture = null, string Text = "", PreviewRead? Details = null,
-    string Heading = "", Result? File = null)
+    string Heading = "", Result? File = null, IReadOnlyList<CodePart>? Code = null)
 {
     /// <summary>Whether its text is drawn in the fixed-width font: a file's, and copied code.</summary>
     public bool IsFixedWidth => Details is not null || Result.Entry?.Type == EntryType.Code;
@@ -159,7 +160,8 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
         if (IsNewest(load))
         {
             var found = Try(() => read(file));
-            work.OnInterface(() => Arrived(load, file.Locator, found));
+            var code = found?.Preview is { Shows: PreviewShows.Text } preview ? Try(() => Core.ReadCode(preview.Text, file.Locator)) : null;
+            work.OnInterface(() => Arrived(load, file.Locator, found, code));
         }
     });
 
@@ -198,6 +200,7 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
             });
             return;
         }
+        var code = entry.Type == EntryType.Code && whole is not null ? Try(() => Core.ReadCode(whole.Text, null)) : null;
         work.OnInterface(() =>
         {
             if (!IsNewest(load) || Shown is not { } shown)
@@ -207,7 +210,7 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
             switch (whole)
             {
                 case { Content: ContentKind.Text or ContentKind.RichText }:
-                    Set(shown with { Content = PreviewContent.Text, Text = whole.Text, Heading = heading });
+                    Set(shown with { Content = PreviewContent.Text, Text = whole.Text, Heading = heading, Code = code });
                     break;
                 case { Content: ContentKind.Files }:
                     Set(shown with { Content = PreviewContent.Text, Text = string.Join('\n', whole.Paths.Select(PreviewText.NameOf)), Heading = heading });
@@ -225,8 +228,8 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
 
     private bool IsNewest(int load) => Volatile.Read(ref _load) == load;
 
-    /// <summary>What was read of the file at <paramref name="path"/> arrived: null if it could not be.</summary>
-    private void Arrived(int load, string path, PreviewRead? found)
+    /// <summary>What was read of the file at <paramref name="path"/> arrived, null if it could not be, with what of its text is <paramref name="code"/>.</summary>
+    private void Arrived(int load, string path, PreviewRead? found, IReadOnlyList<CodePart>? code)
     {
         if (!IsNewest(load) || Shown is not { } shown)
         {
@@ -240,7 +243,7 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
         switch (found.Preview.Shows)
         {
             case PreviewShows.Text:
-                Set(shown with { Content = PreviewContent.Text, Text = found.Preview.Text, Details = found });
+                Set(shown with { Content = PreviewContent.Text, Text = found.Preview.Text, Details = found, Code = code });
                 break;
             case PreviewShows.Picture:
                 Set(shown with { Details = found });

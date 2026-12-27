@@ -116,7 +116,11 @@ def ms(tokens, path):
 
 
 def rgb(tokens, path):
-    value = resolve(tokens, path)
+    return channels(resolve(tokens, path), path)
+
+
+def channels(value, path):
+    """A colour value's channels, 0 to 1; `path` names it if they do not match its hex."""
     hexed = value["hex"]
     from_hex = [int(hexed[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     if any(abs(a - b) > 0.5 / 255 for a, b in zip(from_hex, value["components"])):
@@ -221,6 +225,14 @@ def checks(tokens):
                              f"{role} text over the glass, {appearance}, worst wallpaper",
                              f"{value:.2f}", f"{limit:g}", value >= limit))
 
+    # The colours of code are text of their own, drawn solid.
+    for path in (p for p in tokens if p.startswith("color.code.")):
+        forms = {"light": resolve(tokens, path), "dark": extension(tokens, path)["dark"]}
+        for appearance, form in forms.items():
+            value = worst_over_glass(tokens, channels(form, path), 1.0, appearance)
+            out.append(Check("C10", "must", f"`{path}` over the glass, {appearance}, worst wallpaper",
+                             f"{value:.2f}", "4.5", value >= 4.5))
+
     # Increase Contrast turns on Reduce Transparency, so its grounds are solid.
     # Faint text takes the secondary strength there, and needs WCAG's enhanced contrast.
     alpha = number(tokens, "opacity.text.secondary")
@@ -271,9 +283,9 @@ MAC_WEIGHTS = {400: "regular", 500: "medium", 600: "semibold", 700: "bold"}
 
 def primitive(tokens, path):
     """A primitive (rulebook, section 4): the grid, and a colour given as a value
-    rather than an alias. Only other tokens use them, so no code is written for them."""
+    for every appearance. Only other tokens use them, so no code is written for them."""
     return path.startswith(("base.", "space.")) or (
-        tokens[path]["$type"] == "color" and not is_alias(tokens[path]["$value"]))
+        tokens[path]["$type"] == "color" and "dark" not in extension(tokens, path))
 
 
 def given(tree, tokens, platform):
@@ -442,7 +454,7 @@ def xaml_source(tree):
                 "        </ResourceDictionary>"]
 
     def key(path):
-        return f"{upper(leaf(path))}Color"
+        return "".join(map(upper, path.split(".")[1:])) + "Color"
 
     return "\n".join([
         '<?xml version="1.0" encoding="utf-8"?>',
@@ -491,6 +503,8 @@ def shown(tokens, path):
 
 
 def shown_alias(tokens, value):
+    if not is_alias(value):
+        return value["hex"].upper()
     path = alias(value)
     return f"{resolve(tokens, path)['hex'].upper()} (`{value}`)"
 

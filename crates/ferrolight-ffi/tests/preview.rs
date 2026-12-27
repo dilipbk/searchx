@@ -5,9 +5,10 @@ mod support;
 use std::{fs, ptr};
 
 use ferrolight_ffi::{
-    ferrolight_core_free, ferrolight_core_new, ferrolight_core_reset_settings,
-    ferrolight_core_set_data_directory, ferrolight_core_set_show_preview, ferrolight_core_settings,
-    ferrolight_core_show_preview, ferrolight_preview_contents, ferrolight_preview_free,
+    ferrolight_code_free, ferrolight_code_parts, ferrolight_core_free, ferrolight_core_new,
+    ferrolight_core_reset_settings, ferrolight_core_set_data_directory,
+    ferrolight_core_set_show_preview, ferrolight_core_settings, ferrolight_core_show_preview,
+    ferrolight_preview_contents, ferrolight_preview_free, ferrolight_read_code,
     ferrolight_read_preview, ferrolight_settings_free, ferrolight_settings_refusal,
     ferrolight_write_colour, FerrolightCore, FerrolightPreviewContents,
 };
@@ -231,4 +232,48 @@ fn a_colour_is_written_in_each_notation() {
         unsafe { ferrolight_write_colour(0, 1, ptr::null_mut(), 40) },
         0
     );
+}
+
+/// The parts of `text` as the file named `name`, or as copied code: where each
+/// starts, how long it is and its code.
+fn code(text: &str, name: Option<&str>) -> Vec<(u32, u32, u32)> {
+    let (name, name_len) = name.map_or((ptr::null(), 0), |name| (name.as_ptr(), name.len()));
+    // SAFETY: the texts outlive the call, and the parts are copied before they
+    // are freed, once.
+    unsafe {
+        let code = ferrolight_read_code(text.as_ptr(), text.len(), name, name_len);
+        let mut count = 9;
+        let parts = ferrolight_code_parts(code, &mut count);
+        let found = if parts.is_null() {
+            assert_eq!(count, 0);
+            Vec::new()
+        } else {
+            let parts = std::slice::from_raw_parts(parts, count).iter();
+            parts
+                .map(|part| (part.start, part.length, part.kind))
+                .collect()
+        };
+        ferrolight_code_free(code);
+        found
+    }
+}
+
+#[test]
+fn the_parts_of_code_cross_in_utf_16_units() {
+    let text = "/* 😀 */ let a = \"b\" + 1";
+    let parts = [(0, 8, 0), (9, 3, 3), (17, 3, 1), (23, 1, 2)];
+
+    assert_eq!(code(text, Some("/Users/ana/a.swift")), parts);
+    assert_eq!(code(text, None), parts, "copied");
+    assert_eq!(code(text, Some("a.txt")), [], "no code");
+    assert_eq!(
+        code(text, Some("")),
+        [],
+        "a file with no name is not copied code"
+    );
+    // SAFETY: null is allowed everywhere it is passed.
+    unsafe {
+        assert!(ferrolight_code_parts(ptr::null(), ptr::null_mut()).is_null());
+        ferrolight_code_free(ptr::null_mut());
+    }
 }

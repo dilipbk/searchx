@@ -35,11 +35,32 @@ internal static partial class Snapshots
         "| 1   | Bandipur |  0 |",
         "| 2   | Ramkot   | 11 |",
         "| 3   | Bandipur | 11 |",
+        "| 4   | Dumre    |  9 |",
         "",
         "## Money",
         "",
         "Cash for the first three days, since the nearest machine is in Dumre.",
         "") + string.Concat(Enumerable.Repeat("More notes below what fits.\r\n", 40));
+
+    /// <summary>The code the Preview shows in its colours, one of each part it draws, as on the Mac.</summary>
+    private static readonly string SampleCode = string.Join("\r\n",
+        "\"\"\"Draws the days of a trip on a map.\"\"\"",
+        "import csv",
+        "",
+        "# Kilometres walked in an hour, uphill.",
+        "PACE = 3.5",
+        "",
+        "def hours(days, rest=2):",
+        "    total = 0",
+        "    for day in days:",
+        "        if day[\"km\"] is None:",
+        "            continue  # a day by bus",
+        "        total += int(day[\"km\"]) / PACE + rest",
+        "    return round(total, 1)",
+        "",
+        "with open('plan.csv') as file:",
+        "    print(\"Hours:\", hours(csv.DictReader(file)))",
+        "") + string.Concat(Enumerable.Repeat("# More notes below what fits.\r\n", 40));
 
     /// <summary>What the Preview is drawn showing in a state: whether it has a place, and what fills it; null for nothing.</summary>
     private readonly record struct PreviewExpect(bool HasPlace, PreviewContent? Shows);
@@ -49,6 +70,7 @@ internal static partial class Snapshots
     [
         ("preview-picture", model => Pick(model, "trip", "Trip photo.png"), new(true, PreviewContent.Picture)),
         ("preview-text", model => Pick(model, "trip", "Trip plan.md"), new(true, PreviewContent.Text)),
+        ("preview-code", model => Pick(model, "trip", "Trip map.py"), new(true, PreviewContent.Text)),
         ("preview-folder", model => Pick(model, "trip", "Trip"), new(true, PreviewContent.Icon)),
         // A file not downloaded from a cloud folder: its icon, as only a cloud folder can make one, the read stands in for it.
         ("preview-not-downloaded", model => Pick(model, "trip", "Trip video.mp4"), new(true, PreviewContent.Icon)),
@@ -112,10 +134,11 @@ internal static partial class Snapshots
         var copies = new[]
         {
             new Copied(ContentKind.Text) { Text = string.Concat(Enumerable.Repeat("A line of a very long text, about as wide as the Preview is.\r\n", 14_000)), SourceAppName = "Notepad" },
+            new Copied(ContentKind.Text) { Text = string.Concat(Enumerable.Repeat("let each = items.map(\"price\", 12); // of each\r\n", 18_000)), SourceAppName = "Visual Studio Code" },
             new Copied(ContentKind.Files) { Paths = new[] { @"C:\a\Notes.md", @"C:\a\Trip.mp4", @"C:\a\Receipts" }, SourceAppName = "File Explorer" },
             new Copied(ContentKind.Files) { Paths = new[] { @"C:\a\Invoice 2304.pdf" }, SourceAppName = "File Explorer" },
             new Copied(ContentKind.Files) { Paths = new[] { photo }, SourceAppName = "File Explorer" },
-            new Copied(ContentKind.Text) { Text = "var total = items\r\n    .Select(item => item.Price)\r\n    .Sum();\r\nConsole.WriteLine($\"Total: {total}\");", SourceAppName = "Visual Studio Code" },
+            new Copied(ContentKind.Text) { Text = "var total = items\r\n    .Select(item => item.Price)\r\n    .Sum();\r\n\r\n// Nothing is sent below ten.\r\nif (total < 10) return null;\r\nConsole.WriteLine($\"Total: {total}\");\r\n\r\n/* What each one is called,\r\n   and its colour. */\r\nforeach (var item in items)\r\n{\r\n    Show(item.Name, 0xF5A524);\r\n}", SourceAppName = "Visual Studio Code" },
             new Copied(ContentKind.Text) { Text = "https://example.com/images/header.jpg", SourceAppName = "Microsoft Edge" },
             new Copied(ContentKind.Image) { Image = File.ReadAllBytes(photo), ImageFormat = ImageFormat.Png, ImageWidth = 1200, ImageHeight = 800, SourceAppName = "Snipping Tool" },
             new Copied(ContentKind.Text) { Text = "#F5A524", SourceAppName = "Figma" },
@@ -151,6 +174,7 @@ internal static partial class Snapshots
         foreach (var (what, start, content) in new[]
         {
             ("a copied text of 860,000 characters", "A line of a very long", PreviewContent.Text),
+            ("copied code of 860,000 characters", "let each", PreviewContent.Text),
             ("a copied image", "Image", PreviewContent.Picture),
             ("a copied colour", "#F5A524", PreviewContent.Colour),
         })
@@ -394,8 +418,9 @@ internal static partial class Snapshots
             File.WriteAllBytes(photo, await OnSta(SamplePhoto) ?? []);
             File.WriteAllText(Path.Combine(home, "Trip plan.md"), SamplePlan);
             File.WriteAllBytes(Path.Combine(home, "Trip video.mp4"), []);
+            File.WriteAllText(Path.Combine(home, "Trip map.py"), SampleCode);
             var threeDaysAgo = DateTime.Now.AddDays(-3);
-            foreach (var name in new[] { "Trip photo.png", "Trip plan.md", "Trip video.mp4" })
+            foreach (var name in new[] { "Trip photo.png", "Trip plan.md", "Trip video.mp4", "Trip map.py" })
             {
                 File.SetLastWriteTime(Path.Combine(home, name), threeDaysAgo);
             }

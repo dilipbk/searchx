@@ -300,6 +300,9 @@ let states: [SnapshotState] = [
         "preview-text", "trip", 0, .preview,
         preview: PreviewStep(selecting: "Trip plan.md", shows: .text)),
     SnapshotState(
+        "preview-code", "trip", 0, .preview,
+        preview: PreviewStep(selecting: "Trip map.py", shows: .text)),
+    SnapshotState(
         "preview-folder", "trip", 0, .preview,
         preview: PreviewStep(selecting: "Trip", shows: .icon)),
     SnapshotState(
@@ -396,15 +399,36 @@ let samplePlan = """
 
     """ + String(repeating: "More notes below what fits.\n", count: 40)
 
+/// The code the Preview shows in its colours, one of each part it draws.
+let sampleCode = """
+    \"\"\"Draws the days of a trip on a map.\"\"\"
+    import csv
+
+    # Kilometres walked in an hour, uphill.
+    PACE = 3.5
+
+    def hours(days, rest=2):
+        total = 0
+        for day in days:
+            if day["km"] is None:
+                continue  # a day by bus
+            total += int(day["km"]) / PACE + rest
+        return round(total, 1)
+
+    with open('plan.csv') as file:
+        print("Hours:", hours(csv.DictReader(file)))
+
+    """ + String(repeating: "# More notes below what fits.\n", count: 40)
+
 /// A core holding the sample apps, the Commands and, indexed from `home`, a
-/// folder and three files that hold something.
+/// folder and four files that hold something.
 @MainActor
 func previewCore(home: String) throws -> Core {
     let files = FileManager.default
     try files.createDirectory(atPath: home + "/Trip", withIntermediateDirectories: true)
     let contents = [
         "Trip photo.png": try sampleImage(), "Trip plan.md": Data(samplePlan.utf8),
-        "Trip video.mov": Data(),
+        "Trip video.mov": Data(), "Trip map.py": Data(sampleCode.utf8),
     ]
     for (name, data) in contents {
         try data.write(to: URL(fileURLWithPath: home + "/" + name))
@@ -653,7 +677,21 @@ func clipboardPreviewCore(data: String) throws -> Core {
     let core = try emptyClipboardCore(data: data)
     let photo = data + "/Trip photo.png"
     try sampleImage().write(to: URL(fileURLWithPath: photo))
-    let sum = "let total = items\n    .map(\\.price)\n    .reduce(0, +)\nprint(\"Total: \\(total)\")"
+    let sum = """
+        let total = items
+            .map(\\.price)
+            .reduce(0, +)
+
+        // Nothing is sent below ten.
+        guard total >= 10 else { return nil }
+        print("Total: \\(total)")
+
+        /* What each one is called,
+           and its colour. */
+        for item in items where item.isNew {
+            show(item.name, in: 0xF5A524)
+        }
+        """
     try record(
         [
             (.files(["/a/Notes.md", "/a/Trip.mp4", "/a/Receipts"]), "Finder"),

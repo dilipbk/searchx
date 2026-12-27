@@ -10,15 +10,40 @@ import os
 public final class LongText: Equatable, Sendable {
     let text: String
     let isFixedWidth: Bool
+    /// The parts of it drawn in the colours of code, in order.
+    let code: [Core.CodePart]
 
-    init(_ text: String, isFixedWidth: Bool) {
+    init(_ text: String, isFixedWidth: Bool, code: [Core.CodePart] = []) {
         self.text = text
         self.isFixedWidth = isFixedWidth
+        self.code = code
     }
 
     public static func == (first: LongText, second: LongText) -> Bool {
         first === second
-            || (first.isFixedWidth == second.isFixedWidth && first.text == second.text)
+            || (first.isFixedWidth == second.isFixedWidth && first.text == second.text
+                && first.code == second.code)
+    }
+
+    /// The parts of `code` in `range` of the text, each cut to it and counted
+    /// from its start.
+    static func parts(of code: [Core.CodePart], in range: NSRange) -> [Core.CodePart] {
+        // The first that ends after the range starts, looked for by halves.
+        var (low, high) = (0, code.count)
+        while low < high {
+            let middle = (low + high) / 2
+            if code[middle].range.upperBound <= range.location {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return code[low...].prefix { $0.range.location < range.upperBound }.map { part in
+            let cut = NSIntersectionRange(part.range, range)
+            return Core.CodePart(
+                kind: part.kind,
+                range: NSRange(location: cut.location - range.location, length: cut.length))
+        }
     }
 
     /// The most characters laid out at once: a few times what fits, and little
@@ -274,7 +299,10 @@ public final class PreviewLoader: ObservableObject {
             return Copy(
                 heading: "\(name(ofText: type)) · \(count.formatted()) "
                     + (count == 1 ? "character" : "characters"),
-                content: .text(LongText(text, isFixedWidth: type == .code)))
+                content: .text(
+                    LongText(
+                        text, isFixedWidth: type == .code,
+                        code: type == .code ? Core.codeParts(of: text, path: nil) : [])))
         case .image(let data, _, let width, let height):
             let size = Int64(data.count).formatted(.byteCount(style: .file))
             let pixels = width > 0 && height > 0 ? ["\(width) × \(height)"] : []
@@ -307,11 +335,16 @@ public final class PreviewLoader: ObservableObject {
     }
 
     private func read(_ path: String, load: Int) async {
-        let found = await on(queue, load: load) { [read] in read(path) }
-        guard !Task.isCancelled, let found, var shown = loaded else { return }
+        let file = await on(queue, load: load) { [read] () -> (Read, [Core.CodePart])? in
+            let found = read(path)
+            guard case .text(let text) = found.preview.shows else { return (found, []) }
+            return (found, Core.codeParts(of: text, path: path))
+        }
+        guard !Task.isCancelled, let (found, code) = file, var shown = loaded else { return }
         shown.details = found
         switch found.preview.shows {
-        case .text(let text): shown.content = .text(LongText(text, isFixedWidth: true))
+        case .text(let text):
+            shown.content = .text(LongText(text, isFixedWidth: true, code: code))
         case .icon: shown.content = .icon
         case .picture: makePicture(path)
         }

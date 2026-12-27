@@ -123,6 +123,19 @@ public sealed class PreviewTextTests
         Assert.Equal(heading, PreviewText.Heading(new Copied(ContentKind.Text) { Text = text }, type, British));
 
     [Fact]
+    public void The_parts_of_code_in_a_piece_are_cut_to_it()
+    {
+        CodePart[] code = [new(CodeKind.Comment, 0, 10), new(CodeKind.String, 12, 6), new(CodeKind.Number, 20, 1)];
+
+        Assert.Equal(code, PreviewText.Parts(code, 0, 30));
+        Assert.Equal([new(CodeKind.Comment, 0, 6), new(CodeKind.String, 8, 2)], PreviewText.Parts(code, 4, 10));
+        Assert.Empty(PreviewText.Parts(code, 10, 2));
+        Assert.Equal([new(CodeKind.Number, 0, 1)], PreviewText.Parts(code, 20, 5));
+        Assert.Empty(PreviewText.Parts(code, 21, 5));
+        Assert.Empty(PreviewText.Parts([], 0, 5));
+    }
+
+    [Fact]
     public void A_long_text_is_laid_out_in_pieces_that_end_with_a_line_or_a_word()
     {
         static List<string> Pieces(string text)

@@ -358,7 +358,13 @@ jobs:
               if (-not $process.WaitForExit(180000)) { $process.Kill(); Write-Host "the $theme snapshots did not finish"; $failed = $true; continue }
               $report = "$folder/snapshots-$theme.txt"
               if (Test-Path $report) { Get-Content $report } else { Write-Host "no $theme report was written" }
-              if ($process.ExitCode -ne 0) { $failed = $true }
+              if ($process.ExitCode -ne 0) {
+                $failed = $true
+                Write-Host ('the {0} snapshots ended with exit code 0x{1:X8}' -f $theme, $process.ExitCode)
+                # What Windows noted of a crash, which leaves nothing in the report.
+                Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', '.NET Runtime' } -MaxEvents 2 -ErrorAction SilentlyContinue |
+                  ForEach-Object { Write-Host $_.Message }
+              }
             } finally {
               if ($theme -eq 'contrast') { scripts/set-windows-contrast.ps1 -Off }
             }

@@ -188,6 +188,22 @@ public unsafe partial struct FerrolightPreviewContents
     public bool is_gone;
 }
 
+public partial struct FerrolightCode
+{
+}
+
+public partial struct FerrolightCodePart
+{
+    [NativeTypeName("uint32_t")]
+    public uint start;
+
+    [NativeTypeName("uint32_t")]
+    public uint length;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+}
+
 public unsafe partial struct FerrolightTip
 {
     [NativeTypeName("const uint8_t *")]
@@ -440,6 +456,16 @@ public static unsafe partial class Native
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ferrolight_preview_free(FerrolightPreview* preview);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern FerrolightCode* ferrolight_read_code([NativeTypeName("const uint8_t *")] byte* text, [NativeTypeName("size_t")] nuint text_len, [NativeTypeName("const uint8_t *")] byte* file_name, [NativeTypeName("size_t")] nuint file_name_len);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("const FerrolightCodePart *")]
+    public static extern FerrolightCodePart* ferrolight_code_parts([NativeTypeName("const FerrolightCode *")] FerrolightCode* code, [NativeTypeName("size_t *")] nuint* count);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ferrolight_code_free(FerrolightCode* code);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
@@ -718,6 +744,18 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_PREVIEW_PICTURE 2u")]
     public const uint FERROLIGHT_PREVIEW_PICTURE = 2U;
+
+    [NativeTypeName("#define FERROLIGHT_CODE_COMMENT 0u")]
+    public const uint FERROLIGHT_CODE_COMMENT = 0U;
+
+    [NativeTypeName("#define FERROLIGHT_CODE_STRING 1u")]
+    public const uint FERROLIGHT_CODE_STRING = 1U;
+
+    [NativeTypeName("#define FERROLIGHT_CODE_NUMBER 2u")]
+    public const uint FERROLIGHT_CODE_NUMBER = 2U;
+
+    [NativeTypeName("#define FERROLIGHT_CODE_KEYWORD 3u")]
+    public const uint FERROLIGHT_CODE_KEYWORD = 3U;
 
     [NativeTypeName("#define FERROLIGHT_TIP_SIGN_NONE 0u")]
     public const uint FERROLIGHT_TIP_SIGN_NONE = 0U;

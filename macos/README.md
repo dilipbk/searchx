@@ -109,7 +109,8 @@ as opening it does.
 
 Command-Y shows the Preview beside the rows, or hides it, and it stays that way
 after a restart (`general.show_preview` in settings.toml). It follows the
-selected row: the first 16 KB of a text, code, Markdown or CSV file; for any
+selected row: the first 16 KB of a text, code, Markdown or CSV file, with the
+comments, strings, numbers and keywords of code in colours (ADR 0018); for any
 other file, the still picture Quick Look makes of it, or its icon when there is
 none within two seconds; the icon of an app or a folder; and for anything else
 its symbol. Under it are the name and, for an app, file or folder, its type,
