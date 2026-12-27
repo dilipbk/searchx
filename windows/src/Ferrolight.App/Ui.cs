@@ -43,17 +43,8 @@ internal static class Ui
         _ => ElementTheme.Default,
     };
 
-    /// <summary>Draws <paramref name="window"/> in the theme general.theme names, the buttons in its title bar included.</summary>
-    public static void UseTheme(Window window, string theme)
-    {
-        ((FrameworkElement)window.Content).RequestedTheme = Theme(theme);
-        window.AppWindow.TitleBar.PreferredTheme = theme switch
-        {
-            "light" => TitleBarTheme.Light,
-            "dark" => TitleBarTheme.Dark,
-            _ => TitleBarTheme.UseDefaultAppMode,
-        };
-    }
+    /// <summary>Draws <paramref name="window"/> in the theme general.theme names; the buttons in its title bar follow (<see cref="Place"/>).</summary>
+    public static void UseTheme(Window window, string theme) => ((FrameworkElement)window.Content).RequestedTheme = Theme(theme);
 
     /// <summary><paramref name="image"/> as XAML draws a picture.</summary>
     public static ImageSource Source(IconImage image)
@@ -130,6 +121,11 @@ internal static class Ui
         root.TabFocusNavigation = KeyboardNavigationMode.Cycle;
         ShowKeyboardInHeat(root);
         window.SetTitleBar(titleBar);
+        // Windows draws the title bar's buttons, for the theme the window is drawn in, whatever Windows' own is.
+        void ThemeButtons() => window.AppWindow.TitleBar.PreferredTheme =
+            root.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        root.Loaded += (_, _) => ThemeButtons();
+        root.ActualThemeChanged += (_, _) => ThemeButtons();
         var size = new SizeInt32((int)(width * scale), (int)(height * scale));
         window.AppWindow.Resize(size);
         window.AppWindow.Move(new PointInt32(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2));

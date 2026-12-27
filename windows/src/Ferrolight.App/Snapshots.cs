@@ -1039,6 +1039,9 @@ internal static partial class Snapshots
             await Task.Delay(400);
             CheckTabReaches("settings", window.Contents);
             settings.SetClipboardHotKey("");
+            // A closed list draws its own ring, not the system's.
+            window.FocusKeepDays();
+            await OnScreenAsync("settings-list-on-screen", window);
             window.Close();
 
             // First-run setup, with Alt+Space held by another app on the page that says so.
