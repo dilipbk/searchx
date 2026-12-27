@@ -196,22 +196,36 @@ public sealed partial class SetupWindow : Window
     }
 
     /// <summary>
-    /// Gives the keyboard to the page's element at <paramref name="place"/> once the page is laid out, when its choices
-    /// are made: by its place, as one answer can have the page drawn more than once before then. With nothing chosen
-    /// yet, RadioButtons gives it to no choice, so the first is given it, without choosing it.
+    /// Gives the keyboard to the page's element at <paramref name="place"/>, before anything else is handled: until it
+    /// has it, the keyboard is with Back, which a quick Enter or Space would press. Should its choices not be made yet,
+    /// it is given it as soon as they are: by its place, as one answer can have the page drawn more than once before then.
     /// </summary>
     private void FocusOnceDrawn(int place)
     {
+        if (GiveKeyboard(place))
+        {
+            return;
+        }
         var page = _drawn;
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (_drawn == page && _page.Children.ElementAtOrDefault(place) is Control control)
+            if (_drawn == page)
             {
-                _page.UpdateLayout();
-                (control is RadioButtons choices && choices.ContainerFromIndex(Math.Max(0, choices.SelectedIndex)) is Control choice ? choice : control)
-                    .Focus(FocusState.Programmatic);
+                GiveKeyboard(place);
             }
         });
+    }
+
+    /// <summary>
+    /// Lays the page out and gives the keyboard to its element at <paramref name="place"/>, of a group to the choice made;
+    /// whether it could. With nothing chosen yet, RadioButtons gives it to no choice, so the first is given it, without choosing it.
+    /// </summary>
+    private bool GiveKeyboard(int place)
+    {
+        _page.UpdateLayout();
+        return (_page.Children.ElementAtOrDefault(place) is RadioButtons choices
+            ? choices.ContainerFromIndex(Math.Max(0, choices.SelectedIndex)) as Control
+            : _page.Children.ElementAtOrDefault(place) as Control)?.Focus(FocusState.Programmatic) == true;
     }
 
     /// <summary>
