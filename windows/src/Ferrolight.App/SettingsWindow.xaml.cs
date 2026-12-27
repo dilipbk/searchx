@@ -91,6 +91,9 @@ public sealed partial class SettingsWindow : Window
     /// <summary>Scrolls the clipboard hotkey into view, for its pictures.</summary>
     internal void ShowClipboardHotKey() => _clipboardHotkey.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
 
+    /// <summary>Gives the keyboard to the list of how long the clipboard history is kept, for the self-check.</summary>
+    internal void FocusKeepDays() => _keepDays.Focus(FocusState.Keyboard);
+
     /// <summary>The banner's title, empty while it is closed; for the checks.</summary>
     internal string BannerTitle => _banner.IsOpen ? _banner.Title : "";
 

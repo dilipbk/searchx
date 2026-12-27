@@ -97,9 +97,10 @@ internal static partial class SelfCheck
             Keyboard.Press(Key.Tab);
             Keyboard.Release(Key.Shift);
             await Task.Delay(Settle);
+            report.Check(window.KeyboardDescribed.Contains("\"Keep clipboard history\"", StringComparison.Ordinal), $"Shift+Tab goes back to the choice made ({window.KeyboardDescribed})");
             Keyboard.Press(Key.DownArrow);
             await Task.Delay(Settle);
-            report.Check(settings.Settings.KeepClipboardHistory == false, $"Shift+Tab and the arrow go back to keep none ({window.KeyboardDescribed})");
+            report.Check(settings.Settings.KeepClipboardHistory == false, $"the arrow chooses to keep none ({window.KeyboardDescribed})");
             var keyboard = window.KeyboardDescribed;
             await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.StartAtLogin, TimeSpan.FromSeconds(3));
@@ -223,6 +224,22 @@ internal static partial class SelfCheck
                 report.Check(app.Panel.DrawnTheme == drawn, $"the theme {theme} is drawn on the panel ({app.Panel.DrawnTheme})");
             }
             settings.SetTheme("system");
+
+            // A list's own arrows, closed and then open, as its items are made again on each change.
+            WindowStyle.BringToFront(Ui.Handle(window));
+            window.FocusKeepDays();
+            await Task.Delay(Settle);
+            var kept = settings.Settings.ClipboardKeepDays;
+            Keyboard.Press(Key.UpArrow);
+            await Task.Delay(Settle);
+            var once = settings.Settings.ClipboardKeepDays;
+            foreach (var key in new[] { Key.Space, Key.UpArrow, Key.Enter })
+            {
+                Keyboard.Press(key);
+                await Task.Delay(Settle);
+            }
+            var twice = settings.Settings.ClipboardKeepDays;
+            report.Check(once < kept && twice < once, $"the arrows choose how long the clipboard history is kept, in the list closed and open ({kept} days, then {once}, then {twice})");
 
             settings.SetStartAtLogin(true);
             report.Check(RunAtLogin.Read(app.RunKey) == StartAtLogin.Command(App.ExePath), "start at login ticked writes the Run value");

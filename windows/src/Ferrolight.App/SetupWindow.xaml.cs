@@ -214,6 +214,12 @@ public sealed partial class SetupWindow : Window
         });
     }
 
+    /// <summary>
+    /// Makes a choice once its control is done with the key or click that made it. Every choice draws the page anew,
+    /// and a control taken off the page while it is still handling an arrow ends the app.
+    /// </summary>
+    private void Choose(Action choice) => DispatcherQueue.TryEnqueue(() => choice());
+
     private void Add(params UIElement[] elements)
     {
         foreach (var element in elements)
@@ -277,12 +283,13 @@ public sealed partial class SetupWindow : Window
             {
                 if (recording || choices.SelectedIndex != chosen)
                 {
-                    _model.ChooseHotKey(HotKeyChoice.Offered[choices.SelectedIndex]);
+                    var keys = HotKeyChoice.Offered[choices.SelectedIndex];
+                    Choose(() => _model.ChooseHotKey(keys));
                 }
             }
             else if (!recording && chosen >= 0)
             {
-                _model.StartRecordingHotKey();
+                Choose(_model.StartRecordingHotKey);
             }
         };
         Add(choices);
@@ -334,7 +341,8 @@ public sealed partial class SetupWindow : Window
             // Also said after the page is drawn: only a change from the answer counts.
             if (!_setting && choices.SelectedIndex >= 0 && _model.Settings.Settings.KeepClipboardHistory != (choices.SelectedIndex == 0))
             {
-                _model.SetKeepClipboardHistory(choices.SelectedIndex == 0);
+                var keeps = choices.SelectedIndex == 0;
+                Choose(() => _model.SetKeepClipboardHistory(keeps));
             }
         };
         Add(choices);
@@ -351,7 +359,7 @@ public sealed partial class SetupWindow : Window
             {
                 if (!_setting && days.SelectedItem is ComboBoxItem { Tag: uint keep } && keep != _model.Settings.Settings.ClipboardKeepDays)
                 {
-                    _model.SetClipboardKeepDays(keep);
+                    Choose(() => _model.SetClipboardKeepDays(keep));
                 }
             };
             var hotkey = new HotKeyRecorder(_model.Settings, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
@@ -374,7 +382,8 @@ public sealed partial class SetupWindow : Window
         {
             if (!_setting && choices.SelectedIndex >= 0 && _model.Settings.Settings.StartAtLogin != (choices.SelectedIndex == 0))
             {
-                _model.SetStartAtLogin(choices.SelectedIndex == 0);
+                var starts = choices.SelectedIndex == 0;
+                Choose(() => _model.SetStartAtLogin(starts));
             }
         };
         Add(choices);
