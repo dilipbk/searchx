@@ -139,10 +139,14 @@ public struct KeystrokeTiming: Equatable, Sendable {
     /// From the key to the panel having handled it: the search field took it,
     /// the core searched, the Results changed and the window was resized.
     public let handledMilliseconds: Double
+    /// The Query once the key was typed.
+    public let typed: String
+    /// Which time the panel was shown, from 1.
+    public let showing: Int
 
     public init(
         totalMilliseconds: Double, searchMilliseconds: Double, iconMilliseconds: Double, iconsAsked: Int,
-        resizeMilliseconds: Double, resizes: Int, handledMilliseconds: Double
+        resizeMilliseconds: Double, resizes: Int, handledMilliseconds: Double, typed: String, showing: Int
     ) {
         self.totalMilliseconds = totalMilliseconds
         self.searchMilliseconds = searchMilliseconds
@@ -151,6 +155,8 @@ public struct KeystrokeTiming: Equatable, Sendable {
         self.resizeMilliseconds = resizeMilliseconds
         self.resizes = resizes
         self.handledMilliseconds = handledMilliseconds
+        self.typed = typed
+        self.showing = showing
     }
 
     /// What the search, the icons and resizing leave of the whole; never below nothing.
@@ -184,6 +190,8 @@ public struct KeystrokeSplit: Equatable, Sendable {
     public let median: Part
     public let slowest: Part
     public let slowCount: Int
+    /// The slowest 1 in 20 keys themselves, slowest first: what they have in common says what to fix.
+    public let slowKeys: [KeystrokeTiming]
     /// The keys that resized the window, from the key to the frame ready; nil if none did.
     public let resized: LatencySummary?
     /// The keys that did not; nil if every key did.
@@ -209,6 +217,7 @@ public struct KeystrokeSplit: Equatable, Sendable {
             afterHandling: middle(keys.map(\.afterHandlingMilliseconds)))
         slowCount = max(Int((Double(keys.count) / 20).rounded(.up)), 1)
         let slow = keys.sorted { $0.totalMilliseconds > $1.totalMilliseconds }.prefix(slowCount)
+        slowKeys = Array(slow)
         func average(_ part: (KeystrokeTiming) -> Double) -> Double {
             slow.map(part).reduce(0, +) / Double(slow.count)
         }
@@ -228,6 +237,12 @@ public struct KeystrokeSplit: Equatable, Sendable {
     /// The split as `measure:` values named `name.median_search_ms` and so on.
     public func values(named name: String) -> [String: String] {
         var values = ["\(name).slow_count": String(slowCount)]
+        values["\(name).slow_keys"] = slowKeys.map { key in
+            String(
+                format: "\"%@\" %.1f ms (showing %ld, %.1f ms handling it, search %.1f ms, icons %.1f ms, resizing %.1f ms)",
+                key.typed, key.totalMilliseconds, key.showing, key.handledMilliseconds, key.searchMilliseconds,
+                key.iconMilliseconds, key.resizeMilliseconds)
+        }.joined(separator: "; ")
         for (prefix, part) in [("median", median), ("slow", slowest)] {
             values["\(name).\(prefix)_search_ms"] = String(format: "%.3f", part.search)
             values["\(name).\(prefix)_icons_ms"] = String(format: "%.3f", part.icons)
@@ -924,6 +939,11 @@ public struct PerformanceReport {
             lines.append("No key resized the window.")
         case (nil, nil):
             break
+        }
+        for (split, preview) in [(name, "off"), ("app.preview_keystroke_split", "on")] {
+            if let keys = values["\(split).slow_keys"] {
+                lines.append("The slowest 1 in 20 keys with the Preview \(preview), by the Query once typed: \(keys).")
+            }
         }
         return lines
     }

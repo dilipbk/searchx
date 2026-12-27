@@ -617,11 +617,12 @@ final class MeasureProgressTests: XCTestCase {
 final class KeystrokeSplitTests: XCTestCase {
     private func key(
         _ total: Double, search: Double = 0, icons: Double = 0, asked: Int = 0,
-        resize: Double = 0, resizes: Int = 0, handled: Double = 0
+        resize: Double = 0, resizes: Int = 0, handled: Double = 0, typed: String = "r", showing: Int = 1
     ) -> KeystrokeTiming {
         KeystrokeTiming(
             totalMilliseconds: total, searchMilliseconds: search, iconMilliseconds: icons, iconsAsked: asked,
-            resizeMilliseconds: resize, resizes: resizes, handledMilliseconds: handled)
+            resizeMilliseconds: resize, resizes: resizes, handledMilliseconds: handled,
+            typed: typed, showing: showing)
     }
 
     func testIsNothingWithoutKeys() {
@@ -721,6 +722,27 @@ final class KeystrokeSplitTests: XCTestCase {
                 "- Keys that resized the window (1 of 2): median 20.0 ms, 95th percentile 20.0 ms to the frame ready;"
                     + " the others: median 10.0 ms, 95th percentile 10.0 ms."),
             markdown)
+    }
+
+    func testNamesTheSlowestTwentiethOfKeysSlowestFirst() throws {
+        var keys = (1...38).map { _ in key(10) }
+        keys.append(key(20, handled: 5, typed: "budget ", showing: 4))
+        keys.append(key(40, search: 2, icons: 30, asked: 9, resize: 4, resizes: 1, handled: 20, typed: "b", showing: 3))
+        let split = try XCTUnwrap(KeystrokeSplit(keys))
+        XCTAssertEqual(split.slowKeys, [keys[39], keys[38]])
+
+        let slow =
+            "\"b\" 40.0 ms (showing 3, 20.0 ms handling it, search 2.0 ms, icons 30.0 ms, resizing 4.0 ms);"
+            + " \"budget \" 20.0 ms (showing 4, 5.0 ms handling it, search 0.0 ms, icons 0.0 ms, resizing 0.0 ms)"
+        let values = split.values(named: "app.keystroke_split")
+            .merging(split.values(named: "app.preview_keystroke_split")) { $1 }
+        let markdown = PerformanceReport(values: values).markdown()
+        for preview in ["off", "on"] {
+            XCTAssertTrue(
+                markdown.contains(
+                    "- The slowest 1 in 20 keys with the Preview \(preview), by the Query once typed: \(slow).\n"),
+                markdown)
+        }
     }
 
     func testSaysWhenNoKeyOrEveryKeyResizedTheWindow() throws {
