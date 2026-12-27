@@ -77,8 +77,15 @@ internal static partial class SelfCheck
             report.Check(setup.Page == SetupPage.Clipboard && !setup.CanContinue, "the clipboard page waits for an answer");
             await Task.Delay(Settle);
             report.Note($"on the clipboard page, before an answer, the keyboard is with {window.KeyboardDescribed}");
+            // Where the keyboard is as soon as the answer is drawn: never with Back, however slow the computer.
+            var asDrawn = new List<string>();
+            void LookAsDrawn() => asDrawn.Add(window.KeyboardDescribed);
+            settings.Changed += LookAsDrawn;
             Keyboard.Press(Key.Space);
             await Task.Delay(Settle);
+            settings.Changed -= LookAsDrawn;
+            report.Check(asDrawn.Count > 0 && asDrawn.All(with => with.Contains("\"Keep clipboard history\"", StringComparison.Ordinal)),
+                $"the keyboard is with the choice as soon as the answer is drawn ({string.Join("; ", asDrawn)})");
             report.Check(settings.Settings.KeepClipboardHistory == true && window.KeyboardDescribed.Contains("\"Keep clipboard history\"", StringComparison.Ordinal),
                 $"Space keeps a history, and the keyboard stays on the choice ({window.KeyboardDescribed})");
             // In the list of how long to keep it, Enter takes the item, not Continue.
@@ -240,6 +247,7 @@ internal static partial class SelfCheck
                 Keyboard.Press(key);
                 await Task.Delay(Settle);
             }
+            await Until(() => settings.Settings.ClipboardKeepDays != once, TimeSpan.FromSeconds(3));
             var twice = settings.Settings.ClipboardKeepDays;
             report.Check(once < kept && twice < once, $"the arrows choose how long the clipboard history is kept, in the list closed and open ({kept} days, then {once}, then {twice})");
 
