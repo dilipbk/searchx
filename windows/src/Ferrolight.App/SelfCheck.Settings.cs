@@ -105,8 +105,10 @@ internal static partial class SelfCheck
             await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.StartAtLogin, TimeSpan.FromSeconds(3));
             report.Check(setup.Page == SetupPage.StartAtLogin, $"answered, Enter continues to start at login ({setup.Page}; the keyboard was with {keyboard})");
+            await Task.Delay(Settle);
             Keyboard.Press(Key.Tab);
             await Task.Delay(Settle);
+            report.Check(window.KeyboardDescribed.Contains("\"Only when I open it\"", StringComparison.Ordinal), $"Tab goes to the choice made ({window.KeyboardDescribed})");
             Keyboard.Press(Key.UpArrow);
             await Task.Delay(Settle);
             report.Check(settings.Settings.StartAtLogin, $"Tab and the arrow choose to start at login ({window.KeyboardDescribed})");

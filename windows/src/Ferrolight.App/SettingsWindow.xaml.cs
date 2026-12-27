@@ -217,12 +217,15 @@ public sealed partial class SettingsWindow : Window
         return row;
     }
 
-    /// <summary>Runs a change a person made in a list, but not one made by <see cref="Render"/> setting it.</summary>
+    /// <summary>
+    /// Runs a change a person made in a list, but not one made by <see cref="Render"/> setting it; once the list is
+    /// done with the key or click that made it, as its items made again while it is open would end the app.
+    /// </summary>
     private void Change(Action change)
     {
         if (!_setting)
         {
-            change();
+            DispatcherQueue.TryEnqueue(() => change());
         }
     }
 
