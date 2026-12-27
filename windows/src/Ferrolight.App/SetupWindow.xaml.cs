@@ -156,7 +156,7 @@ public sealed partial class SetupWindow : Window
             else if (!pageChanged && focusWasOn >= 0 && _page.Children.ElementAtOrDefault(focusWasOn) is RadioButtons or ComboBox)
             {
                 // A choice made from the keyboard leaves it there, so the arrows go on through the choices; Enter still continues.
-                FocusOnceDrawn((Control)_page.Children[focusWasOn]);
+                FocusOnceDrawn(focusWasOn);
             }
             else if (pageChanged || focusWasOn >= 0)
             {
@@ -168,7 +168,7 @@ public sealed partial class SetupWindow : Window
                 }
                 else if (_answer is Control answer)
                 {
-                    FocusOnceDrawn(answer);
+                    FocusOnceDrawn(_page.Children.IndexOf(answer));
                 }
             }
         }
@@ -184,7 +184,8 @@ public sealed partial class SetupWindow : Window
     /// <summary>Which of the page's elements, counting from 0, holds <paramref name="element"/>; -1 when none does, as in the footer.</summary>
     private int PlaceOnPage(DependencyObject? element)
     {
-        for (var at = element; at is not null; at = VisualTreeHelper.GetParent(at))
+        // An item of an open list is drawn over the window, outside the page its list is on.
+        for (var at = element is ComboBoxItem item ? ItemsControl.ItemsControlFromItemContainer(item) : element; at is not null; at = VisualTreeHelper.GetParent(at))
         {
             if (at is UIElement child && _page.Children.IndexOf(child) is >= 0 and var place)
             {
@@ -195,19 +196,23 @@ public sealed partial class SetupWindow : Window
     }
 
     /// <summary>
-    /// Gives the keyboard to <paramref name="control"/>, on the page drawn just now, once the page is laid out, when
-    /// its choices are made. With nothing chosen yet, RadioButtons gives it to no choice, so the first is given it,
-    /// without choosing it.
+    /// Gives the keyboard to the page's element at <paramref name="place"/> once the page is laid out, when its choices
+    /// are made: by its place, as one answer can have the page drawn more than once before then. With nothing chosen
+    /// yet, RadioButtons gives it to no choice, so the first is given it, without choosing it.
     /// </summary>
-    private void FocusOnceDrawn(Control control) =>
+    private void FocusOnceDrawn(int place)
+    {
+        var page = _drawn;
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (_page.Children.Contains(control))
+            if (_drawn == page && _page.Children.ElementAtOrDefault(place) is Control control)
             {
+                _page.UpdateLayout();
                 (control is RadioButtons choices && choices.ContainerFromIndex(Math.Max(0, choices.SelectedIndex)) is Control choice ? choice : control)
                     .Focus(FocusState.Programmatic);
             }
         });
+    }
 
     private void Add(params UIElement[] elements)
     {

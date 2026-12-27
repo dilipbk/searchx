@@ -113,7 +113,8 @@ internal static class Ui
         var (area, scale) = Monitors.UnderPointer();
         window.SystemBackdrop = new MicaBackdrop();
         window.ExtendsContentIntoTitleBar = true;
-        var titleBar = new TitleBar { Title = title };
+        // Not a stop for Tab: it has nothing to press, and would have the keyboard as the window opens.
+        var titleBar = new TitleBar { Title = title, IsTabStop = false };
         if (AppIcon.FromFile(App.ExePath, (int)(16 * scale)) is { } icon)
         {
             titleBar.IconSource = new ImageIconSource { ImageSource = Source(icon) };

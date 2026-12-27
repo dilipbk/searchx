@@ -939,7 +939,7 @@ internal static partial class Snapshots
             {
                 static object Stop(DependencyObject control)
                 {
-                    for (var at = control; control is RadioButton && at is not null; at = VisualTreeHelper.GetParent(at))
+                    for (var at = control; at is not null; at = VisualTreeHelper.GetParent(at))
                     {
                         if (at is RadioButtons group)
                         {
@@ -950,10 +950,11 @@ internal static partial class Snapshots
                 }
                 static IEnumerable<Control> Controls(DependencyObject from) =>
                     Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i))
-                        .Where(child => child is not UIElement { Visibility: Visibility.Collapsed })
+                        // Not the arrows of a scroll bar, which the keyboard scrolls without.
+                        .Where(child => child is not (UIElement { Visibility: Visibility.Collapsed } or Microsoft.UI.Xaml.Controls.Primitives.RangeBase))
                         .SelectMany(child => child is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ComboBox
                             ? new[] { (Control)child } : Controls(child));
-                var controls = Controls(contents).Where(control => control.IsEnabled && control is not Microsoft.UI.Xaml.Controls.Primitives.RepeatButton).ToList();
+                var controls = Controls(contents).Where(control => control.IsEnabled).ToList();
                 var reached = new HashSet<object>();
                 for (var press = 0; press < 2 * controls.Count + 2; press++)
                 {

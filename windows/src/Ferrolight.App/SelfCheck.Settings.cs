@@ -79,7 +79,7 @@ internal static partial class SelfCheck
             report.Note($"on the clipboard page, before an answer, the keyboard is with {window.KeyboardDescribed}");
             Keyboard.Press(Key.Space);
             await Task.Delay(Settle);
-            report.Check(settings.Settings.KeepClipboardHistory == true && window.KeyboardDescribed.StartsWith("RadioButton", StringComparison.Ordinal),
+            report.Check(settings.Settings.KeepClipboardHistory == true && window.KeyboardDescribed.Contains("\"Keep clipboard history\"", StringComparison.Ordinal),
                 $"Space keeps a history, and the keyboard stays on the choice ({window.KeyboardDescribed})");
             // In the list of how long to keep it, Enter takes the item, not Continue.
             var kept = settings.Settings.ClipboardKeepDays;
