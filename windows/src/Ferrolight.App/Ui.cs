@@ -139,15 +139,13 @@ internal static class Ui
     /// <summary>
     /// Draws the ring around what has the keyboard in Heat, everywhere under <paramref name="root"/>; a contrast
     /// theme keeps the system's (rule I6). The brush is given to each control as it takes the keyboard, as WinUI
-    /// reads its default from its own resources, never the app's. A closed list draws a ring of its own.
+    /// reads its default from its own resources, never the app's. A closed list draws a ring of its own (ListRing.xaml).
     /// </summary>
     private static void ShowKeyboardInHeat(Grid root)
     {
         var light = new SolidColorBrush(TokenResources.Colour(Tokens.Color.Heat.Light, 1));
         var dark = new SolidColorBrush(TokenResources.Colour(Tokens.Color.Heat.Dark, 1));
-        const string ListRing = "ComboBoxBackgroundBorderBrushFocused";
-        root.Resources.ThemeDictionaries["Light"] = new ResourceDictionary { [ListRing] = light };
-        root.Resources.ThemeDictionaries["Dark"] = new ResourceDictionary { [ListRing] = dark };
+        root.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///ListRing.xaml") });
         root.GettingFocus += (_, args) =>
         {
             if (args.NewFocusedElement is not FrameworkElement control)

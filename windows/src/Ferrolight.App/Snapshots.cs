@@ -926,17 +926,23 @@ internal static partial class Snapshots
                 var image = ScreenCapture.Capture(area);
                 await CheckAndSaveAsync(folder, $"{file}-{themeName}.png", image, scale, minimum, report,
                     WindowStyle.IsSeenAt(hwnd, area) ? null : "is not of the window: another window covers it on screen", SnapshotCheck.MenuInset);
-                if (themeName != PanelTheme.Contrast.FileName())
+                // Counted only around the control, as Heat is elsewhere too, in the wordmark.
+                const double Beyond = 6;
+                var ring = control!.TransformToVisual(null).TransformBounds(
+                    new(-Beyond, -Beyond, control.ActualWidth + 2 * Beyond, control.ActualHeight + 2 * Beyond));
+                int Drawn(uint heat) => Enumerable.Range(0, image.Pixels.Length / 4).Count(at =>
+                    ring.Contains(new(at % image.Width / scale, at / image.Width / scale))
+                    && (BitConverter.ToUInt32(image.Pixels, at * 4) & 0xFFFFFF) == (heat & 0xFFFFFF));
+                var (light, dark) = (Drawn(Tokens.Color.Heat.Light), Drawn(Tokens.Color.Heat.Dark));
+                var around = $"{file}: the ring around what has the keyboard, {control.GetType().Name}, is";
+                if (themeName == PanelTheme.Contrast.FileName())
                 {
-                    var heat = themeName == PanelTheme.Dark.FileName() ? Tokens.Color.Heat.Dark : Tokens.Color.Heat.Light;
-                    // Counted only around the control, as Heat is elsewhere too, in the wordmark.
-                    const double Beyond = 6;
-                    var ring = control!.TransformToVisual(null).TransformBounds(
-                        new(-Beyond, -Beyond, control.ActualWidth + 2 * Beyond, control.ActualHeight + 2 * Beyond));
-                    var drawn = Enumerable.Range(0, image.Pixels.Length / 4).Count(at =>
-                        ring.Contains(new(at % image.Width / scale, at / image.Width / scale))
-                        && (BitConverter.ToUInt32(image.Pixels, at * 4) & 0xFFFFFF) == (heat & 0xFFFFFF));
-                    report.Check(drawn >= 100, $"{file}: the ring around what has the keyboard, {control.GetType().Name}, is Heat ({drawn} pixels)");
+                    report.Check(light + dark == 0, $"{around} the contrast theme's, not Heat ({light + dark} pixels)");
+                }
+                else
+                {
+                    var drawn = themeName == PanelTheme.Dark.FileName() ? dark : light;
+                    report.Check(drawn >= 100, $"{around} Heat ({drawn} pixels)");
                 }
             }
 
