@@ -217,15 +217,12 @@ public sealed partial class SettingsWindow : Window
         return row;
     }
 
-    /// <summary>
-    /// Runs a change a person made in a list, but not one made by <see cref="Render"/> setting it; once the list is
-    /// done with the key or click that made it, as its items made again while it is open would end the app.
-    /// </summary>
+    /// <summary>Runs a change a person made in a list, but not one made by <see cref="Render"/> setting it.</summary>
     private void Change(Action change)
     {
         if (!_setting)
         {
-            DispatcherQueue.TryEnqueue(() => change());
+            change();
         }
     }
 
@@ -261,10 +258,14 @@ public sealed partial class SettingsWindow : Window
             Folders(_indexed, settings.IndexedFolders, SettingKeys.IndexedFolders, "No folder is indexed, so no file is found.");
             Folders(_excluded, settings.ExcludedFolders, SettingKeys.ExcludedFolders, "Nothing inside the indexed folders is left out.");
             _keepHistory.IsChecked = settings.KeepClipboardHistory == true;
-            _keepDays.Items.Clear();
-            foreach (var days in KeepDays.Contains(settings.ClipboardKeepDays) ? KeepDays : KeepDays.Append(settings.ClipboardKeepDays).Order().ToArray())
+            // Made only for a number not listed yet, never on a choice from the list: its items made again as it closes end the app.
+            if (!_keepDays.Items.Cast<ComboBoxItem>().Any(item => (uint)item.Tag == settings.ClipboardKeepDays))
             {
-                _keepDays.Items.Add(new ComboBoxItem { Content = days == 1 ? "1 day" : $"{days} days", Tag = days });
+                _keepDays.Items.Clear();
+                foreach (var days in KeepDays.Contains(settings.ClipboardKeepDays) ? KeepDays : KeepDays.Append(settings.ClipboardKeepDays).Order().ToArray())
+                {
+                    _keepDays.Items.Add(new ComboBoxItem { Content = days == 1 ? "1 day" : $"{days} days", Tag = days });
+                }
             }
             _keepDays.SelectedIndex = _keepDays.Items.Cast<ComboBoxItem>().ToList().FindIndex(item => (uint)item.Tag == settings.ClipboardKeepDays);
             _engine.SelectedIndex = Math.Max(0, Array.FindIndex(Engines, engine => engine.Key == settings.SearchEngine));

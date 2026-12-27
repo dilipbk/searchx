@@ -7,6 +7,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
@@ -123,6 +124,9 @@ internal static class Ui
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(titleBar);
+        // Tab past the last control goes round inside the window: leaving it and coming back in, it would go to a
+        // group's first choice rather than the one chosen.
+        root.TabFocusNavigation = KeyboardNavigationMode.Cycle;
         window.SetTitleBar(titleBar);
         var size = new SizeInt32((int)(width * scale), (int)(height * scale));
         window.AppWindow.Resize(size);
