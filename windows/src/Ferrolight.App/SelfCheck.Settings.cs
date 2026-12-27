@@ -100,6 +100,8 @@ internal static partial class SelfCheck
             }
             report.Check(setup.Page == SetupPage.Clipboard && settings.Settings.ClipboardKeepDays != kept,
                 $"Tab, Space, the arrow and Enter choose how long it is kept, on the same page ({setup.Page}; {kept} days, then {settings.Settings.ClipboardKeepDays}; from {list} to {window.KeyboardDescribed})");
+            // Pressed as the page is drawn anew, before its new choices have loaded, as on a slow computer.
+            settings.SetClipboardKeepDays(kept);
             Keyboard.Hold(Key.Shift);
             Keyboard.Press(Key.Tab);
             Keyboard.Release(Key.Shift);

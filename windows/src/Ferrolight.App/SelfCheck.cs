@@ -1307,7 +1307,14 @@ internal static partial class SelfCheck
         report.Check(selected is not null && selected.Kind == kind && selected.Locator == path,
             $"typing \"{query}\" selects the {(kind == Kind.File ? "file" : "folder")} first ({selected?.Locator ?? "nothing"})");
         Keyboard.Press(Key.Enter);
+        var clock = Stopwatch.StartNew();
         var hid = await Until(() => !panel.IsShown, TimeSpan.FromSeconds(2));
+        if (!hid)
+        {
+            // It hides once Windows has taken what is opened, so this says how long Windows took.
+            await Until(() => !panel.IsShown, TimeSpan.FromSeconds(20));
+            report.Note($"the panel was {(panel.IsShown ? "still shown" : "hidden")} {clock.Elapsed.TotalSeconds:0.0} s after Enter");
+        }
         report.Check(hid, "the panel hid as it opened");
         if (kind == Kind.File)
         {
