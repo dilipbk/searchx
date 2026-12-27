@@ -952,7 +952,7 @@ internal static partial class Snapshots
                     Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i))
                         .Where(child => child is not UIElement { Visibility: Visibility.Collapsed })
                         .SelectMany(child => child is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ComboBox
-                            ? [(Control)child] : Controls(child));
+                            ? new[] { (Control)child } : Controls(child));
                 var controls = Controls(contents).Where(control => control.IsEnabled && control is not Microsoft.UI.Xaml.Controls.Primitives.RepeatButton).ToList();
                 var reached = new HashSet<object>();
                 for (var press = 0; press < 2 * controls.Count + 2; press++)
