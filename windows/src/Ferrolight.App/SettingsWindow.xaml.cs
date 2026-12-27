@@ -67,6 +67,7 @@ public sealed partial class SettingsWindow : Window
         _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
         _scroll.Content = Build();
+        Grid.SetRow(_scroll, 1);
         Root.Children.Add(_scroll);
         Root.PreviewKeyDown += OnPreviewKeyDown;
         _model.Changed += Render;
@@ -229,7 +230,7 @@ public sealed partial class SettingsWindow : Window
         try
         {
             var settings = _model.Settings;
-            Root.RequestedTheme = Ui.Theme(settings.Theme);
+            Ui.UseTheme(this, settings.Theme);
 
             if (settings.Damaged)
             {

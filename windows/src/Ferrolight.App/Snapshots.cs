@@ -2,6 +2,10 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -890,17 +894,79 @@ internal static partial class Snapshots
         var settingsFile = Path.Combine(data, "settings.toml");
         try
         {
-            async Task PictureAsync(string file, Microsoft.UI.Xaml.FrameworkElement contents, Func<bool>? holds = null, string? what = null)
+            async Task PictureAsync(string file, FrameworkElement contents, Func<bool>? holds = null, string? what = null)
             {
                 await Task.Delay(400);
+                // Mica is Windows' to draw, behind the contents, so it is not in a picture of them: a plain background stands in for it.
+                var root = (Panel)contents;
+                var clear = root.Background;
+                root.Background = Ui.Brush("SolidBackgroundFillColorBaseBrush");
                 var bitmap = new RenderTargetBitmap();
                 await bitmap.RenderAsync(contents);
+                root.Background = clear;
                 var image = new BgraImage((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
                 await CheckAndSaveAsync(folder, $"{file}-{themeName}.png", image, scale, minimum, report);
                 if (holds is not null)
                 {
                     report.Check(holds(), $"{file}: {what}");
                 }
+            }
+
+            // The window as Windows drew it on screen, with Mica and the ring around what has the keyboard, neither of which is in the pictures above.
+            async Task OnScreenAsync(string file, Window shown)
+            {
+                var hwnd = Ui.Handle(shown);
+                WindowStyle.BringToFront(hwnd);
+                await Task.Delay(400);
+                var control = FocusManager.GetFocusedElement(shown.Content.XamlRoot) as Control;
+                report.Check(control?.Focus(FocusState.Keyboard) == true, $"{file}: a control has the keyboard");
+                await Task.Delay(600);
+                var area = WindowStyle.ClientArea(hwnd);
+                var image = ScreenCapture.Capture(area);
+                await CheckAndSaveAsync(folder, $"{file}-{themeName}.png", image, scale, minimum, report,
+                    WindowStyle.IsSeenAt(hwnd, area) ? null : "is not of the window: another window covers it on screen", SnapshotCheck.MenuInset);
+                if (themeName != PanelTheme.Contrast.FileName())
+                {
+                    var heat = themeName == PanelTheme.Dark.FileName() ? Tokens.Color.Heat.Dark : Tokens.Color.Heat.Light;
+                    var drawn = Enumerable.Range(0, image.Pixels.Length / 4).Count(at =>
+                        (BitConverter.ToUInt32(image.Pixels, at * 4) & 0xFFFFFF) == (heat & 0xFFFFFF));
+                    report.Check(drawn >= 100, $"{file}: the ring around what has the keyboard is Heat ({drawn} pixels)");
+                }
+            }
+
+            // Every control of the window can be reached with Tab alone; of a group of choices one, as the arrows reach the rest.
+            void CheckTabReaches(string file, FrameworkElement contents)
+            {
+                static object Stop(DependencyObject control)
+                {
+                    for (var at = control; control is RadioButton && at is not null; at = VisualTreeHelper.GetParent(at))
+                    {
+                        if (at is RadioButtons group)
+                        {
+                            return group;
+                        }
+                    }
+                    return control;
+                }
+                static IEnumerable<Control> Controls(DependencyObject from) =>
+                    Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i))
+                        .Where(child => child is not UIElement { Visibility: Visibility.Collapsed })
+                        .SelectMany(child => child is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ComboBox
+                            ? [(Control)child] : Controls(child));
+                var controls = Controls(contents).Where(control => control.IsEnabled && control is not Microsoft.UI.Xaml.Controls.Primitives.RepeatButton).ToList();
+                var reached = new HashSet<object>();
+                for (var press = 0; press < 2 * controls.Count + 2; press++)
+                {
+                    FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = contents });
+                    if (FocusManager.GetFocusedElement(contents.XamlRoot) is DependencyObject focused)
+                    {
+                        reached.Add(Stop(focused));
+                    }
+                }
+                var missed = controls.Where(control => !reached.Contains(Stop(control)))
+                    .Select(control => $"{control.GetType().Name} \"{(control as ContentControl)?.Content}\"").ToList();
+                report.Check(controls.Count > 0 && missed.Count == 0,
+                    $"{file}: Tab reaches each of its {controls.Count} controls{(missed.Count == 0 ? "" : $", but not {string.Join(", ", missed)}")}");
             }
 
             // The settings window.
@@ -915,6 +981,7 @@ internal static partial class Snapshots
             await CheckAndSaveAsync(folder, $"settings-title-bar-{themeName}.png", ScreenCapture.Capture(titleBar), scale, ((int)(300 * scale), (int)(32 * scale)), report,
                 WindowStyle.IsSeenAt(handle, titleBar) ? null : "is not of the settings window: another window covers it on screen", SnapshotCheck.MenuInset);
             report.Check(AppIcon.IsSetOn(handle), "the settings window has Ferrolight's icon, small and large");
+            await OnScreenAsync("settings-on-screen", window);
             settings.SetHotKey("Win+Alt+Space");
             settings.SetStartAtLogin(true);
             settings.AddFolder(@"D:\Projects", SettingKeys.IndexedFolders);
@@ -948,6 +1015,7 @@ internal static partial class Snapshots
             settings.Refresh();
             await PictureAsync("settings-damaged", window.Contents,
                 () => window.BannerTitle == "settings.toml is not valid TOML", "a file that is not TOML is said to be damaged");
+            CheckTabReaches("settings-damaged", window.Contents);
             settings.Reset();
             window.ShowClipboardHotKey();
             settings.StartRecordingHotKey(SettingKeys.ClipboardHotkey);
@@ -960,6 +1028,9 @@ internal static partial class Snapshots
             settings.SetClipboardHotKey("Ctrl+Alt+V");
             await PictureAsync("settings-clipboard-hotkey", window.Contents,
                 () => window.ClipboardHotKeyButtonText == "Ctrl+Alt+V" && window.NoticesShown.Count == 0, "Ctrl+Alt+V on the clipboard hotkey's button");
+            settings.AddFolder(@"C:\Users\Sample\Documents\Archive", SettingKeys.ExcludedFolders);
+            await Task.Delay(400);
+            CheckTabReaches("settings", window.Contents);
             settings.SetClipboardHotKey("");
             window.Close();
 
@@ -968,6 +1039,13 @@ internal static partial class Snapshots
             var setup = new SetupModel(setupSettings, Home, new SetupSenses { IsFree = keys => !HotKeyKeys.Same(keys, "Alt+Space"), Finish = core.FinishSetup });
             var setupWindow = new SetupWindow(setup, (_, _) => null);
             setupWindow.Activate();
+            await PictureAsync("setup-welcome", setupWindow.Contents,
+                () => setup.Page == SetupPage.Welcome && setupWindow.KeyboardDescribed.StartsWith("Button \"Continue\"", StringComparison.Ordinal)
+                    && setupWindow.WordmarkSpoken == "Ferrolight",
+                "the welcome page, Continue with the keyboard and the wordmark read as Ferrolight");
+            await OnScreenAsync("setup-on-screen", setupWindow);
+            CheckTabReaches("setup-welcome", setupWindow.Contents);
+            setup.GoForward();
             await PictureAsync("setup-hotkey", setupWindow.Contents,
                 () => setup.Page == SetupPage.Hotkey && setup.HotKeyProblem is null, "the hotkey page, Alt+Space chosen");
             setup.HotKeyApplied(HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Alt+Space"));
@@ -977,12 +1055,15 @@ internal static partial class Snapshots
             setup.StartRecordingHotKey();
             await PictureAsync("setup-hotkey-recording", setupWindow.Contents, () => setupSettings.IsRecordingHotKey, "other keys are being recorded");
             setupSettings.CancelRecordingHotKey();
+            await Task.Delay(400);
+            CheckTabReaches("setup-hotkey", setupWindow.Contents);
             setup.Open(SetupPage.Files);
             await PictureAsync("setup-files", setupWindow.Contents,
                 () => setupWindow.WordsShown.Contains(@"Ferrolight finds the files and folders in C:\Users\Sample by their names."), "one line says what is indexed");
             setup.ChooseFolder(@"D:\Work");
             await PictureAsync("setup-files-changed", setupWindow.Contents,
                 () => setupWindow.WordsShown.Contains(@"Ferrolight finds the files and folders in D:\Work by their names."), "the folder chosen is indexed instead");
+            CheckTabReaches("setup-files", setupWindow.Contents);
             setup.Open(SetupPage.Clipboard);
             await PictureAsync("setup-clipboard", setupWindow.Contents, () => !setup.CanContinue, "Continue waits for an answer");
             setup.SetKeepClipboardHistory(true);
@@ -996,11 +1077,14 @@ internal static partial class Snapshots
                 () => setup.CanContinue && setupSettings.ClipboardHotKeyProblem == "Ctrl+Alt+V is used by another app.", "keys another app holds are said, and Continue is still allowed");
             setupSettings.ClipboardHotKeyApplied(HotKeyStatus.RegisteredAs("Ctrl+Alt+V"));
             await PictureAsync("setup-clipboard-hotkey", setupWindow.Contents, () => setup.CanContinue && setupSettings.ClipboardHotKeyProblem is null, "Ctrl+Alt+V is the clipboard history's hotkey");
+            CheckTabReaches("setup-clipboard", setupWindow.Contents);
             setup.Open(SetupPage.StartAtLogin);
             await PictureAsync("setup-start-at-login", setupWindow.Contents);
+            CheckTabReaches("setup-start-at-login", setupWindow.Contents);
             setup.Open(SetupPage.Done);
             await PictureAsync("setup-done", setupWindow.Contents,
                 () => setup.IsFinished && setupWindow.WordsShown.Any(words => words.StartsWith("Press ", StringComparison.Ordinal)), "setup is finished, and says how to try it");
+            CheckTabReaches("setup-done", setupWindow.Contents);
             setupWindow.Close();
 
             // "Check for updates", each state, GitHub's answers read by the core.
@@ -1021,7 +1105,9 @@ internal static partial class Snapshots
             {
                 updates.Show(screen);
                 await PictureAsync($"updates-{name}", updates.Contents, () => updates.Screen.Title.Length > 0, $"says \"{screen.Title}\"");
+                CheckTabReaches($"updates-{name}", updates.Contents);
             }
+            await OnScreenAsync("updates-on-screen", updates);
             updates.Close();
         }
         catch (Exception exception)

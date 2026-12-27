@@ -18,9 +18,9 @@ internal static partial class SelfCheck
     /// <summary>
     /// First-run setup, shown at launch over the self-check's new data folder.
     /// Another window takes Alt+Space, as Copilot or PowerToys Run would, and the
-    /// hotkey is registered again: the hotkey page says Alt+Space is used by another
-    /// app and Win+Alt+Space is chosen instead, which Enter takes. The clipboard and
-    /// start-at-login pages are answered through setup's model, Enter moves on, and
+    /// hotkey is registered again: the hotkey page, after the welcome, says Alt+Space is
+    /// used by another app and Win+Alt+Space is chosen instead, which Enter takes. Every
+    /// page is answered from the keyboard alone (#157), Enter moves on, and
     /// Done finishes setup; then Alt+Space is let go and made the hotkey again for
     /// the checks after.
     /// </summary>
@@ -58,6 +58,12 @@ internal static partial class SelfCheck
                 $"the hotkey page says Alt+Space is used by another app ({setup.HotKeyProblem ?? "nothing"})");
 
             var window = app.SetupWindowShown!;
+            report.Check(setup.Page == SetupPage.Welcome && window.KeyboardDescribed.StartsWith("Button \"Continue\"", StringComparison.Ordinal),
+                $"setup opens with its welcome page, Continue with the keyboard ({setup.Page}; {window.KeyboardDescribed})");
+            await PressEnterAsync(window, report);
+            await Until(() => setup.Page == SetupPage.Hotkey, TimeSpan.FromSeconds(3));
+            report.Check(setup.Page == SetupPage.Hotkey && window.WordsShown.Contains(setup.HotKeyProblem ?? ""),
+                $"Enter continues to the hotkey page, which says so ({setup.Page})");
             await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.Files, TimeSpan.FromSeconds(3));
             if (!report.Check(setup.Page == SetupPage.Files, $"Enter continues to the files page ({setup.Page})"))
@@ -71,14 +77,38 @@ internal static partial class SelfCheck
             report.Check(setup.Page == SetupPage.Clipboard && !setup.CanContinue, "the clipboard page waits for an answer");
             await Task.Delay(Settle);
             report.Note($"on the clipboard page, before an answer, the keyboard is with {window.KeyboardDescribed}");
-            setup.SetKeepClipboardHistory(false);
+            Keyboard.Press(Key.Space);
             await Task.Delay(Settle);
+            report.Check(settings.Settings.KeepClipboardHistory == true && window.KeyboardDescribed.StartsWith("RadioButton", StringComparison.Ordinal),
+                $"Space keeps a history, and the keyboard stays on the choice ({window.KeyboardDescribed})");
+            // In the list of how long to keep it, Enter takes the item, not Continue.
+            var kept = settings.Settings.ClipboardKeepDays;
+            Keyboard.Press(Key.Tab);
+            await Task.Delay(Settle);
+            var list = window.KeyboardDescribed;
+            foreach (var key in new[] { Key.Space, Key.DownArrow, Key.Enter })
+            {
+                Keyboard.Press(key);
+                await Task.Delay(Settle);
+            }
+            report.Check(setup.Page == SetupPage.Clipboard && settings.Settings.ClipboardKeepDays != kept,
+                $"Tab, Space, the arrow and Enter choose how long it is kept, on the same page ({setup.Page}; {kept} days, then {settings.Settings.ClipboardKeepDays}; from {list} to {window.KeyboardDescribed})");
+            Keyboard.Hold(Key.Shift);
+            Keyboard.Press(Key.Tab);
+            Keyboard.Release(Key.Shift);
+            await Task.Delay(Settle);
+            Keyboard.Press(Key.DownArrow);
+            await Task.Delay(Settle);
+            report.Check(settings.Settings.KeepClipboardHistory == false, $"Shift+Tab and the arrow go back to keep none ({window.KeyboardDescribed})");
             var keyboard = window.KeyboardDescribed;
             await PressEnterAsync(window, report);
             await Until(() => setup.Page == SetupPage.StartAtLogin, TimeSpan.FromSeconds(3));
             report.Check(setup.Page == SetupPage.StartAtLogin, $"answered, Enter continues to start at login ({setup.Page}; the keyboard was with {keyboard})");
-            setup.SetStartAtLogin(true);
+            Keyboard.Press(Key.Tab);
             await Task.Delay(Settle);
+            Keyboard.Press(Key.UpArrow);
+            await Task.Delay(Settle);
+            report.Check(settings.Settings.StartAtLogin, $"Tab and the arrow choose to start at login ({window.KeyboardDescribed})");
             var command = RunAtLogin.Read(app.RunKey);
             report.Check(command == StartAtLogin.Command(App.ExePath),
                 $"start at login writes the Run value, under the self-check's own key, naming this program ({command ?? "nothing"})");

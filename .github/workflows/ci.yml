@@ -104,7 +104,7 @@ jobs:
           done
 
   # Flick, drawn once for both systems by brand/tools/flick.py (ADR 0013), and
-  # Windows' app icon and tray glyph, drawn by brand/tools/draw.py (#156): their
+  # Windows' app icon, tray glyph and wordmark, drawn by brand/tools/draw.py (#156, #157): their
   # tests, and a check that the files they write are current.
   brand:
     name: Brand (Linux)
@@ -133,7 +133,7 @@ jobs:
       - name: Check Windows' icon files are current
         run: |
           python brand/tools/draw.py windows
-          git diff --exit-code -- brand/icon/ferrolight.ico brand/glyph/tray-glyph-light.ico brand/glyph/tray-glyph-dark.ico
+          git diff --exit-code -- brand/icon/ferrolight.ico brand/glyph/tray-glyph-light.ico brand/glyph/tray-glyph-dark.ico windows/src/Ferrolight.Shell/WordmarkDrawing.cs
 
   # The Windows app and the core under it: the core as a DLL, called through C#
   # declarations generated from the C header; the tests, under the JIT and

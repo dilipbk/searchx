@@ -1,14 +1,18 @@
 using Ferrolight.Shell;
+using Ferrolight.Win32;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using Windows.UI.ViewManagement;
+using Path = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Ferrolight.App;
 
 /// <summary>
-/// First-run setup (#57): the hotkey, what is indexed, clipboard history, start at
+/// First-run setup (#57): a welcome (#157), then the hotkey, what is indexed, clipboard history, start at
 /// login, then how to try it, one to a page with Back and Continue, as the Mac's.
 /// It draws what <see cref="SetupModel"/> holds and hands it every choice; the core
 /// keeps every answer and records when setup is finished (ADR 0004). Closed
@@ -16,6 +20,9 @@ namespace Ferrolight.App;
 /// </summary>
 public sealed partial class SetupWindow : Window
 {
+    /// <summary>The welcome page's icon and wordmark, as wide as the Mac's.</summary>
+    private const double WelcomeIconSide = 112, WordmarkWidth = 260;
+
     private readonly SetupModel _model;
     private readonly Func<nint, string, string?> _pickFolder;
     private readonly StackPanel _page = new() { Spacing = 14 };
@@ -56,6 +63,7 @@ public sealed partial class SetupWindow : Window
         Grid.SetRow(footer, 1);
         layout.Children.Add(new ScrollViewer { Content = _page });
         layout.Children.Add(footer);
+        Grid.SetRow(layout, 1);
         Root.Children.Add(layout);
         Root.PreviewKeyDown += OnPreviewKeyDown;
         _model.Changed += Render;
@@ -82,6 +90,11 @@ public sealed partial class SetupWindow : Window
     internal IReadOnlyList<string> WordsShown =>
         _page.Children.OfType<TextBlock>().Select(text => text.Text.Replace("\u2060", "", StringComparison.Ordinal)).ToArray();
 
+    /// <summary>What Narrator reads of the welcome page's wordmark; null on another page.</summary>
+    internal string? WordmarkSpoken => _page.Children.OfType<Viewbox>().FirstOrDefault()?.Child is Canvas wordmark
+        ? Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(wordmark)?.GetName()
+        : null;
+
     private void Next()
     {
         if (_model.Page == SetupPage.Done)
@@ -97,7 +110,7 @@ public sealed partial class SetupWindow : Window
         _setting = true;
         try
         {
-            Root.RequestedTheme = Ui.Theme(_model.Settings.Settings.Theme);
+            Ui.UseTheme(this, _model.Settings.Settings.Theme);
             var pageChanged = _drawn != _model.Page;
             if (pageChanged)
             {
@@ -106,12 +119,16 @@ public sealed partial class SetupWindow : Window
             _drawn = _model.Page;
             // The page is drawn anew, so a choice on it that had the keyboard is gone with it.
             // No XamlRoot yet as the window is first drawn, before it is shown.
-            var focusWasOnPage = Root.XamlRoot is XamlRoot root && IsOnPage(FocusManager.GetFocusedElement(root) as DependencyObject);
+            var focusWasOn = Root.XamlRoot is XamlRoot root ? PlaceOnPage(FocusManager.GetFocusedElement(root) as DependencyObject) : -1;
             _page.Children.Clear();
+            _page.VerticalAlignment = _model.Page == SetupPage.Welcome ? VerticalAlignment.Center : VerticalAlignment.Stretch;
             _otherKeys = null;
             _answer = null;
             switch (_model.Page)
             {
+                case SetupPage.Welcome:
+                    WelcomePage();
+                    break;
                 case SetupPage.Hotkey:
                     HotkeyPage();
                     break;
@@ -136,7 +153,12 @@ public sealed partial class SetupWindow : Window
             {
                 _otherKeys?.Focus(FocusState.Programmatic);
             }
-            else if (pageChanged || focusWasOnPage)
+            else if (!pageChanged && focusWasOn >= 0 && _page.Children.ElementAtOrDefault(focusWasOn) is RadioButtons or ComboBox)
+            {
+                // A choice made from the keyboard leaves it there, so the arrows go on through the choices; Enter still continues.
+                FocusOnceDrawn((Control)_page.Children[focusWasOn]);
+            }
+            else if (pageChanged || focusWasOn >= 0)
             {
                 // Enter chooses Continue, as the default button; while Continue waits for an
                 // answer, the first choice has the keyboard rather than Back, which Enter would press.
@@ -146,18 +168,7 @@ public sealed partial class SetupWindow : Window
                 }
                 else if (_answer is Control answer)
                 {
-                    // Drawn just now, it can take the keyboard only once it is loaded; with nothing chosen
-                    // yet, RadioButtons gives it to no choice, so the first is given it, without choosing it.
-                    void FocusAnswer() =>
-                        ((answer as RadioButtons)?.ContainerFromIndex(0) as Control ?? answer).Focus(FocusState.Programmatic);
-                    // Once the page is laid out, when its choices are made.
-                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-                    {
-                        if (ReferenceEquals(_answer, answer))
-                        {
-                            FocusAnswer();
-                        }
-                    });
+                    FocusOnceDrawn(answer);
                 }
             }
         }
@@ -170,18 +181,33 @@ public sealed partial class SetupWindow : Window
     /// <summary>Keys such as Win+Alt+Space, never wrapped at their "+".</summary>
     private static string Unbroken(string keys) => keys.Replace("+", "\u2060+\u2060", StringComparison.Ordinal);
 
-    /// <summary>Whether <paramref name="element"/> is on the page drawn, not in the footer.</summary>
-    private bool IsOnPage(DependencyObject? element)
+    /// <summary>Which of the page's elements, counting from 0, holds <paramref name="element"/>; -1 when none does, as in the footer.</summary>
+    private int PlaceOnPage(DependencyObject? element)
     {
-        for (var at = element; at is not null; at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
+        for (var at = element; at is not null; at = VisualTreeHelper.GetParent(at))
         {
-            if (ReferenceEquals(at, _page))
+            if (at is UIElement child && _page.Children.IndexOf(child) is >= 0 and var place)
             {
-                return true;
+                return place;
             }
         }
-        return false;
+        return -1;
     }
+
+    /// <summary>
+    /// Gives the keyboard to <paramref name="control"/>, on the page drawn just now, once the page is laid out, when
+    /// its choices are made. With nothing chosen yet, RadioButtons gives it to no choice, so the first is given it,
+    /// without choosing it.
+    /// </summary>
+    private void FocusOnceDrawn(Control control) =>
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_page.Children.Contains(control))
+            {
+                (control is RadioButtons choices && choices.ContainerFromIndex(Math.Max(0, choices.SelectedIndex)) is Control choice ? choice : control)
+                    .Focus(FocusState.Programmatic);
+            }
+        });
 
     private void Add(params UIElement[] elements)
     {
@@ -189,6 +215,35 @@ public sealed partial class SetupWindow : Window
         {
             _page.Children.Add(element);
         }
+    }
+
+    /// <summary>The icon, the wordmark and one sentence, in the Mac's words (ADR 0010).</summary>
+    private void WelcomePage()
+    {
+        var icon = new Image { Width = WelcomeIconSide, Height = WelcomeIconSide, HorizontalAlignment = HorizontalAlignment.Center };
+        if (AppIcon.FromFile(App.ExePath, (int)(WelcomeIconSide * Monitors.UnderPointer().Scale)) is { } own)
+        {
+            icon.Source = Ui.Source(own);
+        }
+        AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        // Under a contrast theme the wordmark is in its text colour, as everything there is.
+        var contrast = new AccessibilitySettings().HighContrast ? Ui.Brush("TextFillColorPrimaryBrush") : null;
+        var wordmark = new Canvas
+        {
+            Width = WordmarkDrawing.Width,
+            Height = WordmarkDrawing.Height,
+            Children =
+            {
+                new Path { Data = PanelWindow.GeometryOf(WordmarkDrawing.Letters), Fill = contrast ?? PanelWindow.Gradient(new(0, 0), new(1, 0), PanelWindow.Ember, PanelWindow.Molten) },
+                new Path { Data = PanelWindow.GeometryOf(WordmarkDrawing.Droplet), Fill = contrast ?? new SolidColorBrush(PanelWindow.Molten) },
+            },
+        };
+        AutomationProperties.SetName(wordmark, "Ferrolight");
+        AutomationProperties.SetHeadingLevel(wordmark, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
+        var sentence = Ui.Words("Find apps, files and answers as you type, without leaving the keyboard.", size: Tokens.Font.Welcome);
+        sentence.TextAlignment = TextAlignment.Center;
+        sentence.MaxWidth = 400;
+        Add(icon, new Viewbox { Child = wordmark, Width = WordmarkWidth }, sentence);
     }
 
     private void HotkeyPage()
@@ -347,7 +402,9 @@ public sealed partial class SetupWindow : Window
         {
             // Another button a person moved the keyboard to with Tab on this page, such as Back or Change…, takes Enter
             // itself; not one the keyboard fell to when Continue waited for an answer and could not have it.
-            if (_tabbed && FocusManager.GetFocusedElement(Root.XamlRoot) is Button other && !ReferenceEquals(other, _next))
+            var focused = FocusManager.GetFocusedElement(Root.XamlRoot);
+            // In a list that is open, Enter takes the item it is on.
+            if ((_tabbed && focused is Button && !ReferenceEquals(focused, _next)) || focused is ComboBoxItem)
             {
                 return;
             }

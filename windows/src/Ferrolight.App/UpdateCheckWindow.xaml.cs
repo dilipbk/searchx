@@ -39,6 +39,7 @@ public sealed partial class UpdateCheckWindow : Window
         layout.Children.Add(heading);
         layout.Children.Add(_detail);
         layout.Children.Add(buttons);
+        Grid.SetRow(layout, 1);
         Root.Children.Add(layout);
         Root.PreviewKeyDown += OnPreviewKeyDown;
         Show(UpdateCheckText.Checking);
@@ -60,7 +61,7 @@ public sealed partial class UpdateCheckWindow : Window
     public void Show(UpdateCheckScreen screen, string theme = "system")
     {
         _screen = screen;
-        Root.RequestedTheme = Ui.Theme(theme);
+        Ui.UseTheme(this, theme);
         _progress.Visibility = ReferenceEquals(screen, UpdateCheckText.Checking) ? Visibility.Visible : Visibility.Collapsed;
         _progress.IsActive = _progress.Visibility == Visibility.Visible;
         _title.Text = screen.Title;

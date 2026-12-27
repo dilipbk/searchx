@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI;
@@ -7,7 +8,9 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
+using Windows.Graphics.Imaging;
 using Windows.System;
 
 namespace Ferrolight.App;
@@ -37,6 +40,27 @@ internal static class Ui
         "dark" => ElementTheme.Dark,
         _ => ElementTheme.Default,
     };
+
+    /// <summary>Draws <paramref name="window"/> in the theme general.theme names, the buttons in its title bar included.</summary>
+    public static void UseTheme(Window window, string theme)
+    {
+        ((FrameworkElement)window.Content).RequestedTheme = Theme(theme);
+        window.AppWindow.TitleBar.PreferredTheme = theme switch
+        {
+            "light" => TitleBarTheme.Light,
+            "dark" => TitleBarTheme.Dark,
+            _ => TitleBarTheme.UseDefaultAppMode,
+        };
+    }
+
+    /// <summary><paramref name="image"/> as XAML draws a picture.</summary>
+    public static ImageSource Source(IconImage image)
+    {
+        var bitmap = SoftwareBitmap.CreateCopyFromBuffer(image.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, image.Width, image.Height, BitmapAlphaMode.Premultiplied);
+        var source = new SoftwareBitmapSource();
+        _ = source.SetBitmapAsync(bitmap);
+        return source;
+    }
 
     /// <summary>A brush from Windows' theme resources.</summary>
     public static Brush Brush(string key) => (Brush)Application.Current.Resources[key];
@@ -73,7 +97,10 @@ internal static class Ui
     /// <paramref name="title"/>: not resizable, <paramref name="width"/> by
     /// <paramref name="height"/> at the scale of the monitor the pointer is on, in
     /// the middle of that monitor's work area. It is in the taskbar while open, as
-    /// a window the person works in, with Ferrolight's icon.
+    /// a window the person works in, with Ferrolight's icon. Behind it all is Mica
+    /// (ADR 0010), through the title bar too, which is therefore the first row of the
+    /// window's grid; what the window shows goes in its second. Windows draws a plain
+    /// background in Mica's place where a person has turned transparency off.
     /// </summary>
     public static void Place(Window window, string title, int width, int height)
     {
@@ -84,10 +111,22 @@ internal static class Ui
         presenter.IsMinimizable = true;
         window.AppWindow.SetPresenter(presenter);
         var (area, scale) = Monitors.UnderPointer();
+        window.SystemBackdrop = new MicaBackdrop();
+        window.ExtendsContentIntoTitleBar = true;
+        var titleBar = new TitleBar { Title = title };
+        if (AppIcon.FromFile(App.ExePath, (int)(16 * scale)) is { } icon)
+        {
+            titleBar.IconSource = new ImageIconSource { ImageSource = Source(icon) };
+        }
+        var root = (Grid)window.Content;
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.Children.Add(titleBar);
+        window.SetTitleBar(titleBar);
         var size = new SizeInt32((int)(width * scale), (int)(height * scale));
         window.AppWindow.Resize(size);
         window.AppWindow.Move(new PointInt32(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2));
-        // Ferrolight's icon in its title bar, the taskbar and Alt+Tab (#156).
+        // Ferrolight's icon in the taskbar and Alt+Tab (#156).
         if (!AppIcon.SetOn(Handle(window)))
         {
             Log.Error($"the {title} window could not be given Ferrolight's icon.");

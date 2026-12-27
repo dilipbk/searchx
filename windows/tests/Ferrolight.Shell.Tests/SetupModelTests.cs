@@ -46,19 +46,34 @@ public sealed class SetupModelTests : IDisposable
     }
 
     [Fact]
-    public void It_starts_at_the_hotkey_with_alt_space_and_its_pages_follow_in_order()
+    public void It_starts_at_the_welcome_page_and_its_pages_follow_in_order()
     {
-        Assert.Equal(SetupPage.Hotkey, _setup.Page);
-        Assert.Equal([SetupPage.Hotkey, SetupPage.Files, SetupPage.Clipboard, SetupPage.StartAtLogin, SetupPage.Done], _setup.Pages);
+        Assert.Equal(SetupPage.Welcome, _setup.Page);
+        Assert.Equal([SetupPage.Welcome, SetupPage.Hotkey, SetupPage.Files, SetupPage.Clipboard, SetupPage.StartAtLogin, SetupPage.Done], _setup.Pages);
         Assert.Equal("Alt+Space", _setup.HotKey);
         Assert.False(_setup.CanGoBack);
         Assert.True(_setup.CanContinue);
     }
 
     [Fact]
+    public void Keys_taken_as_setup_opens_are_said_on_the_hotkey_page_and_do_not_hold_the_welcome_back()
+    {
+        _taken.UnionWith(HotKeyChoice.Offered);
+        _setup.HotKeyApplied(Register("Alt+Space"));
+        Assert.True(_setup.CanContinue);
+
+        _setup.GoForward();
+
+        Assert.Equal(SetupPage.Hotkey, _setup.Page);
+        Assert.Equal("Alt+Space is used by another app, often Copilot or PowerToys Run. Choose other keys.", _setup.HotKeyProblem);
+        Assert.False(_setup.CanContinue);
+    }
+
+    [Fact]
     public void Alt_space_taken_says_by_whom_and_chooses_the_first_free_keys_instead()
     {
         _taken.Add("Alt+Space");
+        GoTo(SetupPage.Hotkey);
 
         _setup.HotKeyApplied(Register("Alt+Space"));
 
@@ -72,6 +87,7 @@ public sealed class SetupModelTests : IDisposable
     public void With_win_alt_space_taken_too_alt_shift_space_is_chosen()
     {
         _taken.UnionWith(["Alt+Space", "Win+Alt+Space"]);
+        GoTo(SetupPage.Hotkey);
 
         _setup.HotKeyApplied(Register("Alt+Space"));
 
@@ -83,6 +99,7 @@ public sealed class SetupModelTests : IDisposable
     public void With_every_offered_key_taken_setup_waits_for_keys_pressed()
     {
         _taken.UnionWith(HotKeyChoice.Offered);
+        GoTo(SetupPage.Hotkey);
 
         _setup.HotKeyApplied(Register("Alt+Space"));
 
@@ -101,6 +118,7 @@ public sealed class SetupModelTests : IDisposable
     [Fact]
     public void A_registration_failure_is_explained_and_holds_setup_back()
     {
+        GoTo(SetupPage.Hotkey);
         _setup.HotKeyApplied(HotKeyStatus.FromError(5, "Alt+Space"));
 
         Assert.Equal("Alt+Space could not be set up (error 5). Choose other keys.", _setup.HotKeyProblem);
@@ -110,6 +128,7 @@ public sealed class SetupModelTests : IDisposable
     [Fact]
     public void Choosing_one_of_the_offered_keys_saves_it()
     {
+        GoTo(SetupPage.Hotkey);
         _setup.ChooseHotKey("Alt+Shift+Space");
         Assert.Equal("Alt+Shift+Space", _settings.Settings.Hotkey);
         Assert.True(_setup.CanContinue);
@@ -187,10 +206,11 @@ public sealed class SetupModelTests : IDisposable
     public void Back_and_continue_move_through_the_pages()
     {
         _setup.GoForward();
-        Assert.Equal(SetupPage.Files, _setup.Page);
+        Assert.Equal(SetupPage.Hotkey, _setup.Page);
+        Assert.Equal(1, _setup.PageIndex);
         Assert.True(_setup.CanGoBack);
         _setup.GoBack();
-        Assert.Equal(SetupPage.Hotkey, _setup.Page);
+        Assert.Equal(SetupPage.Welcome, _setup.Page);
         Assert.Equal(0, _setup.PageIndex);
     }
 

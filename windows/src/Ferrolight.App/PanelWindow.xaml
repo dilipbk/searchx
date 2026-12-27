@@ -37,13 +37,11 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource HeatColor}" />
-                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="{ThemeResource HeatColor}" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="HeatBrush" Color="{ThemeResource HeatColor}" />
-                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="{ThemeResource HeatColor}" />
                     <StaticResource x:Key="FieldAnswerBrush" ResourceKey="TextFillColorSecondaryBrush" />
                     <StaticResource x:Key="FieldCompletionBrush" ResourceKey="TextFillColorTertiaryBrush" />
                 </ResourceDictionary>

@@ -184,8 +184,8 @@ public static class Tokens
         public const double Answer = 20;
         /// <summary>Fluent Subtitle: what is typed. (<c>windows.font.query</c>)</summary>
         public const double Query = 20;
-        /// <summary>Fluent Title: the Setup welcome page. (<c>windows.font.title</c>)</summary>
-        public const double Title = 28;
+        /// <summary>Fluent Subtitle: the Setup welcome page's one sentence, under the wordmark. (<c>windows.font.welcome</c>)</summary>
+        public const double Welcome = 20;
     }
     public static class Weight
     {

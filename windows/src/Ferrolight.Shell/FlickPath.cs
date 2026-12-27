@@ -4,9 +4,9 @@ using System.Text.RegularExpressions;
 namespace Ferrolight.Shell;
 
 /// <summary>
-/// One of Flick's parts' path data (<see cref="FlickDrawing.Part.Data"/>) read
+/// One of Flick's parts' path data (<see cref="FlickDrawing.Part.Data"/>), or the wordmark's, read
 /// into figures, so the panel builds the geometry itself rather than through
-/// XAML's converter of path markup. brand/tools/flick.py writes only absolute
+/// XAML's converter of path markup. brand/tools/flick.py and draw.py write only absolute
 /// M, L, C and Z after F1, the nonzero fill rule; anything else is refused.
 /// </summary>
 public static partial class FlickPath
