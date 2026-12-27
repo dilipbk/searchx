@@ -126,7 +126,7 @@ A px is a point on macOS and an effective pixel on Windows.
 | `windows.font.body` | 14 px | Fluent Body: names, the action list; Body Strong for titles. |
 | `windows.font.answer` | 20 px | Fluent Subtitle, semibold: an Instant Answer shown as a row. |
 | `windows.font.query` | 20 px | Fluent Subtitle: what is typed. |
-| `windows.font.title` | 28 px | Fluent Title: the Setup welcome page. |
+| `windows.font.welcome` | 20 px | Fluent Subtitle: the Setup welcome page's one sentence, under the wordmark. |
 | `windows.weight.regular` | 400 | Regular: names, paths, Key Hints, everything not emphasised. |
 | `windows.weight.emphasis` | 600 | Semibold: the name after a lead, a question, a title. |
 | `windows.weight.answer` | 600 | Semibold: an Instant Answer. Fluent has no bold in its ramp. |
@@ -231,7 +231,7 @@ a **watch** is reported here until the rulebook's open question about it is sett
 | T3 | must | `windows.font.body` is on Fluent 2's ramp | 14 | Fluent | pass |
 | T3 | must | `windows.font.answer` is on Fluent 2's ramp | 20 | Fluent | pass |
 | T3 | must | `windows.font.query` is on Fluent 2's ramp | 20 | Fluent | pass |
-| T3 | must | `windows.font.title` is on Fluent 2's ramp | 28 | Fluent | pass |
+| T3 | must | `windows.font.welcome` is on Fluent 2's ramp | 20 | Fluent | pass |
 | C1 | must | primary text over the glass, light, worst wallpaper | 11.77 | 4.5 | pass |
 | C1 | must | primary text over the glass, dark, worst wallpaper | 5.19 | 4.5 | pass |
 | C1 | must | secondary text over the glass, light, worst wallpaper | 9.29 | 4.5 | pass |

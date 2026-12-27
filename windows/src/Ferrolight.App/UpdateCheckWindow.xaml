@@ -7,5 +7,6 @@
     x:Class="Ferrolight.App.UpdateCheckWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid x:Name="Root" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+    <!-- Transparent rather than none, so the wheel scrolls between the controls too; Ui.Place puts Mica behind it. -->
+    <Grid x:Name="Root" Background="Transparent" />
 </Window>

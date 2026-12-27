@@ -29,8 +29,8 @@ namespace Ferrolight.App;
 /// </summary>
 public sealed partial class PanelWindow
 {
-    private static readonly Color Ember = TokenResources.Colour(Tokens.Color.Heat.Light, 1);
-    private static readonly Color Molten = TokenResources.Colour(Tokens.Color.Heat.Dark, 1);
+    internal static readonly Color Ember = TokenResources.Colour(Tokens.Color.Heat.Light, 1);
+    internal static readonly Color Molten = TokenResources.Colour(Tokens.Color.Heat.Dark, 1);
 
     private readonly AccessibilitySettings _accessibility = new();
     private TipRotation? _tips;
@@ -466,8 +466,8 @@ public sealed partial class PanelWindow
         return path;
     }
 
-    /// <summary>A part's path data as a geometry, filled by the nonzero rule (F1).</summary>
-    private static PathGeometry GeometryOf(string data)
+    /// <summary>A part's path data, or the wordmark's, as a geometry, filled by the nonzero rule (F1).</summary>
+    internal static PathGeometry GeometryOf(string data)
     {
         var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
         foreach (var read in FlickPath.Parse(data))
@@ -496,7 +496,7 @@ public sealed partial class PanelWindow
     private static SolidColorBrush Solid(uint rgb) =>
         new(Color.FromArgb(0xFF, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
 
-    private static LinearGradientBrush Gradient(Windows.Foundation.Point start, Windows.Foundation.Point end, Color from, Color to)
+    internal static LinearGradientBrush Gradient(Windows.Foundation.Point start, Windows.Foundation.Point end, Color from, Color to)
     {
         var brush = new LinearGradientBrush { StartPoint = start, EndPoint = end };
         brush.GradientStops.Add(new GradientStop { Offset = 0, Color = from });

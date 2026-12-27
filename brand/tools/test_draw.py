@@ -194,6 +194,24 @@ class TrayGlyph(unittest.TestCase):
             self.assertEqual((BRAND / f"glyph/tray-glyph-{theme}.ico").read_bytes(), ico, theme)
 
 
+class WordmarkForWindows(unittest.TestCase):
+    """The wordmark's SVG as the paths the Windows app reads: absolute M, L, C and Z only (#157)."""
+
+    def test_level_and_upright_lines_are_written_as_lines(self):
+        self.assertEqual(draw.xaml_path("M1 2H5V7.5Z"), "F1 M1 2 L5 2 L5 7.5 Z")
+
+    def test_a_curve_is_kept_and_what_follows_it_starts_at_its_end(self):
+        self.assertEqual(draw.xaml_path("M0 0C1 1 2 2 3 4H9Z"), "F1 M0 0 C1 1 2 2 3 4 L9 4 Z")
+
+    def test_the_droplets_half_circle_is_two_quarters(self):
+        self.assertEqual(draw.xaml_path("M42 10 A21 21 0 0 1 0 10 Z"),
+                         "F1 M42 10 C42 21.598 32.598 31 21 31 C9.402 31 0 21.598 0 10 Z")
+
+    def test_the_file_in_the_repository_is_the_one_draw_py_writes(self):
+        written = (BRAND.parent / "windows/src/Ferrolight.Shell/WordmarkDrawing.cs").read_text()
+        self.assertEqual(written, draw.csharp_wordmark())
+
+
 class Reproducible(unittest.TestCase):
     def test_drawing_twice_writes_the_same_bytes(self):
         self.assertEqual(draw.app_ico(), draw.app_ico())

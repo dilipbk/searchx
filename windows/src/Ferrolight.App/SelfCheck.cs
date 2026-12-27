@@ -44,6 +44,8 @@ internal static partial class SelfCheck
     public static async Task RunAsync(App app, CheckReport report)
     {
         s_report = report;
+        // Said before the app ends of it, as it would leave nothing in the report.
+        app.UnhandledException += (_, args) => report.Fail($"the app stopped: {args.Message} {args.Exception}");
         // Each time it looks, the network connections the app holds; none are allowed (ADR 0006).
         var looks = new List<(string When, int Connections)>();
         void LookAtNetwork(string when) => looks.Add((when, NetworkConnections.CountFor(Environment.ProcessId)));

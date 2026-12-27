@@ -3,6 +3,8 @@ namespace Ferrolight.Shell;
 /// <summary>A page of first-run setup, in the order they are shown (#57).</summary>
 public enum SetupPage
 {
+    /// <summary>The icon, the wordmark and one sentence about Ferrolight; nothing is asked (ADR 0010).</summary>
+    Welcome,
     /// <summary>The keys that show Ferrolight.</summary>
     Hotkey,
     /// <summary>What is indexed, in one line, with a way to change it.</summary>
@@ -26,7 +28,7 @@ public sealed class SetupSenses
 }
 
 /// <summary>
-/// First-run setup, as the Mac's SetupModel: one question to a page, with Back and
+/// First-run setup, as the Mac's SetupModel: a welcome, then one question to a page, with Back and
 /// Continue. Every answer is saved through the core as the settings window saves
 /// it, and the core records when setup is finished and says whether it is due
 /// (ADR 0004). Windows asks for no folder permission, so there is no page for it;
@@ -55,7 +57,7 @@ public sealed class SetupModel
     /// <summary>Anything setup shows changed.</summary>
     public event Action? Changed;
 
-    public SetupPage Page { get; private set; } = SetupPage.Hotkey;
+    public SetupPage Page { get; private set; } = SetupPage.Welcome;
 
     /// <summary>What became of registering the hotkey last; null until it is known.</summary>
     public HotKeyStatus? HotKeyStatus { get; private set; }

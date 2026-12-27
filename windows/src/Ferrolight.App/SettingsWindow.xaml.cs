@@ -67,6 +67,7 @@ public sealed partial class SettingsWindow : Window
         _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
         _scroll.Content = Build();
+        Grid.SetRow(_scroll, 1);
         Root.Children.Add(_scroll);
         Root.PreviewKeyDown += OnPreviewKeyDown;
         _model.Changed += Render;
@@ -89,6 +90,9 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>Scrolls the clipboard hotkey into view, for its pictures.</summary>
     internal void ShowClipboardHotKey() => _clipboardHotkey.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+
+    /// <summary>Gives the keyboard to the list of how long the clipboard history is kept, for the self-check.</summary>
+    internal void FocusKeepDays() => _keepDays.Focus(FocusState.Keyboard);
 
     /// <summary>The banner's title, empty while it is closed; for the checks.</summary>
     internal string BannerTitle => _banner.IsOpen ? _banner.Title : "";
@@ -229,7 +233,7 @@ public sealed partial class SettingsWindow : Window
         try
         {
             var settings = _model.Settings;
-            Root.RequestedTheme = Ui.Theme(settings.Theme);
+            Ui.UseTheme(this, settings.Theme);
 
             if (settings.Damaged)
             {
@@ -254,10 +258,14 @@ public sealed partial class SettingsWindow : Window
             Folders(_indexed, settings.IndexedFolders, SettingKeys.IndexedFolders, "No folder is indexed, so no file is found.");
             Folders(_excluded, settings.ExcludedFolders, SettingKeys.ExcludedFolders, "Nothing inside the indexed folders is left out.");
             _keepHistory.IsChecked = settings.KeepClipboardHistory == true;
-            _keepDays.Items.Clear();
-            foreach (var days in KeepDays.Contains(settings.ClipboardKeepDays) ? KeepDays : KeepDays.Append(settings.ClipboardKeepDays).Order().ToArray())
+            // Made only for a number not listed yet, never on a choice from the list: its items made again as it closes end the app.
+            if (!_keepDays.Items.Cast<ComboBoxItem>().Any(item => (uint)item.Tag == settings.ClipboardKeepDays))
             {
-                _keepDays.Items.Add(new ComboBoxItem { Content = days == 1 ? "1 day" : $"{days} days", Tag = days });
+                _keepDays.Items.Clear();
+                foreach (var days in KeepDays.Contains(settings.ClipboardKeepDays) ? KeepDays : KeepDays.Append(settings.ClipboardKeepDays).Order().ToArray())
+                {
+                    _keepDays.Items.Add(new ComboBoxItem { Content = days == 1 ? "1 day" : $"{days} days", Tag = days });
+                }
             }
             _keepDays.SelectedIndex = _keepDays.Items.Cast<ComboBoxItem>().ToList().FindIndex(item => (uint)item.Tag == settings.ClipboardKeepDays);
             _engine.SelectedIndex = Math.Max(0, Array.FindIndex(Engines, engine => engine.Key == settings.SearchEngine));

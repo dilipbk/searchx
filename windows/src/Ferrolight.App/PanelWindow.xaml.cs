@@ -1996,20 +1996,14 @@ public sealed partial class PanelWindow : Window
     /// <summary>A clipboard entry's own picture, drawn as an icon is.</summary>
     private Image Thumbnail(IconImage thumbnail)
     {
-        var bitmap = SoftwareBitmap.CreateCopyFromBuffer(thumbnail.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, thumbnail.Width, thumbnail.Height, BitmapAlphaMode.Premultiplied);
-        var picture = new SoftwareBitmapSource();
-        _ = picture.SetBitmapAsync(bitmap);
-        return new Image { Source = picture, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
+        return new Image { Source = Ui.Source(thumbnail), Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };
     }
 
     private Image Picture(IconRequest request, IconImage icon)
     {
         if (!_images.TryGet(request, out var source))
         {
-            var bitmap = SoftwareBitmap.CreateCopyFromBuffer(icon.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, icon.Width, icon.Height, BitmapAlphaMode.Premultiplied);
-            var picture = new SoftwareBitmapSource();
-            _ = picture.SetBitmapAsync(bitmap);
-            source = picture;
+            source = Ui.Source(icon);
             _images.Set(request, source);
         }
         return new Image { Source = source, Width = IconSize.Points, Height = IconSize.Points, Stretch = Stretch.Uniform };

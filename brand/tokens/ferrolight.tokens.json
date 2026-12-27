@@ -665,12 +665,12 @@
         },
         "$description": "Fluent Subtitle: what is typed."
       },
-      "title": {
+      "welcome": {
         "$value": {
-          "value": 28,
+          "value": 20,
           "unit": "px"
         },
-        "$description": "Fluent Title: the Setup welcome page."
+        "$description": "Fluent Subtitle: the Setup welcome page's one sentence, under the wordmark."
       }
     },
     "weight": {

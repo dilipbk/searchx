@@ -216,7 +216,10 @@ public class PlainRequestTests
                         _requests.Add(asked);
                     }
                     var path = asked.Split(' ') is [_, var target, ..] ? target : "/";
-                    await stream.WriteAsync(Encoding.ASCII.GetBytes(answer(path)));
+                    // It closes the connection after each answer, so it says so, as a server must: unsaid, the client can
+                    // send its next request, as after a redirect, on the connection just closed, and fail.
+                    var response = answer(path).Replace("\r\n\r\n", "\r\nConnection: close\r\n\r\n", StringComparison.Ordinal);
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(response));
                 }
             }
             catch (Exception exception) when (exception is ObjectDisposedException or SocketException or IOException)
