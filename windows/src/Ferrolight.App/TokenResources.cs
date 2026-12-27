@@ -72,8 +72,6 @@ internal static class TokenResources
     private static ResourceDictionary Heat(uint heat, Color tile, double glowCentre, double glowMiddle) => new()
     {
         ["ScopeTileBrush"] = new SolidColorBrush(tile),
-        // The ring around what has the keyboard, in every window; a contrast theme keeps the system's (rule I6).
-        ["SystemControlFocusVisualPrimaryBrush"] = new SolidColorBrush(Colour(heat, 1)),
         // More at its top than at its bottom, as on the Mac.
         ["HeatDropTintBrush"] = new LinearGradientBrush
         {

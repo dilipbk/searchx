@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.System;
+using Windows.UI.ViewManagement;
 
 namespace Ferrolight.App;
 
@@ -127,6 +128,7 @@ internal static class Ui
         // Tab past the last control goes round inside the window: leaving it and coming back in, it would go to a
         // group's first choice rather than the one chosen.
         root.TabFocusNavigation = KeyboardNavigationMode.Cycle;
+        ShowKeyboardInHeat(root);
         window.SetTitleBar(titleBar);
         var size = new SizeInt32((int)(width * scale), (int)(height * scale));
         window.AppWindow.Resize(size);
@@ -136,6 +138,35 @@ internal static class Ui
         {
             Log.Error($"the {title} window could not be given Ferrolight's icon.");
         }
+    }
+
+    /// <summary>
+    /// Draws the ring around what has the keyboard in Heat, everywhere under <paramref name="root"/>; a contrast
+    /// theme keeps the system's (rule I6). The brush is given to each control as it takes the keyboard, as WinUI
+    /// reads its default from its own resources, never the app's. A closed list draws a ring of its own.
+    /// </summary>
+    private static void ShowKeyboardInHeat(Grid root)
+    {
+        var light = new SolidColorBrush(TokenResources.Colour(Tokens.Color.Heat.Light, 1));
+        var dark = new SolidColorBrush(TokenResources.Colour(Tokens.Color.Heat.Dark, 1));
+        const string ListRing = "ComboBoxBackgroundBorderBrushFocused";
+        root.Resources.ThemeDictionaries["Light"] = new ResourceDictionary { [ListRing] = light };
+        root.Resources.ThemeDictionaries["Dark"] = new ResourceDictionary { [ListRing] = dark };
+        root.GettingFocus += (_, args) =>
+        {
+            if (args.NewFocusedElement is not FrameworkElement control)
+            {
+                return;
+            }
+            if (new AccessibilitySettings().HighContrast)
+            {
+                control.ClearValue(FrameworkElement.FocusVisualPrimaryBrushProperty);
+            }
+            else
+            {
+                control.FocusVisualPrimaryBrush = control.ActualTheme == ElementTheme.Dark ? dark : light;
+            }
+        };
     }
 
     /// <summary>Sizes the window so that its client area is <paramref name="width"/> by <paramref name="height"/> pixels.</summary>

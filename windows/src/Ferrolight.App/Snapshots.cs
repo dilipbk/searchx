@@ -708,13 +708,14 @@ internal static partial class Snapshots
             core.CloseClipboard();
 
             // The settings window, first-run setup and "Check for updates" (#57), over a core and data folder of their own.
+            // The panel stays on top of every window, and would cover these on screen.
+            panel.HidePanel();
             await PictureSettingsWindowsAsync(folder, themeName, scale, report);
 
             // Ferrolight's icon from Ferrolight.exe, and the tray glyph for each taskbar (#156).
             await PictureIconsAsync(folder, theme, report);
 
             // The Preview beside the Results (ADR 0012), over a core and sample folder of its own.
-            panel.HidePanel();
             await PicturePreviewAsync(folder, themeName, workArea, scale, panelSize, report);
 
             // The real window, acrylic and corners, as Windows drew it on screen.
@@ -912,7 +913,7 @@ internal static partial class Snapshots
                 }
             }
 
-            // The window as Windows drew it on screen, with Mica and the ring around what has the keyboard, neither of which is in the pictures above.
+            // The window as Windows drew it on screen, with Mica, which is not in the pictures above.
             async Task OnScreenAsync(string file, Window shown)
             {
                 var hwnd = Ui.Handle(shown);
@@ -928,9 +929,14 @@ internal static partial class Snapshots
                 if (themeName != PanelTheme.Contrast.FileName())
                 {
                     var heat = themeName == PanelTheme.Dark.FileName() ? Tokens.Color.Heat.Dark : Tokens.Color.Heat.Light;
+                    // Counted only around the control, as Heat is elsewhere too, in the wordmark.
+                    const double Beyond = 6;
+                    var ring = control!.TransformToVisual(null).TransformBounds(
+                        new(-Beyond, -Beyond, control.ActualWidth + 2 * Beyond, control.ActualHeight + 2 * Beyond));
                     var drawn = Enumerable.Range(0, image.Pixels.Length / 4).Count(at =>
-                        (BitConverter.ToUInt32(image.Pixels, at * 4) & 0xFFFFFF) == (heat & 0xFFFFFF));
-                    report.Check(drawn >= 100, $"{file}: the ring around what has the keyboard is Heat ({drawn} pixels)");
+                        ring.Contains(new(at % image.Width / scale, at / image.Width / scale))
+                        && (BitConverter.ToUInt32(image.Pixels, at * 4) & 0xFFFFFF) == (heat & 0xFFFFFF));
+                    report.Check(drawn >= 100, $"{file}: the ring around what has the keyboard, {control.GetType().Name}, is Heat ({drawn} pixels)");
                 }
             }
 
