@@ -12,126 +12,74 @@ env:
   DOTNET_NOLOGO: "1"
 
 jobs:
-  # Built once, then trimmed in different ways by the jobs after it.
-  build:
-    name: build ${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+  mac:
+    name: mac ${{ matrix.job }}
+    runs-on: macos-26
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-2025, arch: x64 }
-          - { os: windows-11-arm, arch: arm64 }
-    defaults:
-      run:
-        shell: pwsh
+        job: [icon-system, lean, plain]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: windows/global.json
-      - run: scripts/build-core-windows.ps1 -Arch ${{ matrix.arch }}
-      - name: Publish, self-contained and framework-dependent
+      - name: Measure
         run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          foreach ($file in 'windows/Directory.Packages.props', 'windows/src/Ferrolight.App/Ferrolight.App.csproj') {
-            (Get-Content -Raw $file).Replace('Include="Microsoft.WindowsAppSDK" ', 'Include="Microsoft.WindowsAppSDK.WinUI" ') | Set-Content $file
-          }
-          Push-Location windows
-          dotnet publish src/Ferrolight.App -c Release -r win-${{ matrix.arch }} -o "$env:RUNNER_TEMP/app/Ferrolight"
-          Pop-Location
-          Get-ChildItem "$env:RUNNER_TEMP/app" -Recurse -Filter *.pdb | Remove-Item
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          foreach ($level in 'Optimal', 'SmallestSize') {
-            [IO.Compression.ZipFile]::CreateFromDirectory("$env:RUNNER_TEMP/app/Ferrolight", "$env:RUNNER_TEMP/$level.zip", $level, $true)
-            "ROW ${{ matrix.arch }} $level installed=$((Get-ChildItem "$env:RUNNER_TEMP/app" -Recurse -File | Measure-Object Length -Sum).Sum) zip=$((Get-Item "$env:RUNNER_TEMP/$level.zip").Length)"
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lab-app-${{ matrix.arch }}
-          path: ${{ runner.temp }}/app
-
-  framework:
-    name: framework-dependent
-    runs-on: windows-2025
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: windows/global.json
-      - run: scripts/build-core-windows.ps1 -Arch x64
-      - run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $file = 'windows/Directory.Packages.props'
-          (Get-Content -Raw $file).Replace('<PackageVersion Include="Microsoft.WindowsAppSDK" ', '<PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" /><PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" ') | Set-Content $file
-          $file = 'windows/src/Ferrolight.App/Ferrolight.App.csproj'
-          (Get-Content -Raw $file).Replace('<PackageReference Include="Microsoft.WindowsAppSDK" />', '<PackageReference Include="Microsoft.WindowsAppSDK.WinUI" /><PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />').Replace('<WindowsAppSDKSelfContained>true', '<WindowsAppSDKSelfContained>false') | Set-Content $file
-          Push-Location windows
-          dotnet publish src/Ferrolight.App -c Release -r win-x64 -o "$env:RUNNER_TEMP/app/Ferrolight"
-          Pop-Location
-          Get-ChildItem "$env:RUNNER_TEMP/app" -Recurse -Filter *.pdb | Remove-Item
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [IO.Compression.ZipFile]::CreateFromDirectory("$env:RUNNER_TEMP/app/Ferrolight", "$env:RUNNER_TEMP/a.zip", 'SmallestSize', $true)
-          Get-ChildItem "$env:RUNNER_TEMP/app" -Recurse -File | Sort-Object Length -Descending | Select-Object -First 12 | ForEach-Object { "$($_.Length) $($_.Name)" }
-          "ROW framework installed=$((Get-ChildItem "$env:RUNNER_TEMP/app" -Recurse -File | Measure-Object Length -Sum).Sum) zip=$((Get-Item "$env:RUNNER_TEMP/a.zip").Length)"
-
-  # Which of the files never loaded can go without the app noticing.
-  trim:
-    name: trim ${{ matrix.v }}
-    needs: build
-    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { v: none-arm64, arch: arm64, remove: "" }
-          - { v: winmd, arch: x64, remove: "*.winmd" }
-          - { v: webview, arch: x64, remove: "Microsoft.Web.WebView2.Core.dll WebView2Loader.dll" }
-          - { v: services, arch: x64, remove: "Microsoft.WindowsAppRuntime.Bootstrap.dll RestartAgent.exe PushNotificationsLongRunningTask.ProxyStub.dll Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll" }
-          - { v: xaml, arch: x64, remove: "Microsoft.UI.Xaml.Phone.dll Microsoft.ui.xaml.resources.19h1.dll Microsoft.UI.Designer.dll DwmSceneI.dll" }
-          - { v: languages, arch: x64, remove: "mui" }
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: lab-app-${{ matrix.arch }}
-          path: ${{ runner.temp }}/app
-      - run: |
-          $app = "$env:RUNNER_TEMP/app/Ferrolight"; $out = New-Item -ItemType Directory "$env:RUNNER_TEMP/out"
-          $remove = "${{ matrix.remove }}".Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
-          $gone = if ($remove -contains 'mui') { Get-ChildItem $app -Recurse -Filter *.mui | Where-Object { $_.Directory.Name -ne 'en-us' } } elseif ($remove) { Get-ChildItem $app -Recurse -File -Include $remove }
-          $bytes = ($gone | Measure-Object Length -Sum).Sum
-          $gone | Remove-Item
-          [IO.Compression.ZipFile]::CreateFromDirectory($app, "$env:RUNNER_TEMP/a.zip", 'SmallestSize', $true)
-          "ROW trim-${{ matrix.v }} files=$(@($gone).Count) removed=$bytes zip=$((Get-Item "$env:RUNNER_TEMP/a.zip").Length)"
-          scripts/prepare-windows-desktop.ps1 -Arch ${{ matrix.arch }}
-          foreach ($run in @(@('--self-check', "$out/self-check.txt"), @('--snapshots', "$out/shots", '--theme', 'light'))) {
-            $p = Start-Process "$app/Ferrolight.exe" -ArgumentList $run -PassThru; $null = $p.Handle
-            if (-not $p.WaitForExit(360000)) { $p.Kill(); 'did not finish' }
-            "RUN ${{ matrix.v }} $($run[0]) exit=0x$('{0:X8}' -f $p.ExitCode)"
-          }
-          if (Test-Path "$out/self-check.txt") { "ROW checks ok=$(@(Select-String "$out/self-check.txt" -Pattern '^ok').Count)"; Select-String "$out/self-check.txt" -Pattern '^FAIL' | ForEach-Object Line }
-          exit 0
+          root="$PWD"; app="$root/macos/build/Ferrolight.app"; bin="$app/Contents/MacOS/Ferrolight"
+          mkdir -p "$RUNNER_TEMP/out"
+          python3 - <<'PY'
+          p='scripts/bundle-macos-app.sh'; s=open(p).read()
+          old='--triple "$triple" --scratch-path "$scratch"\n'
+          assert s.count(old)==1
+          open(p,'w').write(s.replace(old,'--triple "$triple" --scratch-path "$scratch" ${SWIFT_EXTRA:-}\n'))
+          PY
+          # Built from nothing each time: SwiftPM links its own copy of the core's library.
+          v() { local n=$1; shift; rm -rf macos/.build macos/Frameworks
+            env "$@" scripts/build-core-xcframework.sh >/tmp/core.log 2>&1 || { tail -20 /tmp/core.log; echo "ROW $n core FAILED"; return 0; }
+            scripts/bundle-macos-app.sh >/tmp/app.log 2>&1 || { grep -E "error|undefined" /tmp/app.log | head; echo "ROW $n app FAILED"; return 0; }
+            for how in none STx; do
+              rm -rf /tmp/p; mkdir /tmp/p; cp -R "$app" /tmp/p/Ferrolight.app; b=/tmp/p/Ferrolight.app/Contents/MacOS/Ferrolight
+              [[ $how == none ]] || strip -rSTx "$b" 2>/dev/null
+              codesign --force --sign - --timestamp=none /tmp/p/Ferrolight.app 2>/dev/null
+              rm -f /tmp/z.zip; ditto -c -k --keepParent /tmp/p/Ferrolight.app /tmp/z.zip
+              echo "ROW $n strip=$how bin=$(stat -f%z $b) arm64=$(lipo $b -thin arm64 -output /tmp/a && stat -f%z /tmp/a) x86_64=$(lipo $b -thin x86_64 -output /tmp/x && stat -f%z /tmp/x) installed=$(find /tmp/p -type f -exec stat -f%z {} + | awk '{s+=$1}END{print s}') zip=$(stat -f%z /tmp/z.zip)"
+            done
+            /tmp/p/Ferrolight.app/Contents/MacOS/Ferrolight --self-check >/tmp/sc.log 2>&1 && echo "ROW $n stripped self-check ok" || { tail -5 /tmp/sc.log; echo "ROW $n self-check FAILED"; }; }
+          lean="-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_COLUMN_METADATA -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON"
+          case "${{ matrix.job }}" in
+          icon-system)
+            icon() { local n=$1; shift; rm -rf /tmp/i; mkdir /tmp/i; xcrun actool "$root/brand/icon/Ferrolight.icon" --compile /tmp/i --platform macosx --target-device mac --minimum-deployment-target 26.0 --app-icon Ferrolight --output-partial-info-plist /tmp/i.plist --output-format human-readable-text --notices --warnings --errors "$@" | tail -4 || true
+              echo "ROW icon-$n $(ls -l /tmp/i | awk 'NR>1{printf "%s=%s ",$NF,$5}') renditions=$(xcrun assetutil --info /tmp/i/Assets.car | grep -c '"AssetType"') bitmaps=$(xcrun assetutil --info /tmp/i/Assets.car | grep -c '"Icon Image"')"; mkdir -p "$RUNNER_TEMP/out/icon-$n"; cp -R /tmp/i/ "$RUNNER_TEMP/out/icon-$n/"; }
+            icon asis
+            icon space --optimization space
+            icon standalone-none --standalone-icon-behavior none
+            icon no-fallback --enable-icon-stack-fallback-generation=disabled
+            sed -i '' 's/features = \["bundled"\] }/features = [] }/' crates/ferrolight-clipboard/Cargo.toml
+            sed -i '' 's/ --locked//' scripts/build-core-xcframework.sh
+            export SWIFT_EXTRA='-Xlinker -lsqlite3'
+            v system-sqlite X=1 ;;
+          lean)
+            v lean "LIBSQLITE3_FLAGS=$lean"
+            cat >> Cargo.toml <<'TOML'
+          [profile.release.package]
+          libsqlite3-sys.opt-level = "s"
+          notify.opt-level = "s"
+          jiff.opt-level = "s"
+          jiff-core.opt-level = "s"
+          toml_edit.opt-level = "s"
+          toml_parser.opt-level = "s"
+          ferrolight-settings.opt-level = "s"
+          ferrolight-updates.opt-level = "s"
+          ferrolight-json.opt-level = "s"
+          TOML
+            v lean+cold-s "LIBSQLITE3_FLAGS=$lean" ;;
+          plain)
+            v fat CARGO_PROFILE_RELEASE_LTO=fat
+            v s CARGO_PROFILE_RELEASE_OPT_LEVEL=s
+            v abort CARGO_PROFILE_RELEASE_PANIC=abort ;;
+          esac
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: lab-trim-${{ matrix.v }}
+          name: lab3-${{ matrix.job }}
           path: ${{ runner.temp }}/out
-
-  others:
-    name: comparable Mac launchers
-    runs-on: macos-26
-    steps:
-      - run: |
-          for x in "alfred https://cachefly.alfredapp.com/Alfred_6.0.6_3247.dmg" "launchbar https://www.obdev.at/downloads/launchbar/LaunchBar-6.24.dmg"; do
-            set -- $x; curl -sLo $1.dmg "$2"; yes | hdiutil attach -quiet -nobrowse -mountpoint /tmp/$1 $1.dmg
-            app="$(ls -d /tmp/$1/*.app)"; echo "ROW $1 dl=$(stat -f%z $1.dmg) installed=$(find "$app" -type f -exec stat -f%z {} + | awk '{s+=$1}END{print s}') $(lipo -archs "$app/Contents/MacOS/"* | head -1)"
-          done
+          if-no-files-found: ignore
