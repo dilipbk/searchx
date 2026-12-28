@@ -1,19 +1,27 @@
 # Making the Ferrolight download smaller: findings and plan
 
+**Decided on 2026-12-28:** the owner approved step 1, debug symbols attached to every release, and the smaller Windows download without waiting for signing. All are in [dilipbk/searchx#251](https://github.com/dilipbk/searchx/pull/251), as a `.7z` beside the zip; the sizes it reached are under [Result](#result). The rest of this document is the analysis as it stood before.
+
 Measured on 2026-12-28 against release v1.7.0. Sizes are decimal MB (1 MB = 1,000,000 bytes). "Download" is the published zip, "installed" the unzipped files.
 
 ## Result
 
-| | Today (1.7.0) | Recommended step | Saving | Proposed limit in CI |
+Built whole by the Release workflow's dry run ([52289061602](https://github.com/dilipbk/searchx/actions/runs/52289061602)):
+
+| | 1.7.0 | Now | Saving | Limit in CI |
 |---|---|---|---|---|
 | macOS, download | 8.8 MB | **6.4 MB** | −27% | 6.7 MB |
 | macOS, installed | 21.0 MB | **12.5 MB** | −40% | 13 MB |
-| Windows x64, download | 70.3 MB | **about 30 MB** | −57% | 32 MB |
-| Windows x64, installed | 199.7 MB | **about 78.5 MB** | −61% | 82 MB |
+| Windows x64, download, `.7z` | 70.3 MB (zip) | **17.9 MB** | −74% | 19.5 MB |
+| Windows x64, download, zip | 70.3 MB | **30.2 MB** | −57% | 32 MB |
+| Windows x64, installed | 199.7 MB | **78.5 MB** | −61% | 82 MB |
+| Windows arm64, download, `.7z` | 68.9 MB (zip) | **18.1 MB** | −74% | 19.5 MB |
+| Windows arm64, download, zip | 68.9 MB | **29.8 MB** | −57% | 32 MB |
+| Windows arm64, installed | 208.0 MB | **86.3 MB** | −59% | 90 MB |
 
-The macOS row is one app built with every step together. The Windows row adds up measured parts. Nothing a person can see or do is lost in these steps, no platform loses support and no technology changes. The Windows arm64 zip shrinks alike (68.9 to about 29.6 MB).
+Nothing a person can see or do is lost, no platform loses support and no technology changes.
 
-A second step on Windows, to **about 18 MB**, needs a different download format: an installer or a `.7z`. That is a decision for the owner (see [Decisions](#decisions-for-the-owner)).
+The `.7z` is made without 7-Zip's ARM64 filter, which an older File Explorer may not know (2.2 MB larger on arm64), and with its plain x86 filter in place of the better BCJ2 (0.4 MB larger on x64). CI extracts it with the `tar.exe` Windows comes with, and compares it with the zip file for file.
 
 The three findings that matter most:
 
@@ -195,14 +203,14 @@ Flow Launcher's second number is its portable zip, not an unzipped size. Command
 
 **Not recommended:** framework-dependent Windows App SDK, `panic = "abort"`, `InvariantGlobalization`, size optimisation of the whole core, Swift `-Osize` while [#180](https://github.com/dilipbk/searchx/issues/180) is open, macOS's own SQLite, separate Mac downloads (2.7 MB is not worth a choice people can get wrong), and removing undocumented Windows App SDK files.
 
-## Decisions for the owner
+## Decisions by the owner
 
-1. **Step 1 as a whole:** go ahead?
-2. **Debug symbols:** attached to each release for good (recommended), or a CI artifact that expires?
-3. **Windows `.7z` or installer:** now, or with signing as recommended?
+1. **Step 1 as a whole:** go ahead.
+2. **Debug symbols:** attached to each release for good.
+3. **A smaller Windows download:** now, without waiting for signing. Of the two forms, the `.7z` was built: an installer would be no smaller, and an unsigned one is likelier to be taken for malware.
 
 ## Not verified
 
 - Key-press speed of the smaller builds on real Macs and PCs. Only the core was timed, on Linux.
 - WinUI features the self-check does not reach, such as touch, in the build without the other components. Nothing in the app calls those components.
-- The combined Windows figures are added up from measured parts; step 1's pull request will measure them whole.
+- Opening the `.7z` in File Explorer itself, by hand, on Windows 11 22H2. CI uses Windows' `tar.exe`, on newer builds of Windows.
