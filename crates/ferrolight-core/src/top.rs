@@ -74,6 +74,11 @@ impl Top {
             .is_some_and(|best| best.tier < Tier::Loose)
     }
 
+    #[cfg(test)]
+    pub fn refuses_or_better(&self) -> bool {
+        self.refuses_loose || self.keeps_better_than_loose()
+    }
+
     /// Drops any Loose candidates kept and refuses more, for when a candidate
     /// better than Loose is kept by another Top this one will be merged with.
     pub fn refuse_loose(&mut self) {
@@ -117,12 +122,12 @@ impl Top {
     /// Keeps `candidate` if it is among the best `limit` seen so far.
     /// A Loose candidate is refused once a better one is kept, and a better one drops
     /// every Loose one kept.
-    pub fn offer(&mut self, candidate: Candidate, index: &Index) {
+    pub fn offer(&mut self, candidate: Candidate, index: &Index) -> bool {
         if candidate.tier == Tier::Loose && self.refuses_loose {
-            return;
+            return false;
         }
         match self.best.first() {
-            Some(best) if candidate.tier == Tier::Loose && best.tier < Tier::Loose => return,
+            Some(best) if candidate.tier == Tier::Loose && best.tier < Tier::Loose => return false,
             // Everything kept is Loose, since a better candidate would be first.
             Some(best) if candidate.tier < Tier::Loose && best.tier == Tier::Loose => {
                 self.best.clear();
@@ -132,7 +137,7 @@ impl Top {
         if self.best.len() == self.limit {
             match self.best.last() {
                 Some(worst) if index.order(&candidate, worst).is_lt() => {}
-                _ => return,
+                _ => return false,
             }
         }
         let at = self
@@ -140,6 +145,7 @@ impl Top {
             .partition_point(|kept| index.order(kept, &candidate).is_lt());
         self.best.insert(at, candidate);
         self.best.truncate(self.limit);
+        true
     }
 
     pub fn merge(mut self, other: Top, index: &Index) -> Top {

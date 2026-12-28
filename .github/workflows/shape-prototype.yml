@@ -1,0 +1,24 @@
+# Temporary: compares the shape-index prototype with the search core on real disks. Removed once measured.
+name: Shape prototype
+on:
+  push:
+    branches: [claude/happy-heisenberg-1f02ye]
+    paths: [.github/workflows/shape-prototype.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, root: 'C:\' }
+          - { os: ubuntu-latest, root: '/' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      PROTO_ROOT: ${{ matrix.root }}
+      RUST_MIN_STACK: 67108864
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release -p ferrolight-core --lib proto -- --ignored --nocapture --test-threads 1
