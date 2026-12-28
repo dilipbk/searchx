@@ -272,3 +272,10 @@ ICON_BIG
 SystemParametersInfo
 HIGHCONTRASTW
 GetSysColor
+
+// The drives built into the PC: how each is attached.
+CreateFile
+DeviceIoControl
+IOCTL_STORAGE_QUERY_PROPERTY
+STORAGE_PROPERTY_QUERY
+STORAGE_DEVICE_DESCRIPTOR

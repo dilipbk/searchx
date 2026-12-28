@@ -878,34 +878,68 @@ pub unsafe extern "C" fn ferrolight_core_set_own_folders(
     count: usize,
 ) -> bool {
     guard(false, || {
-        if core.is_null() {
-            return false;
-        }
-        // SAFETY: by this function's contract, `items` is null or valid for reads
-        // of `count` texts.
-        let Some(items) = (unsafe { list(items, count) }) else {
-            return false;
-        };
-        let Some(own) = items
-            .iter()
-            // SAFETY: by this function's contract, each non-null pointer is valid
-            // for reads of its length.
-            .map(|item| unsafe { path_text(item.text, item.len) })
-            .collect::<Option<Vec<String>>>()
-        else {
-            return false;
-        };
-        // SAFETY: `core` is not null and, by this function's contract, a live Core
-        // that is not being freed; its folders synchronise every other call.
-        let core = unsafe { &*core };
-        core.folders.set_own(
-            own.into_iter()
-                .filter(|path| !path.is_empty())
-                .map(PathBuf::from)
-                .collect(),
-        );
-        true
+        // SAFETY: this function's contract is the same.
+        unsafe { set_paths(core, items, count, Folders::set_own) }
     })
+}
+
+/// Sets the computer's built-in drives, at the `count` paths at `items`, and
+/// any other place on it a person keeps files outside the home folder. While
+/// the settings index the home folder (`~`) and `files.built_in_drives` is
+/// true, [`ferrolight_core_index_folders`] also indexes them, leaving out the
+/// system's and programs' own folders. Takes effect the next time the folders
+/// are indexed. False as for [`ferrolight_core_set_own_folders`].
+///
+/// # Safety
+///
+/// As for [`ferrolight_core_set_own_folders`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_drives(
+    core: *mut FerrolightCore,
+    items: *const FerrolightText,
+    count: usize,
+) -> bool {
+    guard(false, || {
+        // SAFETY: this function's contract is the same.
+        unsafe { set_paths(core, items, count, Folders::set_drives) }
+    })
+}
+
+/// Hands the `count` paths at `items` to `set`; false as
+/// [`ferrolight_core_set_own_folders`] is.
+///
+/// # Safety
+///
+/// As for [`ferrolight_core_set_own_folders`].
+unsafe fn set_paths(
+    core: *mut FerrolightCore,
+    items: *const FerrolightText,
+    count: usize,
+    set: impl FnOnce(&Folders, Vec<PathBuf>),
+) -> bool {
+    if core.is_null() {
+        return false;
+    }
+    // SAFETY: by this function's contract, `items` is null or valid for reads
+    // of `count` texts.
+    let Some(items) = (unsafe { list(items, count) }) else {
+        return false;
+    };
+    let Some(paths) = items
+        .iter()
+        // SAFETY: by this function's contract, each non-null pointer is valid
+        // for reads of its length.
+        .map(|item| unsafe { path_text(item.text, item.len) })
+        .collect::<Option<Vec<String>>>()
+    else {
+        return false;
+    };
+    // SAFETY: `core` is not null and, by this function's contract, a live Core
+    // that is not being freed; its folders synchronise every other call.
+    let core = unsafe { &*core };
+    let paths = paths.into_iter().filter(|path| !path.is_empty());
+    set(&core.folders, paths.map(PathBuf::from).collect());
+    true
 }
 
 /// Starts indexing the folders the settings name (`files.indexed_folders`,

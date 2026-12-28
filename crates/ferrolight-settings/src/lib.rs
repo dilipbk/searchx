@@ -52,6 +52,9 @@ pub struct Settings {
     /// `files.indexed_folders`: the folders whose files and folders are found
     /// by name, each `~`, starting with `~/`, or a full path.
     pub indexed_folders: Vec<String>,
+    /// `files.built_in_drives`: whether the computer's built-in drives are
+    /// indexed too, while [`indexed_folders`](Self::indexed_folders) has `~`.
+    pub built_in_drives: bool,
     /// `files.excluded_folders`: folders inside those left out, with
     /// everything in them.
     pub excluded_folders: Vec<String>,
@@ -73,7 +76,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// What Ferrolight did before it had settings.
+    /// What Ferrolight does without a settings file.
     fn default() -> Self {
         Settings {
             hotkey: hotkey::default_hotkey(),
@@ -81,6 +84,7 @@ impl Default for Settings {
             start_at_login: false,
             show_preview: false,
             indexed_folders: vec!["~".to_string()],
+            built_in_drives: true,
             excluded_folders: Vec::new(),
             keep_clipboard_history: None,
             clipboard_keep_days: 30,
@@ -103,6 +107,7 @@ impl Settings {
             "general.start_at_login" => Value::Bool(self.start_at_login),
             "general.show_preview" => Value::Bool(self.show_preview),
             "files.indexed_folders" => Value::List(self.indexed_folders.clone()),
+            "files.built_in_drives" => Value::Bool(self.built_in_drives),
             "files.excluded_folders" => Value::List(self.excluded_folders.clone()),
             "clipboard.keep_history" => Value::Bool(self.keep_clipboard_history?),
             "clipboard.keep_days" => Value::Number(self.clipboard_keep_days),
@@ -140,6 +145,7 @@ impl Settings {
             ("general.start_at_login", Value::Bool(on)) => self.start_at_login = on,
             ("general.show_preview", Value::Bool(on)) => self.show_preview = on,
             ("files.indexed_folders", Value::List(folders)) => self.indexed_folders = folders,
+            ("files.built_in_drives", Value::Bool(on)) => self.built_in_drives = on,
             ("files.excluded_folders", Value::List(folders)) => self.excluded_folders = folders,
             ("clipboard.keep_history", Value::Bool(on)) => self.keep_clipboard_history = Some(on),
             ("clipboard.keep_days", Value::Number(days)) => self.clipboard_keep_days = days,

@@ -1062,6 +1062,19 @@ typedef struct FerrolightText {
 bool ferrolight_core_set_own_folders(FerrolightCore *core, const FerrolightText *items, size_t count);
 
 /*
+ * Sets the computer's built-in drives, at the `count` paths at `items` (UTF-8),
+ * and any other place on it a person keeps files outside the home folder, such
+ * as /Users/Shared; never a USB or network drive, which is indexed only if the
+ * person adds it. While files.indexed_folders names the home folder (`~`) and
+ * files.built_in_drives is true, ferrolight_core_index_folders also indexes
+ * them, leaving out the system's and programs' own folders in them and other
+ * people's home folders; an indexed folder in one is still indexed once. Takes
+ * effect the next time the folders are indexed. False as for
+ * ferrolight_core_set_own_folders.
+ */
+bool ferrolight_core_set_drives(FerrolightCore *core, const FerrolightText *items, size_t count);
+
+/*
  * Something copied: what the app hands to ferrolight_core_record_clipboard,
  * and what ferrolight_clipboard_entry_read gives back of a kept entry. Fields
  * the content kind does not use are null, zero or false.
@@ -1275,6 +1288,7 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *                                    ferrolight_core_set_show_preview
  *   files.indexed_folders            list of folders, each "~", "~/..." or a
  *                                    full path
+ *   files.built_in_drives            true or false
  *   files.excluded_folders           list of folders, as above
  *   clipboard.keep_history           true or false; not set until the person
  *                                    has been asked
@@ -1289,8 +1303,8 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  * the exchange-rate setting (ferrolight_core_exchange_rates_due is false while
  * it is off), clipboard.keep_days (as ferrolight_core_set_clipboard_retention
  * would) and, once ferrolight_core_index_folders was called, the indexed and
- * excluded folders itself, as soon as they change. The interface applies the
- * others.
+ * excluded folders and the built-in drives itself, as soon as they change. The
+ * interface applies the others.
  *
  * A value the core cannot use, such as a theme it does not know, gives that
  * setting its default and is reported as a problem with its line; every other

@@ -6,9 +6,8 @@
 //!
 //! Folders are listed in parallel. Each listing is sent to the thread that asked
 //! for the reading, which adds the entries, a batch per hold of the write lock.
-//! The threads that list never touch the index: a search holds the read lock
-//! while it waits for those same threads, so one of them waiting for the write
-//! lock could stall both. A folder is listed only after the listing it appears
+//! The threads that list never touch the index, and are not the ones searches
+//! run on (see [`crate::indexer`]), so neither waits for the other. A folder is listed only after the listing it appears
 //! in has been sent, so its entry is always added before its contents.
 //!
 //! What is skipped follows the same rules as every other reading (see
@@ -48,7 +47,7 @@ struct Entry {
 pub(crate) fn read(shared: &Shared, reader: &Reader, root: u32, path: &Path) -> Outcome {
     let (sender, listings) = mpsc::channel();
     let numbers = AtomicUsize::new(1);
-    let changed = rayon::in_place_scope(|scope| {
+    let changed = shared.readers().in_place_scope(|scope| {
         let first = sender.clone();
         let path = path.to_path_buf();
         let numbers = &numbers;

@@ -20,7 +20,7 @@ public enum AppliedSettings
 /// for was refused; read again after each change, as the Mac's AppSettings.
 /// </summary>
 public sealed record AppSettings(
-    string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, IReadOnlyList<string> ExcludedFolders,
+    string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, bool BuiltInDrives, IReadOnlyList<string> ExcludedFolders,
     bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, bool DownloadExchangeRates,
     IReadOnlyList<SettingsProblem> Problems, bool Damaged, string FilePath, string? Refusal)
 {
@@ -33,6 +33,7 @@ public sealed record AppSettings(
                 core.SettingText(SettingKeys.Theme) ?? "system",
                 core.SettingBool(SettingKeys.StartAtLogin) ?? false,
                 core.SettingList(SettingKeys.IndexedFolders) ?? Array.Empty<string>(),
+                core.SettingBool(SettingKeys.BuiltInDrives) ?? true,
                 core.SettingList(SettingKeys.ExcludedFolders) ?? Array.Empty<string>(),
                 core.SettingBool(SettingKeys.KeepClipboardHistory),
                 core.SettingNumber(SettingKeys.ClipboardKeepDays) ?? 30,
@@ -196,6 +197,8 @@ public sealed class SettingsModel
     public void SetSearchEngine(string engine) => Set(SettingKeys.SearchEngine, new SettingValue.Text(engine));
 
     public void SetDownloadExchangeRates(bool downloads) => Set(SettingKeys.DownloadExchangeRates, new SettingValue.Bool(downloads));
+
+    public void SetBuiltInDrives(bool indexes) => Set(SettingKeys.BuiltInDrives, new SettingValue.Bool(indexes));
 
     /// <summary>Makes the list setting <paramref name="key"/> the folders at <paramref name="paths"/>, each written from <c>~</c> when it is in the user folder.</summary>
     public void SetFolders(string key, IEnumerable<string> paths) =>

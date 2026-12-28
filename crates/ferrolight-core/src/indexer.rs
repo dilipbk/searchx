@@ -31,7 +31,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -40,7 +40,9 @@ use notify::{
     Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, WatchPathConfig, Watcher,
 };
 
-use crate::disk::{folder_rules, left_out_by_attributes, Contents, Reader, Rules};
+use rayon::{ThreadPool, ThreadPoolBuilder};
+
+use crate::disk::{folder_rules, left_out_by_attributes, Contents, Reader, Rules, USERS};
 use crate::files::{EntryKind, Files};
 use crate::first_read;
 use crate::reconcile::{update, Outcome, Target};
@@ -61,10 +63,14 @@ const LONGEST_BATCH: Duration = Duration::from_secs(1);
 /// again and again while it lasts.
 const FLOOD: usize = 1_000;
 const LONGEST_FLOOD: Duration = Duration::from_secs(5);
-/// How often the index is saved, if it changed.
+/// How often the index is saved, if it changed: at most, and for each
+/// [`SAVED_AT_ONCE`] files and folders it holds, as the whole of it is written.
 const SAVE_EVERY: Duration = Duration::from_secs(60);
-/// How often the whole folder is read again when it cannot be watched.
+const SAVED_AT_ONCE: usize = 100_000;
+/// How often the whole folder is read again when it cannot be watched: at most,
+/// and only after [`REST`] times as long as the last reading took.
 const READ_AGAIN_EVERY: Duration = Duration::from_secs(5 * 60);
+const REST: u32 = 20;
 
 /// What the Core and its background thread share.
 #[derive(Debug, Default)]
@@ -79,6 +85,7 @@ pub(crate) struct Shared {
     pub unreadable_folders: AtomicUsize,
     pub non_unicode_names: AtomicUsize,
     pub loaded_saved_index: AtomicBool,
+    readers: OnceLock<ThreadPool>,
     /// Lets this crate's tests stop a first reading part-way.
     #[cfg(test)]
     pub hold: crate::first_read::Hold,
@@ -93,7 +100,8 @@ pub(crate) struct Shared {
 /// The folders being indexed, and what is left out of them.
 #[derive(Debug)]
 pub(crate) struct Folders {
-    /// No one inside another, or inside an excluded folder.
+    /// No one inside another, unless that is a drive, or inside an excluded
+    /// folder. The drives are last.
     pub roots: Vec<Folder>,
     /// Folders and files left out altogether, as the caller gave them.
     pub excluded: Vec<PathBuf>,
@@ -111,17 +119,41 @@ pub(crate) struct Folder {
     pub root_text: String,
     /// Where the root really is, links resolved: some watchers report changes there.
     pub canonical: Option<PathBuf>,
+    /// Whether it is one of the computer's built-in drives.
+    pub drive: bool,
+    /// For a drive, the folders in it whose contents are not read with it: each
+    /// other indexed folder there, and the `Users` folder if it holds one.
+    pub apart: Vec<PathBuf>,
+}
+
+impl Folder {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            root_text: root.to_str().unwrap_or_default().to_string(),
+            canonical: std::fs::canonicalize(root).ok(),
+            drive: false,
+            apart: Vec::new(),
+        }
+    }
+
+    /// Where it really is, as far as that is known.
+    fn place(&self) -> &Path {
+        self.canonical.as_deref().unwrap_or(&self.root)
+    }
 }
 
 impl Folders {
-    /// The indexed folder that `entry` of `files` is in.
-    fn root_of(&self, files: &Files, entry: u32) -> Option<&Folder> {
+    /// The indexed folder that `entry` of `files` is in, as its place in `roots`.
+    fn root_of(&self, files: &Files, entry: u32) -> Option<usize> {
         let mut at = entry;
         while let Some(parent) = files.parent(at) {
             at = parent;
         }
         let root_text = files.name(at);
-        self.roots.iter().find(|root| root.root_text == root_text)
+        self.roots
+            .iter()
+            .position(|root| root.root_text == root_text)
     }
 }
 
@@ -144,6 +176,20 @@ impl Shared {
             3 => IndexState::NotWatching,
             _ => IndexState::Idle,
         }
+    }
+
+    /// The threads folders are listed on. They are not the ones searches share
+    /// out their work on, where a search would wait for a whole reading to end,
+    /// and are half as many as the computer has, so a long reading leaves room.
+    pub fn readers(&self) -> &ThreadPool {
+        self.readers.get_or_init(|| {
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
+            ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .thread_name(|index| format!("ferrolight-read-{index}"))
+                .build()
+                .expect("the threads that list folders can be started")
+        })
     }
 
     /// Whether each indexed folder is watched by itself and its top folders,
@@ -170,7 +216,7 @@ impl Shared {
             .roots
             .iter()
             .flat_map(|folder| {
-                let reader = Reader::new(&folder.root, &folders.excluded, &self.cancel);
+                let reader = Reader::new(folder, &folders.excluded, &self.cancel);
                 let listing = reader.contents(&folder.root, Rules::Root, false);
                 top_folders(&folder.root, &listing)
             })
@@ -230,16 +276,18 @@ impl Shared {
         }
     }
 
-    /// Starts indexing each of `roots` that is a folder, leaving out what is at
-    /// `excluded`: loads a saved index of them from `data_dir` if there is one,
+    /// Starts indexing each of `roots`, then of `drives`, that is a folder,
+    /// leaving out what is at `excluded`: loads a saved index of them from
+    /// `data_dir` if there is one,
     /// then leaves the rest to a background thread.
     pub fn start(
         self: &Arc<Self>,
         roots: &[PathBuf],
+        drives: &[PathBuf],
         excluded: &[PathBuf],
         data_dir: Option<&Path>,
     ) -> io::Result<Indexer> {
-        let paths = self.load(roots, excluded, data_dir)?;
+        let paths = self.load(roots, drives, excluded, data_dir)?;
         let (sender, messages) = mpsc::channel();
         let shared = Arc::clone(self);
         let watcher_sender = sender.clone();
@@ -258,10 +306,11 @@ impl Shared {
     fn load(
         &self,
         roots: &[PathBuf],
+        drives: &[PathBuf],
         excluded: &[PathBuf],
         data_dir: Option<&Path>,
     ) -> io::Result<Vec<PathBuf>> {
-        let roots = indexable(roots, excluded);
+        let roots = indexable(roots, drives, excluded);
         if roots.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -327,7 +376,9 @@ impl Shared {
             },
             None => false,
         };
+        let started = Instant::now();
         self.reconcile();
+        let mut reading_took = started.elapsed();
         if self.cancel.load(Ordering::Relaxed) {
             self.finish(watch);
             return;
@@ -358,15 +409,17 @@ impl Shared {
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            if !watching && last_read.elapsed() >= READ_AGAIN_EVERY {
+            if !watching && last_read.elapsed() >= READ_AGAIN_EVERY.max(reading_took * REST) {
                 if let (Some(watch), Some(folders)) = (watch.as_mut(), self.lock_folders().as_ref())
                 {
                     self.rewatch(watch, folders);
                 }
+                let started = Instant::now();
                 self.reconcile();
+                reading_took = started.elapsed();
                 last_read = Instant::now();
             }
-            if last_save.elapsed() >= SAVE_EVERY {
+            if last_save.elapsed() >= save_every(read_index(&self.index).files.len()) {
                 // A failed save is tried again next time; the index itself is fine.
                 let _ = self.save_if_changed();
                 last_save = Instant::now();
@@ -495,22 +548,25 @@ impl Shared {
             return followed;
         }
         // Each folder's targets are read as on the device its indexed folder is on.
-        let mut by_root: Vec<(PathBuf, Vec<Target>)> = Vec::new();
+        let mut by_root: Vec<(usize, Vec<Target>)> = Vec::new();
         {
             let index = read_index(&self.index);
             for target in targets {
                 let Some(root) = folders.root_of(&index.files, target.entry) else {
                     continue;
                 };
-                match by_root.iter_mut().find(|(path, _)| *path == root.root) {
+                match by_root.iter_mut().find(|(at, _)| *at == root) {
                     Some((_, targets)) => targets.push(target),
-                    None => by_root.push((root.root.clone(), vec![target])),
+                    None => by_root.push((root, vec![target])),
                 }
             }
         }
         for (root, targets) in by_root {
-            let reader = Reader::new(&root, &folders.excluded, &self.cancel);
-            if let Outcome::Done { changed } = update(&self.index, &reader, &targets) {
+            let reader = Reader::new(&folders.roots[root], &folders.excluded, &self.cancel);
+            let outcome = self
+                .readers()
+                .install(|| update(&self.index, &reader, &targets));
+            if let Outcome::Done { changed } = outcome {
                 folders.changed |= changed;
             }
         }
@@ -531,17 +587,14 @@ impl Shared {
             let Some(root) = read_index(&self.index).files.find_root(&folder.root_text) else {
                 continue;
             };
-            let reader = Reader::new(&folder.root, &folders.excluded, &self.cancel);
+            let reader = Reader::new(folder, &folders.excluded, &self.cancel);
             let first_reading = read_index(&self.index).files.children(root).is_empty();
             let outcome = if first_reading {
                 // Nothing to compare with: add each folder as soon as it is listed.
                 first_read::read(self, &reader, root, &folder.root)
             } else {
-                let targets = [Target {
-                    entry: root,
-                    deep: true,
-                }];
-                update(&self.index, &reader, &targets)
+                self.readers()
+                    .install(|| catch_up(&self.index, &reader, root))
             };
             match outcome {
                 Outcome::Done { changed: this } => {
@@ -605,6 +658,41 @@ impl Shared {
         saved::write(data_dir, &bytes)?;
         folders.changed = false;
         Ok(())
+    }
+}
+
+/// How often an index of `entries` files and folders is saved, if it changed.
+fn save_every(entries: usize) -> Duration {
+    SAVE_EVERY.mul_f64((entries as f64 / SAVED_AT_ONCE as f64).max(1.0))
+}
+
+/// Brings the whole indexed folder at `root` in line with the disk. A drive is
+/// brought in line one of its folders at a time, as what is listed is held in
+/// memory until it has been compared; a folder moved between two of them while
+/// nothing was running is then taken for one removed and one added.
+fn catch_up(index: &RwLock<Index>, reader: &Reader, root: u32) -> Outcome {
+    let whole = |entry| [Target { entry, deep: true }];
+    if !reader.drive {
+        return update(index, reader, &whole(root));
+    }
+    let top = [Target {
+        entry: root,
+        deep: false,
+    }];
+    let mut changed = false;
+    let mut then = |targets: &[Target]| match update(index, reader, targets) {
+        Outcome::Done { changed: this } => {
+            changed |= this;
+            true
+        }
+        Outcome::Cancelled => false,
+    };
+    // The folders held before: one the first update adds is read whole by it.
+    let folders = read_index(index).files.children(root).to_vec();
+    if then(&top) && folders.into_iter().all(|folder| then(&whole(folder))) {
+        Outcome::Done { changed }
+    } else {
+        Outcome::Cancelled
     }
 }
 
@@ -766,7 +854,8 @@ pub(crate) fn top_folders(root: &Path, listing: &Contents) -> Vec<PathBuf> {
 
 /// Starts watching each of `roots`: everything inside them, or with
 /// `top_folders` only themselves (their top folders are watched by
-/// [`Shared::rewatch`]). `None` if that is not possible here for every one.
+/// [`Shared::rewatch`], which also tries again to watch one that could not be
+/// watched here). `None` if nothing can be watched on this computer.
 fn watch(roots: &[PathBuf], sender: Sender<Message>, top_folders: bool) -> Option<Watch> {
     let config = Config::default()
         .with_follow_symlinks(false)
@@ -784,12 +873,13 @@ fn watch(roots: &[PathBuf], sender: Sender<Message>, top_folders: bool) -> Optio
     } else {
         RecursiveMode::Recursive
     };
-    for root in roots {
-        watcher.watch(root, mode).ok()?;
-    }
+    let roots = roots
+        .iter()
+        .map(|root| (root.clone(), watcher.watch(root, mode).is_ok()))
+        .collect();
     Some(Watch {
         watcher,
-        roots: roots.iter().map(|root| (root.clone(), true)).collect(),
+        roots,
         top: top_folders.then(HashSet::new),
     })
 }
@@ -903,16 +993,42 @@ fn locate(files: &Files, folders: &Folders, path: &Path) -> Option<(u32, bool)> 
     files.find(&path)
 }
 
-/// Each of `roots` that can be indexed: a folder that can be reached, whose
-/// path is valid Unicode, that is not inside another of them or inside or at
-/// an excluded path. The first of two the same is kept.
-fn indexable(roots: &[PathBuf], excluded: &[PathBuf]) -> Vec<Folder> {
-    let reachable: Vec<&PathBuf> = roots
-        .iter()
-        .filter(|root| std::fs::metadata(root).is_ok_and(|metadata| metadata.is_dir()))
-        .filter(|root| root.to_str().is_some())
-        .filter(|root| !excluded.iter().any(|excluded| root.starts_with(excluded)))
-        .collect();
+/// Each of `roots`, then of `drives`, that can be indexed: a folder that can be
+/// reached, whose path is valid Unicode, that is not inside one kept before it
+/// or inside or at an excluded path; one of `roots` inside a drive is kept. The
+/// first of two the same is kept. A drive macOS starts up from holds its system,
+/// and is left out.
+fn indexable(roots: &[PathBuf], drives: &[PathBuf], excluded: &[PathBuf]) -> Vec<Folder> {
+    let reachable = |root: &&PathBuf| {
+        std::fs::metadata(root).is_ok_and(|metadata| metadata.is_dir())
+            && root.to_str().is_some()
+            && !excluded.iter().any(|excluded| root.starts_with(excluded))
+    };
+    let mut kept = outermost(&roots.iter().filter(reachable).collect::<Vec<_>>());
+    let is_start_up = |drive: &Path| drive.join("System/Library/CoreServices").is_dir();
+    for drive in drives.iter().filter(reachable) {
+        let mut folder = Folder::new(drive);
+        let is_in = |other: &Folder| folder.place().starts_with(other.place());
+        if kept.iter().any(is_in) || is_start_up(drive) {
+            continue;
+        }
+        folder.drive = true;
+        for other in &kept {
+            let Ok(inside) = other.place().strip_prefix(folder.place()) else {
+                continue;
+            };
+            folder.apart.push(folder.root.join(inside));
+            if inside.starts_with(USERS) {
+                folder.apart.push(folder.root.join(USERS));
+            }
+        }
+        kept.push(folder);
+    }
+    kept
+}
+
+/// Each of `reachable` that is not inside another; the first of two the same.
+fn outermost(reachable: &[&PathBuf]) -> Vec<Folder> {
     let mut kept: Vec<Folder> = Vec::new();
     for (at, root) in reachable.iter().enumerate() {
         let inside_another = reachable.iter().enumerate().any(|(other_at, other)| {
@@ -921,11 +1037,7 @@ fn indexable(roots: &[PathBuf], excluded: &[PathBuf]) -> Vec<Folder> {
         if inside_another {
             continue;
         }
-        kept.push(Folder {
-            root: (*root).clone(),
-            root_text: root.to_str().unwrap_or_default().to_string(),
-            canonical: std::fs::canonicalize(root).ok(),
-        });
+        kept.push(Folder::new(root));
     }
     kept
 }
@@ -964,7 +1076,7 @@ mod tests {
     use notify::event::{Flag, ModifyKind};
     use notify::{Event, EventKind, Watcher};
 
-    use super::{tag_of, top_folders, watch, Followed, Message, Watch};
+    use super::{save_every, tag_of, top_folders, watch, Followed, Message, Watch};
     use crate::disk::{Contents, Scanned};
     use crate::files::EntryKind;
     use crate::test_support::{eventually, found, TempFolder};
@@ -1104,13 +1216,78 @@ mod tests {
         let shared = &core.shared;
         shared.watch_top_folders.store(true, Ordering::Relaxed);
         let roots = shared
-            .load(&[tree.path().to_path_buf()], &[], None)
+            .load(&[tree.path().to_path_buf()], &[], &[], None)
             .unwrap();
         let (sender, reports) = mpsc::channel();
         let mut watch = watch(&roots, sender, true).expect("the folder can be watched");
         assert!(shared.rewatch(&mut watch, shared.lock_folders().as_ref().unwrap()));
         shared.reconcile();
         (core, watch, reports)
+    }
+
+    #[test]
+    fn on_a_drive_holding_the_home_folder_nothing_beside_it_or_windows_own_is_watched() {
+        let drive = TempFolder::new("topwatch-drive");
+        drive.file("Users/me/Documents/plan.txt");
+        drive.file("Users/me/.cache/junk.txt");
+        drive.file("Users/someone else/plan.txt");
+        drive.file("Windows/plan.txt");
+        drive.file("Sayusha/plan.txt");
+        let core = Core::new();
+        let shared = &core.shared;
+        shared.watch_top_folders.store(true, Ordering::Relaxed);
+
+        let roots = shared
+            .load(&[drive.at("Users/me")], &[drive.path().into()], &[], None)
+            .unwrap();
+        let (sender, _reports) = mpsc::channel();
+        let mut watch = watch(&roots, sender, true).expect("the folders can be watched");
+        assert!(shared.rewatch(&mut watch, shared.lock_folders().as_ref().unwrap()));
+
+        assert_eq!(roots, [drive.at("Users/me"), drive.path().into()]);
+        let mut watched: Vec<PathBuf> = watch.top.unwrap().into_iter().collect();
+        watched.sort();
+        assert_eq!(
+            watched,
+            [drive.at("Sayusha"), drive.at("Users/me/Documents")]
+        );
+    }
+
+    #[test]
+    fn one_folder_that_cannot_be_watched_leaves_the_others_watched() {
+        let tree = TempFolder::new("watch-some");
+        let (sender, _reports) = mpsc::channel();
+
+        let watch = watch(&[tree.path().into(), tree.at("Not There")], sender, false);
+
+        let watched: Vec<bool> = watch.unwrap().roots.iter().map(|root| root.1).collect();
+        assert_eq!(watched, [true, false]);
+    }
+
+    #[test]
+    fn a_large_index_is_saved_less_often_as_all_of_it_is_written() {
+        assert_eq!(save_every(0), Duration::from_secs(60));
+        assert_eq!(save_every(100_000), Duration::from_secs(60));
+        assert_eq!(save_every(1_000_000), Duration::from_secs(600));
+    }
+
+    #[test]
+    fn a_search_does_not_wait_for_the_threads_that_list_folders() {
+        let tree = TempFolder::new("busy-readers");
+        tree.file("plan.txt");
+        let core = Core::new();
+        core.index_folder(tree.path(), None).unwrap();
+        core.reconcile();
+        let (release, held) = mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+
+        std::thread::scope(|scope| {
+            // Every thread that lists folders is busy until the search is done.
+            let readers = core.shared.readers();
+            scope.spawn(|| readers.broadcast(|_| held.lock().unwrap().recv().is_err()));
+            assert_eq!(found(&core, "plan"), [(Kind::File, tree.at("plan.txt"))]);
+            drop(release);
+        });
     }
 
     /// What `notify` reports on Windows when the watcher's buffer overflowed:

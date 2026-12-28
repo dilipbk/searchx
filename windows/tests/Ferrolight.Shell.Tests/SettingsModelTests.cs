@@ -74,6 +74,7 @@ public sealed class SettingsModelTests : IDisposable
         Assert.Equal("system", settings.Theme);
         Assert.False(settings.StartAtLogin);
         Assert.Equal(["~"], settings.IndexedFolders);
+        Assert.True(settings.BuiltInDrives);
         Assert.Empty(settings.ExcludedFolders);
         Assert.Null(settings.KeepClipboardHistory);
         Assert.Equal(30u, settings.ClipboardKeepDays);

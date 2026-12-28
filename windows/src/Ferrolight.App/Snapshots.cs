@@ -998,6 +998,7 @@ internal static partial class Snapshots
             settings.SetHotKey("Win+Alt+Space");
             settings.SetStartAtLogin(true);
             settings.AddFolder(@"D:\Projects", SettingKeys.IndexedFolders);
+            settings.SetBuiltInDrives(false);
             settings.AddFolder(@"C:\Users\Sample\Documents\Archive", SettingKeys.ExcludedFolders);
             settings.SetKeepClipboardHistory(true);
             settings.SetClipboardKeepDays(7);

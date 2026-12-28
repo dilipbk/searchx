@@ -1253,6 +1253,7 @@ let settingsStates: [SettingsState] = [
         model.setTheme(.dark)
         model.setStartsAtLogin(true)
         model.addFolder("/Volumes/Archive", to: SettingKey.indexedFolders)
+        model.setIndexesBuiltInDrives(false)
         model.addFolder("/Users/you/Library", to: SettingKey.excludedFolders)
         model.addFolder("/Users/you/Projects/app/node_modules", to: SettingKey.excludedFolders)
         model.setKeepsClipboardHistory(true)

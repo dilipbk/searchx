@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use ferrolight_ffi::{
     ferrolight_core_free, ferrolight_core_index_folder, ferrolight_core_index_folders,
     ferrolight_core_new, ferrolight_core_reload_settings, ferrolight_core_search,
-    ferrolight_core_set_data_directory, ferrolight_core_set_own_folders,
+    ferrolight_core_set_data_directory, ferrolight_core_set_drives,
+    ferrolight_core_set_own_folders, ferrolight_core_set_setting_bool,
     ferrolight_core_set_setting_list, ferrolight_results_count, ferrolight_results_free,
     ferrolight_results_get, FerrolightCore, FerrolightResult, FerrolightText,
 };
@@ -71,6 +72,12 @@ fn set_own_folders(core: *mut FerrolightCore, folders: &[&str]) -> bool {
     let items = texts(folders);
     // SAFETY: `items` and the text they point at outlive the call.
     unsafe { ferrolight_core_set_own_folders(core, items.as_ptr(), items.len()) }
+}
+
+fn set_drives(core: *mut FerrolightCore, drives: &[&str]) -> bool {
+    let items = texts(drives);
+    // SAFETY: `items` and the text they point at outlive the call.
+    unsafe { ferrolight_core_set_drives(core, items.as_ptr(), items.len()) }
 }
 
 /// The locators of the files `query` finds, sorted.
@@ -310,6 +317,61 @@ fn the_persons_own_folders_are_left_out_when_the_settings_do_not_index_the_home_
         SET_SETTING_SAVED
     );
     assert!(set_own_folders(core, &[moved.text()]));
+
+    assert_eq!(
+        index_folders(core, home.text(), data.text()),
+        INDEX_FOLDER_STARTED
+    );
+
+    eventually_finds(core, "plan", &[PathBuf::from(home.at("Work/plan.txt"))]);
+    free(core);
+}
+
+#[test]
+fn the_built_in_drives_are_indexed_with_the_home_folder_until_turned_off() {
+    let home = sample_home();
+    let drive = TempFolder::new("folders-drive");
+    drive.file("Sayusha/plan image.jpg");
+    let data = TempFolder::new("folders-drive-data");
+    let core = core_with_settings(&data);
+    assert!(set_drives(core, &[drive.text()]));
+
+    assert_eq!(
+        index_folders(core, home.text(), data.text()),
+        INDEX_FOLDER_STARTED
+    );
+
+    let image = [PathBuf::from(drive.at("Sayusha/plan image.jpg"))];
+    eventually_finds(core, "plan image", &image);
+
+    // Turned off, what is on them is no longer found; the home folder still is.
+    let key = "files.built_in_drives";
+    let turn = |on: bool| {
+        // SAFETY: `key` outlives the call.
+        unsafe { ferrolight_core_set_setting_bool(core, key.as_ptr(), key.len(), on) }
+    };
+    assert_eq!(turn(false), SET_SETTING_SAVED);
+    eventually("only the home folder is indexed", || {
+        files_found(core, "plan").len() == 3 && files_found(core, "plan image").is_empty()
+    });
+
+    assert_eq!(turn(true), SET_SETTING_SAVED);
+    eventually_finds(core, "plan image", &image);
+    free(core);
+}
+
+#[test]
+fn the_built_in_drives_are_left_out_when_the_settings_do_not_index_the_home_folder() {
+    let home = sample_home();
+    let drive = TempFolder::new("folders-drive-not-home");
+    drive.file("plan image.jpg");
+    let data = TempFolder::new("folders-drive-not-home-data");
+    let core = core_with_settings(&data);
+    assert_eq!(
+        set_folders(core, "files.indexed_folders", &["~/Work"]),
+        SET_SETTING_SAVED
+    );
+    assert!(set_drives(core, &[drive.text()]));
 
     assert_eq!(
         index_folders(core, home.text(), data.text()),

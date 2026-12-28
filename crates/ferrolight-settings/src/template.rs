@@ -30,6 +30,10 @@ show_preview = false
 # The folders whose files and folders Ferrolight finds by name. ~ is your
 # home folder; any other folder is ~/ followed by its path, or its full path.
 indexed_folders = ["~"]
+# While ~ is indexed, also find what you keep elsewhere on this computer: on
+# its built-in drives, leaving out the system's and programs' own folders. A USB
+# or network drive is searched only if you add it above.
+built_in_drives = true
 # Folders inside those to leave out, with everything in them.
 excluded_folders = []
 

@@ -30,6 +30,9 @@ public static class SettingKeys
     /// <summary>The folders whose files and folders are found by name; the core indexes them itself.</summary>
     public const string IndexedFolders = "files.indexed_folders";
 
+    /// <summary>Whether the PC's built-in drives are indexed too, while the user folder is; the core applies it itself.</summary>
+    public const string BuiltInDrives = "files.built_in_drives";
+
     /// <summary>Folders inside those to leave out; the core applies it itself.</summary>
     public const string ExcludedFolders = "files.excluded_folders";
 

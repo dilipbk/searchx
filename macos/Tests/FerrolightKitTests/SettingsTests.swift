@@ -34,6 +34,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(settings.theme, .system)
         XCTAssertFalse(settings.startsAtLogin)
         XCTAssertEqual(settings.indexedFolders, ["~"])
+        XCTAssertTrue(settings.indexesBuiltInDrives)
         XCTAssertEqual(settings.excludedFolders, [])
         XCTAssertNil(settings.keepsClipboardHistory)
         XCTAssertEqual(settings.clipboardKeepDays, 30)
@@ -52,6 +53,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(core.setSetting(SettingKey.hotkey, to: "cmd + shift + k"), .saved)
         XCTAssertEqual(core.setSetting(SettingKey.theme, to: "Dark"), .saved)
         XCTAssertEqual(core.setSetting(SettingKey.startAtLogin, to: true), .saved)
+        XCTAssertEqual(core.setSetting(SettingKey.builtInDrives, to: false), .saved)
         XCTAssertEqual(
             core.setSetting(SettingKey.excludedFolders, to: ["~/Library", "/Volumes/Café 東京"]),
             .saved)
@@ -65,6 +67,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(settings.hotkey, "Shift+Command+K")
         XCTAssertEqual(settings.theme, .dark)
         XCTAssertTrue(settings.startsAtLogin)
+        XCTAssertFalse(settings.indexesBuiltInDrives)
         XCTAssertEqual(settings.excludedFolders, ["~/Library", "/Volumes/Café 東京"])
         XCTAssertEqual(settings.keepsClipboardHistory, false)
         XCTAssertEqual(settings.clipboardKeepDays, 7)
@@ -273,6 +276,7 @@ final class SettingsChangeTests: XCTestCase {
         let before = settings()
         let after = settings {
             $0.indexedFolders = ["~/Documents"]
+            $0.indexesBuiltInDrives = false
             $0.excludedFolders = ["~/Library"]
             $0.clipboardKeepDays = 7
             $0.searchEngine = "kagi"

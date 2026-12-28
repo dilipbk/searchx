@@ -129,6 +129,10 @@ public final class SettingsModel: ObservableObject {
         set(SettingKey.downloadExchangeRates, .bool(downloads))
     }
 
+    public func setIndexesBuiltInDrives(_ indexes: Bool) {
+        set(SettingKey.builtInDrives, .bool(indexes))
+    }
+
     /// Adds the folder at `path` to the list setting `key`, written from `~`
     /// when it is in the home folder, so the file works on another Mac.
     public func addFolder(_ path: String, to key: String) {

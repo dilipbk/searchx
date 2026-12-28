@@ -13,9 +13,11 @@ public struct InstalledApp: Sendable, Hashable {
 
 /// Lists the installed apps in a set of folders, and a few apps named by path.
 ///
-/// Each folder is searched for `.app` bundles at its top level and one folder
-/// level down (as in /Applications/Utilities), never inside a bundle. A folder
-/// that does not exist is skipped, and a bundle reached twice is listed once.
+/// Each folder is searched for `.app` bundles at its top level and up to
+/// `deepest` folders down (as in /Applications/Utilities). Inside an app only
+/// the folders that hold apps a person opens are searched, as Xcode keeps
+/// Instruments in one. A folder that does not exist is skipped, and a bundle
+/// reached twice is listed once.
 /// An app named by path is listed if it is there: one that sits among
 /// programs no one opens by name, as Finder does.
 public struct AppCatalogue: Sendable {
@@ -43,6 +45,12 @@ public struct AppCatalogue: Sendable {
         [URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app", isDirectory: true)]
     }
 
+    /// How many folders down from one of `folders` an app is looked for, as in
+    /// /Applications/Vendor/Suite 2026/Tools.
+    static let deepest = 3
+    /// Where an app keeps apps of its own that a person opens, as Xcode does.
+    static let foldersInApps = ["Contents/Applications", "Contents/Developer/Applications"]
+
     public let folders: [URL]
     /// App bundles listed by their own path, beside those found in `folders`.
     public let bundles: [URL]
@@ -65,20 +73,43 @@ public struct AppCatalogue: Sendable {
         var seen = Set<String>()
         var found: [InstalledApp] = []
         for folder in folders {
-            for entry in entries(of: folder) {
-                if isApp(entry) {
-                    add(entry, to: &found, seen: &seen)
-                } else if isPlainFolder(entry) {
-                    for inner in entries(of: entry) where isApp(inner) {
-                        add(inner, to: &found, seen: &seen)
-                    }
-                }
-            }
+            addApps(in: folder, foldersDown: Self.deepest, to: &found, seen: &seen)
         }
         for bundle in bundles where isApp(bundle) {
             add(bundle, to: &found, seen: &seen)
         }
         return found
+    }
+
+    /// Adds each app in `folder`, with those inside it, and in the plain folders
+    /// up to `foldersDown` below it, in the order of their names. A folder is
+    /// searched once, however many links lead to it.
+    private func addApps(
+        in folder: URL, foldersDown: Int, to found: inout [InstalledApp], seen: inout Set<String>
+    ) {
+        guard seen.insert(folder.resolvingSymlinksInPath().path).inserted else { return }
+        for entry in entries(of: folder) {
+            if isApp(entry) {
+                add(entry, to: &found, seen: &seen)
+                for inside in Self.foldersInApps {
+                    for inner in entries(of: entry.appendingPathComponent(inside))
+                    where isApp(inner) && !runsInTheBackground(inner) {
+                        add(inner, to: &found, seen: &seen)
+                    }
+                }
+            } else if foldersDown > 0, isPlainFolder(entry) {
+                addApps(in: entry, foldersDown: foldersDown - 1, to: &found, seen: &seen)
+            }
+        }
+    }
+
+    /// Whether the app at `app` says it has no windows of its own to open, as
+    /// the helpers some apps keep inside them do.
+    private func runsInTheBackground(_ app: URL) -> Bool {
+        let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        return ["LSUIElement", "LSBackgroundOnly"].contains { key in
+            (info?[key] as? Bool) ?? ((info?[key] as? String).map { $0 == "1" } ?? false)
+        }
     }
 
     private func add(_ app: URL, to found: inout [InstalledApp], seen: inout Set<String>) {

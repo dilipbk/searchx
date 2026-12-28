@@ -177,12 +177,18 @@ public sealed class SetupModel
         Settings.Settings.IndexedFolders.Select(folder => SettingsModel.FolderPath(folder, _home)).ToArray();
 
     /// <summary>The files page's one line saying what is indexed.</summary>
-    public string FilesLine => IndexedFolders switch
+    public string FilesLine => Places() switch
     {
         [] => "No folder is indexed, so no file is found.",
         [var only] => $"Ferrolight finds the files and folders in {only} by their names.",
         var several => $"Ferrolight finds the files and folders in {string.Join(", ", several.Take(several.Count - 1))} and {several[^1]} by their names.",
     };
+
+    /// <summary>The indexed folders, and the PC's built-in drives if the core indexes them: only with the user folder.</summary>
+    private IReadOnlyList<string> Places() =>
+        Settings.Settings is { BuiltInDrives: true } settings && settings.IndexedFolders.Contains("~")
+            ? [.. IndexedFolders, "elsewhere on this PC's built-in drives"]
+            : IndexedFolders;
 
     /// <summary>Indexes the folder at <paramref name="path"/>, chosen in Windows' folder picker, instead of those indexed; the core indexes it at once.</summary>
     public void ChooseFolder(string path) => Settings.SetFolders(SettingKeys.IndexedFolders, [path]);

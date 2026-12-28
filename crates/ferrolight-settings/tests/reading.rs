@@ -21,7 +21,7 @@ fn with_no_file_every_setting_has_its_default_and_a_commented_file_is_written() 
 }
 
 #[test]
-fn the_defaults_are_what_the_app_did_before_it_had_settings() {
+fn the_defaults_are_what_the_app_does_without_a_settings_file() {
     let settings = Settings::default();
 
     assert_eq!(settings.hotkey, format!("{}+Space", option()));
@@ -29,6 +29,7 @@ fn the_defaults_are_what_the_app_did_before_it_had_settings() {
     assert!(!settings.start_at_login);
     assert!(!settings.show_preview);
     assert_eq!(settings.indexed_folders, vec!["~".to_string()]);
+    assert!(settings.built_in_drives);
     assert!(settings.excluded_folders.is_empty());
     assert_eq!(settings.keep_clipboard_history, None);
     assert_eq!(settings.clipboard_keep_days, 30);
@@ -116,6 +117,7 @@ show_preview = true
 
 [files]
 indexed_folders = ["~/Documents", "/Volumes/Work"]
+built_in_drives = false
 excluded_folders = ["~/Documents/Archive"]
 
 [clipboard]
@@ -141,6 +143,7 @@ download_exchange_rates = false
     assert!(settings.start_at_login);
     assert!(settings.show_preview);
     assert_eq!(settings.indexed_folders, ["~/Documents", "/Volumes/Work"]);
+    assert!(!settings.built_in_drives);
     assert_eq!(settings.excluded_folders, ["~/Documents/Archive"]);
     assert_eq!(settings.keep_clipboard_history, Some(false));
     assert_eq!(settings.clipboard_keep_days, 7);
