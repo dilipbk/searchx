@@ -5,9 +5,9 @@
 #   scripts/render-release-notes.sh VERSION RELEASE-FOLDER MIN-MACOS
 #
 # RELEASE-FOLDER holds the release's checksum files, as the Release workflow
-# assembles them: Ferrolight-VERSION-macOS.zip.sha256,
-# Ferrolight-VERSION-Windows-x64.zip.sha256 and
-# Ferrolight-VERSION-Windows-arm64.zip.sha256, each one line, "<sha256>  <zip>".
+# assembles them: Ferrolight-VERSION-macOS.zip.sha256, and
+# Ferrolight-VERSION-Windows-ARCH.zip.sha256 and .7z.sha256 for x64 and arm64,
+# each one line, "<sha256>  <file>".
 # The checksums in the notes are read from them, so the notes cannot disagree
 # with the files published beside them. The minimum Windows build is read from
 # the app's project. scripts/test-render-release-notes.sh tests it.
@@ -20,7 +20,7 @@ fi
 version="$1" folder="$2" min_macos="$3"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# The checksum in the checksum file of the zip named $1, checked to be that zip's.
+# The checksum in the checksum file of the download named $1, checked to be its own.
 checksum() {
     local zip="$1" file="$folder/$1.sha256" line sum name
     if [[ ! -f "$file" ]]; then
@@ -45,9 +45,13 @@ checksum() {
 macos_zip="Ferrolight-$version-macOS.zip"
 x64_zip="Ferrolight-$version-Windows-x64.zip"
 arm64_zip="Ferrolight-$version-Windows-arm64.zip"
+x64_7z="Ferrolight-$version-Windows-x64.7z"
+arm64_7z="Ferrolight-$version-Windows-arm64.7z"
 macos_sha256="$(checksum "$macos_zip")"
 x64_sha256="$(checksum "$x64_zip")"
 arm64_sha256="$(checksum "$arm64_zip")"
+x64_7z_sha256="$(checksum "$x64_7z")"
+arm64_7z_sha256="$(checksum "$arm64_7z")"
 
 project="$root/windows/src/Ferrolight.App/Ferrolight.App.csproj"
 min_windows_build="$(sed -n 's|.*<TargetPlatformMinVersion>10\.0\.\([0-9]*\)\.0</TargetPlatformMinVersion>.*|\1|p' "$project")"
@@ -65,6 +69,10 @@ notes="${notes//'{{WINDOWS_X64_ZIP}}'/$x64_zip}"
 notes="${notes//'{{WINDOWS_X64_SHA256}}'/$x64_sha256}"
 notes="${notes//'{{WINDOWS_ARM64_ZIP}}'/$arm64_zip}"
 notes="${notes//'{{WINDOWS_ARM64_SHA256}}'/$arm64_sha256}"
+notes="${notes//'{{WINDOWS_X64_7Z}}'/$x64_7z}"
+notes="${notes//'{{WINDOWS_X64_7Z_SHA256}}'/$x64_7z_sha256}"
+notes="${notes//'{{WINDOWS_ARM64_7Z}}'/$arm64_7z}"
+notes="${notes//'{{WINDOWS_ARM64_7Z_SHA256}}'/$arm64_7z_sha256}"
 notes="${notes//'{{MIN_WINDOWS_BUILD}}'/$min_windows_build}"
 
 if [[ "$notes" == *'{{'* ]]; then

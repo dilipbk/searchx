@@ -30,7 +30,8 @@
     <UseOptimizedPublish>false</UseOptimizedPublish>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <!-- WinUI and what it needs only: the whole Microsoft.WindowsAppSDK adds 64 MB of AI and other files (ADR 0007). -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
     <!-- Puts the compiled XAML (.xbf) and resources.pri in an AOT publish folder (WindowsAppSDK#6394, #6897). -->
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" />

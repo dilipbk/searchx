@@ -383,7 +383,7 @@ Check a package's licence before adding one (ADR 0002: no GPL or AGPL). All are 
 
 | Package | Used for | Licence |
 | --- | --- | --- |
-| Microsoft.WindowsAppSDK 2.7.0 | WinUI 3 and the window APIs; its runtime files ship in the app's folder | Microsoft Software License Terms: proprietary, and its files that the package puts beside the app may be redistributed with it |
+| Microsoft.WindowsAppSDK.WinUI 2.7.0, with the Base, Foundation, InteractiveExperiences and WebView2 packages it brings | WinUI 3 and the window APIs; its runtime files ship in the app's folder | Microsoft Software License Terms: proprietary, and its files that the package puts beside the app may be redistributed with it |
 | Microsoft.Windows.SDK.BuildTools, Microsoft.Windows.SDK.BuildTools.MSIX | Building the app (compiled XAML, resources); never shipped | Microsoft's terms |
 | Microsoft.Windows.CsWin32 0.3.371 | Generating the Win32 declarations; never shipped | MIT |
 | ClangSharpPInvokeGenerator 23.1.5 | Generating the core's declarations; a tool, never shipped | MIT |

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the macOS app in release for Apple silicon and Intel, assembles
-# macos/build/Ferrolight.app and signs it ad hoc. Build the core first with
+# macos/build/Ferrolight.app and signs it ad hoc, with its debug symbols beside it
+# as macos/build/Ferrolight.app.dSYM. Build the core first with
 # scripts/build-core-xcframework.sh.
 #
 # Run from anywhere on a Mac with Xcode installed:
@@ -28,7 +29,7 @@ if [[ ! -d Frameworks/FerrolightCore.xcframework ]]; then
 fi
 
 app="build/Ferrolight.app"
-rm -rf "$app"
+rm -rf "${app:?}" "${app:?}.dSYM"
 
 # Build each architecture in its own scratch folder and copy its binary out at once:
 # newer SwiftPM build systems put every triple's release build in the same folder,
@@ -39,7 +40,9 @@ binaries=()
 for arch in arm64 x86_64; do
     triple="$arch-apple-macosx26.0"
     scratch=".build/release-$arch"
-    swift build -c release --product Ferrolight --triple "$triple" --scratch-path "$scratch"
+    # An app needs no exported symbols: nothing links against it.
+    swift build -c release --product Ferrolight --triple "$triple" --scratch-path "$scratch" \
+        -Xlinker -no_exported_symbols
     built="$(swift build -c release --triple "$triple" --scratch-path "$scratch" --show-bin-path)/Ferrolight"
     mkdir -p "$slices/$arch"
     cp "$built" "$slices/$arch/Ferrolight"
@@ -55,13 +58,18 @@ mkdir -p "$app/Contents/MacOS"
 lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/Ferrolight"
 rm -rf "$slices"
 
+# The symbols only help to read a crash, and take a quarter of the binary: kept
+# apart, then left out of the app. Before signing, as stripping undoes a signature.
+dsymutil "$app/Contents/MacOS/Ferrolight" -o "$app.dSYM"
+strip -rSTx "$app/Contents/MacOS/Ferrolight"
+
 # The app icon: brand/icon/Ferrolight.icon, the Icon Composer document with its
 # light, dark and tinted appearances, compiled by actool into the asset catalogue
 # macOS 26 reads (Assets.car), with Ferrolight.icns beside it for older readers.
 mkdir -p "$app/Contents/Resources"
 xcrun actool "$root/brand/icon/Ferrolight.icon" --compile "$app/Contents/Resources" \
     --platform macosx --target-device mac --minimum-deployment-target 26.0 \
-    --app-icon Ferrolight --output-partial-info-plist "build/icon-info.plist" \
+    --app-icon Ferrolight --optimization space --output-partial-info-plist "build/icon-info.plist" \
     --output-format human-readable-text --notices --warnings --errors
 for compiled in Assets.car Ferrolight.icns; do
     if [[ ! -s "$app/Contents/Resources/$compiled" ]]; then
