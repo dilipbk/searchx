@@ -117,7 +117,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - Links are indexed as themselves and never followed.
 - Cloud-synced folders inside the home folder (iCloud Drive, Dropbox, OneDrive) are indexed by name without downloading anything.
 - On the built-in drives, what you keep outside the home folder is found: on Windows a folder such as `D:\Photos`, on macOS `/Users/Shared` and any built-in drive beside the one macOS starts from. The contents of Windows' own folders, `Program Files`, `ProgramData`, game libraries (Steam, Xbox, Epic) and other people's user folders are skipped. This can be turned off. USB and network drives are indexed only if you add them.
-- Folders to include or exclude are configurable. *(added)*
+- Folders to include or exclude are configurable. An included folder is found by its own name as well as by what is in it, once however many places list it, while it can be reached; the home folder itself is not listed. *(added)*
 
 ### Ranking
 - **Results** are one ranked list with a small **Kind** label on each row and no group headings. An **Instant Answer** is always first when the **Query** is calculable.

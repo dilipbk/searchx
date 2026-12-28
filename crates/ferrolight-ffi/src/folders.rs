@@ -101,7 +101,8 @@ impl Folders {
         let indexed = self.indexed(values, home);
         let drives = self.drives(values, home);
         let excluded = values.excluded_paths(home);
-        let result = core.index_folders_and_drives(&indexed, &drives, &excluded, data_dir);
+        let result =
+            core.index_folders_and_drives(Some(home), &indexed, &drives, &excluded, data_dir);
         // Kept even when nothing could be indexed, so a change to the settings
         // that names a folder that can be reached indexes it.
         *following = Some(Following {
@@ -142,6 +143,7 @@ impl Folders {
         // With no folder that can be reached, nothing is indexed, as the
         // settings say; a later change can name one that can.
         let _ = core.index_folders_and_drives(
+            Some(&following.home),
             &following.indexed,
             &following.drives,
             &following.excluded,

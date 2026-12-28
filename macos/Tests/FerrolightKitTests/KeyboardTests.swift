@@ -118,7 +118,7 @@ final class KeyboardTests: XCTestCase {
     // MARK: Settings
 
     func testEverySettingIsReachedOnce() throws {
-        for (page, count) in [(SettingsPage.general, 4), (.files, 3), (.clipboard, 3), (.web, 2)] {
+        for (page, count) in [(SettingsPage.general, 4), (.files, 4), (.clipboard, 3), (.web, 2)] {
             showSettings(page, try settings())
             XCTAssertEqual(stops(), count, page.title)
             window.orderOut(nil)

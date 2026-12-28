@@ -48,8 +48,9 @@
 //!
 //! - the contents of a folder named in [`DRIVE_FOLDERS`] directly inside it, and
 //!   of any named [`STEAM_GAMES`];
-//! - the contents of an indexed folder inside it, such as the home folder: that
-//!   folder is read by itself, by its own rules;
+//! - an indexed folder inside it: that folder is read by itself, by its own
+//!   rules, and is an Item by itself, so the drive does not list it too. The
+//!   home folder is no Item by itself, so only its contents are skipped;
 //! - the contents of its `Users` folder when that holds an indexed folder: the
 //!   rest is other people's, and is not watched for the home folder's sake.
 //!
@@ -271,6 +272,8 @@ pub(crate) struct Reader<'a> {
     pub drive: bool,
     /// Folders in the drive whose contents are read as another indexed folder.
     pub apart: &'a [PathBuf],
+    /// Folders in the drive left out of it, as each is an Item by itself.
+    pub elsewhere: &'a [PathBuf],
     pub unreadable_folders: AtomicUsize,
     pub non_unicode_names: AtomicUsize,
 }
@@ -285,6 +288,7 @@ impl<'a> Reader<'a> {
             excluded,
             drive: folder.drive,
             apart: &folder.apart,
+            elsewhere: &folder.elsewhere,
             unreadable_folders: AtomicUsize::new(0),
             non_unicode_names: AtomicUsize::new(0),
         }
@@ -313,7 +317,8 @@ impl<'a> Reader<'a> {
         let folder_name = path.file_name().and_then(|name| name.to_str());
         // The names of what is excluded, or read as another indexed folder,
         // directly inside this folder; rarely any.
-        let excluded_here = names_in(self.excluded, path);
+        let mut excluded_here = names_in(self.excluded, path);
+        excluded_here.extend(names_in(self.elsewhere, path));
         let apart_here = names_in(self.apart, path);
         let mut listed = Vec::new();
         for entry in entries {

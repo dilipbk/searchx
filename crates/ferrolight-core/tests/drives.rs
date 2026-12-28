@@ -9,13 +9,21 @@ use std::time::SystemTime;
 use ferrolight_core::{Core, IndexState, Kind};
 use support::{eventually, eventually_found, file, folder, found, TempFolder};
 
-/// A Core indexing `roots` and `drives`, saving its index in `data`, once it
-/// has read them and follows their changes.
+/// A Core indexing `roots`, none of them the home folder unless it is called
+/// `me`, and `drives`, saving its index in `data`, once it has read them and
+/// follows their changes.
 fn indexing(roots: &[PathBuf], drives: &[&TempFolder], data: Option<&TempFolder>) -> Core {
     let core = Core::new();
     let drives: Vec<PathBuf> = drives.iter().map(|drive| drive.path().into()).collect();
-    core.index_folders_and_drives(roots, &drives, &[], data.map(TempFolder::path))
-        .unwrap();
+    let home = roots.iter().find(|root| root.ends_with("me"));
+    core.index_folders_and_drives(
+        home.map(PathBuf::as_path),
+        roots,
+        &drives,
+        &[],
+        data.map(TempFolder::path),
+    )
+    .unwrap();
     eventually("watching", || {
         core.index_status().state == IndexState::Watching
     });
@@ -110,6 +118,7 @@ fn the_home_folder_on_a_drive_is_found_once_and_other_peoples_are_not_read() {
         found(&core, "documents"),
         [folder(drive.at("Users/me/Documents"))]
     );
+    assert!(!found(&core, "me").contains(&folder(drive.at("Users/me"))));
 }
 
 #[test]
@@ -249,4 +258,102 @@ fn an_indexed_folder_on_a_drive_is_learned_about_as_any_folder_is() {
         .unwrap();
 
     assert_eq!(first("rep"), indexed);
+}
+
+#[test]
+fn a_folder_added_on_a_drive_is_listed_once_wherever_on_it_it_is() {
+    let drive = TempFolder::new("drive-added");
+    drive.file("Photos/beach.jpg");
+    // The drive skips what is in this one, so only the added folder lists it.
+    drive.file("Program Files/Tool/tool.txt");
+
+    let core = indexing(
+        &[drive.at("Photos"), drive.at("Program Files/Tool")],
+        &[&drive],
+        None,
+    );
+
+    assert_eq!(found(&core, "photos"), [folder(drive.at("Photos"))]);
+    assert_eq!(
+        found(&core, "tool"),
+        [
+            folder(drive.at("Program Files/Tool")),
+            file(drive.at("Program Files/Tool/tool.txt")),
+        ]
+    );
+    // Something changed beside it: the drive is listed again, without it.
+    drive.file("Photos of us.txt");
+    eventually_found(
+        &core,
+        "photos",
+        &[
+            folder(drive.at("Photos")),
+            file(drive.at("Photos of us.txt")),
+        ],
+    );
+}
+
+#[test]
+fn a_folder_added_since_its_drive_was_saved_is_listed_once_as_soon_as_it_is_loaded() {
+    let drive = TempFolder::new("drive-added-later");
+    drive.file("Photos/beach.jpg");
+    drive.file("Plans/plan.txt");
+    let data = TempFolder::new("drive-added-later-data");
+    drop(indexing(&[], &[&drive], Some(&data)));
+
+    let core = Core::new();
+    core.index_folders_and_drives(
+        None,
+        &[drive.at("Photos")],
+        &[drive.path().into()],
+        &[],
+        Some(data.path()),
+    )
+    .unwrap();
+
+    assert!(core.index_status().loaded_saved_index);
+    assert_eq!(found(&core, "photos"), [folder(drive.at("Photos"))]);
+    assert_eq!(found(&core, "plan").len(), 2);
+    core.reconcile();
+    assert_eq!(found(&core, "photos"), [folder(drive.at("Photos"))]);
+    assert_eq!(found(&core, "beach"), [file(drive.at("Photos/beach.jpg"))]);
+}
+
+#[test]
+fn a_folder_no_longer_added_is_listed_by_its_drive_again() {
+    let drive = TempFolder::new("drive-added-before");
+    drive.file("Photos/beach.jpg");
+    let data = TempFolder::new("drive-added-before-data");
+    drop(indexing(&[drive.at("Photos")], &[&drive], Some(&data)));
+
+    let core = indexing(&[], &[&drive], Some(&data));
+
+    assert_eq!(found(&core, "photos"), [folder(drive.at("Photos"))]);
+    assert_eq!(found(&core, "beach"), [file(drive.at("Photos/beach.jpg"))]);
+}
+
+/// A link's path is the added folder's own, and the folder it leads to is another.
+#[cfg(unix)]
+#[test]
+fn an_added_link_on_a_drive_is_listed_once_beside_the_folder_it_leads_to() {
+    let drive = TempFolder::new("drive-added-link");
+    drive.file("Albums/beach.jpg");
+    std::os::unix::fs::symlink(drive.at("Albums"), drive.at("Photos")).unwrap();
+
+    let core = indexing(&[drive.at("Photos")], &[&drive], None);
+
+    assert_eq!(found(&core, "photos"), [folder(drive.at("Photos"))]);
+    assert_eq!(found(&core, "albums"), [folder(drive.at("Albums"))]);
+}
+
+/// Windows ignores case in a path, and a person may type one in the settings file.
+#[cfg(windows)]
+#[test]
+fn a_folder_added_in_other_letters_than_it_has_on_its_drive_is_listed_once() {
+    let drive = TempFolder::new("drive-added-case");
+    drive.file("Photos/beach.jpg");
+
+    let core = indexing(&[drive.at("photos")], &[&drive], None);
+
+    assert_eq!(found(&core, "photos"), [folder(drive.at("photos"))]);
 }

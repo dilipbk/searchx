@@ -2,7 +2,9 @@
 //!
 //! Each entry keeps only its own name and a link to the folder it is in; a
 //! locator is built on demand by walking up to the root. Renaming or moving a
-//! folder therefore changes one entry, however much it holds.
+//! folder therefore changes one entry, however much it holds. A root is named
+//! like any folder, by the last part of its path, and its whole path is kept
+//! beside the tree.
 //!
 //! Removed entries are marked dead in place, so entry numbers stay stable and a
 //! search simply never matches them; once dead entries or leftover text make up
@@ -13,7 +15,7 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::names::{push, Names, FOLDER, ROOT};
+use crate::names::{is_item, push, Names, FOLDER, ROOT};
 use crate::Kind;
 
 /// No parent: the entry is a root.
@@ -71,6 +73,13 @@ impl Default for Epoch {
     }
 }
 
+/// An entry in no folder of the index, and where it is.
+#[derive(Debug)]
+struct Root {
+    entry: u32,
+    path: String,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Files {
     pub names: Names,
@@ -78,8 +87,8 @@ pub(crate) struct Files {
     parents: Vec<u32>,
     /// What each folder or root that holds anything holds.
     children: HashMap<u32, Vec<u32>>,
-    roots: Vec<u32>,
-    /// Live files and folders, roots not counted.
+    roots: Vec<Root>,
+    /// Live files and folders, roots counted only while they are Items.
     files: usize,
     folders: usize,
     dead: usize,
@@ -123,6 +132,11 @@ impl Files {
         self.names.flags[entry as usize] & ROOT != 0
     }
 
+    /// Whether `entry` can be found: not removed, nor a root that is no Item.
+    pub fn is_item(&self, entry: u32) -> bool {
+        is_item(self.names.flags[entry as usize])
+    }
+
     pub fn is_dead(&self, entry: u32) -> bool {
         self.names.is_dead(entry as usize)
     }
@@ -146,24 +160,57 @@ impl Files {
         self.children.get(&entry).map_or(&[], Vec::as_slice)
     }
 
-    /// The root at exactly `path`, added if there is none yet.
+    /// The root at exactly `path`, added if there is none yet, as no Item.
     pub fn root(&mut self, path: &str) -> u32 {
-        if let Some(&root) = self.roots.iter().find(|&&root| self.name(root) == path) {
+        if let Some(root) = self.find_root(path) {
             return root;
         }
-        let root = self.names.push(path, FILE_KEY, ROOT);
+        // The top of a drive or a network share has no name but its path.
+        let name = Path::new(path).file_name().and_then(|name| name.to_str());
+        let entry = self.names.push(name.unwrap_or(path), FILE_KEY, ROOT);
         self.changes += 1;
         self.parents.push(NO_PARENT);
-        self.roots.push(root);
-        root
+        self.roots.push(Root {
+            entry,
+            path: path.to_string(),
+        });
+        entry
     }
 
     /// The root at exactly `path`, if there is one.
     pub fn find_root(&self, path: &str) -> Option<u32> {
         self.roots
             .iter()
-            .copied()
-            .find(|&root| self.name(root) == path)
+            .find(|root| root.path == path)
+            .map(|root| root.entry)
+    }
+
+    /// The path of the root `entry`; empty if it is not one.
+    pub fn root_path(&self, entry: u32) -> &str {
+        self.roots
+            .iter()
+            .find(|root| root.entry == entry)
+            .map_or("", |root| &root.path)
+    }
+
+    /// Makes `root` a folder Item last modified at `modified`, or no Item.
+    pub fn set_root_item(&mut self, root: u32, modified: Option<i64>) {
+        if let Some(modified) = modified {
+            self.set_modified(root, modified);
+        }
+        if self.is_item(root) == modified.is_some() {
+            return;
+        }
+        self.changes += 1;
+        self.names.flags[root as usize] ^= FOLDER;
+        if modified.is_some() {
+            self.folders += 1;
+        } else {
+            self.folders -= 1;
+        }
+        // Written again, as whether it can match is worked out with its name.
+        let name = self.name(root).to_string();
+        self.names.rename(root as usize, &name);
     }
 
     /// Adds a file or folder named `name` inside `parent`.
@@ -208,8 +255,9 @@ impl Files {
                 pending.extend(children);
             }
             if self.is_root(entry) {
-                self.roots.retain(|&root| root != entry);
-            } else {
+                self.roots.retain(|root| root.entry != entry);
+            }
+            if self.is_item(entry) {
                 match self.kind(entry) {
                     EntryKind::File => self.files -= 1,
                     EntryKind::Folder => self.folders -= 1,
@@ -261,22 +309,21 @@ impl Files {
         let (root, rest) = self
             .roots
             .iter()
-            .filter_map(|&root| {
-                path.strip_prefix(self.name(root))
+            .filter_map(|root| {
+                path.strip_prefix(&root.path)
                     .ok()
-                    .map(|rest| (root, rest))
+                    .map(|rest| (root.entry, rest))
             })
             .min_by_key(|(_, rest)| rest.components().count())?;
         Some(self.walk(root, rest))
     }
 
-    /// The file or folder Item at `path`. An indexed folder is one only when it
-    /// is inside another, as one on a drive is.
+    /// The file or folder Item at `path`, in whichever root holds it.
     pub fn find_item(&self, path: &Path) -> Option<u32> {
-        self.roots.iter().find_map(|&root| {
-            let rest = path.strip_prefix(self.name(root)).ok()?;
-            match self.walk(root, rest) {
-                (entry, true) if !self.is_root(entry) => Some(entry),
+        self.roots.iter().find_map(|root| {
+            let rest = path.strip_prefix(&root.path).ok()?;
+            match self.walk(root.entry, rest) {
+                (entry, true) if self.is_item(entry) => Some(entry),
                 _ => None,
             }
         })
@@ -306,7 +353,7 @@ impl Files {
             chain.push(at);
             at = parent;
         }
-        let mut locator = self.name(at).to_string();
+        let mut locator = self.root_path(at).to_string();
         for &entry in chain.iter().rev() {
             if !locator.ends_with(MAIN_SEPARATOR) && !locator.ends_with('/') {
                 locator.push(MAIN_SEPARATOR);
@@ -353,7 +400,14 @@ impl Files {
             names,
             parents,
             children,
-            roots: self.roots.iter().map(|&root| renumber(root)).collect(),
+            roots: self
+                .roots
+                .iter()
+                .map(|root| Root {
+                    entry: renumber(root.entry),
+                    path: root.path.clone(),
+                })
+                .collect(),
             files: self.files,
             folders: self.folders,
             dead: 0,
@@ -411,5 +465,39 @@ impl Files {
             }
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Files;
+
+    #[test]
+    fn a_root_is_named_by_the_last_part_of_its_path_or_by_all_of_it_at_the_top() {
+        let mut files = Files::default();
+        for (path, name) in [("/media/Photos", "Photos"), ("/", "/")] {
+            let root = files.root(path);
+            files.set_root_item(root, Some(0));
+
+            assert_eq!(files.name(root), name);
+            assert_eq!(files.locator(root), path);
+        }
+        assert_eq!(files.folders(), 2);
+    }
+
+    #[test]
+    fn rebuilt_without_what_was_removed_an_added_folder_is_still_an_item() {
+        let mut files = Files::default();
+        let gone = files.root("/media/Gone");
+        files.set_root_item(gone, Some(0));
+        let photos = files.root("/media/Photos");
+        files.set_root_item(photos, Some(0));
+        files.remove(gone);
+
+        let files = files.compacted();
+
+        let photos = files.find_item("/media/Photos".as_ref()).unwrap();
+        assert_eq!(files.locator(photos), "/media/Photos");
+        assert_eq!((files.len(), files.folders()), (1, 1));
     }
 }

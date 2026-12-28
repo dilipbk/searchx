@@ -18,6 +18,7 @@ use ferrolight_ffi::{
 use crate::support::{eventually, TempFolder};
 
 const KIND_FILE: u32 = 1;
+const KIND_FOLDER: u32 = 2;
 const INDEX_FOLDER_STARTED: u32 = 0;
 const INDEX_FOLDER_NOT_A_FOLDER: u32 = 1;
 const SET_SETTING_SAVED: u32 = 0;
@@ -82,6 +83,11 @@ fn set_drives(core: *mut FerrolightCore, drives: &[&str]) -> bool {
 
 /// The locators of the files `query` finds, sorted.
 fn files_found(core: *const FerrolightCore, query: &str) -> Vec<PathBuf> {
+    items_found(core, query, KIND_FILE)
+}
+
+/// The locators of the Items of `kind` `query` finds, sorted.
+fn items_found(core: *const FerrolightCore, query: &str, kind: u32) -> Vec<PathBuf> {
     // SAFETY: `query` outlives the call.
     let results = unsafe { ferrolight_core_search(core, query.as_ptr(), query.len(), 50) };
     // SAFETY: `results` is alive until freed below.
@@ -92,7 +98,7 @@ fn files_found(core: *const FerrolightCore, query: &str) -> Vec<PathBuf> {
         let mut result: FerrolightResult = unsafe { std::mem::zeroed() };
         // SAFETY: `results` is alive and `result` is a valid place to write.
         assert!(unsafe { ferrolight_results_get(results, index, &mut result) });
-        if result.kind == KIND_FILE {
+        if result.kind == kind {
             // SAFETY: valid for its length until the Results are freed.
             let bytes = unsafe { std::slice::from_raw_parts(result.locator, result.locator_len) };
             found.push(PathBuf::from(String::from_utf8(bytes.to_vec()).unwrap()));
@@ -400,5 +406,30 @@ fn own_folders_that_are_not_text_are_refused() {
         ));
         assert!(!ferrolight_core_set_own_folders(core, std::ptr::null(), 1));
     }
+    free(core);
+}
+
+#[test]
+fn a_folder_added_in_the_settings_is_found_by_its_own_name_and_the_home_folder_is_not() {
+    let home = sample_home();
+    let usb = TempFolder::new("folders-added");
+    usb.file("Photos/beach.jpg");
+    let data = TempFolder::new("folders-added-data");
+    let core = core_with_settings(&data);
+    assert_eq!(
+        index_folders(core, home.text(), data.text()),
+        INDEX_FOLDER_STARTED
+    );
+
+    assert_eq!(
+        set_folders(core, "files.indexed_folders", &["~", &usb.at("Photos")]),
+        SET_SETTING_SAVED
+    );
+
+    let photos = [PathBuf::from(usb.at("Photos"))];
+    eventually("the added folder is found", || {
+        items_found(core, "photos", KIND_FOLDER) == photos
+    });
+    assert!(items_found(core, "ferrolight-", KIND_FOLDER).is_empty());
     free(core);
 }
