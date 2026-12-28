@@ -293,10 +293,9 @@ public final class PerformanceMeasurement: NSObject {
         var hotkeyFrame: [Double] = []
         var hotkeyScreen: [Double] = []
         var hotkeyMacOS: [Double] = []
-        var keyFrame: [Double] = []
         var keyScreen: [Double] = []
         var keySplit: [KeystrokeTiming] = []
-        var previewKeyFrame: [Double] = []
+        var previewKeySplit: [KeystrokeTiming] = []
         let milliseconds = { (from: CFTimeInterval, to: CFTimeInterval) in (to - from) * 1000 }
 
         let shows = Self.shows(runs: options.runs)
@@ -340,29 +339,24 @@ public final class PerformanceMeasurement: NSObject {
                 let handled = CACurrentMediaTime()
                 let frame = await frameReady()
                 let taken = parts.take()
-                if show.showsPreview {
-                    previewKeyFrame.append(milliseconds(started, frame))
-                    // The same waits as with it off, so both are typed alike.
-                    _ = await nextRefresh(after: frame)
-                    _ = controller.core.lookUp(typed, limit: SearchModel.resultLimit)
-                    try await pause(0.08)
-                    continue
-                }
-                keyFrame.append(milliseconds(started, frame))
-                if let screen = await nextRefresh(after: frame) {
+                if let screen = await nextRefresh(after: frame), !show.showsPreview {
                     keyScreen.append(milliseconds(started, screen))
                 }
                 // The core's share of the key: the same search again, once the
                 // frame is on screen, so it delays nothing that was timed.
                 let searchStarted = CACurrentMediaTime()
                 _ = controller.core.lookUp(typed, limit: SearchModel.resultLimit)
-                keySplit.append(
-                    KeystrokeTiming(
-                        totalMilliseconds: milliseconds(started, frame),
-                        searchMilliseconds: milliseconds(searchStarted, CACurrentMediaTime()),
-                        iconMilliseconds: taken.iconMilliseconds, iconsAsked: taken.iconsAsked,
-                        resizeMilliseconds: taken.resizeMilliseconds, resizes: taken.resizes,
-                        handledMilliseconds: milliseconds(started, handled)))
+                let timing = KeystrokeTiming(
+                    totalMilliseconds: milliseconds(started, frame),
+                    searchMilliseconds: milliseconds(searchStarted, CACurrentMediaTime()),
+                    iconMilliseconds: taken.iconMilliseconds, iconsAsked: taken.iconsAsked,
+                    resizeMilliseconds: taken.resizeMilliseconds, resizes: taken.resizes,
+                    handledMilliseconds: milliseconds(started, handled), typed: typed, showing: run + 1)
+                if show.showsPreview {
+                    previewKeySplit.append(timing)
+                } else {
+                    keySplit.append(timing)
+                }
                 try await pause(0.08)
             }
             try await pause(0.2)
@@ -389,12 +383,12 @@ public final class PerformanceMeasurement: NSObject {
             }
         }
 
-        guard let frame = LatencySummary(hotkeyFrame), let keys = LatencySummary(keyFrame) else {
+        guard let frame = LatencySummary(hotkeyFrame), let keys = LatencySummary(keySplit.map(\.totalMilliseconds)) else {
             throw Failure("nothing was timed")
         }
         values.merge(frame.values(named: "app.hotkey_frame_ms")) { $1 }
         values.merge(keys.values(named: "app.keystroke_frame_ms")) { $1 }
-        if let keys = LatencySummary(previewKeyFrame) {
+        if let keys = LatencySummary(previewKeySplit.map(\.totalMilliseconds)) {
             values.merge(keys.values(named: "app.preview_keystroke_frame_ms")) { $1 }
         }
         if let drawn = LatencySummary(drawnOfFiles) {
@@ -402,6 +396,9 @@ public final class PerformanceMeasurement: NSObject {
         }
         if let split = KeystrokeSplit(keySplit) {
             values.merge(split.values(named: "app.keystroke_split")) { $1 }
+        }
+        if let split = KeystrokeSplit(previewKeySplit) {
+            values.merge(split.values(named: "app.preview_keystroke_split")) { $1 }
         }
         // On a Mac with no display refreshing (a virtual machine, a closed
         // lid) these are left out and the report says they were not measured.

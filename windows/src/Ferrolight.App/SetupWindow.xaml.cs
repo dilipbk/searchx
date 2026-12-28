@@ -66,6 +66,7 @@ public sealed partial class SetupWindow : Window
         Grid.SetRow(layout, 1);
         Root.Children.Add(layout);
         Root.PreviewKeyDown += OnPreviewKeyDown;
+        _page.GettingFocus += OnGettingFocus;
         _model.Changed += Render;
         Closed += (_, _) =>
         {
@@ -226,6 +227,22 @@ public sealed partial class SetupWindow : Window
         return (_page.Children.ElementAtOrDefault(place) is RadioButtons choices
             ? choices.ContainerFromIndex(Math.Max(0, choices.SelectedIndex)) as Control
             : _page.Children.ElementAtOrDefault(place) as Control)?.Focus(FocusState.Programmatic) == true;
+    }
+
+    /// <summary>
+    /// Tab and Shift+Tab enter a group at the choice made. RadioButtons sees to it itself, but only once it has loaded,
+    /// a while after the page is drawn anew on a slow computer; until then Tab would go to its first choice and
+    /// Shift+Tab to its last.
+    /// </summary>
+    private void OnGettingFocus(UIElement sender, GettingFocusEventArgs e)
+    {
+        var place = PlaceOnPage(e.NewFocusedElement);
+        if (e.InputDevice == FocusInputDeviceKind.Keyboard && place != PlaceOnPage(e.OldFocusedElement)
+            && _page.Children.ElementAtOrDefault(place) is RadioButtons { SelectedIndex: >= 0 } choices
+            && choices.ContainerFromIndex(choices.SelectedIndex) is { } choice)
+        {
+            e.TrySetNewFocusedElement(choice);
+        }
     }
 
     /// <summary>

@@ -108,7 +108,9 @@ public struct SearchView: View {
             return clipboardSubtitle(entry, now: now)
         case .file, .folder: break
         }
-        let parent = (result.locator as NSString).deletingLastPathComponent
+        var parent = (result.locator as NSString).deletingLastPathComponent
+        // Foundation's own path string is slow to compare, and every key compares every row's.
+        parent.makeContiguousUTF8()
         let home = home.hasSuffix("/") && home.count > 1 ? String(home.dropLast()) : home
         if parent == home { return "~" }
         if parent.hasPrefix(home + "/") {

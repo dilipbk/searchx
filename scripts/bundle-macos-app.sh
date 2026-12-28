@@ -74,6 +74,10 @@ done
 # Ferrolight may list a protected folder while indexing the home folder, and,
 # for NSAppleEventsUsageDescription, whether it may control Finder or System
 # Events, the first time a Command asks one of them to act.
+#
+# NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: no field here takes a
+# one-time code. Without it macOS makes a window to offer one beside the search
+# field while the Query is typed, which holds up the frame being drawn (#180).
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -102,6 +106,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>LSUIElement</key>
+    <true/>
+    <key>NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>

@@ -510,6 +510,8 @@ jobs:
           grep -q "SearchPanel" "$profile"
           # The Results table's work on each key is in the profile too.
           grep -q "ResultTable" "$profile"
+          # macOS makes no window for one-time codes while the Query is typed (#180).
+          if grep "displayOTPAutoFill" "$profile"; then echo "typing makes an AutoFill window"; exit 1; fi
           if grep -q "$HOME/" "$profile"; then echo "the profile names the home folder"; exit 1; fi
       - name: Check the measurement times the Preview and says which threads ran while hidden
         run: |
