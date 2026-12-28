@@ -64,6 +64,15 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(row.accessibilityLabel, "2025 return.pdf, ~/Documents/Taxes, File")
     }
 
+    /// Every key compares every row; Foundation's own path string is slow to compare.
+    func testTheFolderOfAFileOutsideTheHomeFolderIsQuickToCompare() throws {
+        let row = try XCTUnwrap(rows([file("/Volumes/Backup/Taxes 2025/Receipts/2025 return.pdf")]).first)
+
+        let folder = try XCTUnwrap(row.subtitle)
+        XCTAssertEqual(folder, "/Volumes/Backup/Taxes 2025/Receipts")
+        XCTAssertTrue(folder.isContiguousUTF8)
+    }
+
     func testAFolderAndASettingsPageTakeTheirWorkspaceIcons() {
         let folder = SearchResult(
             name: "Notes", locator: "/Users/ana/Notes", kind: .folder, tier: .exactName)
