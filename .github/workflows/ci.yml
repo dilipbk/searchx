@@ -442,6 +442,9 @@ jobs:
           if-no-files-found: error
       - name: Bundle the app
         run: scripts/bundle-macos-app.sh
+      # As the Release workflow packs it: fails when the app outgrows its size limits.
+      - name: Test the release's packaging
+        run: scripts/test-package-macos-app.sh
       - name: Check the app is universal and runs
         run: |
           binary=macos/build/Ferrolight.app/Contents/MacOS/Ferrolight

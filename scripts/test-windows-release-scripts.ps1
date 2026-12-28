@@ -1,10 +1,11 @@
 <#
 .SYNOPSIS
 Tests scripts/package-windows-app.ps1 and scripts/check-windows-zip.ps1 on a
-published app: the zip and its checksum file are made as the release publishes
-them, the check passes for them, and it refuses a zip for the other architecture
-or another version, a checksum file that does not match, and a zip with the
-core's DLL missing.
+published app: the zip, the .7z and their checksum files are made as the release
+publishes them, with the debug symbols in a zip of their own; the check passes for
+both and finds the same files in them; and it refuses a zip for the other
+architecture or another version, a checksum file that does not match, a zip with
+the core's DLL missing or with debug symbols in it, and an app over its size limit.
 
 .DESCRIPTION
     pwsh scripts/test-windows-release-scripts.ps1 -App <published app folder> -Version 0.0.0 -Arch x64
@@ -35,8 +36,8 @@ function Fail([string] $what) { Write-Host "FAIL  $what"; $script:failures++ }
 # Runs the check, and says whether it passed and, if not, why.
 function Invoke-Check([string] $zip, [string] $version, [string] $arch) {
     try {
-        $null = & $check -Zip $zip -Version $version -Arch $arch -Out (Join-Path $work "checked-$([guid]::NewGuid().ToString('N'))")
-        return @{ Passed = $true; Reason = '' }
+        $app = & $check -Zip $zip -Version $version -Arch $arch -Out (Join-Path $work "checked-$([guid]::NewGuid().ToString('N'))")
+        return @{ Passed = $true; Reason = ''; App = $app }
     }
     catch {
         return @{ Passed = $false; Reason = $_.Exception.Message }
@@ -67,6 +68,27 @@ try {
 
     $result = Invoke-Check $zip $Version $Arch
     if ($result.Passed) { Pass 'the check passes for the zip as it is made' } else { Fail "the check refused the zip as it is made: $($result.Reason)" }
+
+    # The .7z: checked alike, and the same app, file for file.
+    $small = Join-Path $out "Ferrolight-$Version-Windows-$Arch.7z"
+    $smallResult = Invoke-Check $small $Version $Arch
+    if ($smallResult.Passed) { Pass 'the check passes for the .7z, which Windows itself can extract' } else { Fail "the check refused the .7z: $($smallResult.Reason)" }
+    if ($result.Passed -and $smallResult.Passed) {
+        function Get-Contents([string] $folder) {
+            Get-ChildItem $folder -Recurse -File | ForEach-Object { "$([System.IO.Path]::GetRelativePath($folder, $_.FullName)) $((Get-FileHash $_.FullName).Hash)" }
+        }
+        $different = @(Compare-Object (Get-Contents $result.App) (Get-Contents $smallResult.App))
+        if ($different.Count -eq 0) { Pass 'the zip and the .7z hold the same files' } else { Fail "the zip and the .7z differ: $($different[0].InputObject)" }
+    }
+
+    $entries = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $out "Ferrolight-$Version-Windows-$Arch-symbols.zip"))
+    try {
+        $symbols = @($entries.Entries | ForEach-Object FullName)
+    }
+    finally {
+        $entries.Dispose()
+    }
+    if ($symbols -ccontains 'Ferrolight.pdb' -and $symbols -ccontains 'ferrolight_ffi.pdb') { Pass "the symbols zip holds the app's and the core's ($($symbols -join ', '))" } else { Fail "the symbols zip holds only $($symbols -join ', ')" }
 
     # Renamed, with a checksum file to match, so only what is inside it can give it away.
     function Copy-As([string] $version, [string] $arch) {
@@ -101,6 +123,31 @@ try {
     $broken = & $package -App $withoutCore -Version $Version -Arch $Arch -Out (Join-Path $work 'broken')
     $result = Invoke-Check $broken $Version $Arch
     if (-not $result.Passed) { Pass "the check refuses a zip without the core's DLL ($($result.Reason))" } else { Fail "the check passed a zip without the core's DLL" }
+
+    # A zip of the app as published, with $file added, made without the packaging script.
+    function New-ZipWith([string] $file, [byte[]] $contents) {
+        $folder = Join-Path $work "with-$file/Ferrolight"
+        New-Item -ItemType Directory (Split-Path $folder) | Out-Null
+        Copy-Item $App $folder -Recurse
+        Get-ChildItem $folder -Recurse -Filter *.pdb | Remove-Item
+        [System.IO.File]::WriteAllBytes((Join-Path $folder $file), $contents)
+        $added = Join-Path $work "with-$file/$name"
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($folder, $added, [System.IO.Compression.CompressionLevel]::SmallestSize, $true)
+        $sum = (Get-FileHash -Algorithm SHA256 $added).Hash.ToLowerInvariant()
+        [System.IO.File]::WriteAllText("$added.sha256", "$sum  $name`n", [System.Text.Encoding]::ASCII)
+        $added
+    }
+
+    $result = Invoke-Check (New-ZipWith 'extra.pdb' ([byte[]]::new(10))) $Version $Arch
+    if (-not $result.Passed -and $result.Reason -match 'debug symbols') { Pass "the check refuses a zip with debug symbols in it ($($result.Reason))" } else { Fail "the check did not refuse a zip for the debug symbols in it: $($result.Reason)" }
+
+    # Zeros take no room in the zip, and random bytes take all of theirs.
+    $result = Invoke-Check (New-ZipWith 'zeros.bin' ([byte[]]::new(20e6))) $Version $Arch
+    if (-not $result.Passed -and $result.Reason -match 'unzipped app takes .* over its size limit') { Pass "the check refuses an unzipped app over its size limit ($($result.Reason))" } else { Fail "the check did not refuse an unzipped app over its size limit: $($result.Reason)" }
+    $random = [byte[]]::new(10e6)
+    [System.Random]::new(1).NextBytes($random)
+    $result = Invoke-Check (New-ZipWith 'random.bin' $random) $Version $Arch
+    if (-not $result.Passed -and $result.Reason -match '\.zip takes .* over its size limit') { Pass "the check refuses a zip over its size limit ($($result.Reason))" } else { Fail "the check did not refuse a zip over its size limit: $($result.Reason)" }
 }
 finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

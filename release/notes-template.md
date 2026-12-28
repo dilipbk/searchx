@@ -7,8 +7,10 @@ Ferrolight {{VERSION}} is a preview. It is **not yet signed**: not signed or not
 | Download | For |
 |---|---|
 | `{{MACOS_ZIP}}` | Macs with Apple silicon or Intel |
-| `{{WINDOWS_X64_ZIP}}` | Windows PCs with an Intel or AMD processor (most PCs) |
-| `{{WINDOWS_ARM64_ZIP}}` | Windows PCs with an ARM processor, such as Snapdragon |
+| `{{WINDOWS_X64_7Z}}`, or the larger `{{WINDOWS_X64_ZIP}}` | Windows PCs with an Intel or AMD processor (most PCs) |
+| `{{WINDOWS_ARM64_7Z}}`, or the larger `{{WINDOWS_ARM64_ZIP}}` | Windows PCs with an ARM processor, such as Snapdragon |
+
+The `.7z` and the `.zip` hold the same app. The files ending in `-symbols.zip` are for reading crash reports; you do not need them.
 
 ## macOS
 
@@ -62,10 +64,10 @@ Because previews are not signed by Apple, every build has a different signature,
 
 ### Install
 
-Nothing is installed: the app is one folder, unzipped and run.
+Nothing is installed: the app is one folder, extracted and run.
 
-1. Download `{{WINDOWS_X64_ZIP}}`, or `{{WINDOWS_ARM64_ZIP}}` for a PC with an ARM processor. **Settings > System > About** shows which under "System type": "x64-based processor" or "ARM-based processor".
-2. Right-click the zip, choose **Extract All…**, and extract it to a folder where it can stay, such as your user folder. It holds one folder, `Ferrolight`.
+1. Download `{{WINDOWS_X64_7Z}}`, or `{{WINDOWS_ARM64_7Z}}` for a PC with an ARM processor. **Settings > System > About** shows which under "System type": "x64-based processor" or "ARM-based processor".
+2. Right-click the file, choose **Extract All…**, and extract it to a folder where it can stay, such as your user folder. It holds one folder, `Ferrolight`. If Windows does not offer to extract it, install Windows' updates, or download the `.zip` of the same name instead.
 3. Open the `Ferrolight` folder and double-click `Ferrolight.exe`. Open it the first time as described next.
 
 ### Opening it the first time
@@ -77,23 +79,24 @@ Ferrolight then shows its setup window, which walks you through the hotkey, the 
 
 ### Check the download
 
-In PowerShell, in the folder you downloaded the zip to:
+In PowerShell, in the folder you downloaded the file to:
 
 ```powershell
-Get-FileHash .\{{WINDOWS_X64_ZIP}} -Algorithm SHA256
-Get-FileHash .\{{WINDOWS_ARM64_ZIP}} -Algorithm SHA256
+Get-FileHash .\Ferrolight-{{VERSION}}-Windows-* -Algorithm SHA256
 ```
 
-The hash shown, in capital letters, should equal the one in the zip's `.sha256` file, given here too:
+The hash shown, in capital letters, should equal the one in the download's `.sha256` file, given here too:
 
 ```
+{{WINDOWS_X64_7Z_SHA256}}  {{WINDOWS_X64_7Z}}
 {{WINDOWS_X64_SHA256}}  {{WINDOWS_X64_ZIP}}
+{{WINDOWS_ARM64_7Z_SHA256}}  {{WINDOWS_ARM64_7Z}}
 {{WINDOWS_ARM64_SHA256}}  {{WINDOWS_ARM64_ZIP}}
 ```
 
 ### Updating from an earlier preview
 
-Quit Ferrolight from its icon in the notification area ("Quit Ferrolight"), delete the old `Ferrolight` folder, extract the new zip to the same place and open `Ferrolight.exe` as described above. Your settings, history and everything Ferrolight has learned are kept in `%LOCALAPPDATA%\Ferrolight`. If Ferrolight starts when you sign in and you put it in another folder, opening it once from there updates where Windows starts it from.
+Quit Ferrolight from its icon in the notification area ("Quit Ferrolight"), delete the old `Ferrolight` folder, extract the new download to the same place and open `Ferrolight.exe` as described above. Your settings, history and everything Ferrolight has learned are kept in `%LOCALAPPDATA%\Ferrolight`. If Ferrolight starts when you sign in and you put it in another folder, opening it once from there updates where Windows starts it from.
 
 ### Removing it
 
@@ -102,4 +105,4 @@ Turn off **Start Ferrolight when you sign in** in Ferrolight's settings, quit it
 ### Requirements
 
 - Windows 11 build {{MIN_WINDOWS_BUILD}} (version 22H2) or later.
-- An x64 or ARM64 processor, each with its own zip. The ARM64 build is tested on GitHub's ARM64 runners only: no ARM64 PC has checked it yet.
+- An x64 or ARM64 processor, each with its own download. The ARM64 build is tested on GitHub's ARM64 runners only: no ARM64 PC has checked it yet.

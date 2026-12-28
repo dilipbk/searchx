@@ -2,9 +2,10 @@ name: Release
 
 # Publishes a Ferrolight preview on GitHub Releases when a tag such as v0.1.0 is pushed:
 # builds the universal macOS app and signs it ad hoc, and the Windows app for x64 and
-# ARM64 (ADR 0007); checks each as people get it, unzipped from its zip; writes each
-# zip's SHA-256 checksum file; and creates one release with all three and the notes
-# from release/notes-template.md.
+# ARM64 (ADR 0007); packs the Mac's as a .zip, and Windows' as a .zip and a smaller .7z;
+# checks each as people get it, extracted from its download; writes each download's
+# SHA-256 checksum file; and creates one release with them all, each build's debug
+# symbols and the notes from release/notes-template.md.
 #
 # Everything else is a dry run, which builds and checks the same files and uploads them
 # as the "release-dry-run" artifact, publishing nothing:
@@ -109,10 +110,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           out="$RUNNER_TEMP/release"
-          mkdir -p "$out"
+          scripts/package-macos-app.sh "$VERSION" "$out"
           zip="Ferrolight-$VERSION-macOS.zip"
-          ditto -c -k --keepParent macos/build/Ferrolight.app "$out/$zip"
-          (cd "$out" && shasum -a 256 "$zip" > "$zip.sha256")
           cat "$out/$zip.sha256"
           echo "dir=$out" >> "$GITHUB_OUTPUT"
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
@@ -214,13 +213,14 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish src/Ferrolight.App -c Release -r "win-$env:ARCH" "-p:Version=$env:VERSION" -o "$env:RUNNER_TEMP/app"
-      - name: Zip the app and write its checksum
+      - name: Pack the app and write the checksums
         run: |
           $zip = scripts/package-windows-app.ps1 -App "$env:RUNNER_TEMP/app" -Version $env:VERSION -Arch $env:ARCH -Out "$env:RUNNER_TEMP/release"
           Get-Content "$zip.sha256"
-      # Checks the app as people get it: unzipped from the zip that is published.
-      - name: Check the zipped app
+      # Checks the app as people get it: extracted from the .7z and the .zip that are published.
+      - name: Check the packed app
         run: |
+          $null = scripts/check-windows-zip.ps1 -Zip "$env:RUNNER_TEMP/release/Ferrolight-$env:VERSION-Windows-$env:ARCH.7z" -Version $env:VERSION -Arch $env:ARCH -Out "$env:RUNNER_TEMP/check-7z"
           $app = scripts/check-windows-zip.ps1 -Zip "$env:RUNNER_TEMP/release/Ferrolight-$env:VERSION-Windows-$env:ARCH.zip" -Version $env:VERSION -Arch $env:ARCH -Out "$env:RUNNER_TEMP/check"
           Write-Host "Unzipped to $app"
       - name: Prepare the desktop for the app
@@ -257,7 +257,7 @@ jobs:
           name: self-check-release-${{ matrix.arch }}
           path: ${{ runner.temp }}/self-check.txt
           if-no-files-found: warn
-      - name: Upload the Windows zip
+      - name: Upload the Windows downloads
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows-${{ matrix.arch }}
@@ -281,19 +281,20 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: ${{ runner.temp }}/release
-      - name: Check the three zips' checksums
+      - name: Check the downloads' checksums
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           cd "$RUNNER_TEMP/release"
           ls -l
-          # Exactly the three zips, each with its checksum file.
-          zips=(*.zip)
-          [[ ${#zips[@]} -eq 3 ]] || { echo "::error::The release holds ${#zips[@]} zips: ${zips[*]}"; exit 1; }
+          for name in macOS.zip Windows-x64.zip Windows-x64.7z Windows-arm64.zip Windows-arm64.7z; do
+            file="Ferrolight-$VERSION-$name"
+            [[ -f "$file" && -f "$file.sha256" ]] || { echo "::error::$file or its checksum file is missing"; exit 1; }
+            sha256sum -c "$file.sha256"
+          done
           for name in macOS Windows-x64 Windows-arm64; do
-            zip="Ferrolight-$VERSION-$name.zip"
-            [[ -f "$zip" && -f "$zip.sha256" ]] || { echo "::error::$zip or its checksum file is missing"; exit 1; }
-            sha256sum -c "$zip.sha256"
+            symbols="Ferrolight-$VERSION-$name-symbols.zip"
+            [[ -f "$symbols" ]] || { echo "::error::$symbols is missing"; exit 1; }
           done
       - name: Test the release notes
         run: scripts/test-render-release-notes.sh
@@ -305,9 +306,10 @@ jobs:
           scripts/render-release-notes.sh "$VERSION" "$RUNNER_TEMP/release" "$MIN_MACOS" > "$RUNNER_TEMP/notes.md"
           mv "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/release/notes.md"
           cat "$RUNNER_TEMP/release/notes.md" >> "$GITHUB_STEP_SUMMARY"
-          # Exactly what is published: the three zips, their checksum files and the notes.
+          # Exactly what is published: five downloads with their checksum files, three
+          # zips of debug symbols, and the notes.
           ls -l "$RUNNER_TEMP/release"
-          [[ $(find "$RUNNER_TEMP/release" -type f | wc -l) -eq 7 ]] || { echo "::error::The release folder holds more than the zips, their checksum files and the notes"; exit 1; }
+          [[ $(find "$RUNNER_TEMP/release" -type f | wc -l) -eq 14 ]] || { echo "::error::The release folder holds more than the downloads, their checksum files, the symbols and the notes"; exit 1; }
       - name: Upload the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -339,10 +341,13 @@ jobs:
         run: |
           cd release
           files=()
+          for name in macOS.zip Windows-x64.zip Windows-x64.7z Windows-arm64.zip Windows-arm64.7z; do
+            file="Ferrolight-$VERSION-$name"
+            sha256sum -c "$file.sha256"
+            files+=("$file" "$file.sha256")
+          done
           for name in macOS Windows-x64 Windows-arm64; do
-            zip="Ferrolight-$VERSION-$name.zip"
-            sha256sum -c "$zip.sha256"
-            files+=("$zip" "$zip.sha256")
+            files+=("Ferrolight-$VERSION-$name-symbols.zip")
           done
           gh release create "$TAG" "${files[@]}" \
             --verify-tag \

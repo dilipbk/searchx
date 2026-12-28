@@ -29,10 +29,10 @@ release_folder() {
     local dir="$1" version="$2"
     mkdir -p "$dir"
     local name sum
-    for name in macOS Windows-x64 Windows-arm64; do
-        printf 'Ferrolight %s %s\n' "$version" "$name" > "$dir/Ferrolight-$version-$name.zip"
-        sum="$(sha256sum "$dir/Ferrolight-$version-$name.zip" | cut -d ' ' -f 1)"
-        printf '%s  %s\n' "$sum" "Ferrolight-$version-$name.zip" > "$dir/Ferrolight-$version-$name.zip.sha256"
+    for name in macOS.zip Windows-x64.zip Windows-x64.7z Windows-arm64.zip Windows-arm64.7z; do
+        printf 'Ferrolight %s %s\n' "$version" "$name" > "$dir/Ferrolight-$version-$name"
+        sum="$(sha256sum "$dir/Ferrolight-$version-$name" | cut -d ' ' -f 1)"
+        printf '%s  %s\n' "$sum" "Ferrolight-$version-$name" > "$dir/Ferrolight-$version-$name.sha256"
     done
 }
 
@@ -45,20 +45,20 @@ expect_contains() {
     if [[ "$notes" == *"$text"* ]]; then pass "$what"; else fail "$what: \"$text\" is not in the notes"; fi
 }
 
-# The notes of a release with all three zips.
+# The notes of a release with every download.
 good="$work/good"
 release_folder "$good" 0.2.0
 if notes="$("$render" 0.2.0 "$good" 26.0)"; then
-    pass "the notes are written for a release with the three zips"
+    pass "the notes are written for a release with every download"
 else
-    fail "the notes could not be written for a release with the three zips"
+    fail "the notes could not be written for a release with every download"
     notes=""
 fi
 [[ "$notes" != *'{{'* ]] && pass "every placeholder is filled" || fail "a placeholder is left: $(grep -o '{{[A-Z0-9_]*}}' <<<"$notes" | head -1)"
 expect_contains "$notes" "Ferrolight 0.2.0" "the version is named"
-for name in macOS Windows-x64 Windows-arm64; do
-    expect_contains "$notes" "Ferrolight-0.2.0-$name.zip" "the $name zip is named"
-    expect_contains "$notes" "$(checksum_of "$good/Ferrolight-0.2.0-$name.zip.sha256")" "the $name zip's checksum, from its checksum file, is given"
+for name in macOS.zip Windows-x64.zip Windows-x64.7z Windows-arm64.zip Windows-arm64.7z; do
+    expect_contains "$notes" "Ferrolight-0.2.0-$name" "$name is named"
+    expect_contains "$notes" "$(checksum_of "$good/Ferrolight-0.2.0-$name.sha256")" "the checksum of $name, from its checksum file, is given"
 done
 expect_contains "$notes" "Option+Space" "the Mac's hotkey is named"
 expect_contains "$notes" "Alt+Space" "Windows' hotkey is named"
