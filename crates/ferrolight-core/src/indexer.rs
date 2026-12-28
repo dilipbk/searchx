@@ -668,7 +668,9 @@ impl Shared {
                 continue;
             };
             let reader = Reader::new(folder, &folders.excluded, &self.cancel);
-            let outcome = if step.first_reading {
+            // Looked at again: another thread can have read it since the steps were worked out.
+            let holds_nothing = read_index(&self.index).files.children(entry).is_empty();
+            let outcome = if step.first_reading && holds_nothing {
                 // Nothing to compare with: add each folder as soon as it is listed.
                 first_read::read(self, &reader, entry, &folder.root)
             } else {
@@ -1446,6 +1448,31 @@ mod tests {
         assert_eq!(found_after, [1; 5]);
         assert_eq!(found(&core, "work"), []);
         assert_eq!(found(&core, "music").len(), 2);
+    }
+
+    #[test]
+    fn read_by_two_threads_at_once_every_file_is_found_once() {
+        let trees: Vec<TempFolder> = (0..12).map(|_| TempFolder::new("read-twice")).collect();
+        let roots: Vec<PathBuf> = trees.iter().map(|tree| tree.path().into()).collect();
+        for tree in &trees {
+            tree.file("Trips/plan.jpg");
+        }
+        for _ in 0..20 {
+            let core = Core::new();
+            core.shared.load(None, &roots, &[], &[], None).unwrap();
+            let ready = std::sync::Barrier::new(3);
+
+            std::thread::scope(|scope| {
+                for _ in 0..3 {
+                    scope.spawn(|| {
+                        ready.wait();
+                        core.shared.reconcile();
+                    });
+                }
+            });
+
+            assert_eq!(found(&core, "plan").len(), trees.len());
+        }
     }
 
     #[test]
