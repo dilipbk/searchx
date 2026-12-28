@@ -55,8 +55,6 @@ if ($parts.Groups[2].Value -cne $name) { throw "$name.sha256 is for $($parts.Gro
 $actual = (Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLowerInvariant()
 if ($parts.Groups[1].Value -cne $actual) { throw "$name's SHA-256 is $actual, not $($parts.Groups[1].Value) as $name.sha256 says" }
 
-Assert-Size $name (Get-Item $Zip).Length $limits[$kind]
-
 # One folder, Ferrolight, written with "/" in the zip.
 if ($kind -eq '.zip') {
     $archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
@@ -82,8 +80,6 @@ $outside = @(Get-ChildItem $Out -Force | Where-Object Name -cne 'Ferrolight')
 if ($outside.Count -gt 0) { throw "$name holds $($outside[0].Name) outside the Ferrolight folder" }
 $app = Join-Path $Out 'Ferrolight'
 $files = @(Get-ChildItem $app -Recurse -File)
-$unzipped = ($files | Measure-Object -Property Length -Sum).Sum
-Assert-Size 'the unzipped app' $unzipped $limits.Unzipped
 $symbols = @($files | Where-Object Extension -eq '.pdb')
 if ($symbols.Count -gt 0) { throw "$name holds the debug symbols $($symbols[0].Name), which belong in the symbols zip" }
 
@@ -124,6 +120,11 @@ $info = (Get-Item (Join-Path $app 'Ferrolight.exe')).VersionInfo
 $product = "$($info.ProductVersion)".Split('+')[0]
 if ($product -cne $Version) { throw "Ferrolight.exe's product version is '$($info.ProductVersion)', not $Version" }
 if ("$($info.FileVersion)" -cne "$Version.0") { throw "Ferrolight.exe's file version is '$($info.FileVersion)', not $Version.0" }
+
+# Last, as the limits are for the right app: another architecture's differ.
+$unzipped = ($files | Measure-Object -Property Length -Sum).Sum
+Assert-Size $name (Get-Item $Zip).Length $limits[$kind]
+Assert-Size 'the unzipped app' $unzipped $limits.Unzipped
 
 Write-Host ("{0}: {6:N2} MB, checksum matches; {1} files, {2:N2} MB unzipped; Ferrolight.exe and ferrolight_ffi.dll for {3}; version {4} ({5})" -f `
     $name, $files.Count, ($unzipped / 1e6), $Arch, $Version, $info.FileVersion, ((Get-Item $Zip).Length / 1e6))
