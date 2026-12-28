@@ -34,7 +34,7 @@ The first step alone does about as well on the three real disks (91, 53 and 18 M
 - **No real personal drive was measured.** The three real disks belong to build machines, full of repeated developer files. The photo drive is made up, with 310 shapes; a real one has more variety, so expect less than its numbers.
 - **Memory is calculated** from the size of each column and list, not read from a running app. It leaves out the list of what each folder holds, which stays as it is.
 - **Changes were not built.** The prototype groups a finished index. Following files as they are added, renamed and removed needs the lists kept in order, a way to find a shape by its text, and a new saved-index format.
-- **The slowest Queries can still pass 10 ms** on a large disk. The slowest one on Windows was `_ii_.`, which no one types, but three typos of real words took 15 to 24 ms today, and about 12 to 18 ms with shapes.
+- **The slowest Queries can still pass 10 ms** on a large disk. The slowest one on Windows was `_ii_.`, which no one types, but the typo `mircosof` took 15 to 20 ms today, and about 12 ms with shapes.
 - **The speed gate is kinder than a real disk.** It uses made-up names, and its slowest Query takes 4.6 ms on the same kind of Windows machine with 1,000,000 files. Real names should be added to it, whatever is decided here.
 
 ## Is it new?
