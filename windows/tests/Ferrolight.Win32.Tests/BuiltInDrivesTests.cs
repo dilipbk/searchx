@@ -9,6 +9,7 @@ public class BuiltInDrivesTests
     [Fact]
     public void The_drive_Windows_is_on_is_one()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Real drives need Windows.");
         var folders = BuiltInDrives.Folders().ToArray();
 
         Assert.Contains(Path.GetPathRoot(Environment.SystemDirectory)!, folders);
@@ -18,6 +19,7 @@ public class BuiltInDrivesTests
     [Fact]
     public void A_letter_given_to_a_folder_is_not_one_although_Windows_calls_it_fixed()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Real drives need Windows.");
         var used = DriveInfo.GetDrives().Select(drive => drive.Name[0]).ToHashSet();
         var letter = "ZYXWVUTSRQPONMLKJIHGFEDCBA".First(free => !used.Contains(free));
         Subst($"{letter}:", Path.GetTempPath().TrimEnd('\\'));
