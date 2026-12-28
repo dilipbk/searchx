@@ -44,6 +44,15 @@ public sealed record IdleReading(TimeSpan Used, TimeSpan Length)
     /// <summary>Whether the app used under 0.1% of one core.</summary>
     public bool Passes => Used.Ticks * 1000 < Length.Ticks;
 
+    /// <summary>
+    /// Whether this reading says how the app does when idle, or must be taken
+    /// again: not when the app list was read in it, and not when it is past the
+    /// bar while Windows reported <paramref name="packageEvents"/> steps of
+    /// installing Store apps, each of which wakes the app (#219).
+    /// </summary>
+    public bool Counts(int listReadings, int packageEvents) =>
+        listReadings == 0 && (Passes || packageEvents == 0);
+
     /// <summary>The reading in whole ticks of <see cref="Tick"/>.</summary>
     public int WholeTicks => (int)Math.Round(Used / Tick);
 

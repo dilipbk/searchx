@@ -67,6 +67,20 @@ public class IdleReadingTests
     }
 
     [Fact]
+    public void A_reading_past_the_bar_is_taken_again_while_Store_apps_are_installed()
+    {
+        // Windows installed Store apps on a CI runner: 320 steps of it reported in 32 s, 438 ms used hearing of them.
+        var busy = new IdleReading(TimeSpan.FromMilliseconds(438), IdleReading.Window);
+        Assert.False(busy.Counts(listReadings: 0, packageEvents: 320));
+        // With nothing reported the time is the app's own, and the check fails.
+        Assert.True(busy.Counts(listReadings: 0, packageEvents: 0));
+
+        var idle = new IdleReading(Ticks(1), IdleReading.Window);
+        Assert.True(idle.Counts(listReadings: 0, packageEvents: 3));
+        Assert.False(idle.Counts(listReadings: 1, packageEvents: 0));
+    }
+
+    [Fact]
     public void A_reading_is_counted_in_whole_ticks()
     {
         Assert.Equal(0, new IdleReading(TimeSpan.Zero, IdleReading.Window).WholeTicks);

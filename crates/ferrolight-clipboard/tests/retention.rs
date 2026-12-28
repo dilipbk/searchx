@@ -1,10 +1,16 @@
 //! How long and how much the history keeps: unpinned entries last copied more
 //! than the retention period ago are pruned, 30 days unless the settings say
-//! otherwise, and the history holds at most 5,000 entries.
+//! otherwise, and the history holds at most 5,000 entries. The database file
+//! shrinks when much of what it held is deleted.
 
 mod support;
 
-use ferrolight_clipboard::{ClipboardStore, Copied, Recorded, Refusal, Settings};
+use std::fs;
+
+use ferrolight_clipboard::{
+    ClipboardStore, Content, Copied, ImageFormat, Recorded, Refusal, Settings,
+};
+use rusqlite::Connection;
 use support::{added, at, open, previews, TempFolder, DAY, KEY};
 
 #[test]
@@ -151,4 +157,96 @@ fn a_history_of_5000_pinned_entries_keeps_nothing_more() {
     );
     assert_eq!(store.search("", 10_000).len(), 5_000);
     assert!(store.search("one more", 10).is_empty());
+}
+
+const MB: usize = 1_000_000;
+
+/// An image of 2 MB, unlike any other `n`'s.
+fn large_image(n: u8) -> Copied {
+    Copied::new(Content::Image {
+        bytes: vec![n; 2 * MB],
+        format: ImageFormat::Png,
+        dimensions: None,
+    })
+}
+
+/// How many bytes the files in `folder` take together.
+fn bytes_on_disk(folder: &TempFolder) -> usize {
+    fs::read_dir(folder.path())
+        .unwrap()
+        .map(|file| file.unwrap().metadata().unwrap().len() as usize)
+        .sum()
+}
+
+/// Records a pinned text, then five large images, the last of them long after
+/// the others.
+fn record_large_images(store: &ClipboardStore) {
+    let pinned = added(store.record(Copied::text("door code"), at(0)).unwrap());
+    store.pin(pinned, true).unwrap();
+    for n in 1..=4 {
+        store.record(large_image(n), at(u64::from(n))).unwrap();
+    }
+    store.record(large_image(5), at(20 * DAY)).unwrap();
+}
+
+#[test]
+fn pruning_large_entries_gives_their_space_back_to_the_disk() {
+    let folder = TempFolder::new("space-pruned");
+    let store = open(&folder);
+    record_large_images(&store);
+    assert!(bytes_on_disk(&folder) > 10 * MB);
+
+    assert_eq!(store.prune(at(31 * DAY)).unwrap(), 4);
+
+    let left = bytes_on_disk(&folder);
+    assert!(left < 3 * MB, "{left} bytes are left on the disk");
+    let kept = store.search("", 10);
+    assert_eq!(kept.len(), 2);
+    let image = store.get(kept[1].id).unwrap().unwrap();
+    assert!(image.content == large_image(5).content);
+}
+
+#[test]
+fn clearing_the_history_gives_its_space_back_to_the_disk() {
+    let folder = TempFolder::new("space-cleared");
+    let store = open(&folder);
+    record_large_images(&store);
+
+    store.clear().unwrap();
+
+    let left = bytes_on_disk(&folder);
+    assert!(left < MB, "{left} bytes are left on the disk");
+    assert_eq!(previews(&store.search("", 10)), ["door code"]);
+}
+
+#[test]
+fn a_history_made_before_it_could_shrink_gives_its_space_back_once_opened() {
+    let folder = TempFolder::new("space-older-file");
+    record_large_images(&open(&folder));
+    {
+        // As earlier versions made the file, and left it after pruning.
+        let database = Connection::open(folder.path().join("clipboard-history.sqlite")).unwrap();
+        database
+            .execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
+            .unwrap();
+        database
+            .execute("DELETE FROM entry WHERE id BETWEEN 2 AND 5", [])
+            .unwrap();
+    }
+    assert!(bytes_on_disk(&folder) > 10 * MB);
+
+    let store = open(&folder);
+
+    let left = bytes_on_disk(&folder);
+    assert!(left < 3 * MB, "{left} bytes are left on the disk");
+    assert_eq!(store.search("", 10).len(), 2);
+
+    // From then on it shrinks as a new one does.
+    for n in 1..=4 {
+        store.record(large_image(n), at(20 * DAY)).unwrap();
+    }
+    store.clear().unwrap();
+    let left = bytes_on_disk(&folder);
+    assert!(left < MB, "{left} bytes are left on the disk");
+    assert_eq!(previews(&store.search("", 10)), ["door code"]);
 }

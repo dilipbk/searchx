@@ -1359,7 +1359,9 @@ internal static partial class SelfCheck
     /// app working, not idling, so a window in which the list was read is tried
     /// again, up to four times, naming what changed. Each window starts only
     /// once the shell has settled after the list's last reading, as it works on
-    /// inside the app for a moment after each (#219). If the machine never goes
+    /// inside the app for a moment after each (#219). A window past the bar in
+    /// which Windows was installing Store apps is tried again too, as each step
+    /// of it wakes the app. If the machine never goes
     /// quiet, the report says idle could not be measured, rather than passing it.
     /// Windows charges processor time in whole ticks of 15.6 ms, so the window is
     /// long enough that two stray ticks stay under 0.1% of it, and steady work
@@ -1418,15 +1420,15 @@ internal static partial class SelfCheck
                 .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key} (started at {ThreadNames.StartOf((uint)t.Key) ?? "?"})"} {t.Used.TotalMilliseconds:0} ms");
             var sinceRead = TimeSpan.FromMilliseconds(Environment.TickCount64 - app.Apps.LastReadAt);
             report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}, last {sinceRead.TotalSeconds:0} s before the window ended; Windows reported {heard} Store package events{(heard > 0 ? $" (last: {app.LastPackageEvent})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms");
-            if (read == 0)
+            var reading = new IdleReading(used, idleFor);
+            if (reading.Counts(read, heard))
             {
-                var reading = new IdleReading(used, idleFor);
                 report.Check(reading.Passes, reading.Check);
                 break;
             }
             if (attempt == attempts)
             {
-                report.Note($"idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, so the list was read again; on a real PC Task Manager shows it");
+                report.Note($"idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, or installed Store apps while the app used more than the bar; on a real PC Task Manager shows it");
             }
         }
         var written = logs.Where((_, at) => File.GetLastWriteTimeUtc(logs[at]) != logsBefore[at]).Select(Path.GetFileName).ToList();

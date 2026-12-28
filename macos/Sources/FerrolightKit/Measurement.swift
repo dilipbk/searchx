@@ -139,6 +139,10 @@ public struct KeystrokeTiming: Equatable, Sendable {
     /// From the key to the panel having handled it: the search field took it,
     /// the core searched, the Results changed and the window was resized.
     public let handledMilliseconds: Double
+    /// How much of the whole the main thread was at work: the rest it waited, or another program had the processor.
+    public let busyMilliseconds: Double
+    /// How fast the processor ran meanwhile, in GHz; 0 if macOS would not say, as in a virtual machine.
+    public let gigahertz: Double
     /// The Query once the key was typed.
     public let typed: String
     /// Which time the panel was shown, from 1.
@@ -146,7 +150,8 @@ public struct KeystrokeTiming: Equatable, Sendable {
 
     public init(
         totalMilliseconds: Double, searchMilliseconds: Double, iconMilliseconds: Double, iconsAsked: Int,
-        resizeMilliseconds: Double, resizes: Int, handledMilliseconds: Double, typed: String, showing: Int
+        resizeMilliseconds: Double, resizes: Int, handledMilliseconds: Double, busyMilliseconds: Double, gigahertz: Double,
+        typed: String, showing: Int
     ) {
         self.totalMilliseconds = totalMilliseconds
         self.searchMilliseconds = searchMilliseconds
@@ -155,6 +160,8 @@ public struct KeystrokeTiming: Equatable, Sendable {
         self.resizeMilliseconds = resizeMilliseconds
         self.resizes = resizes
         self.handledMilliseconds = handledMilliseconds
+        self.busyMilliseconds = busyMilliseconds
+        self.gigahertz = gigahertz
         self.typed = typed
         self.showing = showing
     }
@@ -185,6 +192,8 @@ public struct KeystrokeSplit: Equatable, Sendable {
         public let rest: Double
         public let handling: Double
         public let afterHandling: Double
+        public let busy: Double
+        public let gigahertz: Double
     }
 
     public let median: Part
@@ -214,7 +223,9 @@ public struct KeystrokeSplit: Equatable, Sendable {
             resizedShare: share(keys),
             rest: middle(keys.map(\.restMilliseconds)),
             handling: middle(keys.map(\.handledMilliseconds)),
-            afterHandling: middle(keys.map(\.afterHandlingMilliseconds)))
+            afterHandling: middle(keys.map(\.afterHandlingMilliseconds)),
+            busy: middle(keys.map(\.busyMilliseconds)),
+            gigahertz: middle(keys.map(\.gigahertz)))
         slowCount = max(Int((Double(keys.count) / 20).rounded(.up)), 1)
         let slow = keys.sorted { $0.totalMilliseconds > $1.totalMilliseconds }.prefix(slowCount)
         slowKeys = Array(slow)
@@ -229,7 +240,9 @@ public struct KeystrokeSplit: Equatable, Sendable {
             resizedShare: share(slow),
             rest: average(\.restMilliseconds),
             handling: average(\.handledMilliseconds),
-            afterHandling: average(\.afterHandlingMilliseconds))
+            afterHandling: average(\.afterHandlingMilliseconds),
+            busy: average(\.busyMilliseconds),
+            gigahertz: average(\.gigahertz))
         resized = LatencySummary(keys.filter { $0.resizes > 0 }.map(\.totalMilliseconds))
         unresized = LatencySummary(keys.filter { $0.resizes == 0 }.map(\.totalMilliseconds))
     }
@@ -239,9 +252,9 @@ public struct KeystrokeSplit: Equatable, Sendable {
         var values = ["\(name).slow_count": String(slowCount)]
         values["\(name).slow_keys"] = slowKeys.map { key in
             String(
-                format: "\"%@\" %.1f ms (showing %ld, %.1f ms handling it, search %.1f ms, icons %.1f ms, resizing %.1f ms)",
+                format: "\"%@\" %.1f ms (showing %ld, %.1f ms handling it, search %.1f ms, icons %.1f ms, resizing %.1f ms, at work %.1f ms at %.2f GHz)",
                 key.typed, key.totalMilliseconds, key.showing, key.handledMilliseconds, key.searchMilliseconds,
-                key.iconMilliseconds, key.resizeMilliseconds)
+                key.iconMilliseconds, key.resizeMilliseconds, key.busyMilliseconds, key.gigahertz)
         }.joined(separator: "; ")
         for (prefix, part) in [("median", median), ("slow", slowest)] {
             values["\(name).\(prefix)_search_ms"] = String(format: "%.3f", part.search)
@@ -252,6 +265,8 @@ public struct KeystrokeSplit: Equatable, Sendable {
             values["\(name).\(prefix)_rest_ms"] = String(format: "%.3f", part.rest)
             values["\(name).\(prefix)_handling_ms"] = String(format: "%.3f", part.handling)
             values["\(name).\(prefix)_after_handling_ms"] = String(format: "%.3f", part.afterHandling)
+            values["\(name).\(prefix)_busy_ms"] = String(format: "%.3f", part.busy)
+            values["\(name).\(prefix)_ghz"] = String(format: "%.3f", part.gigahertz)
         }
         if let resized { values.merge(resized.values(named: "\(name).resized_ms")) { $1 } }
         if let unresized { values.merge(unresized.values(named: "\(name).unresized_ms")) { $1 } }
@@ -302,6 +317,36 @@ public struct ProcessUsage: Equatable, Sendable {
             footprintBytes: info.phys_footprint, residentBytes: info.resident_size,
             processorSeconds: seconds(usage.ru_utime) + seconds(usage.ru_stime),
             wakeups: resources.ri_pkg_idle_wkups + resources.ri_interrupt_wkups)
+    }
+}
+
+/// What the processor has done for this process so far.
+struct ProcessorCount {
+    /// The time the calling thread was at work.
+    let threadSeconds: Double
+    /// The time every thread was at work, added up.
+    let processSeconds: Double
+    /// The processor's cycles in that time; 0 where macOS does not count them.
+    let cycles: UInt64
+
+    static func current() -> ProcessorCount {
+        var resources = rusage_info_v4()
+        _ = withUnsafeMutablePointer(to: &resources) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+            }
+        }
+        return ProcessorCount(
+            threadSeconds: Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9,
+            processSeconds: Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e9,
+            cycles: resources.ri_cycles)
+    }
+
+    /// The processor's average speed since `earlier`, in GHz; 0 if it did nothing or macOS does not count cycles.
+    func gigahertz(since earlier: ProcessorCount) -> Double {
+        let seconds = processSeconds - earlier.processSeconds
+        guard seconds > 0, cycles > earlier.cycles else { return 0 }
+        return Double(cycles - earlier.cycles) / seconds / 1e9
     }
 }
 
@@ -920,6 +965,15 @@ public struct PerformanceReport {
                     format: "Before and after the panel handled a key, median: %.1f ms handling it, %.1f ms more until its frame was ready;"
                         + " on average over the slowest 1 in 20 keys: %.1f ms and %.1f ms.",
                     handling, after, slowHandling, slowAfter))
+        }
+        if let busy = number("\(name).median_busy_ms"), let speed = number("\(name).median_ghz"),
+            let slowBusy = number("\(name).slow_busy_ms"), let slowSpeed = number("\(name).slow_ghz")
+        {
+            lines.append(
+                String(
+                    format: "The main thread at work on a key, median: %.1f ms, with the processor at %.2f GHz;"
+                        + " on average over the slowest 1 in 20 keys: %.1f ms at %.2f GHz.",
+                    busy, speed, slowBusy, slowSpeed))
         }
         func summary(_ which: String) -> (count: Int, text: String)? {
             guard let count = number("\(name).\(which)_ms.count"),
