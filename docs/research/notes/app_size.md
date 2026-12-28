@@ -6,24 +6,24 @@ Measured on 2026-12-28 against release v1.7.0. Sizes are decimal MB (1 MB = 1,00
 
 | | Today (1.7.0) | Recommended step | Saving | Proposed limit in CI |
 |---|---|---|---|---|
-| macOS, download | 8.8 MB | **@@MZ@@ MB** | @@MZP@@ | 6.5 MB |
-| macOS, installed | 21.0 MB | **@@MI@@ MB** | @@MIP@@ | 13 MB |
+| macOS, download | 8.8 MB | **6.4 MB** | −27% | 6.7 MB |
+| macOS, installed | 21.0 MB | **12.5 MB** | −40% | 13 MB |
 | Windows x64, download | 70.3 MB | **about 30 MB** | −57% | 32 MB |
 | Windows x64, installed | 199.7 MB | **about 78.5 MB** | −61% | 82 MB |
 
-Nothing a person can see or do is lost in these steps, no platform loses support and no technology changes. The Windows arm64 zip shrinks alike (68.9 to about 29.6 MB).
+The macOS row is one app built with every step together. The Windows row adds up measured parts. Nothing a person can see or do is lost in these steps, no platform loses support and no technology changes. The Windows arm64 zip shrinks alike (68.9 to about 29.6 MB).
 
 A second step on Windows, to **about 18 MB**, needs a different download format: an installer or a `.7z`. That is a decision for the owner (see [Decisions](#decisions-for-the-owner)).
 
 The three findings that matter most:
 
 1. **ADR 0007 is out of date.** It says the Windows App SDK's machine-learning files "cannot be trimmed today". They can. The SDK is now a list of component packages, and an app that references only `Microsoft.WindowsAppSDK.WinUI` never gets them.
-2. **The Mac app has never been link-time optimised.** `Cargo.toml` asks for `lto = "thin"`, but Cargo applies it only when every crate type supports it, and `ferrolight-ffi` builds a `lib` beside its `staticlib`. `cargo build -v` shows no `-C lto` for the Mac's build. (Windows builds a `cdylib` alone, so it is optimised.) It costs size, not measurable speed.
-3. **SQLite is the largest single part of the Mac's binary,** 1.7 MB of each slice, and macOS already has one.
+2. **The Mac app has never been link-time optimised.** `Cargo.toml` asks for `lto = "thin"`, but Cargo applies it only when every crate type supports it, and `ferrolight-ffi` builds a `lib` beside its `staticlib`. `cargo build -v` shows no `-C lto` for the Mac's build. (Windows builds a `cdylib` alone, so it is optimised.) Turning it on changes little, though: at best 0.06 MB of the download, and no measurable speed.
+3. **SQLite is the largest single part of the Mac's binary,** 1.7 MB of each slice, most of it features Ferrolight never uses. macOS has an SQLite of its own, but two of the clipboard history's tests fail on it.
 
 ## How it was measured
 
-- Each variant was built on GitHub Actions (`macos-26`, `windows-2025`, `windows-11-arm`) by a temporary workflow, `.github/workflows/size-lab.yml`, in this branch's history at commits `064ab79`, `9905796`, `2965260` and later; runs [52275241868](https://github.com/dilipbk/searchx/actions/runs/52275241868), [52277341835](https://github.com/dilipbk/searchx/actions/runs/52277341835), [52278383224](https://github.com/dilipbk/searchx/actions/runs/52278383224), [52280369364](https://github.com/dilipbk/searchx/actions/runs/52280369364) and [52280750281](https://github.com/dilipbk/searchx/actions/runs/52280750281). The workflow is removed again.
+- Each variant was built on GitHub Actions (`macos-26`, `windows-2025`, `windows-11-arm`) by a temporary workflow, `.github/workflows/size-lab.yml`, in this branch's history from commit `064ab79` on; runs [52275241868](https://github.com/dilipbk/searchx/actions/runs/52275241868), [52277341835](https://github.com/dilipbk/searchx/actions/runs/52277341835), [52278383224](https://github.com/dilipbk/searchx/actions/runs/52278383224), [52280369364](https://github.com/dilipbk/searchx/actions/runs/52280369364) and [52282280201](https://github.com/dilipbk/searchx/actions/runs/52282280201). The workflow is removed again.
 - Zips were made as the release makes them (`ditto`; .NET's `ZipFile`), unless said otherwise.
 - Windows variants ran the app's own `--self-check` (258 checks) and its light screenshots (157), and the screenshots were compared pixel by pixel with those of today's build. Mac variants ran `--self-check`.
 - Speed was measured with the repository's speed tests on one 4-core Linux machine with nothing else running. Its timings vary by about 20% between runs, so differences below that are noise. It is slower than the machine behind the 3.6 ms in the brief, so compare only within the table below.
@@ -82,18 +82,20 @@ Savings are against today's build, each on its own, so they overlap where noted.
 
 | # | Option | Download | Installed | Risk | Effort | Loses |
 |---|---|---|---|---|---|---|
-| 1 | Use macOS's own SQLite | **−1.89** | **−3.60** | Low to medium: Apple chooses the version | Small | Nothing |
-| 2 | Strip symbols (`strip -rSTx`) before signing | **−0.92** | **−5.60** | Low | Small | Nothing. Names in crash reports need the kept symbols |
-| 3 | Separate downloads for Apple silicon and Intel (stripped: 7.86 to 4.54 and 4.81) | −3.0 to −3.3 | −6.7 to −7.2 | Medium | Medium | One download that suits every Mac; "Check for updates" and the notes must say which |
-| 4 | A disk image with LZMA (stripped: 7.86 to 6.42) | −1.4 | 0 | Low | Medium | Double-click to unzip: a disk image is mounted, dragged from and ejected |
-| 5 | Core: bundled SQLite without unused features (instead of 1) and rarely-run crates built for size | @@LEAN@@ | @@LEANI@@ | Low | Small | Nothing |
+| 1 | Strip symbols (`strip -rSTx`) before signing | **−0.92** | **−5.60** | Low | Small | Nothing. Names in crash reports need the kept symbols |
+| 2 | macOS's own SQLite in place of the bundled one | −1.89 (−0.81 after 3) | −3.60 (−1.43 after 3) | **Medium: two clipboard tests fail**, see [below](#macoss-own-sqlite) | Medium | Nothing seen, but Apple chooses the version |
+| 3 | Core: bundled SQLite without unused features, and rarely-run crates built for size | **about −1.1** | **about −2.0** | Low, see [speed](#speed) | Small | Nothing |
+| 4 | Separate downloads for Apple silicon and Intel (after 1, 3, 6 and 7: 6.39 to 3.73 and 3.95) | −2.4 to −2.7 | −5.4 to −5.8 | Medium | Medium | One download that suits every Mac; "Check for updates" and the notes must say which |
+| 5 | A disk image with LZMA (stripped: 7.86 to 6.42) | −1.4 | 0 | Low | Medium | Double-click to unzip: a disk image is mounted, dragged from and ejected |
 | 6 | `-no_exported_symbols` (stripped: 7.86 to 7.65) | −0.20 | −0.65 | Low; an app needs no exports | One line | Nothing |
-| 7 | Icon compiled with `--optimization space` | −0.19 | −0.19 | Low; look at the icon pictures | One line | Nothing expected |
-| 8 | Real link-time optimisation | @@LTO@@ | @@LTOI@@ | Low | One line | Nothing. Longer release builds |
-| 9 | Swift `-Osize` (stripped: 7.86 to 7.68) | −0.17 | −0.54 | Medium: key presses already miss their target ([#180](https://github.com/dilipbk/searchx/issues/180)) | One line | Perhaps some speed |
+| 7 | Icon compiled with `--optimization space` | −0.19 | −0.19 | Low: the icon pictures CI draws, 16 to 512 px in light appearance, were identical | One line | Nothing |
+| 8 | Swift `-Osize` (stripped: 7.86 to 7.68) | −0.17 | −0.54 | Medium: key presses already miss their target ([#180](https://github.com/dilipbk/searchx/issues/180)) | One line | Perhaps some speed |
+| 9 | Real link-time optimisation, fat | −0.06 | −0.28 | Low | One line | Nothing. Longer builds. Thin makes the app 0.06 MB larger |
 | 10 | Whole core at `opt-level = "s"` | −0.49 | +0.27 | Slower, see [speed](#speed) | One line | Speed |
 
-No supported way was found to leave out the icon's duplicate pictures: `--standalone-icon-behavior none` and the undocumented `--enable-icon-stack-fallback-generation=disabled` changed nothing with the runner's Xcode, as [others report](https://developer.apple.com/forums/thread/840968).
+Option 3 is worked out: the combined build less the savings of 1, 6 and 7, each measured alone.
+
+No supported way was found to leave out the icon's duplicate pictures: `--standalone-icon-behavior none` and the undocumented `--enable-icon-stack-fallback-generation=disabled` changed nothing with the runner's Xcode, and [others found no way either](https://developer.apple.com/forums/thread/840968).
 
 ## The questions in the brief
 
@@ -126,7 +128,7 @@ Linux `cdylib`, stripped, as the quickest like-for-like comparison:
 | Everything at `s` | 4.47 | 1.94 |
 | Everything at `z` | 4.43 | 1.89 |
 
-The Windows DLL with the recommended settings: x64 5.63 to 4.47 MB, arm64 to 4.07 MB, and the clipboard's tests pass on both.
+The Windows DLL with the recommended settings: x64 5.63 to 4.47 MB, arm64 to 4.07 MB, and the clipboard history's tests pass on both, on macOS and on Linux.
 
 - **`panic = "abort"` is rejected.** Every exported function runs inside `guard`, which catches a panic and returns an empty answer (`crates/ferrolight-ffi/src/lib.rs`). With `abort` a bug that now gives no **Results** for one **Query** would close the app.
 - **Unused SQLite features:** full-text search 3 and 5, R-tree, JSON, extended statistics and loadable extensions. `libsqlite3-sys` turns most of them on, the clipboard history uses none, and `LIBSQLITE3_FLAGS` turns them off.
@@ -147,6 +149,10 @@ Slowest median **Query** in the speed gate (limit 10 ms), each number one run:
 
 The recommended settings are within the noise for search, **Instant Answers** and the clipboard history. Everything at `s` is not: the largest image takes 69 ms to read in place of 40 (limit 100), the largest text 3.0 ms in place of 1.4, and the slowest **Instant Answer** about 28% longer. So encryption, answers and search keep full optimisation.
 
+#### macOS's own SQLite
+
+It would make the Mac download 5.58 MB and the app 11.1 MB installed, and that build passed its self-check. But 2 of the 6 tests in `crates/ferrolight-clipboard/tests/encryption.rs` failed on it: opening with the wrong key, or a damaged history, must change nothing on disk, and macOS's SQLite rewrites the `-shm` and `-wal` files beside the database. The database file itself was not changed. The likely cause is that Apple's build keeps those files after closing, where the bundled one deletes them; that was not looked into further. For 0.8 MB it is not worth a second SQLite whose behaviour changes with the macOS version.
+
 ### 4. Compression
 
 | Format | macOS (stripped only) | Windows (options 1 and 2) |
@@ -164,11 +170,11 @@ The recommended settings are within the noise for search, **Instant Answers** an
 |---|---|---|---|
 | Everything 1.4.1 (Windows, x64) | 1.9 | 3.3 | Measured, vendor's zip |
 | Alfred 6.0.6 (macOS) | 5.2 | not measured | Measured, vendor's disk image |
-| **Ferrolight macOS, recommended** | **@@MZ@@** | **@@MI@@** | |
+| **Ferrolight macOS, recommended** | **6.4** | **12.5** | Measured |
 | Ferrolight macOS 1.7.0 | 8.8 | 21.0 | Measured |
 | Listary (Windows) | 12.9 | not measured | Measured, vendor's installer |
 | LaunchBar 6.24 (macOS) | 15.0 | not measured | Measured, vendor's disk image |
-| **Ferrolight Windows, recommended** | **about 30** | **about 78.5** | |
+| **Ferrolight Windows, recommended** | **about 30** | **about 78.5** | Added up |
 | PowerToys Command Palette 0.93 (Windows, WinUI 3, ahead of time) | not published alone | 53.6 | [Microsoft](https://devblogs.microsoft.com/commandline/powertoys-0-93-is-here-faster-command-palette-new-dashboard-ux-and-more/) |
 | Ferrolight Windows 1.7.0 | 70.3 | 199.7 | Measured |
 | Flow Launcher (Windows) | 97.1 (installer) | 196.5 (portable zip) | [Vendor's site](https://www.flowlauncher.com/) |
@@ -181,20 +187,19 @@ Flow Launcher's second number is its portable zip, not an unzipped size. Command
 **Step 1, now, in one pull request.** No loss, no change of technology.
 
 - Windows: options 1, 2, 6 and 7.
-- macOS: options 1, 2, 6, 7 and 8, and the core's rarely-run crates at `s`.
+- macOS: options 1, 3, 6 and 7.
 - Correct ADR 0007's line about files that "cannot be trimmed today", and its "about 75 MB".
 - A size limit in CI: the build fails when a zip or the unzipped app passes the limits at the top, so growth is a decision and not a surprise. Raising a limit is a one-line change that a reviewer sees.
 
 **Step 2, with signing ([#39](https://github.com/dilipbk/searchx/issues/39)).** A Windows installer with LZMA (about 18 MB) and, if wanted, a Mac disk image. This needs an ADR.
 
-**Not recommended:** framework-dependent Windows App SDK, `panic = "abort"`, `InvariantGlobalization`, size optimisation of the whole core, Swift `-Osize` while [#180](https://github.com/dilipbk/searchx/issues/180) is open, separate Mac downloads (3.3 MB is not worth a choice people can get wrong), and removing undocumented Windows App SDK files.
+**Not recommended:** framework-dependent Windows App SDK, `panic = "abort"`, `InvariantGlobalization`, size optimisation of the whole core, Swift `-Osize` while [#180](https://github.com/dilipbk/searchx/issues/180) is open, macOS's own SQLite, separate Mac downloads (2.7 MB is not worth a choice people can get wrong), and removing undocumented Windows App SDK files.
 
 ## Decisions for the owner
 
 1. **Step 1 as a whole:** go ahead?
-2. **macOS's own SQLite,** the one part of step 1 with a trade-off. For: the largest Mac saving, and Apple updates it. Against: the version differs between macOS releases, and from Windows'. The clipboard history uses only plain tables and two settings (`journal_mode`, `secure_delete`). @@SYSTEST@@ The alternative keeps one bundled version everywhere, without its unused features: @@LEANALT@@
-3. **Debug symbols:** attached to each release for good, or a CI artifact that expires?
-4. **Windows `.7z` or installer:** now, or with signing as recommended?
+2. **Debug symbols:** attached to each release for good (recommended), or a CI artifact that expires?
+3. **Windows `.7z` or installer:** now, or with signing as recommended?
 
 ## Not verified
 
