@@ -617,12 +617,13 @@ final class MeasureProgressTests: XCTestCase {
 final class KeystrokeSplitTests: XCTestCase {
     private func key(
         _ total: Double, search: Double = 0, icons: Double = 0, asked: Int = 0,
-        resize: Double = 0, resizes: Int = 0, handled: Double = 0, typed: String = "r", showing: Int = 1
+        resize: Double = 0, resizes: Int = 0, handled: Double = 0, busy: Double = 0, gigahertz: Double = 0,
+        typed: String = "r", showing: Int = 1
     ) -> KeystrokeTiming {
         KeystrokeTiming(
             totalMilliseconds: total, searchMilliseconds: search, iconMilliseconds: icons, iconsAsked: asked,
             resizeMilliseconds: resize, resizes: resizes, handledMilliseconds: handled,
-            typed: typed, showing: showing)
+            busyMilliseconds: busy, gigahertz: gigahertz, typed: typed, showing: showing)
     }
 
     func testIsNothingWithoutKeys() {
@@ -727,13 +728,13 @@ final class KeystrokeSplitTests: XCTestCase {
     func testNamesTheSlowestTwentiethOfKeysSlowestFirst() throws {
         var keys = (1...38).map { _ in key(10) }
         keys.append(key(20, handled: 5, typed: "budget ", showing: 4))
-        keys.append(key(40, search: 2, icons: 30, asked: 9, resize: 4, resizes: 1, handled: 20, typed: "b", showing: 3))
+        keys.append(key(40, search: 2, icons: 30, asked: 9, resize: 4, resizes: 1, handled: 20, busy: 12, gigahertz: 1.25, typed: "b", showing: 3))
         let split = try XCTUnwrap(KeystrokeSplit(keys))
         XCTAssertEqual(split.slowKeys, [keys[39], keys[38]])
 
         let slow =
-            "\"b\" 40.0 ms (showing 3, 20.0 ms handling it, search 2.0 ms, icons 30.0 ms, resizing 4.0 ms);"
-            + " \"budget \" 20.0 ms (showing 4, 5.0 ms handling it, search 0.0 ms, icons 0.0 ms, resizing 0.0 ms)"
+            "\"b\" 40.0 ms (showing 3, 20.0 ms handling it, search 2.0 ms, icons 30.0 ms, resizing 4.0 ms, at work 12.0 ms at 1.25 GHz);"
+            + " \"budget \" 20.0 ms (showing 4, 5.0 ms handling it, search 0.0 ms, icons 0.0 ms, resizing 0.0 ms, at work 0.0 ms at 0.00 GHz)"
         let values = split.values(named: "app.keystroke_split")
             .merging(split.values(named: "app.preview_keystroke_split")) { $1 }
         let markdown = PerformanceReport(values: values).markdown()
@@ -743,6 +744,35 @@ final class KeystrokeSplitTests: XCTestCase {
                     "- The slowest 1 in 20 keys with the Preview \(preview), by the Query once typed: \(slow).\n"),
                 markdown)
         }
+    }
+
+    func testSaysHowMuchOfAKeyWasWorkAndHowFastTheProcessorRan() throws {
+        var keys = (1...39).map { _ in key(10, busy: 8, gigahertz: 3.2) }
+        keys.append(key(40, busy: 12, gigahertz: 1.25))
+        keys.append(key(40, busy: 14, gigahertz: 1.75))
+        keys.append(key(40, busy: 16, gigahertz: 1.5))
+        let values = try XCTUnwrap(KeystrokeSplit(keys)).values(named: "app.keystroke_split")
+
+        let markdown = PerformanceReport(values: values).markdown()
+        XCTAssertTrue(
+            markdown.contains(
+                "- The main thread at work on a key, median: 8.0 ms, with the processor at 3.20 GHz;"
+                    + " on average over the slowest 1 in 20 keys: 14.0 ms at 1.50 GHz.\n"),
+            markdown)
+    }
+
+    func testCountsTheWorkOfTheCallingThread() {
+        let before = ProcessorCount.current()
+        let started = CACurrentMediaTime()
+        while CACurrentMediaTime() - started < 0.02 {}
+        let after = ProcessorCount.current()
+
+        let worked = after.threadSeconds - before.threadSeconds
+        XCTAssertGreaterThan(worked, 0)
+        XCTAssertLessThan(worked, CACurrentMediaTime() - started + 0.001)
+        XCTAssertGreaterThanOrEqual(after.processSeconds - before.processSeconds, worked - 0.001)
+        // Nothing done since is no speed, not a division by nothing.
+        XCTAssertEqual(after.gigahertz(since: after), 0)
     }
 
     func testSaysWhenNoKeyOrEveryKeyResizedTheWindow() throws {

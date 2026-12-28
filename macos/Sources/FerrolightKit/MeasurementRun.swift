@@ -330,6 +330,7 @@ public final class PerformanceMeasurement: NSObject {
                 }
                 typed.append(character)
                 _ = parts.take()
+                let before = ProcessorCount.current()
                 let started = CACurrentMediaTime()
                 guard try type(character, expecting: typed) else {
                     // The layout typed something else; this key is not timed.
@@ -337,11 +338,13 @@ public final class PerformanceMeasurement: NSObject {
                     continue
                 }
                 let handled = CACurrentMediaTime()
-                let frame = await frameReady()
+                let (frame, atFrame) = await frameReadyAndProcessor()
                 let taken = parts.take()
                 if let screen = await nextRefresh(after: frame), !show.showsPreview {
                     keyScreen.append(milliseconds(started, screen))
                 }
+                // Read once the main thread has slept: macOS adds up a thread's cycles as it stops.
+                let after = ProcessorCount.current()
                 // The core's share of the key: the same search again, once the
                 // frame is on screen, so it delays nothing that was timed.
                 let searchStarted = CACurrentMediaTime()
@@ -351,7 +354,9 @@ public final class PerformanceMeasurement: NSObject {
                     searchMilliseconds: milliseconds(searchStarted, CACurrentMediaTime()),
                     iconMilliseconds: taken.iconMilliseconds, iconsAsked: taken.iconsAsked,
                     resizeMilliseconds: taken.resizeMilliseconds, resizes: taken.resizes,
-                    handledMilliseconds: milliseconds(started, handled), typed: typed, showing: run + 1)
+                    handledMilliseconds: milliseconds(started, handled),
+                    busyMilliseconds: (atFrame.threadSeconds - before.threadSeconds) * 1000,
+                    gigahertz: after.gigahertz(since: before), typed: typed, showing: run + 1)
                 if show.showsPreview {
                     previewKeySplit.append(timing)
                 } else {
@@ -638,6 +643,13 @@ public final class PerformanceMeasurement: NSObject {
     private func frameReady() async -> CFTimeInterval {
         await withCheckedContinuation { continuation in
             RunLoop.whenFrameReady { continuation.resume(returning: $0) }
+        }
+    }
+
+    /// The same, with what the processor had done by then.
+    private func frameReadyAndProcessor() async -> (CFTimeInterval, ProcessorCount) {
+        await withCheckedContinuation { continuation in
+            RunLoop.whenFrameReady { continuation.resume(returning: ($0, ProcessorCount.current())) }
         }
     }
 
