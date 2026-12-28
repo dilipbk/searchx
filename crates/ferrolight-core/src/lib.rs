@@ -1022,9 +1022,6 @@ impl Core {
     }
 }
 
-#[cfg(test)]
-mod proto;
-
 impl Index {
     fn add_app(&mut self, item: Item) {
         let (key, class) = match item.kind {

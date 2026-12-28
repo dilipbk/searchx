@@ -332,14 +332,6 @@ impl Names {
         (new, numbers)
     }
 
-    #[cfg(test)]
-    pub fn memory(&self) -> usize {
-        use std::mem::size_of_val as b;
-        self.text.len() + b(&self.at[..]) + b(&self.name_len[..]) + b(&self.folded_len[..]) + b(&self.masks[..]) + b(&self.lengths[..])
-            + b(&self.prefixes[..]) + b(&self.pairs[..]) + b(&self.initials[..]) + b(&self.word_initials[..]) + b(&self.near_pairs[..])
-            + b(&self.keys[..]) + b(&self.flags[..]) + b(&self.word_starts[..]) + b(&self.word_at[..]) + b(&self.word_count[..])
-    }
-
     /// Gives back memory reserved for growth, as after a bulk load.
     pub fn shrink_to_fit(&mut self) {
         self.text.shrink_to_fit();
