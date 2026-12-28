@@ -328,6 +328,10 @@ fn the_index_is_saved_as_soon_as_the_first_reading_ends() {
 #[test]
 fn a_saved_index_that_is_still_current_is_not_written_again_after_loading() {
     let tree = sample_tree("still-current");
+    // Fixed, so the folders are not listed with a newer time the second time.
+    for folder in ["Documents", "Music/Albums", "Music"] {
+        tree.touch_folder(folder, 3);
+    }
     let data = TempFolder::new("still-current-data");
     {
         let core = indexing(&tree, &data);

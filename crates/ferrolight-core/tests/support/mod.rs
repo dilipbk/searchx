@@ -77,6 +77,23 @@ impl TempFolder {
             .unwrap();
         file.set_modified(days_ago(days)).unwrap();
     }
+
+    /// Sets a folder's modified time, as [`touch`](Self::touch) does a file's.
+    /// Windows brings the time it lists for a folder up to date only some time
+    /// after something is made in it, unless it is set.
+    pub fn touch_folder(&self, relative: &str, days: u64) {
+        let mut options = fs::File::options();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS, which opens a folder.
+            options.access_mode(0x0100).custom_flags(0x0200_0000);
+        }
+        #[cfg(not(windows))]
+        options.read(true);
+        let folder = options.open(self.at(relative)).unwrap();
+        folder.set_modified(days_ago(days)).unwrap();
+    }
 }
 
 impl Drop for TempFolder {
