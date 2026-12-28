@@ -1076,7 +1076,7 @@ internal static partial class Snapshots
             CheckTabReaches("setup-hotkey", setupWindow.Contents);
             setup.Open(SetupPage.Files);
             await PictureAsync("setup-files", setupWindow.Contents,
-                () => setupWindow.WordsShown.Contains(@"Ferrolight finds the files and folders in C:\Users\Sample by their names."), "one line says what is indexed");
+                () => setupWindow.WordsShown.Contains(@"Ferrolight finds the files and folders in C:\Users\Sample and elsewhere on this PC's built-in drives by their names."), "one line says what is indexed");
             setup.ChooseFolder(@"D:\Work");
             await PictureAsync("setup-files-changed", setupWindow.Contents,
                 () => setupWindow.WordsShown.Contains(@"Ferrolight finds the files and folders in D:\Work by their names."), "the folder chosen is indexed instead");
