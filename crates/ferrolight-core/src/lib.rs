@@ -1358,7 +1358,10 @@ fn word_tier(names: &Names, index: usize, query: &FoldedQuery, worst: Tier) -> O
     let has_pairs = names.pairs[index] & query.pairs == query.pairs;
     // A plain chain of tests: a table of checks compiles to an indirect jump that
     // mispredicts several times per Item.
-    if has_pairs && query.starts_words_of(name(), word_starts()) {
+    if has_pairs
+        && query.may_start_words(names.word_initials[index])
+        && query.starts_words_of(name(), word_starts())
+    {
         Some(Tier::WordPrefix)
     } else if worst < Tier::Initials {
         None

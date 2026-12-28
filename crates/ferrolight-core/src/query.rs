@@ -19,6 +19,8 @@ pub(crate) struct FoldedQuery {
     /// [`fold::initials_key`].
     initials: u32,
     initials_mask: u32,
+    /// The first character of each Query word, as [`fold::character_bit`]s.
+    first_characters: u64,
     /// The first letter of each Query word that must start a word of the name
     /// for a Loose match, as [`fold::character_bit`]s.
     loose_initials: u64,
@@ -49,8 +51,9 @@ impl FoldedQuery {
             .chars()
             .fold(0, |mask, c| mask | fold::character_bit(c));
         let prefix_mask = fold::prefix_key_mask(text.len());
-        let first_characters = text.char_indices().map(|(at, _)| at).take(4);
-        let initials_mask = (1u64 << (8 * first_characters.clone().count())) - 1;
+        let first_four = text.char_indices().map(|(at, _)| at).take(4);
+        let initials_mask = (1u64 << (8 * first_four.clone().count())) - 1;
+        let mut first_characters = 0;
         let mut loose_initials = 0;
         let mut loose_pairs = Vec::new();
         for word in &words {
@@ -58,6 +61,7 @@ impl FoldedQuery {
             let Some(first) = chars.next() else {
                 continue;
             };
+            first_characters |= fold::character_bit(first);
             if first.is_alphanumeric() {
                 loose_initials |= fold::character_bit(first);
             }
@@ -74,9 +78,10 @@ impl FoldedQuery {
             }
         }
         Some(Self {
+            first_characters,
             loose_initials,
             loose_pairs,
-            initials: fold::initials_key(text.as_bytes(), first_characters),
+            initials: fold::initials_key(text.as_bytes(), first_four),
             initials_mask: initials_mask as u32,
             prefix: fold::prefix_key(text.as_bytes()) & prefix_mask,
             prefix_mask,
@@ -90,6 +95,15 @@ impl FoldedQuery {
             words,
             finders,
         })
+    }
+
+    /// Whether every Query word can start a word of a name whose
+    /// [`Names::word_initials`] is `word_initials`: a quick test that rules out
+    /// most names, which [`FoldedQuery::starts_words_of`] then confirms.
+    ///
+    /// [`Names::word_initials`]: crate::names::Names::word_initials
+    pub fn may_start_words(&self, word_initials: u64) -> bool {
+        word_initials & self.first_characters == self.first_characters
     }
 
     /// Every Query word starts some word of the name.
@@ -342,10 +356,11 @@ mod tests {
     }
 
     #[test]
-    fn the_quick_loose_test_never_rules_out_a_loose_match() {
+    fn the_quick_tests_never_rule_out_a_match() {
         let mut generator = Generator(0x1005E);
         let mut names = Names::default();
         let (mut matches, mut ruled_out) = (0, 0);
+        let (mut word_matches, mut words_ruled_out) = (0, 0);
         for _ in 0..200_000 {
             let entry = names.push(&random_name(&mut generator), 0, 0) as usize;
             let folded = names.folded(entry).to_owned();
@@ -362,10 +377,22 @@ mod tests {
             );
             matches += usize::from(abbreviates);
             ruled_out += usize::from(!may);
+            let starts_words = query.starts_words_of(&folded, names.word_starts(entry));
+            let may = query.may_start_words(names.word_initials[entry]);
+            assert!(
+                may || !starts_words,
+                "{:?} starts words of {:?}, but the quick test rules it out",
+                query.text,
+                names.name(entry)
+            );
+            word_matches += usize::from(starts_words);
+            words_ruled_out += usize::from(!may);
         }
-        // The test is worth something only if it sees both kinds of name.
+        // The tests are worth something only if they see both kinds of name.
         assert!(matches > 10_000, "{matches} matches");
         assert!(ruled_out > 10_000, "{ruled_out} ruled out");
+        assert!(word_matches > 10_000, "{word_matches} word matches");
+        assert!(words_ruled_out > 10_000, "{words_ruled_out} ruled out");
     }
 
     #[test]
