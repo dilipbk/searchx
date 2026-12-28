@@ -1,0 +1,9 @@
+# Read by the bundled SQLite's build script (libsqlite3-sys), for every platform:
+# leaves out what the clipboard history never uses, which the script otherwise
+# turns on, so the app is smaller (docs/research/notes/app_size.md).
+[env]
+LIBSQLITE3_FLAGS = """\
+  -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 \
+  -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_DBSTAT_VTAB \
+  -USQLITE_ENABLE_COLUMN_METADATA -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX \
+  -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON"""

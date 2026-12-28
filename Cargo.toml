@@ -23,6 +23,20 @@ rust-version = "1.97"
 lto = "thin"
 codegen-units = 1
 
+# Crates whose code runs too rarely for its speed to be felt are built small.
+# Search, answers and encryption stay at full speed: built small, reading a large
+# copied image takes 1.7 times as long (docs/research/notes/app_size.md).
+[profile.release.package]
+libsqlite3-sys.opt-level = "s"
+notify.opt-level = "s"
+jiff.opt-level = "s"
+jiff-core.opt-level = "s"
+toml_edit.opt-level = "s"
+toml_parser.opt-level = "s"
+ferrolight-settings.opt-level = "s"
+ferrolight-updates.opt-level = "s"
+ferrolight-json.opt-level = "s"
+
 # Build scripts and proc-macros run on the build machine and are never shipped.
 # Keep them unstripped: on macOS 27 with Xcode 27, a stripped proc-macro dylib
 # built with MACOSX_DEPLOYMENT_TARGET set fails to load, and rustc reports it as
