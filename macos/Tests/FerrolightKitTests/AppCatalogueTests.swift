@@ -66,24 +66,53 @@ final class AppCatalogueTests: XCTestCase {
             ])
     }
 
-    func testListsAppsOneFolderDownButNoDeeper() throws {
+    func testListsAppsThreeFoldersDownButNoDeeper() throws {
         try makeApp("Applications/Utilities/Terminal.app", info: ["CFBundleName": "Terminal"])
-        try makeApp("Applications/Vendor/Tools/Deep.app", info: ["CFBundleName": "Deep"])
+        try makeApp("Applications/Vendor/Suite/Tools/Deep.app", info: ["CFBundleName": "Deep"])
+        try makeApp("Applications/Vendor/Suite/Tools/Old/Older.app")
 
         XCTAssertEqual(
             apps(in: [folder("Applications")]),
-            [InstalledApp(name: "Terminal", path: path("Applications/Utilities/Terminal.app"))])
+            [
+                InstalledApp(name: "Terminal", path: path("Applications/Utilities/Terminal.app")),
+                InstalledApp(name: "Deep", path: path("Applications/Vendor/Suite/Tools/Deep.app")),
+            ])
     }
 
-    func testNeverLooksInsideAnAppBundle() throws {
+    func testListsTheAppsXcodeKeepsInsideIt() throws {
         try makeApp("Applications/Xcode.app", info: ["CFBundleName": "Xcode"])
-        try makeApp(
-            "Applications/Xcode.app/Contents/Applications/Instruments.app",
-            info: ["CFBundleName": "Instruments"])
-        try makeApp("Applications/Helper.app/Inner.app", info: ["CFBundleName": "Inner"])
+        let instruments = "Applications/Xcode.app/Contents/Applications/Instruments.app"
+        let simulator = "Applications/Xcode.app/Contents/Developer/Applications/Simulator.app"
+        try makeApp(instruments)
+        try makeApp(simulator)
 
         XCTAssertEqual(
-            apps(in: [folder("Applications")]).map(\.name).sorted(), ["Helper", "Xcode"])
+            apps(in: [folder("Applications")]),
+            [
+                InstalledApp(name: "Xcode", path: path("Applications/Xcode.app")),
+                InstalledApp(name: "Instruments", path: path(instruments)),
+                InstalledApp(name: "Simulator", path: path(simulator)),
+            ])
+    }
+
+    func testLooksNowhereElseInsideAnAppAndLeavesOutItsHelpers() throws {
+        try makeApp("Applications/Editor.app", info: ["CFBundleName": "Editor"])
+        try makeApp("Applications/Editor.app/Contents/Frameworks/Renderer.app")
+        try makeApp("Applications/Editor.app/Inner.app")
+        try makeApp(
+            "Applications/Editor.app/Contents/Applications/Agent.app", info: ["LSUIElement": "1"])
+
+        XCTAssertEqual(apps(in: [folder("Applications")]).map(\.name), ["Editor"])
+    }
+
+    func testAFolderLinkedToTheOneItIsInIsNotSearchedAgain() throws {
+        try makeApp("Applications/Vendor/Notes.app", info: ["CFBundleName": "Notes"])
+        try FileManager.default.createSymbolicLink(
+            at: folder("Applications/Vendor/Back"), withDestinationURL: folder("Applications"))
+
+        XCTAssertEqual(
+            AppCatalogue(folders: [folder("Applications")], bundles: [], languages: ["en"])
+                .apps().map(\.path), [path("Applications/Vendor/Notes.app")])
     }
 
     func testIgnoresWhatIsNotAnApp() throws {

@@ -892,12 +892,12 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Starts indexing the folders the settings name (the whole home folder
-    /// unless they say otherwise) off the main thread, saving the index in the
-    /// data directory, created if missing; the core indexes them again whenever
-    /// those settings change. Loading a saved index can take a moment; apps are
-    /// found meanwhile, and files as soon as it is loaded or, the first time, as
-    /// each folder is read.
+    /// Starts indexing the folders the settings name (the whole home folder and
+    /// the built-in drives unless they say otherwise) off the main thread, saving
+    /// the index in the data directory, created if missing; the core indexes them
+    /// again whenever those settings change. Loading a saved index can take a
+    /// moment; apps are found meanwhile, and files as soon as it is loaded or, the
+    /// first time, as each folder is read.
     private func indexHomeFolder() {
         guard !indexStarted else { return }
         indexStarted = true
@@ -909,6 +909,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             do {
                 try FileManager.default.createDirectory(
                     at: data, withIntermediateDirectories: true)
+                core.setDrives(BuiltInDrives.folders())
                 outcome = core.indexFolders(home: home, dataDirectory: data.path)
             } catch {
                 NSLog("Ferrolight could not create %@: %@", data.path, error.localizedDescription)

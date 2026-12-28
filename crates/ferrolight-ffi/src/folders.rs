@@ -16,6 +16,8 @@ pub(crate) struct Folders {
     /// The person's own folders, such as Documents, wherever the system says
     /// they are: `~` stands for each that is outside every indexed folder too.
     own: Mutex<Vec<PathBuf>>,
+    /// The computer's built-in drives, as the system lists them.
+    drives: Mutex<Vec<PathBuf>>,
 }
 
 /// What the settings' folders are read against, and what is indexed now.
@@ -26,6 +28,7 @@ struct Following {
     /// Where the file index is saved.
     data_dir: Option<PathBuf>,
     indexed: Vec<PathBuf>,
+    drives: Vec<PathBuf>,
     excluded: Vec<PathBuf>,
 }
 
@@ -44,6 +47,29 @@ impl Folders {
             .own
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = own;
+    }
+
+    /// Sets the computer's built-in drives, for the next time the folders are
+    /// indexed.
+    pub(crate) fn set_drives(&self, drives: Vec<PathBuf>) {
+        // A single assignment, so it is whole after a panic.
+        *self
+            .drives
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = drives;
+    }
+
+    /// The built-in drives, if `values` index them: while they name `home`, so
+    /// that someone who chose other folders alone has only those searched.
+    fn drives(&self, values: &Values, home: &Path) -> Vec<PathBuf> {
+        let names_home = || values.indexed_paths(home).iter().any(|f| f == home);
+        if !values.built_in_drives || !names_home() {
+            return Vec::new();
+        }
+        self.drives
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     /// The folders `values` name, with `~` as `home`, and, when they name
@@ -73,14 +99,16 @@ impl Folders {
     ) -> io::Result<()> {
         let mut following = self.lock();
         let indexed = self.indexed(values, home);
+        let drives = self.drives(values, home);
         let excluded = values.excluded_paths(home);
-        let result = core.index_folders(&indexed, &excluded, data_dir);
+        let result = core.index_folders_and_drives(&indexed, &drives, &excluded, data_dir);
         // Kept even when nothing could be indexed, so a change to the settings
         // that names a folder that can be reached indexes it.
         *following = Some(Following {
             home: home.to_path_buf(),
             data_dir: data_dir.map(Path::to_path_buf),
             indexed,
+            drives,
             excluded,
         });
         result
@@ -100,16 +128,22 @@ impl Folders {
             return;
         };
         let indexed = self.indexed(values, &following.home);
+        let drives = self.drives(values, &following.home);
         let excluded = values.excluded_paths(&following.home);
-        if indexed == following.indexed && excluded == following.excluded {
+        if indexed == following.indexed
+            && drives == following.drives
+            && excluded == following.excluded
+        {
             return;
         }
         following.indexed = indexed;
+        following.drives = drives;
         following.excluded = excluded;
         // With no folder that can be reached, nothing is indexed, as the
         // settings say; a later change can name one that can.
-        let _ = core.index_folders(
+        let _ = core.index_folders_and_drives(
             &following.indexed,
+            &following.drives,
             &following.excluded,
             following.data_dir.as_deref(),
         );

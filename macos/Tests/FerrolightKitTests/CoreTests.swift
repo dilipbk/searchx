@@ -133,6 +133,21 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(core.indexFolders(home: home.at("missing"), dataDirectory: nil), .notAFolder)
     }
 
+    func testABuiltInDriveIsIndexedWithTheHomeFolder() throws {
+        // A folder stands in for the drive.
+        let home = try TempFolder("drive-home")
+        let drive = try TempFolder("drive")
+        let image = try drive.file("Sayusha/imagebaby.jpg")
+        let core = try XCTUnwrap(Core())
+
+        XCTAssertTrue(core.setDrives([drive.path]))
+        XCTAssertEqual(core.indexFolders(home: home.path, dataDirectory: nil), .started)
+        waitUntilWatching(core)
+
+        XCTAssertEqual(core.search("imagebaby", limit: 50).map(\.locator), [image])
+        XCTAssertEqual(core.search("sayusha", limit: 50).map(\.locator), [drive.at("Sayusha")])
+    }
+
     func testIndexingAPathThatIsNotAFolderIsRefused() throws {
         let tree = try TempFolder("notafolder")
         let plain = try tree.file("plain.txt")

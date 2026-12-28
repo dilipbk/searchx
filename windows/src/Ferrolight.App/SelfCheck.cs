@@ -802,6 +802,11 @@ internal static partial class SelfCheck
         }
         var data = app.DataFolder!;
 
+        // One app and three files and folders were opened above, so Affinity could now put files first, and the
+        // drives hold many named "network" or "blu…". Another app chosen keeps Settings pages above them, as on the first day.
+        var notepad = core.Search("Notepad", 5).FirstOrDefault(r => r.Kind == Kind.App);
+        report.Check(notepad is not null && core.RecordPick("Notepad", notepad) && core.RecordPick("Notepad", notepad), "choosing Notepad twice more is recorded");
+
         // A Settings page chosen for "network": Advanced network settings, in a worse Tier than Network &
         // internet, so only the Pick puts it first, and forgetting the Pick puts the better match back on top.
         // It is recorded with the core directly, as Enter records it; Enter itself recorded the app opened above.
@@ -1124,18 +1129,23 @@ internal static partial class SelfCheck
         {
             return;
         }
-        var caughtUp = await Timed(() => core.IndexStatus().State == IndexState.Watching, TimeSpan.FromSeconds(120));
+        // A GitHub PC's drives hold some 400,000 files and folders, on a slow disk not read before.
+        var caughtUp = await Timed(() => core.IndexStatus().State == IndexState.Watching, TimeSpan.FromSeconds(420));
         var status = core.IndexStatus();
-        report.Check(caughtUp.Held, $"the user folder was read and is watched ({caughtUp.Text($"still {status.State} after")}): "
+        report.Check(caughtUp.Held, $"the user folder and the built-in drives were read and are watched ({caughtUp.Text($"still {status.State} after")}): "
             + $"{status.Files:N0} files and {status.Folders:N0} folders, {status.UnreadableFolders} folders unreadable, {status.NonUnicodeNames} names not Unicode, saved index loaded: {(status.LoadedSavedIndex ? "yes" : "no")}");
         report.Check(app.IndexLine.EndsWith(" indexed", StringComparison.Ordinal), $"the menu says \"{app.IndexLine}\"");
 
-        // The core's Windows rules, on the real user folder.
+        await CheckDrivesAsync(report, core, profile);
+
+        // The core's Windows rules, on the real user folder: what is found elsewhere on the drives is not looked at.
+        const int All = 100_000;
+        bool InProfile(Result r) => r.Locator.StartsWith(profile + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         var appData = Path.Combine(profile, "AppData");
         var inAppData = appData + Path.DirectorySeparatorChar;
-        report.Check(core.Search("AppData", 50).Any(r => r.Kind == Kind.Folder && r.Locator == appData), $"AppData is found as a folder ({appData})");
+        report.Check(core.Search("AppData", All).Any(r => r.Kind == Kind.Folder && r.Locator == appData), $"AppData is found as a folder ({appData})");
         var fromAppData = new[] { "AppData", "Roaming", "Local", "Temp", "Microsoft", "Packages" }
-            .SelectMany(query => core.Search(query, 50))
+            .SelectMany(query => core.Search(query, All))
             .Where(r => r.Locator.StartsWith(inAppData, StringComparison.OrdinalIgnoreCase))
             .Select(r => r.Locator)
             .Distinct()
@@ -1143,13 +1153,13 @@ internal static partial class SelfCheck
         report.Check(fromAppData.Count == 0, $"nothing inside AppData is found ({(fromAppData.Count == 0 ? "none" : string.Join(", ", fromAppData.Take(5)))})");
         foreach (var name in new[] { "NTUSER.DAT", "desktop.ini", "Application Data", "My Documents", "Local Settings" })
         {
-            var left = core.Search(name, 50).Where(r => r.Kind is Kind.File or Kind.Folder && r.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
+            var left = core.Search(name, All).Where(r => InProfile(r) && r.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)).Select(r => r.Locator).ToList();
             report.Check(left.Count == 0, $"\"{name}\", which Windows marks Hidden or System, is not found ({(left.Count == 0 ? "none" : string.Join(", ", left.Take(3)))})");
         }
         var documents = Path.Combine(profile, "Documents");
         if (Directory.Exists(documents))
         {
-            var found = core.Search("Documents", 50).Count(r => r.Kind == Kind.Folder && r.Name == "Documents");
+            var found = core.Search("Documents", All).Count(r => InProfile(r) && r.Kind == Kind.Folder && r.Name == "Documents");
             report.Check(found == 1, $"Documents is found once, not again through the old My Documents junction ({found} found)");
         }
 
@@ -1231,6 +1241,42 @@ internal static partial class SelfCheck
             await CheckIconAsync(app, report, IconKey.OwnIcon(own), $"the icon of {own}");
         }
         LogIndexed(report, core);
+    }
+
+    /// <summary>
+    /// The PC's built-in drives, indexed with the user folder: a folder made at the
+    /// top of each, and a picture put in it, are found, and nothing in Windows' own
+    /// folder or another person's is.
+    /// </summary>
+    private static async Task CheckDrivesAsync(CheckReport report, CoreLibrary core, string profile)
+    {
+        var drives = BuiltInDrives.Folders().ToArray();
+        report.Check(drives.Length > 0, $"the built-in drives are {string.Join(", ", drives)}, of {string.Join(", ", DriveInfo.GetDrives().Select(drive => $"{drive.Name} ({drive.DriveType})"))}");
+        foreach (var drive in drives)
+        {
+            var name = $"Sayusha {Environment.ProcessId}";
+            var folder = Directory.CreateDirectory(Path.Combine(drive, name)).FullName;
+            try
+            {
+                var picture = Path.Combine(folder, $"imagebaby {Environment.ProcessId}.jpg");
+                File.WriteAllText(picture, "");
+                var found = await Timed(() => core.Search(name, 20).Any(r => r.Locator == folder) && core.Search(Path.GetFileName(picture), 20).Any(r => r.Locator == picture), TimeSpan.FromSeconds(10));
+                report.Check(found.Held, $"a folder made at the top of {drive} and a picture in it are found ({found.Text()})");
+            }
+            finally
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
+        var others = Path.GetDirectoryName(profile) + Path.DirectorySeparatorChar;
+        var wrong = new[] { "System32", "explorer.exe", "Public", "Downloads", "desktop.ini" }
+            .SelectMany(query => core.Search(query, 100_000))
+            .Select(r => r.Locator)
+            .Where(path => path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)
+                || (path.StartsWith(others, StringComparison.OrdinalIgnoreCase) && !path.StartsWith(profile + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+            .Distinct().ToList();
+        report.Check(wrong.Count == 0, $"nothing in Windows' own folder, or beside the user folder, is found ({(wrong.Count == 0 ? "none" : string.Join(", ", wrong.Take(5)))})");
     }
 
     /// <summary>

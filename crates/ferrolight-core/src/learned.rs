@@ -412,16 +412,11 @@ impl Memory {
                         {
                             item.found
                         }
-                        _ => match files.find(Path::new(&item.locator)) {
-                            Some((entry, true))
-                                if !files.is_root(entry)
-                                    && files.kind(entry).kind() == item.kind =>
-                            {
-                                Found::File {
-                                    epoch: files.epoch(),
-                                    entry,
-                                }
-                            }
+                        _ => match files.find_item(Path::new(&item.locator)) {
+                            Some(entry) if files.kind(entry).kind() == item.kind => Found::File {
+                                epoch: files.epoch(),
+                                entry,
+                            },
                             _ => Found::MissingFile {
                                 epoch: files.epoch(),
                                 changes: files.changes(),

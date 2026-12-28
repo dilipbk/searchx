@@ -87,6 +87,31 @@ public sealed class IndexingTests : IDisposable
     }
 
     [Fact]
+    public void A_built_in_drive_is_indexed_with_the_home_folder()
+    {
+        // A folder stands in for the drive.
+        var drive = Directory.CreateTempSubdirectory("ferrolight-drive-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(drive, "Sayusha"));
+            var image = Path.Combine(drive, "Sayusha", "imagebaby.jpg");
+            File.WriteAllText(image, "");
+            using var core = new Core();
+
+            Assert.True(core.SetDrives([drive]));
+            Assert.Equal(IndexFolderOutcome.Started, core.IndexFolders(_home, _data));
+            WaitUntilWatching(core);
+
+            Assert.Contains(core.Search("imagebaby", 10), r => r.Kind == Kind.File && r.Locator == image);
+            Assert.Contains(core.Search("sayusha", 10), r => r.Kind == Kind.Folder && r.Locator == Path.GetDirectoryName(image));
+        }
+        finally
+        {
+            Directory.Delete(drive, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_home_folder_whose_name_is_not_text_is_refused_rather_than_another_indexed()
     {
         // A lone surrogate has no UTF-8 form. Written with U+FFFD in its place, it names

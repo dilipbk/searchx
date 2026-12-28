@@ -18,7 +18,7 @@ use std::sync::RwLock;
 
 use rayon::prelude::*;
 
-use crate::disk::{rules_at, Contents, Reader, Rules, Scanned};
+use crate::disk::{Contents, Reader, Rules, Scanned};
 use crate::files::{EntryKind, Files};
 use crate::{read_index, write_index, Index};
 
@@ -103,7 +103,7 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
                     let in_root = files
                         .parent(target.entry)
                         .is_some_and(|parent| files.is_root(parent));
-                    rules_at(&path, in_root)
+                    reader.rules_at(&path, in_root)
                 };
                 (target, path, rules)
             })
@@ -148,7 +148,7 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
         .zip(paths)
         .for_each(|((_, scanned), path)| {
             if let Some((path, in_root)) = path {
-                scanned.contents = reader.contents(&path, rules_at(&path, in_root), true);
+                scanned.contents = reader.contents(&path, reader.rules_at(&path, in_root), true);
             }
         });
     if reader.cancelled() {

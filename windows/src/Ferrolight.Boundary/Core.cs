@@ -351,6 +351,17 @@ public sealed unsafe partial class Core : IDisposable
         WithList(folders.Select(StrictUtf8Bytes).OfType<byte[]>().ToArray(), Native.ferrolight_core_set_own_folders);
 
     /// <summary>
+    /// Tells the core where the PC's built-in drives are, and any other place on it
+    /// the person keeps files outside the home folder: while the settings index the
+    /// home folder and <c>files.built_in_drives</c> is on, the next
+    /// <see cref="IndexFolders"/> indexes them too, without Windows' and programs'
+    /// own folders. One whose path has no UTF-8 form is left out.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public bool SetDrives(IEnumerable<string> drives) =>
+        WithList(drives.Select(StrictUtf8Bytes).OfType<byte[]>().ToArray(), Native.ferrolight_core_set_drives);
+
+    /// <summary>
     /// Starts indexing the folders the settings name, with <paramref name="home"/>
     /// as the person's home folder (by default the whole of it), saving the index
     /// in <paramref name="dataDirectory"/> and loading the one saved there. What is

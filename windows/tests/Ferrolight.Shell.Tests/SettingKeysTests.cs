@@ -31,6 +31,7 @@ public class SettingKeysTests
         Assert.Equal("system", core.SettingText(SettingKeys.Theme));
         Assert.False(core.SettingBool(SettingKeys.StartAtLogin));
         Assert.Equal(["~"], core.SettingList(SettingKeys.IndexedFolders));
+        Assert.True(core.SettingBool(SettingKeys.BuiltInDrives));
         Assert.Empty(core.SettingList(SettingKeys.ExcludedFolders)!);
         Assert.Equal("google", core.SettingText(SettingKeys.SearchEngine));
         // Empty until the person chooses keys, but a key the core takes.

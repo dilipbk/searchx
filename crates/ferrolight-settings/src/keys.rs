@@ -17,6 +17,7 @@ pub const KEYS: &[&str] = &[
     "general.start_at_login",
     "general.show_preview",
     "files.indexed_folders",
+    "files.built_in_drives",
     "files.excluded_folders",
     "clipboard.keep_history",
     "clipboard.keep_days",
@@ -55,6 +56,7 @@ fn shape(key: &str) -> Option<Shape> {
         "general.theme" => Shape::Choice(THEMES),
         "general.start_at_login"
         | "general.show_preview"
+        | "files.built_in_drives"
         | "clipboard.keep_history"
         | "privacy.download_exchange_rates" => Shape::Bool,
         "files.indexed_folders" | "files.excluded_folders" => Shape::Folders,

@@ -128,6 +128,14 @@ public struct SettingsView: View {
         folderList(
             "Indexed folders", model.settings.indexedFolders, key: SettingKey.indexedFolders,
             empty: "No folder is indexed, so no file is found.")
+        Section {
+            KeyToggle(
+                title: "Also search built-in drives",
+                detail:
+                    "While your home folder is indexed: the Shared folder, and every drive inside this Mac. An external or network drive is searched only if you add it above.",
+                isOn: model.settings.indexesBuiltInDrives, set: model.setIndexesBuiltInDrives)
+            notice(SettingKey.builtInDrives)
+        }
         folderList(
             "Left out", model.settings.excludedFolders, key: SettingKey.excludedFolders,
             empty: "Nothing inside the indexed folders is left out.")

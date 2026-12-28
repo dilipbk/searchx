@@ -7,6 +7,7 @@ public enum SettingKey {
     public static let theme = "general.theme"
     public static let startAtLogin = "general.start_at_login"
     public static let indexedFolders = "files.indexed_folders"
+    public static let builtInDrives = "files.built_in_drives"
     public static let excludedFolders = "files.excluded_folders"
     public static let keepClipboardHistory = "clipboard.keep_history"
     public static let clipboardKeepDays = "clipboard.keep_days"
@@ -47,6 +48,8 @@ public struct AppSettings: Equatable, Sendable {
     public var theme: Theme
     public var startsAtLogin: Bool
     public var indexedFolders: [String]
+    /// Whether this Mac's built-in drives are indexed with the home folder.
+    public var indexesBuiltInDrives: Bool
     public var excludedFolders: [String]
     /// Nil until the person has been asked.
     public var keepsClipboardHistory: Bool?
@@ -69,7 +72,7 @@ public struct AppSettings: Equatable, Sendable {
     /// Every setting's default, as a new file gives them; for tests.
     static let defaults = AppSettings(
         hotkey: "Option+Space", theme: .system, startsAtLogin: false, indexedFolders: ["~"],
-        excludedFolders: [], keepsClipboardHistory: nil, clipboardKeepDays: 30,
+        indexesBuiltInDrives: true, excludedFolders: [], keepsClipboardHistory: nil, clipboardKeepDays: 30,
         clipboardHotkey: "", searchEngine: "google", downloadsExchangeRates: true, problems: [],
         isDamaged: false,
         path: "", refusal: nil)
@@ -197,6 +200,7 @@ extension Core {
             theme: Theme(rawValue: text(SettingKey.theme)) ?? .system,
             startsAtLogin: bool(SettingKey.startAtLogin) ?? false,
             indexedFolders: list(SettingKey.indexedFolders),
+            indexesBuiltInDrives: bool(SettingKey.builtInDrives) ?? true,
             excludedFolders: list(SettingKey.excludedFolders),
             keepsClipboardHistory: bool(SettingKey.keepClipboardHistory),
             clipboardKeepDays: number(SettingKey.clipboardKeepDays) ?? 30,
@@ -250,30 +254,46 @@ extension Core {
     /// Writes one small file.
     @discardableResult
     public func setSetting(_ key: String, to value: [String]) -> SettingChange {
+        var key = key
+        let code = Self.withTexts(value) { texts, count in
+            key.withUTF8 {
+                ferrolight_core_set_setting_list(handle, $0.baseAddress, $0.count, texts, count)
+            }
+        }
+        return SettingChange(code: code)
+    }
+
+    /// Tells the core where this Mac's built-in drives are, and any other place
+    /// on it a person keeps files outside the home folder: while the settings
+    /// index the home folder and `files.built_in_drives` is on, the next
+    /// `indexFolders` indexes them too.
+    @discardableResult
+    public func setDrives(_ paths: [String]) -> Bool {
+        Self.withTexts(paths) { ferrolight_core_set_drives(handle, $0, $1) }
+    }
+
+    /// Calls `body` with `items` as the core takes a list of texts: none is null.
+    private static func withTexts<Result>(
+        _ items: [String], _ body: (UnsafePointer<FerrolightText>?, Int) -> Result
+    ) -> Result {
         // Every item's bytes, one after another, so all stay alive through the call.
         var bytes: [UInt8] = []
         var ranges: [Range<Int>] = []
-        for item in value {
+        for item in items {
             let start = bytes.count
             bytes.append(contentsOf: item.utf8)
             ranges.append(start..<bytes.count)
         }
-        var key = key
-        let code = bytes.withUnsafeBufferPointer { buffer in
+        return bytes.withUnsafeBufferPointer { buffer in
             let texts = ranges.map { range in
                 FerrolightText(
                     text: range.isEmpty ? nil : buffer.baseAddress.map { $0 + range.lowerBound },
                     len: range.count)
             }
             return texts.withUnsafeBufferPointer { list in
-                key.withUTF8 { keyBytes in
-                    ferrolight_core_set_setting_list(
-                        handle, keyBytes.baseAddress, keyBytes.count,
-                        list.isEmpty ? nil : list.baseAddress, list.count)
-                }
+                body(list.isEmpty ? nil : list.baseAddress, list.count)
             }
         }
-        return SettingChange(code: code)
     }
 
     /// Reads the settings file again, as after an edit in a text editor, and

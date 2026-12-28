@@ -502,7 +502,8 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Starts indexing the user folder, saving the index in the data folder, on a
+    /// Starts indexing the user folder and, unless the settings leave them out, the
+    /// PC's built-in drives, saving the index in the data folder, on a
     /// thread of its own: loading a saved index can take a moment. The core does
     /// the rest in the background and decides what is skipped.
     /// </summary>
@@ -521,6 +522,7 @@ public partial class App : Application
                 }
                 Directory.CreateDirectory(DataFolder);
                 core.SetOwnFolders(KnownFolders.Own());
+                core.SetDrives(BuiltInDrives.Folders());
                 outcome = core.IndexFolders(IndexedFolder, DataFolder);
             }
             catch (Exception exception)

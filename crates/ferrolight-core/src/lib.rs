@@ -577,10 +577,30 @@ impl Core {
         excluded: &[PathBuf],
         data_dir: Option<&Path>,
     ) -> io::Result<()> {
+        self.index_folders_and_drives(roots, &[], excluded, data_dir)
+    }
+
+    /// As [`Core::index_folders`], and each of the computer's built-in drives at
+    /// `drives` after them, so that what the person keeps outside `roots` is
+    /// found too. More is skipped in a drive: Windows' own folders, those
+    /// programs are installed in and game libraries. A root inside a drive is
+    /// still read by itself, before it. A drive that is a root, or inside one, is
+    /// indexed as that; one macOS starts up from is left out.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Core::index_folders`], when no drive can be indexed either.
+    pub fn index_folders_and_drives(
+        &self,
+        roots: &[PathBuf],
+        drives: &[PathBuf],
+        excluded: &[PathBuf],
+        data_dir: Option<&Path>,
+    ) -> io::Result<()> {
         let mut indexer = self.indexer.lock().unwrap_or_else(|p| p.into_inner());
         // Stop the folders indexed before, saving their index.
         drop(indexer.take());
-        *indexer = Some(self.shared.start(roots, excluded, data_dir)?);
+        *indexer = Some(self.shared.start(roots, drives, excluded, data_dir)?);
         Ok(())
     }
 

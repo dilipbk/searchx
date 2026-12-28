@@ -813,6 +813,7 @@ fn header_declares_every_exported_function_and_code() {
         "uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root, size_t root_len, const uint8_t *data_dir, size_t data_dir_len);",
         "uint32_t ferrolight_core_index_folders(FerrolightCore *core, const uint8_t *home, size_t home_len, const uint8_t *data_dir, size_t data_dir_len);",
         "bool ferrolight_core_set_own_folders(FerrolightCore *core, const FerrolightText *items, size_t count);",
+        "bool ferrolight_core_set_drives(FerrolightCore *core, const FerrolightText *items, size_t count);",
         "bool ferrolight_core_index_status(const FerrolightCore *core, FerrolightIndexStatus *out);",
         "bool ferrolight_core_save_index(FerrolightCore *core);",
         "bool ferrolight_core_set_data_directory(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len);",
@@ -1006,7 +1007,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 83, "every exported function was checked");
+    assert_eq!(exported, 84, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.

@@ -267,17 +267,35 @@ impl Files {
                     .map(|rest| (root, rest))
             })
             .min_by_key(|(_, rest)| rest.components().count())?;
+        Some(self.walk(root, rest))
+    }
+
+    /// The file or folder Item at `path`. An indexed folder is one only when it
+    /// is inside another, as one on a drive is.
+    pub fn find_item(&self, path: &Path) -> Option<u32> {
+        self.roots.iter().find_map(|&root| {
+            let rest = path.strip_prefix(self.name(root)).ok()?;
+            match self.walk(root, rest) {
+                (entry, true) if !self.is_root(entry) => Some(entry),
+                _ => None,
+            }
+        })
+    }
+
+    /// The entry `rest` leads to from `root`, and whether it was found whole:
+    /// if not, the deepest entry on the way to it.
+    fn walk(&self, root: u32, rest: &Path) -> (u32, bool) {
         let mut entry = root;
         for component in rest.components() {
             let Component::Normal(name) = component else {
-                return Some((entry, false));
+                return (entry, false);
             };
             match name.to_str().and_then(|name| self.child(entry, name)) {
                 Some(child) => entry = child,
-                None => return Some((entry, false)),
+                None => return (entry, false),
             }
         }
-        Some((entry, true))
+        (entry, true)
     }
 
     /// The full path of `entry`, in the platform's native form.

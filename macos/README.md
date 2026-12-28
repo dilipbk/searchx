@@ -43,7 +43,8 @@ Releases are built and published by GitHub Actions from a tag: see
 first time, a "Set Up Ferrolight" window welcomes you and asks one question to a page (see
 [First-run setup](#first-run-setup)). After that the app has no Dock icon and no
 window at launch: it lists the installed apps, puts its F in the
-menu bar, starts indexing the home folder in the background and waits for
+menu bar, starts indexing the home folder, `/Users/Shared` and any built-in drive
+beside the one macOS starts from in the background, and waits for
 Option+Space, or the keys chosen in setup. Press Option+Space, type part of the name
 of an app, file or folder, move with the arrow keys and press Return to open it,
 or point at it and click. Esc, or clicking anywhere else, hides the panel. The
@@ -269,7 +270,7 @@ hotkey (such as `"Command+Shift+K"`, or a function key alone such as `"F5"`)
 is registered again, the theme (`"system"`, `"light"` or `"dark"`) changes the
 panel at once, and `start_at_login` adds or removes Ferrolight's login item
 (macOS may ask you to allow it in System Settings, Login Items). The folders
-indexed and left out, how long clipboard entries are kept, the web search
+indexed and left out, whether built-in drives are searched, how long clipboard entries are kept, the web search
 engine and the exchange-rate download are applied by the core. A value that
 cannot be used gives that setting its default and leaves the rest working.
 
@@ -731,7 +732,10 @@ io.github.dilipbk.ferrolight` clears earlier answers.
   seconds; so do changes made while Ferrolight was not running, after it starts.
 - iCloud files that are not downloaded are found, and are not downloaded by being
   indexed (their cloud icon stays in Finder).
-- An external drive is not indexed.
+- An external drive is not indexed. A file in `/Users/Shared` is found, and no
+  longer once "Also search built-in drives" is turned off in Settings, Files.
+- With Xcode installed, Instruments, Accessibility Inspector and Simulator are
+  found by their names, as apps, and open.
 - Quitting and reopening finds files at once, before the menu says the index has
   caught up.
 - Note the memory Activity Monitor shows for Ferrolight once indexing is done,

@@ -138,7 +138,7 @@ public sealed class SetupModelTests : IDisposable
     public void The_files_page_says_in_one_line_what_is_indexed_and_another_folder_can_be_chosen()
     {
         GoTo(SetupPage.Files);
-        Assert.Equal(@"Ferrolight finds the files and folders in C:\Users\me by their names.", _setup.FilesLine);
+        Assert.Equal(@"Ferrolight finds the files and folders in C:\Users\me and elsewhere on this PC's built-in drives by their names.", _setup.FilesLine);
 
         _setup.ChooseFolder(@"D:\Work");
 
@@ -153,6 +153,9 @@ public sealed class SetupModelTests : IDisposable
     public void Several_folders_chosen_in_settings_are_all_named()
     {
         _settings.AddFolder(@"D:\Work", SettingKeys.IndexedFolders);
+        Assert.Equal(@"Ferrolight finds the files and folders in C:\Users\me, D:\Work and elsewhere on this PC's built-in drives by their names.", _setup.FilesLine);
+
+        _settings.SetBuiltInDrives(false);
         Assert.Equal(@"Ferrolight finds the files and folders in C:\Users\me and D:\Work by their names.", _setup.FilesLine);
     }
 

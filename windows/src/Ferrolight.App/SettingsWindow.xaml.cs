@@ -41,6 +41,7 @@ public sealed partial class SettingsWindow : Window
     private readonly ComboBox _theme = new() { MinWidth = 180 };
     private readonly CheckBox _startAtLogin = new() { Content = "Start Ferrolight when you sign in" };
     private readonly StackPanel _indexed = new() { Spacing = 4 };
+    private readonly CheckBox _drives = new() { Content = "Also search this PC's built-in drives" };
     private readonly StackPanel _excluded = new() { Spacing = 4 };
     private readonly CheckBox _keepHistory = new() { Content = "Keep a history of what you copy" };
     private readonly ComboBox _keepDays = new() { MinWidth = 180 };
@@ -109,6 +110,7 @@ public sealed partial class SettingsWindow : Window
         }
         _theme.SelectionChanged += (_, _) => Change(() => _model.SetTheme(Themes[Math.Max(0, _theme.SelectedIndex)]));
         _startAtLogin.Click += (_, _) => _model.SetStartAtLogin(_startAtLogin.IsChecked == true);
+        _drives.Click += (_, _) => _model.SetBuiltInDrives(_drives.IsChecked == true);
         _keepHistory.Click += (_, _) => _model.SetKeepClipboardHistory(_keepHistory.IsChecked == true);
         _keepDays.SelectionChanged += (_, _) => Change(() =>
         {
@@ -123,7 +125,7 @@ public sealed partial class SettingsWindow : Window
         }
         _engine.SelectionChanged += (_, _) => Change(() => _model.SetSearchEngine(Engines[Math.Max(0, _engine.SelectedIndex)].Key));
         _rates.Click += (_, _) => _model.SetDownloadExchangeRates(_rates.IsChecked == true);
-        _changing.AddRange(new Control[] { _theme, _startAtLogin, _keepHistory, _keepDays, _engine, _rates });
+        _changing.AddRange(new Control[] { _theme, _startAtLogin, _drives, _keepHistory, _keepDays, _engine, _rates });
 
         var open = new Button { Content = "Open settings.toml" };
         open.Click += (_, _) => _openFile();
@@ -149,6 +151,11 @@ public sealed partial class SettingsWindow : Window
                     Row("Startup", _startAtLogin)),
                 Section("Files",
                     Row("Indexed folders", new StackPanel { Spacing = 6, Children = { _indexed, AddFolderButton(SettingKeys.IndexedFolders, "Choose a folder to index") } }),
+                    Row("Built-in drives", new StackPanel
+                    {
+                        Spacing = 4,
+                        Children = { _drives, Ui.Words("While your user folder is indexed, and without Windows' and programs' own folders. A USB or network drive is searched only if you add it above.", secondary: true, size: 12) },
+                    }),
                     Row("Left out", new StackPanel { Spacing = 6, Children = { _excluded, AddFolderButton(SettingKeys.ExcludedFolders, "Choose a folder to leave out") } })),
                 Section("Clipboard",
                     Row("Clipboard history", _keepHistory),
@@ -256,6 +263,7 @@ public sealed partial class SettingsWindow : Window
             _theme.SelectedIndex = Math.Max(0, Array.IndexOf(Themes, settings.Theme));
             _startAtLogin.IsChecked = settings.StartAtLogin;
             Folders(_indexed, settings.IndexedFolders, SettingKeys.IndexedFolders, "No folder is indexed, so no file is found.");
+            _drives.IsChecked = settings.BuiltInDrives;
             Folders(_excluded, settings.ExcludedFolders, SettingKeys.ExcludedFolders, "Nothing inside the indexed folders is left out.");
             _keepHistory.IsChecked = settings.KeepClipboardHistory == true;
             // Made only for a number not listed yet, never on a choice from the list: its items made again as it closes end the app.

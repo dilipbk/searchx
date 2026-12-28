@@ -42,6 +42,17 @@
 //!   computer never marks a folder so. Cloud files are indexed by name like
 //!   any other: nothing here opens a file.
 //!
+//! A built-in drive is read as any indexed folder is, and more is skipped in it,
+//! so that what is found is what the person keeps there and not what Windows
+//! and programs do (ADR 0001):
+//!
+//! - the contents of a folder named in [`DRIVE_FOLDERS`] directly inside it, and
+//!   of any named [`STEAM_GAMES`];
+//! - the contents of an indexed folder inside it, such as the home folder: that
+//!   folder is read by itself, by its own rules;
+//! - the contents of its `Users` folder when that holds an indexed folder: the
+//!   rest is other people's, and is not watched for the home folder's sake.
+//!
 //! A folder or file the settings exclude is left out altogether: it is not an
 //! Item, and nothing inside it is read.
 //!
@@ -57,6 +68,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use rayon::prelude::*;
 
 use crate::files::{seconds, EntryKind};
+use crate::indexer::Folder;
 
 /// Folders that hold dependencies or build output, whose contents are skipped.
 pub(crate) const DEPENDENCY_AND_BUILD_FOLDERS: &[&str] = &[
@@ -88,6 +100,34 @@ pub(crate) const LIBRARY_FOLDERS: &[&str] = &[
 /// project's own `appdata`, is read.
 pub(crate) const WINDOWS_FOLDERS: &[&str] =
     &["AppData", "Links", "Searches", "Favorites", "Contacts"];
+
+/// Folders whose contents are skipped when they are directly inside a built-in
+/// drive, compared without regard to ASCII case: Windows' own, those programs
+/// are installed in, and game libraries. Apps and games are found as Start
+/// lists them. The ones Windows marks Hidden are named for a drive read on
+/// another system, which does not see the mark.
+pub(crate) const DRIVE_FOLDERS: &[&str] = &[
+    "Windows",
+    "Windows.old",
+    "Program Files",
+    "Program Files (x86)",
+    "Program Files (Arm)",
+    "ProgramData",
+    "PerfLogs",
+    "Recovery",
+    "$Recycle.Bin",
+    "System Volume Information",
+    "WindowsApps",
+    "SteamLibrary",
+    "XboxGames",
+    "Epic Games",
+];
+
+/// The folder Steam keeps its games in, wherever on a drive its library is.
+const STEAM_GAMES: &str = "steamapps";
+
+/// The folder at the top of a drive that holds each person's home folder.
+pub(crate) const USERS: &str = "Users";
 
 /// Windows' file attributes that the rules read, as Windows defines them.
 ///
@@ -227,18 +267,24 @@ pub(crate) struct Reader<'a> {
     pub cancel: &'a AtomicBool,
     /// Folders and files left out altogether, as the settings exclude them.
     pub excluded: &'a [PathBuf],
+    /// The indexed folder read is a built-in drive: see [`DRIVE_FOLDERS`].
+    pub drive: bool,
+    /// Folders in the drive whose contents are read as another indexed folder.
+    pub apart: &'a [PathBuf],
     pub unreadable_folders: AtomicUsize,
     pub non_unicode_names: AtomicUsize,
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(root: &Path, excluded: &'a [PathBuf], cancel: &'a AtomicBool) -> Self {
+    pub fn new(folder: &'a Folder, excluded: &'a [PathBuf], cancel: &'a AtomicBool) -> Self {
         Self {
-            device: fs::metadata(root)
+            device: fs::metadata(&folder.root)
                 .ok()
                 .and_then(|metadata| device(&metadata)),
             cancel,
             excluded,
+            drive: folder.drive,
+            apart: &folder.apart,
             unreadable_folders: AtomicUsize::new(0),
             non_unicode_names: AtomicUsize::new(0),
         }
@@ -265,13 +311,10 @@ impl<'a> Reader<'a> {
             }
         };
         let folder_name = path.file_name().and_then(|name| name.to_str());
-        // The names of what is excluded directly inside this folder; rarely any.
-        let excluded_here: Vec<&OsStr> = self
-            .excluded
-            .iter()
-            .filter(|excluded| excluded.parent() == Some(path))
-            .filter_map(|excluded| excluded.file_name())
-            .collect();
+        // The names of what is excluded, or read as another indexed folder,
+        // directly inside this folder; rarely any.
+        let excluded_here = names_in(self.excluded, path);
+        let apart_here = names_in(self.apart, path);
         let mut listed = Vec::new();
         for entry in entries {
             // An entry that vanished while the folder was read is simply not there.
@@ -301,7 +344,10 @@ impl<'a> Reader<'a> {
             }
             // A folder on another device is not entered.
             let on_other_device = self.device.is_some() && device(&metadata) != self.device;
-            let contents = if is_folder && !on_other_device && by_attributes == ByAttributes::Keep {
+            let skipped = apart_here.contains(&OsStr::new(&name))
+                || self.skips_on_drive(&name, rules == Rules::Root);
+            let read = !on_other_device && by_attributes == ByAttributes::Keep && !skipped;
+            let contents = if is_folder && read {
                 Contents::NotListed
             } else {
                 Contents::Skipped
@@ -328,6 +374,36 @@ impl<'a> Reader<'a> {
         }
         Contents::Listed(listed)
     }
+
+    /// Whether the indexed folder is a drive in which the contents of a folder
+    /// named `name` are skipped; `in_root` when it is directly inside the drive.
+    fn skips_on_drive(&self, name: &str, in_root: bool) -> bool {
+        let is = |folder: &str| folder.eq_ignore_ascii_case(name);
+        self.drive && (is(STEAM_GAMES) || (in_root && DRIVE_FOLDERS.iter().any(|f| is(f))))
+    }
+
+    /// Whether the contents of the folder at `path`, not the indexed folder
+    /// itself, are read: by [`rules_at`], and by the rules of a drive if the
+    /// indexed folder is one. For a folder the watcher reports.
+    pub fn rules_at(&self, path: &Path, in_root: bool) -> Rules {
+        let name = path.file_name().and_then(OsStr::to_str);
+        let skipped = self.apart.iter().any(|apart| apart == path)
+            || name.is_some_and(|name| self.skips_on_drive(name, in_root));
+        if skipped {
+            Rules::SkipContents
+        } else {
+            rules_at(path, in_root)
+        }
+    }
+}
+
+/// The names of those of `paths` that are directly inside the folder at `folder`.
+fn names_in<'a>(paths: &'a [PathBuf], folder: &Path) -> Vec<&'a OsStr> {
+    paths
+        .iter()
+        .filter(|path| path.parent() == Some(folder))
+        .filter_map(|path| path.file_name())
+        .collect()
 }
 
 /// Whether a folder's contents are read.
@@ -365,8 +441,8 @@ pub(crate) fn is_windows_folder(name: &str) -> bool {
 /// are read: by its name and its parent's (see [`folder_rules`]; `in_root` when
 /// it is directly inside the indexed folder) and, on Windows, by its own
 /// attributes (see [`attribute_rule`]), which are read from its parent's
-/// listing without opening it. For a folder the watcher reports.
-pub(crate) fn rules_at(path: &Path, in_root: bool) -> Rules {
+/// listing without opening it. A drive has more rules: see [`Reader::rules_at`].
+fn rules_at(path: &Path, in_root: bool) -> Rules {
     let Some(folder) = path.file_name().and_then(|name| name.to_str()) else {
         return Rules::Read;
     };
