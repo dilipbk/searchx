@@ -89,8 +89,9 @@ pub enum Refusal {
     Empty,
     /// It is larger than the [`limits`] allow.
     TooLarge,
-    /// The history holds [`limits::MAX_ENTRIES`] entries and every one is
-    /// pinned, so there is no room without deleting something pinned.
+    /// The pinned entries alone leave no room for it within
+    /// [`limits::MAX_ENTRIES`] and [`limits::MAX_TOTAL_BYTES`], so something
+    /// pinned would have to be deleted.
     Full,
 }
 
@@ -292,7 +293,32 @@ impl Inner {
         transaction.commit()?;
         self.listed
             .retain(|listed| !ids.contains(&listed.summary.id));
+        self.give_back_space();
         Ok(())
+    }
+
+    /// Shrinks the database file if much of it is deleted entries. If that
+    /// fails, as on a full disk, the history is whole all the same and the next
+    /// deletion tries again.
+    fn give_back_space(&self) {
+        let _ = database::give_back_space(&self.connection);
+    }
+
+    /// The least recently copied unpinned entries to delete so that one more, of
+    /// `bytes`, fits within [`limits::MAX_ENTRIES`] and `max_total_bytes`; `None`
+    /// if deleting every unpinned one would not make room.
+    fn to_make_room(&self, bytes: usize, max_total_bytes: usize) -> Option<Vec<EntryId>> {
+        let mut entries = self.listed.len() + 1;
+        let mut total = bytes + self.listed.iter().map(|listed| listed.bytes).sum::<usize>();
+        let mut unpinned = self.listed.iter().filter(|listed| !listed.summary.pinned);
+        let mut evicted = Vec::new();
+        while entries > limits::MAX_ENTRIES || total > max_total_bytes {
+            let oldest = unpinned.next()?;
+            entries -= 1;
+            total -= oldest.bytes;
+            evicted.push(oldest.summary.id);
+        }
+        Some(evicted)
     }
 }
 
@@ -301,6 +327,8 @@ struct Listed {
     summary: EntrySummary,
     /// The folded text a Query is matched against.
     searched: String,
+    /// How many bytes its encrypted parts take in the database.
+    bytes: usize,
 }
 
 impl Listed {
@@ -333,6 +361,10 @@ impl ClipboardStore {
         if keys.open(Part::KeyCheck, &[], &key_check).as_deref() != Some(KEY_CHECK) {
             return Err(OpenError::WrongKey);
         }
+        // Only once the key is known to be right. If it fails, as on a full disk,
+        // the history works as before and the next opening tries again.
+        let _ = database::make_shrinkable(&connection)
+            .and_then(|()| database::give_back_space(&connection));
         let paused = database::paused(&connection).map_err(database::OpenFailure::from)?;
         let rows = database::rows(&connection).map_err(database::OpenFailure::from)?;
         let mut listed = Vec::with_capacity(rows.len());
@@ -340,6 +372,7 @@ impl ClipboardStore {
         let mut files = Vec::new();
         for row in rows {
             let kind = encoding::kind_from_code(row.kind).ok_or_else(damaged)?;
+            let bytes = row.about.len() + row.payload_bytes;
             let about = keys
                 .open(Part::About, &row.fingerprint, &row.about)
                 .ok_or_else(damaged)?;
@@ -352,6 +385,7 @@ impl ClipboardStore {
                 row.pinned,
                 &about,
                 &HashSet::new(),
+                bytes,
             ));
             next_recency = row.recency + 1;
             if let Described::Files(paths) = about.described {
@@ -386,6 +420,17 @@ impl ClipboardStore {
 
     /// Records what was copied at `now`.
     pub fn record(&self, copied: Copied, now: SystemTime) -> Result<Recorded, StoreError> {
+        self.record_within(copied, now, limits::MAX_TOTAL_BYTES)
+    }
+
+    /// Records what was copied at `now`, keeping the entries within
+    /// `max_total_bytes` together.
+    fn record_within(
+        &self,
+        copied: Copied,
+        now: SystemTime,
+        max_total_bytes: usize,
+    ) -> Result<Recorded, StoreError> {
         let mut inner = self.lock();
         let inner = &mut *inner;
         if let Some(refusal) = refusal(&copied, inner.paused) {
@@ -398,30 +443,25 @@ impl ClipboardStore {
         let recency = inner.next_recency;
 
         let mut evicted = Vec::new();
-        let transaction = inner.connection.transaction()?;
-        let recorded = match database::find(&transaction, &fingerprint)? {
+        let mut bytes = 0;
+        let recorded = match database::find(&inner.connection, &fingerprint)? {
             Some(id) => {
-                database::move_to_top(&transaction, id, recency, millis(now))?;
+                database::move_to_top(&inner.connection, id, recency, millis(now))?;
                 Recorded::MovedToTop(EntryId(id))
             }
             None => {
-                // Make room by deleting the least recently copied unpinned entries.
-                let over = (inner.listed.len() + 1).saturating_sub(limits::MAX_ENTRIES);
-                evicted.extend(
-                    inner
-                        .listed
-                        .iter()
-                        .filter(|listed| !listed.summary.pinned)
-                        .take(over)
-                        .map(|listed| listed.summary.id),
-                );
-                if evicted.len() < over {
-                    return Ok(Recorded::Refused(Refusal::Full));
-                }
+                let keys = &inner.keys;
+                let about = keys.seal(Part::About, &fingerprint, &encoded.about)?;
+                let payload = keys.seal(Part::Payload, &fingerprint, &encoded.payload)?;
+                bytes = about.len() + payload.len();
+                evicted = match inner.to_make_room(bytes, max_total_bytes) {
+                    Some(evicted) => evicted,
+                    None => return Ok(Recorded::Refused(Refusal::Full)),
+                };
+                let transaction = inner.connection.transaction()?;
                 for id in &evicted {
                     database::delete(&transaction, id.0)?;
                 }
-                let keys = &inner.keys;
                 let id = database::insert(
                     &transaction,
                     &database::NewRow {
@@ -429,14 +469,14 @@ impl ClipboardStore {
                         kind: i64::from(encoding::kind_code(kind)),
                         copied_at: millis(now),
                         fingerprint: &fingerprint,
-                        about: &keys.seal(Part::About, &fingerprint, &encoded.about)?,
-                        payload: &keys.seal(Part::Payload, &fingerprint, &encoded.payload)?,
+                        about: &about,
+                        payload: &payload,
                     },
                 )?;
+                transaction.commit()?;
                 Recorded::Added(EntryId(id))
             }
         };
-        transaction.commit()?;
 
         inner.next_recency += 1;
         inner
@@ -465,9 +505,12 @@ impl ClipboardStore {
                 };
                 inner
                     .listed
-                    .push(Listed::new(id, kind, now, false, &about, &folders));
+                    .push(Listed::new(id, kind, now, false, &about, &folders, bytes));
             }
             Recorded::Refused(_) => {}
+        }
+        if !evicted.is_empty() {
+            inner.give_back_space();
         }
         inner.prune(now)?;
         Ok(recorded)
@@ -525,6 +568,7 @@ impl ClipboardStore {
             .listed
             .remove(position.expect("a kept entry is listed"));
         inner.deleted.push((row, listed));
+        inner.give_back_space();
         Ok(true)
     }
 
@@ -563,6 +607,7 @@ impl ClipboardStore {
         database::delete_unpinned(&inner.connection)?;
         inner.listed.retain(|listed| listed.summary.pinned);
         inner.deleted.clear();
+        inner.give_back_space();
         Ok(())
     }
 
@@ -598,6 +643,7 @@ impl ClipboardStore {
         database::delete_all(&inner.connection)?;
         inner.listed.clear();
         inner.deleted.clear();
+        inner.give_back_space();
         Ok(())
     }
 
@@ -645,6 +691,7 @@ impl Listed {
         pinned: bool,
         about: &About,
         folders: &HashSet<PathBuf>,
+        bytes: usize,
     ) -> Self {
         let entry_type = match &about.described {
             Described::Text(text) | Described::RichText(text) => {
@@ -711,6 +758,7 @@ impl Listed {
                 }
                 searched
             },
+            bytes,
         }
     }
 }
@@ -790,4 +838,96 @@ fn time_from_millis(millis: i64) -> Option<SystemTime> {
 /// `time` as it is kept, to the millisecond.
 fn to_the_millisecond(time: SystemTime) -> SystemTime {
     time_from_millis(millis(time)).unwrap_or(time)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A store in a folder of its own, removed when dropped.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(label: &str) -> Self {
+            let name = format!("ferrolight-clipboard-{label}-{}", std::process::id());
+            let folder = std::env::temp_dir().join(name);
+            let _ = std::fs::remove_dir_all(&folder);
+            Folder(folder)
+        }
+
+        fn open(&self) -> ClipboardStore {
+            ClipboardStore::open(&self.0, [7; 32], Settings::default()).unwrap()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Room for three of [`text`]'s entries, with what encrypting adds, not four.
+    const ROOM: usize = 3_900;
+
+    /// A text of 1,000 bytes that starts with `name`.
+    fn text(name: &str) -> Copied {
+        Copied::text(format!("{name:<1000}"))
+    }
+
+    fn record(store: &ClipboardStore, name: &str) -> Recorded {
+        store.record_within(text(name), UNIX_EPOCH, ROOM).unwrap()
+    }
+
+    fn names(store: &ClipboardStore) -> Vec<String> {
+        let listed = store.search("", 10);
+        listed.into_iter().map(|entry| entry.preview).collect()
+    }
+
+    #[test]
+    fn entries_over_the_total_size_make_room_by_deleting_the_oldest_unpinned_ones() {
+        let folder = Folder::new("total-size");
+        let store = folder.open();
+        let Recorded::Added(pinned) = record(&store, "pinned") else {
+            panic!("it was not added");
+        };
+        store.pin(pinned, true).unwrap();
+        record(&store, "one");
+        record(&store, "two");
+        assert_eq!(names(&store), ["pinned", "two", "one"]);
+
+        record(&store, "three");
+
+        assert_eq!(names(&store), ["pinned", "three", "two"]);
+        drop(store);
+
+        // The sizes are known again after opening.
+        let store = folder.open();
+        assert_eq!(names(&store), ["pinned", "three", "two"]);
+        record(&store, "four");
+        assert_eq!(names(&store), ["pinned", "four", "three"]);
+
+        // Copying what is kept already takes no more room.
+        record(&store, "three");
+        assert_eq!(names(&store), ["pinned", "three", "four"]);
+    }
+
+    #[test]
+    fn nothing_is_deleted_when_pinned_entries_leave_no_room() {
+        let folder = Folder::new("total-size-pinned");
+        let store = folder.open();
+        record(&store, "unpinned");
+        for name in ["one", "two"] {
+            let Recorded::Added(id) = record(&store, name) else {
+                panic!("it was not added");
+            };
+            store.pin(id, true).unwrap();
+        }
+        let large = Copied::text("large ".repeat(400));
+
+        assert_eq!(
+            store.record_within(large, UNIX_EPOCH, ROOM).unwrap(),
+            Recorded::Refused(Refusal::Full)
+        );
+        assert_eq!(names(&store), ["two", "one", "unpinned"]);
+    }
 }

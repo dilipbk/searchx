@@ -38,6 +38,10 @@ const PAUSED: &str = "paused";
 /// it was made, which tells whether a key is the same.
 const KEY_CHECK: &str = "key check";
 
+/// How many bytes of deleted entries the file may still take on the disk. Space
+/// up to this is left for the entries copied next; past it, all of it is given back.
+const MOST_FREE_BYTES: i64 = 4 * 1024 * 1024;
+
 /// Why the database could not be opened.
 pub(crate) enum OpenFailure {
     /// The file is not a database, or not one with this store's layout.
@@ -60,6 +64,11 @@ impl From<rusqlite::Error> for OpenFailure {
 /// `new_key_check` if there is none.
 pub(crate) fn open(directory: &Path, new_key_check: &[u8]) -> Result<Connection, OpenFailure> {
     let mut connection = Connection::open(directory.join(FILE_NAME))?;
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version == 0 {
+        // Lets the file shrink; it takes effect only before anything is written.
+        connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+    }
     let _mode: String = connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     // Deleted, cleared and pruned entries' encrypted bytes are overwritten with
@@ -68,7 +77,6 @@ pub(crate) fn open(directory: &Path, new_key_check: &[u8]) -> Result<Connection,
     let _secure_delete: i64 =
         connection.query_row("PRAGMA secure_delete = ON", [], |row| row.get(0))?;
 
-    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version == 0 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(LAYOUT)?;
@@ -80,6 +88,41 @@ pub(crate) fn open(directory: &Path, new_key_check: &[u8]) -> Result<Connection,
         transaction.commit()?;
     }
     Ok(connection)
+}
+
+/// Rebuilds a file made before the history could shrink, once, so that
+/// [`give_back_space`] works on it. Takes as long as writing what it holds.
+pub(crate) fn make_shrinkable(connection: &Connection) -> rusqlite::Result<()> {
+    let auto_vacuum: i64 = connection.pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
+    if auto_vacuum == 0 {
+        connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+        connection.execute_batch("VACUUM")?;
+        empty_log(connection)?;
+    }
+    Ok(())
+}
+
+/// Shrinks the file by the space of deleted entries, once that is more than
+/// [`MOST_FREE_BYTES`].
+pub(crate) fn give_back_space(connection: &Connection) -> rusqlite::Result<()> {
+    let free_pages: i64 =
+        connection.pragma_query_value(None, "freelist_count", |row| row.get(0))?;
+    let page_bytes: i64 = connection.pragma_query_value(None, "page_size", |row| row.get(0))?;
+    if free_pages * page_bytes <= MOST_FREE_BYTES {
+        return Ok(());
+    }
+    // Each step frees one page, so it is stepped to its end; `execute_batch`
+    // would take only the first step.
+    let mut statement = connection.prepare("PRAGMA incremental_vacuum")?;
+    let mut steps = statement.query([])?;
+    while steps.next()?.is_some() {}
+    empty_log(connection)
+}
+
+/// Moves what SQLite's write-ahead log holds into the file and empties the log,
+/// which otherwise stays as large as the largest change ever made.
+fn empty_log(connection: &Connection) -> rusqlite::Result<()> {
+    connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
 }
 
 /// Deletes the database file in `directory` and the files SQLite keeps beside
@@ -114,12 +157,14 @@ pub(crate) struct Row {
     pub pinned: bool,
     pub fingerprint: Vec<u8>,
     pub about: Vec<u8>,
+    /// How many bytes its `payload` is.
+    pub payload_bytes: usize,
 }
 
 /// Every row, least recent first.
 pub(crate) fn rows(connection: &Connection) -> rusqlite::Result<Vec<Row>> {
     let mut statement = connection.prepare(
-        "SELECT id, recency, kind, copied_at, pinned, fingerprint, about
+        "SELECT id, recency, kind, copied_at, pinned, fingerprint, about, length(payload)
          FROM entry ORDER BY recency",
     )?;
     let rows = statement.query_map([], |row| {
@@ -131,6 +176,7 @@ pub(crate) fn rows(connection: &Connection) -> rusqlite::Result<Vec<Row>> {
             pinned: row.get(4)?,
             fingerprint: row.get(5)?,
             about: row.get(6)?,
+            payload_bytes: row.get::<_, i64>(7)? as usize,
         })
     })?;
     rows.collect()

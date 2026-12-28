@@ -272,7 +272,7 @@ public enum ClipboardRecording: Sendable, Hashable {
     case refusedPaused
     case refusedEmpty
     case refusedTooLarge
-    /// Every one of the 5,000 entries kept is pinned.
+    /// The pinned entries alone leave no room within 5,000 entries and 1 GiB.
     case refusedFull
     /// No clipboard history is open.
     case off

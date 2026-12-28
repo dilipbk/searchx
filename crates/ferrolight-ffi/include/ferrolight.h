@@ -989,7 +989,7 @@ bool ferrolight_core_clear_calculations(FerrolightCore *core);
 #define FERROLIGHT_RECORD_CLIPBOARD_EMPTY 5u
 /* Not kept: text over 1 MiB, or an image over 20 MiB. */
 #define FERROLIGHT_RECORD_CLIPBOARD_TOO_LARGE 6u
-/* Not kept: the history holds 5,000 entries and every one is pinned. */
+/* Not kept: the pinned entries alone leave no room within 5,000 entries and 1 GiB. */
 #define FERROLIGHT_RECORD_CLIPBOARD_FULL 7u
 /* Not kept: no history is open, as while the person keeps none. */
 #define FERROLIGHT_RECORD_CLIPBOARD_OFF 8u
@@ -1147,8 +1147,8 @@ bool ferrolight_core_erase_clipboard(FerrolightCore *core, const uint8_t *data_d
  * entry's id to `id` unless it is null. Copying the same content again, from
  * any app, moves its entry to the top instead of keeping it twice. Recording
  * also forgets unpinned entries copied before the retention period, and the
- * least recently copied unpinned entry when 5,000 are kept. Writes the
- * database; call it off the thread that draws the interface.
+ * least recently copied unpinned entries when more than 5,000 entries or 1 GiB
+ * would be kept. Writes the database; call it off the thread that draws the interface.
  *
  * An entry is listed by its preview: the start of its text, or of rich text's
  * plain form, on one line of at most 200 characters ("Blank text" for nothing

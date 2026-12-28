@@ -80,7 +80,7 @@ public enum RecordClipboardOutcome : uint
     Empty = Native.FERROLIGHT_RECORD_CLIPBOARD_EMPTY,
     /// <summary>Not kept: text over 1 MiB, or an image over 20 MiB.</summary>
     TooLarge = Native.FERROLIGHT_RECORD_CLIPBOARD_TOO_LARGE,
-    /// <summary>Not kept: the history holds 5,000 entries and every one is pinned.</summary>
+    /// <summary>Not kept: the pinned entries alone leave no room within 5,000 entries and 1 GiB.</summary>
     Full = Native.FERROLIGHT_RECORD_CLIPBOARD_FULL,
     /// <summary>Not kept: no history is open, as while the person keeps none.</summary>
     Off = Native.FERROLIGHT_RECORD_CLIPBOARD_OFF,
