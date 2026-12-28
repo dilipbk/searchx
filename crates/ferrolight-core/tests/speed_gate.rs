@@ -7,6 +7,10 @@
 //! picked for a Query), and once more after a third of the files, among them
 //! most of the Items learned about, were removed and replaced.
 //!
+//! Those names are made up from a few patterns. A second index holds as many
+//! files with names made from what real ones look like (`names/README.md`), and
+//! is timed too, with a few more Queries that only such names make slow.
+//!
 //! Before each timing the Queries are run untimed for a while, so the machine
 //! settles after the index is built or changed and the index is warm, as it is
 //! when a person types. Each Query's median is then taken over rounds that run
@@ -23,6 +27,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use ferrolight_core::{Core, Corrected, FileType, Item, Kind, Scope};
@@ -287,6 +292,114 @@ fn synthetic_name(generator: &mut Generator) -> String {
     }
 }
 
+/// Names made from the patterns and words of real ones; see `names/README.md`.
+struct RealNames {
+    patterns: Vec<&'static str>,
+    words: Vec<&'static str>,
+    /// The words with a character outside ASCII.
+    other_words: Vec<&'static str>,
+}
+
+impl RealNames {
+    /// Reads a file of `names/`: patterns, an empty line, then words.
+    fn read(text: &'static str) -> Self {
+        let mut lines = text.lines();
+        let patterns = lines.by_ref().take_while(|line| !line.is_empty()).collect();
+        let (words, other_words) = lines.partition(|word| word.is_ascii());
+        Self {
+            patterns,
+            words,
+            other_words,
+        }
+    }
+
+    fn name(&self, generator: &mut Generator) -> String {
+        let pattern = generator.pick(&self.patterns);
+        self.fill(pattern, generator)
+    }
+
+    /// `pattern` with a random word or digit in place of each of its marks.
+    fn fill(&self, pattern: &str, generator: &mut Generator) -> String {
+        let mut name = String::new();
+        for character in pattern.chars() {
+            match character {
+                '#' => name += generator.pick(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]),
+                '*' => name += generator.pick(&self.words),
+                '~' => name += &generator.pick(&self.words).to_uppercase(),
+                '^' => {
+                    let (first, rest) = generator.pick(&self.words).split_at(1);
+                    name += &first.to_uppercase();
+                    name += rest;
+                }
+                '%' => name += generator.pick(&self.other_words),
+                _ => name.push(character),
+            }
+        }
+        name
+    }
+}
+
+/// The names cameras, phones and screenshots give their files, a digit for each #.
+const CAMERA: &[&str] = &[
+    "IMG_####.JPG",
+    "IMG_####.HEIC",
+    "IMG_####.jpeg",
+    "IMG_####.MOV",
+    "DSC#####.JPG",
+    "DSC_####.JPG",
+    "DSC_####.NEF",
+    "P#######.JPG",
+    "DJI_####.JPG",
+    "GOPR####.MP4",
+    "IMG_20######_######.jpg",
+    "PXL_20######_#########.jpg",
+    "VID_20######_######.mp4",
+    "20######_######.jpg",
+    "IMG-20######-WA00##.jpg",
+    "WhatsApp Image 20##-##-## at ##.##.##.jpeg",
+    "Screenshot 20##-##-## ######.png",
+    "Screenshot_20######-######.png",
+    "Screen Shot 20##-##-## at #.##.## PM.png",
+];
+
+/// The extensions of the files people name themselves, one for each hundredth
+/// of all files that has it.
+const WRITTEN_EXTENSIONS: &[&str] = &[
+    "jpg", "jpg", "jpg", "jpg", "jpg", "jpeg", "png", "png", "png", // pictures
+    "mp3", "mp3", "mp3", "mp3", "mp3", "mp3", "mp3", "m4a", "m4a", "flac", "wav", // sound
+    "pdf", "pdf", "docx", "xlsx", // documents
+    "mp4",  // video
+];
+
+/// Makes names in the shares of a person's files that `names/README.md` gives.
+struct RealMix {
+    programs: RealNames,
+    written: RealNames,
+}
+
+impl RealMix {
+    fn new() -> Self {
+        Self {
+            programs: RealNames::read(include_str!("names/programs.txt")),
+            written: RealNames::read(include_str!("names/written.txt")),
+        }
+    }
+
+    fn name(&self, generator: &mut Generator) -> String {
+        match generator.below(100) {
+            0..=54 => self.programs.name(generator),
+            55..=74 => {
+                let pattern = generator.pick(CAMERA);
+                self.written.fill(pattern, generator)
+            }
+            _ => {
+                let name = self.written.name(generator);
+                format!("{name}.{}", generator.pick(WRITTEN_EXTENSIONS))
+            }
+        }
+    }
+}
+
 fn median(durations: &mut [Duration]) -> Duration {
     durations.sort();
     durations[durations.len() / 2]
@@ -351,13 +464,15 @@ fn synthetic_time(generator: &mut Generator) -> SystemTime {
         + Duration::from_secs(1_750_000_000 - generator.below(5 * 365 * 86_400) as u64)
 }
 
-/// Adds the synthetic tree's folders, then `count` files in random folders.
-/// Calls `at_each_file` after each file with how many have been added.
+/// Adds the synthetic tree's folders, then `count` files in random folders,
+/// each named by `name`. Calls `at_each_file` after each file with how many
+/// have been added.
 fn add_tree(
     core: &Core,
     folders: &[PathBuf],
     seed: u64,
     count: usize,
+    name: impl Fn(&mut Generator) -> String,
     mut at_each_file: impl FnMut(usize),
 ) {
     let mut generator = Generator(seed);
@@ -365,13 +480,14 @@ fn add_tree(
         core.add_path(Kind::Folder, folder, synthetic_time(&mut generator));
     }
     for n in 0..count {
-        let path = folders[generator.below(folders.len())].join(synthetic_name(&mut generator));
+        let path = folders[generator.below(folders.len())].join(name(&mut generator));
         core.add_path(Kind::File, &path, synthetic_time(&mut generator));
         at_each_file(n + 1);
     }
 }
 
-/// The paths of every third file [`add_tree`] adds with the same arguments.
+/// The paths of every third file [`add_tree`] adds with the same arguments and
+/// [`synthetic_name`].
 fn every_third_file(folders: &[PathBuf], seed: u64, count: usize) -> Vec<PathBuf> {
     let mut generator = Generator(seed);
     for _ in folders {
@@ -419,6 +535,16 @@ const QUERIES: [(&str, &str); 14] = [
     ("typo", "safrai"),
     ("typo, words", "vsiual studio"),
     ("typo, files", "quartely report"),
+];
+
+/// The Queries timed over the names of [`RealMix`] besides [`QUERIES`]: they
+/// find more there than among the other names, or have more to look through.
+const REAL_QUERIES: [(&str, &str); 5] = [
+    ("extension", "jpg"),
+    ("extension begun", ".p"),
+    ("whole name", "main.py"),
+    ("camera's name", "img_20"),
+    ("typo, unknown", "mircosof"),
 ];
 
 /// Learns about [`LEARNED`] Items: apps found by the app words, and files
@@ -515,7 +641,7 @@ fn fingerprint(corrected: &Corrected) -> u64 {
 
 /// The fingerprint of each table's Results, one per Query, as the gate found
 /// them when it was last changed. Run the gate to print the ones it finds.
-const RESULTS: [(&str, &[u64]); 4] = [
+const RESULTS: [(&str, &[u64]); 6] = [
     (
         "Query",
         &[
@@ -582,10 +708,46 @@ const RESULTS: [(&str, &[u64]); 4] = [
             0xD2E9BD4BFD3715CC,
         ],
     ),
+    (
+        "real names",
+        &[
+            0xEAB3AB92CD818BDC,
+            0xBF39655DA6F4EB43,
+            0x8DF1CF944A027078,
+            0x8DF1CF944A027078,
+            0x33546AD8481114A3,
+            0x7408F9BD3FAE5E23,
+            0x33546AD8481114A3,
+            0x71ED8614B5DCAEA1,
+            0x3F1EF74DFBDFFD7D,
+            0x33546AD8481114A3,
+            0x33546AD8481114A3,
+            0xE68E067E780DAE3F,
+            0x33546AD8481114A3,
+            0x33546AD8481114A3,
+            0x907A06F3A9BAA5BD,
+            0xEAF01AC92A9871E5,
+            0xC3853EA5B7534130,
+            0x1A1BE0BC3AF0FE90,
+            0x89D8FAAA7F36B726,
+        ],
+    ),
+    (
+        "real, Scope",
+        &[
+            0x338C4B463C269A17,
+            0xDB3081DFF6CA16BC,
+            0xD5C5875F61749267,
+            0xBCE7681E6BBB087E,
+        ],
+    ),
 ];
 
-/// The fingerprints the gate finds, by table, compared with [`RESULTS`] at the end.
-static FOUND: std::sync::Mutex<Vec<(&str, Vec<u64>)>> = std::sync::Mutex::new(Vec::new());
+/// A table's name, and each of its Queries' label and fingerprint.
+type Found = (&'static str, Vec<(String, u64)>);
+
+/// The fingerprints the gate finds, compared with [`RESULTS`] at the end.
+static FOUND: Mutex<Vec<Found>> = Mutex::new(Vec::new());
 
 /// Times every Query in `queries`, prints a table headed `heading`, records
 /// a fingerprint of each Query's Results under `table`, and returns the
@@ -604,7 +766,11 @@ fn time_table(core: &Core, table: &'static str, heading: &str, queries: &[Timed]
             fingerprints[n] = fingerprint(&corrected);
         }
     }
-    FOUND.lock().unwrap().push((table, fingerprints));
+    let labels = queries.iter().map(|&(label, _, _)| label.to_string());
+    FOUND
+        .lock()
+        .unwrap()
+        .push((table, labels.zip(fingerprints).collect()));
     println!(
         "{heading:<16} {:<40} {:>8} {:>10} {:>10}",
         "text", "Results", "median", "worst"
@@ -634,11 +800,11 @@ fn time_queries(core: &Core, table: &'static str) -> Vec<String> {
     )
 }
 
-/// Times every Query in [`SCOPED`].
-fn time_scoped_queries(core: &Core) -> Vec<String> {
+/// Times every Query in [`SCOPED`], as the table `table`.
+fn time_scoped_queries(core: &Core, table: &'static str) -> Vec<String> {
     time_table(
         core,
-        "Scope",
+        table,
         "Scope",
         &SCOPED.map(|(label, query, scope)| (label, query, Some(scope))),
     )
@@ -646,6 +812,37 @@ fn time_scoped_queries(core: &Core) -> Vec<String> {
 
 fn live_bytes() -> isize {
     LIVE_BYTES.load(Ordering::Relaxed)
+}
+
+/// Builds an index of [`FILES`] files named by [`RealMix`] in `folders`, and
+/// times every Query over it. Returns the Queries over budget and the bytes of
+/// memory the index takes per file.
+fn time_real_names(folders: &[PathBuf]) -> (Vec<String>, f64) {
+    let bytes_at_start = live_bytes();
+    let core = Core::new();
+    let mix = RealMix::new();
+    let characters = std::cell::Cell::new(0);
+    let name = |generator: &mut Generator| {
+        let name = mix.name(generator);
+        characters.set(characters.get() + name.chars().count());
+        name
+    };
+    add_tree(&core, folders, 0x2EA1, FILES, name, |_| {});
+    add_apps(&core, &mut Generator(0xA995));
+    let bytes_per_file = (live_bytes() - bytes_at_start) as f64 / FILES as f64;
+    println!(
+        "real names: {} files, {:.1} characters a name on average, {bytes_per_file:.1} bytes per file",
+        core.index_status().files,
+        characters.get() as f64 / FILES as f64,
+    );
+    let queries: Vec<Timed> = QUERIES
+        .iter()
+        .chain(&REAL_QUERIES)
+        .map(|&(label, query)| (label, query, None))
+        .collect();
+    let mut slow = time_table(&core, "real names", "real names", &queries);
+    slow.extend(time_scoped_queries(&core, "real, Scope"));
+    (slow, bytes_per_file)
 }
 
 #[test]
@@ -667,7 +864,7 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
     let core = Core::new();
     let mut bytes_at_half = 0;
     let started = Instant::now();
-    add_tree(&core, &folders, 0xF11E5, FILES, |added| {
+    add_tree(&core, &folders, 0xF11E5, FILES, synthetic_name, |added| {
         if added == FILES / 2 {
             bytes_at_half = live_bytes() - bytes_at_start;
         }
@@ -691,7 +888,7 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
     );
 
     let mut slow = time_queries(&core, "Query");
-    slow.extend(time_scoped_queries(&core));
+    slow.extend(time_scoped_queries(&core, "Scope"));
 
     // Learning: as much as is ever kept, about files that churn removes next.
     let removed = every_third_file(&folders, 0xF11E5, FILES);
@@ -744,6 +941,10 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         started.elapsed()
     );
 
+    drop(core);
+    let (slow_real, real_bytes_per_file) = time_real_names(&folders);
+    slow.extend(slow_real.into_iter().map(|q| format!("real names: {q}")));
+
     // Read by scripts/measure-macos.sh for docs/PERFORMANCE.md.
     let milliseconds = |ns: &AtomicU64| ns.load(Ordering::Relaxed) as f64 / 1e6;
     println!("measure: speed_gate.files={FILES}");
@@ -762,7 +963,10 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
 
     let found = FOUND.lock().unwrap();
     for (table, fingerprints) in found.iter() {
-        let hex: Vec<String> = fingerprints.iter().map(|f| format!("0x{f:016X}")).collect();
+        let hex: Vec<String> = fingerprints
+            .iter()
+            .map(|(_, fingerprint)| format!("0x{fingerprint:016X}"))
+            .collect();
         println!("results: {table:<14} [{}]", hex.join(", "));
     }
     let changed: Vec<String> = found
@@ -773,17 +977,11 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
                 table, &expected_table,
                 "the tables are timed in the order RESULTS lists"
             );
-            let labels: Vec<&str> = if *table == "Scope" {
-                SCOPED.iter().map(|&(label, _, _)| label).collect()
-            } else {
-                QUERIES.iter().map(|&(label, _)| label).collect()
-            };
             fingerprints
                 .iter()
-                .zip(labels)
                 .enumerate()
-                .filter(move |&(n, (found, _))| expected.get(n) != Some(found))
-                .map(move |(_, (_, label))| format!("{table}: {label}"))
+                .filter(move |&(n, (_, found))| expected.get(n) != Some(found))
+                .map(move |(_, (label, _))| format!("{table}: {label}"))
         })
         .collect();
     assert!(
@@ -795,7 +993,7 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         "Queries over the {BUDGET:?} budget: {slow:?}"
     );
     assert!(
-        per_file(bytes_of_core, FILES) <= MEMORY_PER_FILE as f64,
+        per_file(bytes_of_core, FILES).max(real_bytes_per_file) <= MEMORY_PER_FILE as f64,
         "the index takes more than {MEMORY_PER_FILE} bytes per file"
     );
 }
