@@ -13,7 +13,7 @@ env:
 
 jobs:
   mac:
-    name: mac candidate
+    name: mac candidate lto
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -38,57 +38,25 @@ jobs:
           sed -i '' 's/--app-icon Ferrolight /--app-icon Ferrolight --optimization space /' scripts/bundle-macos-app.sh
           sed -i '' 's/--triple "\$triple" --scratch-path "\$scratch"$/--triple "$triple" --scratch-path "$scratch" -Xlinker -lsqlite3 -Xlinker -no_exported_symbols/' scripts/bundle-macos-app.sh
           git diff --stat; git diff scripts
-          scripts/build-core-xcframework.sh; scripts/bundle-macos-app.sh
+          # LTO applies only when the crate is built as a static library alone.
+          sed -i '' 's/cargo build --release -p ferrolight-ffi --target "\$target"/cargo rustc --release -p ferrolight-ffi --lib --crate-type staticlib --target "$target"/' scripts/build-core-xcframework.sh
+          grep -n "crate-type staticlib" scripts/build-core-xcframework.sh
           b="$app/Contents/MacOS/Ferrolight"
-          strip -rSTx "$b"; codesign --force --sign - --timestamp=none "$app"; codesign --verify --strict --verbose=2 "$app"
           size() { rm -f /tmp/z.zip; ditto -c -k --keepParent "$app" /tmp/z.zip; echo "ROW $1 bin=$(stat -f%z "$b") installed=$(find "$app" -type f -exec stat -f%z {} + | awk '{s+=$1}END{print s}') zip=$(stat -f%z /tmp/z.zip)"; }
-          size candidate
-          otool -L "$b" | grep -i sqlite
-          "$b" --self-check && echo "ROW candidate self-check ok"
-          cp "$b" /tmp/universal
-          for a in arm64 x86_64; do lipo -thin $a /tmp/universal -output "$b"; codesign --force --sign - --timestamp=none "$app"; size candidate-$a; done
-          cp /tmp/universal "$b"; codesign --force --sign - --timestamp=none "$app"
-          # The clipboard's own tests on the system's SQLite.
-          cargo test --release -p ferrolight-clipboard 2>&1 | grep "test result" | sort | uniq -c
-          cargo test --release -p ferrolight-clipboard --test speed -- --ignored --nocapture
-          (cd macos && swift build && "$(swift build --show-bin-path)/FerrolightSnapshots" --brand build/Ferrolight.app "$RUNNER_TEMP/out" light) || true
+          for lto in fat thin; do
+            rm -rf macos/.build macos/Frameworks
+            CARGO_PROFILE_RELEASE_LTO=$lto scripts/build-core-xcframework.sh; scripts/bundle-macos-app.sh
+            strip -rSTx "$b"; codesign --force --sign - --timestamp=none "$app"; codesign --verify --strict "$app"
+            size candidate-lto-$lto
+            "$b" --self-check && echo "ROW candidate-lto-$lto self-check ok"
+            cp "$b" /tmp/universal
+            for a in arm64 x86_64; do lipo -thin $a /tmp/universal -output "$b"; codesign --force --sign - --timestamp=none "$app"; size candidate-lto-$lto-$a; done
+            cp /tmp/universal "$b"
+          done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: lab4-mac
+          name: lab5-mac
           path: ${{ runner.temp }}/out
           if-no-files-found: ignore
 
-  windll:
-    name: dll candidate ${{ matrix.arch }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
-    strategy:
-      matrix:
-        arch: [x64, arm64]
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      LIBSQLITE3_FLAGS: "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_COLUMN_METADATA -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON"
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          @"
-          [profile.release.package]
-          libsqlite3-sys.opt-level = "s"
-          notify.opt-level = "s"
-          jiff.opt-level = "s"
-          jiff-core.opt-level = "s"
-          toml_edit.opt-level = "s"
-          toml_parser.opt-level = "s"
-          ferrolight-settings.opt-level = "s"
-          ferrolight-updates.opt-level = "s"
-          ferrolight-json.opt-level = "s"
-          "@ | Add-Content Cargo.toml
-          scripts/build-core-windows.ps1 -Arch ${{ matrix.arch }}
-          $dll = 'windows/native/win-${{ matrix.arch }}/ferrolight_ffi.dll'
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          New-Item -ItemType Directory "$env:RUNNER_TEMP/d" | Out-Null; Copy-Item $dll "$env:RUNNER_TEMP/d"
-          [IO.Compression.ZipFile]::CreateFromDirectory("$env:RUNNER_TEMP/d", "$env:RUNNER_TEMP/d.zip", 'SmallestSize', $false)
-          "ROW dll-candidate-${{ matrix.arch }} raw=$((Get-Item $dll).Length) zip=$((Get-Item "$env:RUNNER_TEMP/d.zip").Length)"
-      - run: cargo test --release -p ferrolight-clipboard
