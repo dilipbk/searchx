@@ -643,10 +643,10 @@ final class KeystrokeSplitTests: XCTestCase {
 
     func testTakesTheMedianOfEachPart() throws {
         let split = try XCTUnwrap(KeystrokeSplit([
-            key(10, search: 1, icons: 2, asked: 3, handled: 4),
-            key(12, search: 2, icons: 4, asked: 9, resize: 1, resizes: 1, handled: 5),
-            key(30, search: 3, icons: 20, asked: 9, resize: 2, resizes: 1, handled: 9),
-            key(14, search: 2, icons: 2, asked: 3, handled: 6),
+            key(10, search: 1, icons: 2, asked: 3, handled: 4, busy: 8, gigahertz: 3),
+            key(12, search: 2, icons: 4, asked: 9, resize: 1, resizes: 1, handled: 5, busy: 9, gigahertz: 2),
+            key(30, search: 3, icons: 20, asked: 9, resize: 2, resizes: 1, handled: 9, busy: 11, gigahertz: 1),
+            key(14, search: 2, icons: 2, asked: 3, handled: 6, busy: 10, gigahertz: 3),
         ]))
         // Rests of 7, 5, 5 and 10; waits after handling of 6, 7, 21 and 8: each
         // part is its own median (the upper middle), not a share of the whole.
@@ -655,20 +655,20 @@ final class KeystrokeSplitTests: XCTestCase {
             split.median,
             KeystrokeSplit.Part(
                 search: 2, icons: 4, iconsAsked: 9, resize: 1, resizedShare: 0.5, rest: 7, handling: 6,
-                afterHandling: 8))
+                afterHandling: 8, busy: 10, gigahertz: 3))
     }
 
     func testAveragesTheSlowestTwentiethOfKeysAndAtLeastOne() throws {
         var keys = (1...38).map { _ in key(10, search: 1, icons: 2, asked: 3, handled: 3) }
-        keys.append(key(40, search: 2, icons: 30, asked: 9, resize: 4, resizes: 1, handled: 20))
-        keys.append(key(20, search: 4, icons: 10, asked: 7, handled: 10))
+        keys.append(key(40, search: 2, icons: 30, asked: 9, resize: 4, resizes: 1, handled: 20, busy: 16, gigahertz: 1))
+        keys.append(key(20, search: 4, icons: 10, asked: 7, handled: 10, busy: 12, gigahertz: 2))
         let split = try XCTUnwrap(KeystrokeSplit(keys))
         XCTAssertEqual(split.slowCount, 2)
         XCTAssertEqual(
             split.slowest,
             KeystrokeSplit.Part(
                 search: 3, icons: 20, iconsAsked: 8, resize: 2, resizedShare: 0.5, rest: 5, handling: 15,
-                afterHandling: 15))
+                afterHandling: 15, busy: 14, gigahertz: 1.5))
 
         let one = try XCTUnwrap(KeystrokeSplit([key(10, search: 1, icons: 2, asked: 3), key(20, search: 2, icons: 4, asked: 5)]))
         XCTAssertEqual(one.slowCount, 1)
@@ -676,7 +676,7 @@ final class KeystrokeSplitTests: XCTestCase {
             one.slowest,
             KeystrokeSplit.Part(
                 search: 2, icons: 4, iconsAsked: 5, resize: 0, resizedShare: 0, rest: 14, handling: 0,
-                afterHandling: 20))
+                afterHandling: 20, busy: 0, gigahertz: 0))
     }
 
     func testComparesTheKeysThatResizedTheWindowWithTheOthers() throws {
