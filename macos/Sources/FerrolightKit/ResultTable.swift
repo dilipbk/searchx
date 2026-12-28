@@ -595,6 +595,8 @@ final class ResultCellView: NSView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .left
         paragraph.baseWritingDirection = .natural
+        // Otherwise every line too long is first tried with its letters closer together: slow, on every key.
+        paragraph.allowsDefaultTighteningForTruncation = false
         paragraph.lineBreakMode = truncation == .tail ? .byTruncatingTail : .byTruncatingMiddle
         return NSAttributedString(
             string: string,

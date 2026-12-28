@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import FerrolightKit
@@ -43,6 +44,16 @@ final class PanelLayoutTests: XCTestCase {
     /// Panel's sides.
     func testTheDropSitsAsFarFromTheSeparatorAsFromTheSides() {
         XCTAssertEqual(SearchView.listPadding + SelectionDrop.verticalInset, ResultCellView.listInset)
+    }
+
+    /// O5: a line too long is shortened, never squeezed: squeezing it is slow, and every key draws every row.
+    func testALineTooLongIsShortenedNotSqueezed() throws {
+        let line = ResultCellView.text("report.pdf", ResultCellView.titleFont, .black, .middle)
+        let style = try XCTUnwrap(
+            line.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+
+        XCTAssertFalse(style.allowsDefaultTighteningForTruncation)
+        XCTAssertEqual(style.lineBreakMode, .byTruncatingMiddle)
     }
 
     /// T2: the Mac's five sizes, and the row's text in them.
