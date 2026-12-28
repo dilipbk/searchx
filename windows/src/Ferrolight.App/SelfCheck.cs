@@ -802,6 +802,11 @@ internal static partial class SelfCheck
         }
         var data = app.DataFolder!;
 
+        // One app and three files and folders were opened above, so Affinity could now put files first, and the
+        // drives hold many named "network" or "blu…". Another app chosen keeps Settings pages above them, as on the first day.
+        var notepad = core.Search("Notepad", 5).FirstOrDefault(r => r.Kind == Kind.App);
+        report.Check(notepad is not null && core.RecordPick("Notepad", notepad) && core.RecordPick("Notepad", notepad), "choosing Notepad twice more is recorded");
+
         // A Settings page chosen for "network": Advanced network settings, in a worse Tier than Network &
         // internet, so only the Pick puts it first, and forgetting the Pick puts the better match back on top.
         // It is recorded with the core directly, as Enter records it; Enter itself recorded the app opened above.
@@ -1124,9 +1129,10 @@ internal static partial class SelfCheck
         {
             return;
         }
-        var caughtUp = await Timed(() => core.IndexStatus().State == IndexState.Watching, TimeSpan.FromSeconds(120));
+        // A GitHub PC's drives hold some 400,000 files and folders, on a slow disk not read before.
+        var caughtUp = await Timed(() => core.IndexStatus().State == IndexState.Watching, TimeSpan.FromSeconds(420));
         var status = core.IndexStatus();
-        report.Check(caughtUp.Held, $"the user folder was read and is watched ({caughtUp.Text($"still {status.State} after")}): "
+        report.Check(caughtUp.Held, $"the user folder and the built-in drives were read and are watched ({caughtUp.Text($"still {status.State} after")}): "
             + $"{status.Files:N0} files and {status.Folders:N0} folders, {status.UnreadableFolders} folders unreadable, {status.NonUnicodeNames} names not Unicode, saved index loaded: {(status.LoadedSavedIndex ? "yes" : "no")}");
         report.Check(app.IndexLine.EndsWith(" indexed", StringComparison.Ordinal), $"the menu says \"{app.IndexLine}\"");
 

@@ -3,8 +3,9 @@
 //! When folders are indexed, a saved index of them is loaded if there is one, so
 //! they can be searched at once. A background thread then starts watching the
 //! folders, reads all of them and brings the index in line (catching up on what
-//! changed while nothing was running; with no saved index, each folder is added
-//! as soon as it is listed, see [`crate::first_read`]), and from then on follows the
+//! changed while nothing was running, and following what changes meanwhile; with
+//! no saved index, each folder is added as soon as it is listed, see
+//! [`crate::first_read`]), and from then on follows the
 //! operating system reports (see [`FOLLOWED_CHANGES`]): each batch of changed
 //! paths is turned into the folders to list again. If the watcher reports that it lost track (an overflow)
 //! or an error, the whole folder is read again; if watching cannot start at all,
@@ -377,7 +378,7 @@ impl Shared {
             None => false,
         };
         let started = Instant::now();
-        self.reconcile();
+        watching &= self.catch_up(&messages, watch.as_mut()) == Followed::Everything;
         let mut reading_took = started.elapsed();
         if self.cancel.load(Ordering::Relaxed) {
             self.finish(watch);
@@ -415,9 +416,13 @@ impl Shared {
                     self.rewatch(watch, folders);
                 }
                 let started = Instant::now();
-                self.reconcile();
+                self.catch_up(&messages, watch.as_mut());
                 reading_took = started.elapsed();
                 last_read = Instant::now();
+            }
+            // Told to stop while reading.
+            if self.cancel.load(Ordering::Relaxed) {
+                break;
             }
             if last_save.elapsed() >= save_every(read_index(&self.index).files.len()) {
                 // A failed save is tried again next time; the index itself is fine.
@@ -574,50 +579,131 @@ impl Shared {
         followed
     }
 
+    /// Reads every indexed folder whole and brings the index in line with it,
+    /// acting meanwhile on what the watcher reports: reading the drives can take
+    /// minutes, and a file saved in the home folder is found at once all the same.
+    fn catch_up(&self, messages: &Receiver<Message>, mut watch: Option<&mut Watch>) -> Followed {
+        let mut followed = Followed::Everything;
+        self.reconcile_between(|| {
+            // Told to stop, the reading has been cancelled as well.
+            let Ok(Message::Change(first)) = messages.try_recv() else {
+                return;
+            };
+            if let Some(batch) = collect_batch(first, messages) {
+                if self.follow(batch, watch.as_deref_mut()) == Followed::NotEverything {
+                    followed = Followed::NotEverything;
+                }
+            }
+        });
+        followed
+    }
+
     /// Reads every indexed folder whole and brings the index in line with it.
     pub fn reconcile(&self) {
-        let mut folders = self.lock_folders();
-        let Some(folders) = folders.as_mut() else {
+        self.reconcile_between(|| {});
+    }
+
+    /// As [`Self::reconcile`], calling `between` after each step once every
+    /// indexed folder has been read at least once: a change followed in one that
+    /// has not been would read the whole of it.
+    fn reconcile_between(&self, mut between: impl FnMut()) {
+        let Some(steps) = self
+            .lock_folders()
+            .as_ref()
+            .map(|folders| self.steps(folders))
+        else {
             return;
         };
         let mut unreadable_folders = 0;
         let mut non_unicode_names = 0;
-        let mut changed = false;
-        for folder in &folders.roots {
-            let Some(root) = read_index(&self.index).files.find_root(&folder.root_text) else {
+        let mut any_changed = false;
+        for (at, step) in steps.iter().enumerate() {
+            let mut guard = self.lock_folders();
+            let Some(folders) = guard.as_mut() else {
+                return;
+            };
+            let Some(folder) = folders.roots.get(step.root) else {
+                return;
+            };
+            let entry = {
+                let files = &read_index(&self.index).files;
+                let root = files.find_root(&folder.root_text);
+                match &step.part {
+                    Part::Folder(name) => root.and_then(|root| files.child(root, name)),
+                    _ => root,
+                }
+            };
+            let Some(entry) = entry else {
                 continue;
             };
             let reader = Reader::new(folder, &folders.excluded, &self.cancel);
-            let first_reading = read_index(&self.index).files.children(root).is_empty();
-            let outcome = if first_reading {
+            let outcome = if step.first_reading {
                 // Nothing to compare with: add each folder as soon as it is listed.
-                first_read::read(self, &reader, root, &folder.root)
+                first_read::read(self, &reader, entry, &folder.root)
             } else {
+                let deep = step.part != Part::Top;
                 self.readers()
-                    .install(|| catch_up(&self.index, &reader, root))
+                    .install(|| update(&self.index, &reader, &[Target { entry, deep }]))
             };
-            match outcome {
-                Outcome::Done { changed: this } => {
-                    changed |= this;
-                    unreadable_folders += reader.unreadable_folders.into_inner();
-                    non_unicode_names += reader.non_unicode_names.into_inner();
-                    compact_if_needed(&self.index);
-                }
-                Outcome::Cancelled => {
-                    folders.changed |= changed;
-                    return;
-                }
+            let Outcome::Done { changed } = outcome else {
+                return;
+            };
+            unreadable_folders += reader.unreadable_folders.into_inner();
+            non_unicode_names += reader.non_unicode_names.into_inner();
+            folders.changed |= changed;
+            any_changed |= changed;
+            compact_if_needed(&self.index);
+            drop(guard);
+            if !steps[at + 1..].iter().any(|step| step.first_reading) {
+                between();
             }
         }
-        folders.changed |= changed;
         self.unreadable_folders
             .store(unreadable_folders, Ordering::Relaxed);
         self.non_unicode_names
             .store(non_unicode_names, Ordering::Relaxed);
-        if changed {
+        if any_changed {
             // After a whole reading, give back the room the index grew into.
+            let _folders = self.lock_folders();
             write_index(&self.index).files.shrink_to_fit();
         }
+    }
+
+    /// The steps a whole reading is made in: those never read before first.
+    ///
+    /// A drive read before is brought in line one of its folders at a time, as
+    /// what is listed is held in memory until it has been compared; a folder
+    /// moved between two of them while nothing was running is then taken for
+    /// one removed and one added.
+    fn steps(&self, folders: &Folders) -> Vec<Step> {
+        let files = &read_index(&self.index).files;
+        let mut steps = Vec::new();
+        for (root, folder) in folders.roots.iter().enumerate() {
+            let held = files
+                .find_root(&folder.root_text)
+                .map_or(&[][..], |root| files.children(root));
+            let first_reading = held.is_empty();
+            let mut add = |part| {
+                steps.push(Step {
+                    root,
+                    part,
+                    first_reading,
+                });
+            };
+            if first_reading || !folder.drive {
+                add(Part::Whole);
+                continue;
+            }
+            // A folder found only now is read whole with the top.
+            add(Part::Top);
+            for &entry in held {
+                if files.kind(entry) == EntryKind::Folder {
+                    add(Part::Folder(files.name(entry).to_string()));
+                }
+            }
+        }
+        steps.sort_by_key(|step| !step.first_reading);
+        steps
     }
 
     /// Saves the index to the data directory now.
@@ -666,34 +752,23 @@ fn save_every(entries: usize) -> Duration {
     SAVE_EVERY.mul_f64((entries as f64 / SAVED_AT_ONCE as f64).max(1.0))
 }
 
-/// Brings the whole indexed folder at `root` in line with the disk. A drive is
-/// brought in line one of its folders at a time, as what is listed is held in
-/// memory until it has been compared; a folder moved between two of them while
-/// nothing was running is then taken for one removed and one added.
-fn catch_up(index: &RwLock<Index>, reader: &Reader, root: u32) -> Outcome {
-    let whole = |entry| [Target { entry, deep: true }];
-    if !reader.drive {
-        return update(index, reader, &whole(root));
-    }
-    let top = [Target {
-        entry: root,
-        deep: false,
-    }];
-    let mut changed = false;
-    let mut then = |targets: &[Target]| match update(index, reader, targets) {
-        Outcome::Done { changed: this } => {
-            changed |= this;
-            true
-        }
-        Outcome::Cancelled => false,
-    };
-    // The folders held before: one the first update adds is read whole by it.
-    let folders = read_index(index).files.children(root).to_vec();
-    if then(&top) && folders.into_iter().all(|folder| then(&whole(folder))) {
-        Outcome::Done { changed }
-    } else {
-        Outcome::Cancelled
-    }
+/// One step of reading every indexed folder whole.
+struct Step {
+    /// The indexed folder's place in [`Folders::roots`].
+    root: usize,
+    part: Part,
+    /// The index holds nothing of the indexed folder yet.
+    first_reading: bool,
+}
+
+/// What of an indexed folder a [`Step`] reads.
+#[derive(PartialEq)]
+enum Part {
+    Whole,
+    /// What is directly inside it.
+    Top,
+    /// The folder of this name directly inside it, whole.
+    Folder(String),
 }
 
 /// Rebuilds the file index without its removed entries once they are many.
@@ -1251,6 +1326,63 @@ mod tests {
             watched,
             [drive.at("Sayusha"), drive.at("Users/me/Documents")]
         );
+    }
+
+    #[test]
+    fn a_change_is_followed_while_a_drive_is_still_compared_with_the_saved_index() {
+        let home = TempFolder::new("between-home");
+        home.file("plan.txt");
+        let drive = TempFolder::new("between-drive");
+        for folder in ["Music", "Photos", "Work"] {
+            drive.file(&format!("{folder}/{folder} plan.txt"));
+        }
+        // One with nothing in it is as one never read, and holds up nothing.
+        let empty = TempFolder::new("between-empty");
+        let core = Core::new();
+        let shared = &core.shared;
+        shared
+            .load(
+                &[home.path().into()],
+                &[drive.path().into(), empty.path().into()],
+                &[],
+                None,
+            )
+            .unwrap();
+
+        // Read for the first time, a drive is not interrupted.
+        let mut calls = 0;
+        shared.reconcile_between(|| calls += 1);
+        assert_eq!(calls, 1);
+
+        // The empty drive, the home folder, the other drive's top, and each folder still in it.
+        let mut found_after = Vec::new();
+        let saved = home.at("letter.txt");
+        shared.reconcile_between(|| {
+            if found_after.is_empty() {
+                std::fs::write(&saved, "").unwrap();
+                std::fs::remove_dir_all(drive.at("Work")).unwrap();
+                let changes = vec![written(saved.clone()), written(drive.at("Work"))];
+                shared.follow(changes, None);
+            }
+            found_after.push(found(&core, "letter").len());
+        });
+        assert_eq!(found_after, [1; 5]);
+        assert_eq!(found(&core, "work"), []);
+        assert_eq!(found(&core, "music").len(), 2);
+    }
+
+    #[test]
+    fn what_is_reported_while_catching_up_is_acted_on_before_it_ends() {
+        let tree = TempFolder::new("catch-up");
+        let plan = tree.file("plan.txt");
+        let (core, mut watch, _) = followed_by_hand(&tree);
+        let (sender, messages) = mpsc::channel();
+        sender.send(Message::Change(written(plan))).unwrap();
+
+        let followed = core.shared.catch_up(&messages, Some(&mut watch));
+
+        assert_eq!(followed, Followed::Everything);
+        assert!(messages.try_recv().is_err(), "nothing is left to act on");
     }
 
     #[test]
