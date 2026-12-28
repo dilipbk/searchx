@@ -106,6 +106,13 @@ final class LatencySummaryTests: XCTestCase {
     }
 }
 
+/// Keeps this thread busy until it has used `seconds` of processor time, however
+/// long a busy Mac takes to give it that.
+private func useProcessor(seconds: Double) {
+    let end = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) + UInt64(seconds * 1e9)
+    while clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) < end {}
+}
+
 final class ProcessUsageTests: XCTestCase {
     func testReadsThisProcess() throws {
         let usage = try XCTUnwrap(ProcessUsage.current())
@@ -116,10 +123,7 @@ final class ProcessUsageTests: XCTestCase {
 
     func testCountsProcessorTimeSpent() throws {
         let before = try XCTUnwrap(ProcessUsage.current())
-        let started = Date()
-        var spin: UInt64 = 0
-        while Date().timeIntervalSince(started) < 0.3 { spin &+= 1 }
-        XCTAssertGreaterThan(spin, 0)
+        useProcessor(seconds: 0.2)
         let after = try XCTUnwrap(ProcessUsage.current())
         XCTAssertGreaterThan(after.processorSeconds - before.processorSeconds, 0.15)
     }
@@ -144,10 +148,7 @@ final class ThreadUsageTests: XCTestCase {
         let done = DispatchSemaphore(value: 0)
         let spinner = Thread {
             pthread_setname_np("ferrolight-test-spinner")
-            let started = Date()
-            var spin: UInt64 = 0
-            while Date().timeIntervalSince(started) < 0.3 { spin &+= 1 }
-            withExtendedLifetime(spin) {}
+            useProcessor(seconds: 0.2)
             spun.signal()
             done.wait()
         }
