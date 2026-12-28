@@ -41,8 +41,8 @@ use crate::files::{EntryKind, Files, FILE_KEY};
 use crate::indexer::{Indexer, Shared};
 use crate::learned::Memory;
 use crate::names::{
-    class_of, Names, APP, AUDIO, CLASS, COMMAND, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE, ROOT,
-    SETTINGS_PAGE, VIDEO,
+    class_of, is_item, Names, APP, AUDIO, CLASS, COMMAND, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE,
+    ROOT, SETTINGS_PAGE, VIDEO,
 };
 use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
@@ -534,14 +534,15 @@ impl Core {
 
     /// Indexes every file and folder in the folder at `root`, and keeps the index
     /// in line with it until the Core is dropped or other folders are indexed.
-    /// The same as [`Core::index_folders`] with `root` alone and nothing excluded.
+    /// The same as [`Core::index_folders`] with `root` alone and nothing excluded,
+    /// except that `root` is not an Item, as the home folder is not.
     ///
     /// # Errors
     ///
     /// If `root` is not a folder that can be reached, or its path is not valid
     /// Unicode.
     pub fn index_folder(&self, root: &Path, data_dir: Option<&Path>) -> io::Result<()> {
-        self.index_folders(&[root.to_path_buf()], &[], data_dir)
+        self.index_folders_and_drives(Some(root), &[root.to_path_buf()], &[], &[], data_dir)
     }
 
     /// Indexes every file and folder in each of the folders at `roots`, leaving
@@ -550,7 +551,7 @@ impl Core {
     /// indexed. Locators start with a root exactly as given. A root that cannot
     /// be reached (such as a drive that is not connected), whose path is not
     /// valid Unicode, or that is excluded, is skipped; one inside another root is
-    /// indexed with it, once.
+    /// indexed with it, once. Each root is a folder Item too, while it is there.
     ///
     /// With a `data_dir`, a saved index found there is loaded before this
     /// returns, so it can be searched at once: of each root it holds, with what is
@@ -577,7 +578,7 @@ impl Core {
         excluded: &[PathBuf],
         data_dir: Option<&Path>,
     ) -> io::Result<()> {
-        self.index_folders_and_drives(roots, &[], excluded, data_dir)
+        self.index_folders_and_drives(None, roots, &[], excluded, data_dir)
     }
 
     /// As [`Core::index_folders`], and each of the computer's built-in drives at
@@ -587,11 +588,15 @@ impl Core {
     /// still read by itself, before it. A drive that is a root, or inside one, is
     /// indexed as that; one macOS starts up from is left out.
     ///
+    /// The one of `roots` that is `home`, the person's home folder, is not an
+    /// Item, nor is a drive.
+    ///
     /// # Errors
     ///
     /// As for [`Core::index_folders`], when no drive can be indexed either.
     pub fn index_folders_and_drives(
         &self,
+        home: Option<&Path>,
         roots: &[PathBuf],
         drives: &[PathBuf],
         excluded: &[PathBuf],
@@ -600,7 +605,7 @@ impl Core {
         let mut indexer = self.indexer.lock().unwrap_or_else(|p| p.into_inner());
         // Stop the folders indexed before, saving their index.
         drop(indexer.take());
-        *indexer = Some(self.shared.start(roots, drives, excluded, data_dir)?);
+        *indexer = Some(self.shared.start(home, roots, drives, excluded, data_dir)?);
         Ok(())
     }
 
@@ -1075,7 +1080,7 @@ impl Index {
 
     /// The best `limit` entries of `names` that `filter` lets through, in the
     /// usual order, whatever their names: for a Scope with nothing typed.
-    /// Removed entries, roots and names that start with a dot are left out.
+    /// What is no Item, and names that start with a dot, are left out.
     fn scan_all(&self, names: &Names, filter: Filter, limit: usize) -> Top {
         if filter == Filter::NONE || limit == 0 {
             return Top::new(limit);
@@ -1091,7 +1096,7 @@ impl Index {
                     let end = (start + ITEMS_PER_CHUNK).min(names.len());
                     for entry in start..end {
                         let flags = names.flags[entry];
-                        if flags & (HIDDEN | DEAD | ROOT) != 0 || !filter.admits(flags) {
+                        if flags & HIDDEN != 0 || !is_item(flags) || !filter.admits(flags) {
                             continue;
                         }
                         top.offer(
@@ -1309,7 +1314,7 @@ pub fn completion(typed: &str, name: &str) -> Option<String> {
 /// finds for it, whatever else matches.
 pub(crate) fn tier_of(names: &Names, index: usize, query: &FoldedQuery) -> Option<Tier> {
     let flags = names.flags[index];
-    if flags & (DEAD | ROOT) != 0
+    if !is_item(flags)
         || (flags & HIDDEN != 0 && !query.starts_with_dot)
         || names.masks[index] & query.mask != query.mask
     {

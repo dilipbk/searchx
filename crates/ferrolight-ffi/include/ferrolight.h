@@ -546,7 +546,8 @@ uint32_t ferrolight_core_index_folder(FerrolightCore *core, const uint8_t *root,
  * file in files.excluded_folders and everything inside it, with `~` standing
  * for the folder at `home` (UTF-8, `home_len` bytes), the person's home folder.
  * A folder that cannot be reached, such as a drive that is not connected, is
- * skipped; one inside another is indexed with it, once. From then on, whenever
+ * skipped; one inside another is indexed with it, once. Each is found by its
+ * own name too, but for the home folder. From then on, whenever
  * those settings change (through ferrolight_core_set_setting_list, a reload or
  * a reset), the folders are indexed again at once, keeping what the saved index
  * in `data_dir` holds of them, until ferrolight_core_index_folder indexes a

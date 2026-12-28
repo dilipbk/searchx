@@ -5,8 +5,9 @@ mod support;
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
-use ferrolight_core::Core;
+use ferrolight_core::{Core, Kind, Scope};
 use support::{eventually, eventually_found, file, folder, found, TempFolder};
 
 /// A Core indexing `indexed`, leaving out `excluded`, saving its index in `data`.
@@ -39,7 +40,7 @@ fn files_in_every_indexed_folder_are_found_with_their_full_paths() {
 fn an_excluded_folder_and_everything_in_it_are_left_out() {
     let home = TempFolder::new("excluded");
     home.file("Archive/old plan.txt");
-    home.file("Archive/2019/plan b.txt");
+    home.file("Archive/Trips/plan b.txt");
     home.file("Work/plan.txt");
     home.file("Archived plan.txt");
 
@@ -55,7 +56,7 @@ fn an_excluded_folder_and_everything_in_it_are_left_out() {
     assert!(found(&core, "archive")
         .iter()
         .all(|(_, path)| path != &home.at("Archive")));
-    assert!(found(&core, "2019").is_empty());
+    assert!(found(&core, "trips").is_empty());
 }
 
 #[test]
@@ -260,4 +261,207 @@ fn indexing_other_folders_replaces_the_ones_indexed_before() {
         "plan",
         &[file(photos.at("plan 2.jpg")), file(photos.at("plan.jpg"))],
     );
+}
+
+/// A Core indexing the home folder at `home`, then `added`, as the settings
+/// name them, saving its index in `data`.
+fn with_added(home: &TempFolder, added: &[PathBuf], data: Option<&TempFolder>) -> Core {
+    let core = Core::new();
+    let mut roots = vec![home.path().to_path_buf()];
+    roots.extend(added.iter().cloned());
+    core.index_folders_and_drives(
+        Some(home.path()),
+        &roots,
+        &[],
+        &[],
+        data.map(TempFolder::path),
+    )
+    .unwrap();
+    core
+}
+
+#[test]
+fn an_added_folder_is_found_by_its_own_name_as_a_folder() {
+    let home = TempFolder::new("own-name-home");
+    let usb = TempFolder::new("own-name-usb");
+    home.file("notes.txt");
+    usb.file("Photos/Trip/beach.jpg");
+
+    let core = with_added(&home, &[usb.at("Photos")], None);
+    core.reconcile();
+
+    assert_eq!(found(&core, "photos"), [folder(usb.at("Photos"))]);
+    let photos = &core.search("photos", 1)[0];
+    assert_eq!(photos.name, "Photos");
+    assert_eq!(
+        core.search_in("photos", Some(Scope::Folders), 9),
+        std::slice::from_ref(photos)
+    );
+    assert!(core.search_in("photos", Some(Scope::Files), 9).is_empty());
+    // With nothing typed, the folder Scope lists it beside the one in it.
+    assert_eq!(core.search_in("", Some(Scope::Folders), 9).len(), 2);
+    assert_eq!(core.index_status().folders, 2);
+}
+
+#[test]
+fn the_home_folder_is_not_found_by_its_own_name() {
+    let home = TempFolder::new("unlisted-home");
+    let usb = TempFolder::new("unlisted-usb");
+    home.file("notes.txt");
+    usb.folder("Photos");
+
+    let core = with_added(&home, &[usb.at("Photos")], None);
+    core.reconcile();
+
+    assert!(found(&core, "ferrolight-unlisted-home").is_empty());
+    assert_eq!(
+        core.search_in("", Some(Scope::Folders), 9).len(),
+        1,
+        "only the added folder is listed"
+    );
+}
+
+#[test]
+fn an_added_folder_inside_the_home_folder_is_listed_once() {
+    let home = TempFolder::new("added-inside-home");
+    home.file("Photos/beach.jpg");
+
+    let core = with_added(&home, &[home.at("Photos"), home.at("Photos")], None);
+    core.reconcile();
+
+    assert_eq!(found(&core, "photos"), [folder(home.at("Photos"))]);
+}
+
+#[test]
+fn an_added_folder_that_is_excluded_is_not_found_by_its_own_name() {
+    let work = TempFolder::new("added-excluded");
+    work.folder("Photos");
+    work.file("Plans/plan.txt");
+
+    let core = indexing(
+        &[work.at("Plans"), work.at("Photos")],
+        &[work.at("Photos")],
+        None,
+    );
+
+    assert!(found(&core, "photos").is_empty());
+    assert_eq!(found(&core, "plans"), [folder(work.at("Plans"))]);
+}
+
+#[test]
+fn an_added_folder_is_learned_about_as_any_folder_is() {
+    let home = TempFolder::new("added-learned-home");
+    let usb = TempFolder::new("added-learned-usb");
+    let data = TempFolder::new("added-learned-data");
+    home.folder("Report 2");
+    usb.folder("Report");
+    home.touch_folder("Report 2", 1);
+    usb.touch_folder("Report", 9);
+    let added = usb.at("Report");
+    let locator = added.to_str().unwrap().to_string();
+    let first = |core: &Core, query: &str| core.search(query, 1)[0].locator.clone();
+    {
+        let core = with_added(&home, std::slice::from_ref(&added), None);
+        core.set_data_directory(data.path());
+        core.reconcile();
+        // The one changed most recently comes first until something is learned.
+        assert_ne!(first(&core, "rep"), locator);
+
+        core.record_pick("rep", Kind::Folder, &locator, SystemTime::now())
+            .unwrap();
+
+        assert_eq!(first(&core, "rep"), locator);
+    }
+
+    let core = with_added(&home, &[added], None);
+    core.set_data_directory(data.path());
+    core.reconcile();
+
+    assert_eq!(first(&core, "rep"), locator);
+    // Its Frecency lists it with nothing typed.
+    assert_eq!(first(&core, ""), locator);
+}
+
+#[test]
+fn an_added_folder_ranks_by_when_it_last_changed() {
+    let usb = TempFolder::new("added-recency");
+    usb.folder("Report A");
+    usb.folder("Report B");
+    usb.touch_folder("Report A", 9);
+    usb.touch_folder("Report B", 5);
+    let core = indexing(&[usb.at("Report A"), usb.at("Report B")], &[], None);
+    let first = || core.search("report", 1)[0].name.clone();
+    assert_eq!(first(), "Report B");
+
+    usb.touch_folder("Report A", 1);
+    core.reconcile();
+
+    assert_eq!(first(), "Report A");
+}
+
+#[test]
+fn an_added_folder_that_goes_away_is_not_found_until_it_is_back() {
+    let home = TempFolder::new("added-gone-home");
+    let usb = TempFolder::new("added-gone-usb");
+    usb.file("Photos/beach.jpg");
+    let photos = usb.at("Photos");
+    let core = with_added(&home, std::slice::from_ref(&photos), None);
+    core.reconcile();
+    // Picked, so it would be offered whatever its name.
+    core.record_pick(
+        "holiday",
+        Kind::Folder,
+        photos.to_str().unwrap(),
+        SystemTime::now(),
+    )
+    .unwrap();
+    assert_eq!(found(&core, "holiday"), [folder(photos.clone())]);
+
+    usb.rename("Photos", "Away");
+    core.reconcile();
+
+    for query in ["photos", "beach", "holiday", ""] {
+        assert!(found(&core, query).is_empty(), "{query:?}");
+    }
+    assert_eq!(core.index_status().folders, 0);
+
+    usb.rename("Away", "Photos");
+    core.reconcile();
+
+    assert_eq!(found(&core, "photos"), [folder(photos.clone())]);
+    assert_eq!(found(&core, "holiday"), [folder(photos)]);
+}
+
+#[test]
+fn an_added_folder_removed_while_followed_is_no_longer_found() {
+    let home = TempFolder::new("added-removed-home");
+    let usb = TempFolder::new("added-removed-usb");
+    usb.file("Photos/beach.jpg");
+    let core = with_added(&home, &[usb.at("Photos")], None);
+    eventually("watching", || {
+        core.index_status().state == ferrolight_core::IndexState::Watching
+    });
+
+    usb.remove("Photos");
+
+    eventually_found(&core, "photos", &[]);
+}
+
+#[test]
+fn an_added_folder_is_found_as_soon_as_a_saved_index_is_loaded() {
+    let home = TempFolder::new("added-saved-home");
+    let usb = TempFolder::new("added-saved-usb");
+    let data = TempFolder::new("added-saved-data");
+    usb.file("Photos/beach.jpg");
+    {
+        let core = with_added(&home, &[usb.at("Photos")], Some(&data));
+        core.reconcile();
+        core.save_index().unwrap();
+    }
+
+    let core = with_added(&home, &[usb.at("Photos")], Some(&data));
+
+    assert!(core.index_status().loaded_saved_index);
+    assert_eq!(found(&core, "photos"), [folder(usb.at("Photos"))]);
+    assert_eq!(found(&core, "beach"), [file(usb.at("Photos/beach.jpg"))]);
 }

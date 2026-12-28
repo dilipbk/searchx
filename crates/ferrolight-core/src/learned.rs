@@ -15,7 +15,7 @@
 //! An Item is remembered by its Kind and locator, as the interface handed it
 //! over. Before each search every remembered Item is looked for in the index:
 //! an entry found before is kept while its index is the same and the entry is
-//! alive, and a locator not found is looked for again only once the apps or
+//! still an Item, and a locator not found is looked for again only once the apps or
 //! the files have changed. A file saved by replacing it, as many editors do,
 //! is found again at the same path with its learning.
 //!
@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::files::{seconds, Epoch};
-use crate::names::{Names, DEAD, HIDDEN, ROOT};
+use crate::names::{Names, DEAD, HIDDEN};
 use crate::query::FoldedQuery;
 use crate::stored::{
     escape, finite, half_lives, unescape, used, worth, write_beside, FORGOTTEN_BELOW,
@@ -349,7 +349,7 @@ impl Memory {
             .iter()
             .filter_map(|remembered| {
                 let (names, entry) = remembered.entry_in(index)?;
-                if names.flags[entry] & (HIDDEN | DEAD | ROOT) != 0 {
+                if names.flags[entry] & (HIDDEN | DEAD) != 0 {
                     return None;
                 }
                 // The Tier is not used: nothing was typed to match.
@@ -403,7 +403,7 @@ impl Memory {
                     let files = &index.files;
                     match item.found {
                         Found::File { epoch, entry }
-                            if epoch == files.epoch() && !files.is_dead(entry) =>
+                            if epoch == files.epoch() && files.is_item(entry) =>
                         {
                             item.found
                         }

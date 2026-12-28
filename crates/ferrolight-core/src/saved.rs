@@ -32,7 +32,8 @@
 //! does not read back exactly (a missing, short, damaged or other-version file)
 //! is ignored and every folder is read from scratch. A folder saved that is not
 //! indexed now is left out; one indexed now that was not saved is read from
-//! scratch.
+//! scratch. Whether an indexed folder is an Item itself is not saved, as it
+//! follows from the folders indexed now.
 
 use std::fs;
 use std::io::{self, Write};
@@ -79,7 +80,7 @@ pub(crate) fn encode(files: &Files, roots: &[u32], counts: Counts) -> Vec<u8> {
 
 /// Appends the root's path and every entry under it to `payload`.
 fn encode_tree(files: &Files, root: u32, payload: &mut Vec<u8>) {
-    let root_path = files.name(root).as_bytes();
+    let root_path = files.root_path(root).as_bytes();
     payload.extend_from_slice(&(root_path.len() as u32).to_le_bytes());
     payload.extend_from_slice(root_path);
     let count_at = payload.len();

@@ -18,11 +18,16 @@ pub(crate) const HIDDEN: u8 = 1;
 pub(crate) const DEAD: u8 = 1 << 1;
 /// A folder (in the file index).
 pub(crate) const FOLDER: u8 = 1 << 2;
-/// A root of the file index: a place in the file system that holds Items but is
-/// not one itself. Its name is its full path, and it never matches.
+/// A root of the file index: a place in the file system that holds Items. It is
+/// a folder Item itself only with [`FOLDER`] too; without it, it never matches.
 pub(crate) const ROOT: u8 = 1 << 3;
 /// An entry whose folded name is its name, byte for byte, so it is stored once.
 const FOLDED_IS_NAME: u8 = 1 << 4;
+
+/// Whether an entry with `flags` is an Item: not removed, nor only a root.
+pub(crate) fn is_item(flags: u8) -> bool {
+    flags & DEAD == 0 && flags & (ROOT | FOLDER) != ROOT
+}
 
 /// The bits of an entry's flags that hold its class: in the file index, the
 /// type of file its name says it is, worked out from the name's extension
@@ -208,7 +213,7 @@ impl Names {
                 push(&mut self.word_starts, start);
             }
         }
-        self.masks[index] = if self.flags[index] & (DEAD | ROOT) == 0 {
+        self.masks[index] = if is_item(self.flags[index]) {
             folded.mask
         } else {
             0

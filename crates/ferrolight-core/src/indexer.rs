@@ -44,7 +44,7 @@ use notify::{
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use crate::disk::{folder_rules, left_out_by_attributes, Contents, Reader, Rules, USERS};
-use crate::files::{EntryKind, Files};
+use crate::files::{seconds, EntryKind, Files};
 use crate::first_read;
 use crate::reconcile::{update, Outcome, Target};
 use crate::saved::{self, Counts};
@@ -120,11 +120,18 @@ pub(crate) struct Folder {
     pub root_text: String,
     /// Where the root really is, links resolved: some watchers report changes there.
     pub canonical: Option<PathBuf>,
+    /// Whether it is an Item itself, found by its own name: every one is but the
+    /// home folder and the drives.
+    pub item: bool,
     /// Whether it is one of the computer's built-in drives.
     pub drive: bool,
-    /// For a drive, the folders in it whose contents are not read with it: each
-    /// other indexed folder there, and the `Users` folder if it holds one.
+    /// For a drive, the folders in it whose contents are not read with it: the
+    /// home folder or one an indexed link leads to, and the `Users` folder if it
+    /// holds an indexed folder.
     pub apart: Vec<PathBuf>,
+    /// For a drive, the indexed folders in it that are Items themselves, so it
+    /// does not list them.
+    pub elsewhere: Vec<PathBuf>,
 }
 
 impl Folder {
@@ -133,14 +140,27 @@ impl Folder {
             root: root.to_path_buf(),
             root_text: root.to_str().unwrap_or_default().to_string(),
             canonical: std::fs::canonicalize(root).ok(),
+            item: false,
             drive: false,
             apart: Vec::new(),
+            elsewhere: Vec::new(),
         }
     }
 
     /// Where it really is, as far as that is known.
     fn place(&self) -> &Path {
         self.canonical.as_deref().unwrap_or(&self.root)
+    }
+
+    /// When it was last modified, if it is an Item and is there now.
+    fn item_modified(&self) -> Option<i64> {
+        if !self.item {
+            return None;
+        }
+        let metadata = std::fs::metadata(&self.root).ok()?;
+        metadata
+            .is_dir()
+            .then(|| metadata.modified().map_or(0, seconds))
     }
 }
 
@@ -151,7 +171,7 @@ impl Folders {
         while let Some(parent) = files.parent(at) {
             at = parent;
         }
-        let root_text = files.name(at);
+        let root_text = files.root_path(at);
         self.roots
             .iter()
             .position(|root| root.root_text == root_text)
@@ -280,15 +300,17 @@ impl Shared {
     /// Starts indexing each of `roots`, then of `drives`, that is a folder,
     /// leaving out what is at `excluded`: loads a saved index of them from
     /// `data_dir` if there is one,
-    /// then leaves the rest to a background thread.
+    /// then leaves the rest to a background thread. Each of `roots` but `home`
+    /// is an Item itself.
     pub fn start(
         self: &Arc<Self>,
+        home: Option<&Path>,
         roots: &[PathBuf],
         drives: &[PathBuf],
         excluded: &[PathBuf],
         data_dir: Option<&Path>,
     ) -> io::Result<Indexer> {
-        let paths = self.load(roots, drives, excluded, data_dir)?;
+        let paths = self.load(home, roots, drives, excluded, data_dir)?;
         let (sender, messages) = mpsc::channel();
         let shared = Arc::clone(self);
         let watcher_sender = sender.clone();
@@ -306,12 +328,13 @@ impl Shared {
     /// [`Shared::start`] describes; gives the folders to watch.
     fn load(
         &self,
+        home: Option<&Path>,
         roots: &[PathBuf],
         drives: &[PathBuf],
         excluded: &[PathBuf],
         data_dir: Option<&Path>,
     ) -> io::Result<Vec<PathBuf>> {
-        let roots = indexable(roots, drives, excluded);
+        let roots = indexable(home, roots, drives, excluded);
         if roots.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -341,6 +364,12 @@ impl Shared {
                 for path in excluded {
                     files.remove_path(path);
                 }
+                // On a drive, and added since: listed by itself from now on.
+                for path in roots.iter().flat_map(|root| &root.elsewhere) {
+                    if let Some(entry) = files.find_item(path) {
+                        files.remove(entry);
+                    }
+                }
                 files
             }
             None => {
@@ -349,8 +378,9 @@ impl Shared {
                 Files::default()
             }
         };
-        for root in &root_texts {
-            files.root(root);
+        for root in &roots {
+            let entry = files.root(&root.root_text);
+            files.set_root_item(entry, root.item_modified());
         }
         write_index(&self.index).files = files;
         let paths: Vec<PathBuf> = roots.iter().map(|root| root.root.clone()).collect();
@@ -573,6 +603,7 @@ impl Shared {
                 .install(|| update(&self.index, &reader, &targets));
             if let Outcome::Done { changed } = outcome {
                 folders.changed |= changed;
+                self.update_root_item(&folders.roots[root]);
             }
         }
         compact_if_needed(&self.index);
@@ -648,6 +679,7 @@ impl Shared {
             let Outcome::Done { changed } = outcome else {
                 return;
             };
+            self.update_root_item(folder);
             unreadable_folders += reader.unreadable_folders.into_inner();
             non_unicode_names += reader.non_unicode_names.into_inner();
             folders.changed |= changed;
@@ -704,6 +736,20 @@ impl Shared {
         }
         steps.sort_by_key(|step| !step.first_reading);
         steps
+    }
+
+    /// Makes the root of `folder` an Item while the folder is on disk, if it is
+    /// to be one.
+    fn update_root_item(&self, folder: &Folder) {
+        if !folder.item {
+            return;
+        }
+        // Before the index is held: a network drive can be slow to answer.
+        let modified = folder.item_modified();
+        let files = &mut write_index(&self.index).files;
+        if let Some(root) = files.find_root(&folder.root_text) {
+            files.set_root_item(root, modified);
+        }
     }
 
     /// Saves the index to the data directory now.
@@ -1072,14 +1118,22 @@ fn locate(files: &Files, folders: &Folders, path: &Path) -> Option<(u32, bool)> 
 /// reached, whose path is valid Unicode, that is not inside one kept before it
 /// or inside or at an excluded path; one of `roots` inside a drive is kept. The
 /// first of two the same is kept. A drive macOS starts up from holds its system,
-/// and is left out.
-fn indexable(roots: &[PathBuf], drives: &[PathBuf], excluded: &[PathBuf]) -> Vec<Folder> {
+/// and is left out. Each of `roots` but `home` is an Item.
+fn indexable(
+    home: Option<&Path>,
+    roots: &[PathBuf],
+    drives: &[PathBuf],
+    excluded: &[PathBuf],
+) -> Vec<Folder> {
     let reachable = |root: &&PathBuf| {
         std::fs::metadata(root).is_ok_and(|metadata| metadata.is_dir())
             && root.to_str().is_some()
             && !excluded.iter().any(|excluded| root.starts_with(excluded))
     };
     let mut kept = outermost(&roots.iter().filter(reachable).collect::<Vec<_>>());
+    for folder in &mut kept {
+        folder.item = home != Some(&folder.root);
+    }
     let is_start_up = |drive: &Path| drive.join("System/Library/CoreServices").is_dir();
     for drive in drives.iter().filter(reachable) {
         let mut folder = Folder::new(drive);
@@ -1089,10 +1143,20 @@ fn indexable(roots: &[PathBuf], drives: &[PathBuf], excluded: &[PathBuf]) -> Vec
         }
         folder.drive = true;
         for other in &kept {
+            if other.item {
+                folder.elsewhere.push(other.root.clone());
+            }
             let Ok(inside) = other.place().strip_prefix(folder.place()) else {
                 continue;
             };
-            folder.apart.push(folder.root.join(inside));
+            let there = folder.root.join(inside);
+            // The same path, or on Windows and macOS the same in other letters;
+            // where a link leads is another path, which the drive lists.
+            if other.item && there.as_os_str().eq_ignore_ascii_case(&other.root) {
+                folder.elsewhere.push(there);
+            } else {
+                folder.apart.push(there);
+            }
             if inside.starts_with(USERS) {
                 folder.apart.push(folder.root.join(USERS));
             }
@@ -1291,7 +1355,13 @@ mod tests {
         let shared = &core.shared;
         shared.watch_top_folders.store(true, Ordering::Relaxed);
         let roots = shared
-            .load(&[tree.path().to_path_buf()], &[], &[], None)
+            .load(
+                Some(tree.path()),
+                &[tree.path().to_path_buf()],
+                &[],
+                &[],
+                None,
+            )
             .unwrap();
         let (sender, reports) = mpsc::channel();
         let mut watch = watch(&roots, sender, true).expect("the folder can be watched");
@@ -1313,7 +1383,13 @@ mod tests {
         shared.watch_top_folders.store(true, Ordering::Relaxed);
 
         let roots = shared
-            .load(&[drive.at("Users/me")], &[drive.path().into()], &[], None)
+            .load(
+                Some(&drive.at("Users/me")),
+                &[drive.at("Users/me")],
+                &[drive.path().into()],
+                &[],
+                None,
+            )
             .unwrap();
         let (sender, _reports) = mpsc::channel();
         let mut watch = watch(&roots, sender, true).expect("the folders can be watched");
@@ -1342,6 +1418,7 @@ mod tests {
         let shared = &core.shared;
         shared
             .load(
+                Some(home.path()),
                 &[home.path().into()],
                 &[drive.path().into(), empty.path().into()],
                 &[],
