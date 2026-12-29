@@ -1,0 +1,58 @@
+name: Idle experiment (temporary)
+
+# What each thread of the hidden Windows app uses, exactly, and what wakes the
+# index. The patch is applied to this run's build only.
+on:
+  push:
+    paths:
+      - ".github/experiments/**"
+
+permissions:
+  contents: read
+
+jobs:
+  idle:
+    name: Idle ${{ matrix.arch }} ${{ matrix.run }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+        run: [1, 2, 3]
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+      - name: Apply the measuring patch
+        run: git apply --ignore-whitespace .github/experiments/idle.patch
+      - name: Build the core as a DLL
+        run: scripts/build-core-windows.ps1 -Arch ${{ matrix.arch }}
+      - name: Publish the app
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish src/Ferrolight.App -c Release -r win-${{ matrix.arch }} -o "$env:RUNNER_TEMP/app"
+      - name: Prepare the desktop for the app
+        run: scripts/prepare-windows-desktop.ps1 -Arch ${{ matrix.arch }}
+      - name: Measure
+        run: |
+          $env:FERROLIGHT_TRACE = "$env:TEMP\ferrolight-trace.txt"
+          $report = "$env:RUNNER_TEMP/self-check.txt"
+          $process = Start-Process "$env:RUNNER_TEMP/app/Ferrolight.exe" -ArgumentList '--self-check', $report -PassThru
+          $null = $process.Handle
+          if (-not $process.WaitForExit(1200000)) { $process.Kill(); Write-Host 'stopped after 20 minutes' }
+          Get-Content $report
+          Write-Host '=== trace'
+          if (Test-Path $env:FERROLIGHT_TRACE) { Get-Content $env:FERROLIGHT_TRACE -Tail 900 }
+          exit 0

@@ -1,0 +1,184 @@
+diff --git a/crates/ferrolight-core/src/indexer.rs b/crates/ferrolight-core/src/indexer.rs
+index 410a9eb..38f4dd6 100644
+--- a/crates/ferrolight-core/src/indexer.rs
++++ b/crates/ferrolight-core/src/indexer.rs
+@@ -433,7 +433,26 @@ impl Shared {
+                     let Some(batch) = collect_batch(first, &messages) else {
+                         break;
+                     };
+-                    if self.follow(batch, watch.as_mut()) == Followed::NotEverything && watching {
++                    let seen: Vec<String> = batch
++                        .iter()
++                        .map(|change| match change {
++                            Ok(event) => format!("{:?} {:?}", event.kind, event.paths),
++                            Err(error) => format!("{error:?}"),
++                        })
++                        .collect();
++                    let started = Instant::now();
++                    let followed = self.follow(batch, watch.as_mut());
++                    trace(&format!(
++                        "follow {} changes in {:.2} ms: {}",
++                        seen.len(),
++                        started.elapsed().as_secs_f64() * 1000.0,
++                        seen.iter()
++                            .take(12)
++                            .cloned()
++                            .collect::<Vec<_>>()
++                            .join(" ; ")
++                    ));
++                    if followed == Followed::NotEverything && watching {
+                         watching = false;
+                         self.set_state(IndexState::NotWatching);
+                     }
+@@ -456,7 +475,13 @@ impl Shared {
+             }
+             if last_save.elapsed() >= save_every(read_index(&self.index).files.len()) {
+                 // A failed save is tried again next time; the index itself is fine.
++                let changed = self.lock_folders().as_ref().is_some_and(|f| f.changed);
++                let started = Instant::now();
+                 let _ = self.save_if_changed();
++                trace(&format!(
++                    "periodic save, changed {changed}, {:.2} ms",
++                    started.elapsed().as_secs_f64() * 1000.0
++                ));
+                 last_save = Instant::now();
+             }
+         }
+@@ -795,6 +820,24 @@ impl Shared {
+     }
+ }
+ 
++/// EXPERIMENT: a line in the file `FERROLIGHT_TRACE` names.
++fn trace(line: &str) {
++    use std::io::Write;
++    let Ok(path) = std::env::var("FERROLIGHT_TRACE") else {
++        return;
++    };
++    let at = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map_or(0, |d| d.as_millis());
++    if let Ok(mut file) = std::fs::OpenOptions::new()
++        .create(true)
++        .append(true)
++        .open(path)
++    {
++        let _ = file.write_all(format!("{at} {line}\n").as_bytes());
++    }
++}
++
+ /// How often an index of `entries` files and folders is saved, if it changed.
+ fn save_every(entries: usize) -> Duration {
+     SAVE_EVERY.mul_f64((entries as f64 / SAVED_AT_ONCE as f64).max(1.0))
+diff --git a/windows/src/Ferrolight.App/SelfCheck.cs b/windows/src/Ferrolight.App/SelfCheck.cs
+index 191cd2d..af433a0 100644
+--- a/windows/src/Ferrolight.App/SelfCheck.cs
++++ b/windows/src/Ferrolight.App/SelfCheck.cs
+@@ -1430,6 +1430,9 @@ internal static partial class SelfCheck
+         report.Note($@"and another writes HKEY_CURRENT_USER\{registryKey} every half second ({(registryWriter is null ? "it could not be started" : "started")})");
+         var logs = new[] { "ntuser.dat.LOG1", "ntuser.dat.LOG2" }.Select(name => Path.Combine(app.IndexedFolder ?? "", name)).ToArray();
+         var logsBefore = logs.Select(File.GetLastWriteTimeUtc).ToArray();
++        await ExperimentAsync(app, report);
++        throw new InvalidOperationException("the experiment ends here");
++#pragma warning disable CS0162
+         for (var attempt = 1; attempt <= attempts; attempt++)
+         {
+             // The shell works on inside the app for a moment after each reading of the list (#219).
+@@ -1479,6 +1482,59 @@ internal static partial class SelfCheck
+         }
+         var written = logs.Where((_, at) => File.GetLastWriteTimeUtc(logs[at]) != logsBefore[at]).Select(Path.GetFileName).ToList();
+         report.Note($"the registry's logs in the user folder written while idle: {(written.Count == 0 ? "none, so Windows had not saved the registry yet" : string.Join(", ", written))}");
++#pragma warning restore CS0162
++    }
++
++    /// <summary>EXPERIMENT: what each thread uses, in exact cycles, every 2 s for 4 minutes, with one line of the report written half-way.</summary>
++    private static async Task ExperimentAsync(App app, CheckReport report)
++    {
++        var mine = Foreground.CurrentThreadId;
++        var clock = Stopwatch.StartNew();
++        var first = ThreadNames.CyclesOf(mine) ?? 0;
++        while (clock.ElapsedMilliseconds < 50)
++        {
++        }
++        var perMs = ((ThreadNames.CyclesOf(mine) ?? 0) - first) / clock.Elapsed.TotalMilliseconds;
++        var lines = new List<string> { $"cycles per ms {perMs:0}; interface {mine}, apps {app.Apps.ThreadId}, icons {app.Icons.ThreadId}" };
++        var names = new Dictionary<int, string>();
++        var last = new Dictionary<int, ulong>();
++        ulong lastAll = 0;
++        var me = Process.GetCurrentProcess();
++        for (var sample = 0; sample <= 120; sample++)
++        {
++            me.Refresh();
++            var now = new Dictionary<int, ulong>();
++            foreach (ProcessThread thread in me.Threads)
++            {
++                if (ThreadNames.CyclesOf((uint)thread.Id) is ulong cycles)
++                {
++                    now[thread.Id] = cycles;
++                    if (!names.ContainsKey(thread.Id))
++                    {
++                        names[thread.Id] = ThreadNames.Of((uint)thread.Id) ?? ThreadNames.StartOf((uint)thread.Id) ?? "?";
++                    }
++                }
++            }
++            var all = ThreadNames.ProcessCycles();
++            if (sample > 0)
++            {
++                var used = now.Select(t => (t.Key, Ms: (t.Value - last.GetValueOrDefault(t.Key)) / perMs)).ToList();
++                var rest = (all - lastAll) / perMs - used.Sum(t => t.Ms);
++                var said = used.Where(t => t.Ms >= 0.02).OrderByDescending(t => t.Ms).Select(t => $"{(t.Key == (int)mine ? "interface" : t.Key == (int)app.Apps.ThreadId ? "apps" : names[t.Key])}#{t.Key} {t.Ms:0.00}");
++                lines.Add($"at {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} s{sample * 2}: ended {rest:0.00}, {string.Join(", ", said)}, list read {app.Apps.Readings}, packages {app.PackageEvents}, threads {now.Count}");
++            }
++            last = now;
++            lastAll = all;
++            if (sample == 60)
++            {
++                report.Note($"half-way, at {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
++            }
++            await Task.Delay(TimeSpan.FromSeconds(2));
++        }
++        foreach (var line in lines)
++        {
++            report.Note("X " + line);
++        }
+     }
+ 
+     /// <summary>
+diff --git a/windows/src/Ferrolight.Win32/ThreadNames.cs b/windows/src/Ferrolight.Win32/ThreadNames.cs
+index a8a2bd5..a60706b 100644
+--- a/windows/src/Ferrolight.Win32/ThreadNames.cs
++++ b/windows/src/Ferrolight.Win32/ThreadNames.cs
+@@ -75,6 +75,34 @@ public static unsafe class ThreadNames
+         }
+     }
+ 
++    /// <summary>EXPERIMENT: the processor cycles this process used, exact, not in clock ticks.</summary>
++    public static ulong ProcessCycles()
++    {
++        ulong cycles = 0;
++        _ = QueryProcessCycleTime(-1, &cycles);
++        return cycles;
++    }
++
++    /// <summary>EXPERIMENT: the processor cycles thread <paramref name="id"/> used, or null if it ended.</summary>
++    public static ulong? CyclesOf(uint id)
++    {
++        var thread = PInvoke.OpenThread(THREAD_ACCESS_RIGHTS.THREAD_QUERY_LIMITED_INFORMATION, false, id);
++        if (thread.IsNull)
++        {
++            return null;
++        }
++        ulong cycles = 0;
++        var read = QueryThreadCycleTime((nint)thread, &cycles);
++        PInvoke.CloseHandle(thread);
++        return read == 0 ? null : cycles;
++    }
++
++    [DllImport("kernel32.dll", ExactSpelling = true)]
++    private static extern int QueryProcessCycleTime(nint process, ulong* cycles);
++
++    [DllImport("kernel32.dll", ExactSpelling = true)]
++    private static extern int QueryThreadCycleTime(nint thread, ulong* cycles);
++
+     private const int ThreadQuerySetWin32StartAddress = 9;
+     private const uint FromAddress = 0x4;
+     private const uint UnchangedRefcount = 0x2;
