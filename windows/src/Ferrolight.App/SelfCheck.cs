@@ -1407,18 +1407,20 @@ internal static partial class SelfCheck
     /// once the shell has settled after the list's last reading, as it works on
     /// inside the app for a moment after each (#219). A window past the bar in
     /// which Windows was installing Store apps is tried again too, as each step
-    /// of it wakes the app. If the machine never goes
+    /// of it wakes the app, and so, once, is one past the bar in which the index
+    /// was saved. If the machine never goes
     /// quiet, the report says idle could not be measured, rather than passing it.
-    /// Windows charges processor time in whole ticks of 15.6 ms, so the window is
-    /// long enough that two stray ticks stay under 0.1% of it, and steady work
-    /// does not (<see cref="IdleReading"/>, #129). Time used by threads that
+    /// The time is counted in cycles (<see cref="ProcessorTime"/>), as Windows'
+    /// clock ticks of 15.6 ms are too coarse for so little (<see cref="IdleReading"/>,
+    /// #129). Time used by threads that
     /// ended within the window is noted apart, as no thread still running shows it.
     /// </summary>
     private static async Task CheckIdleAsync(App app, CheckReport report)
     {
         // Start menu shortcuts added and removed above are still being read again for a while (#121).
         report.Note($"waiting {app.Apps.QuietIn.TotalSeconds:0} s for the app list's last reading after the shortcut removed");
-        await Task.Delay(app.Apps.QuietIn + TimeSpan.FromSeconds(1));
+        // And Windows and the index work on for a moment after the files opened above.
+        await Task.Delay(app.Apps.QuietIn + IdleReading.ShellSettles);
         var idleFor = IdleReading.Window;
         const int attempts = 4;
         var writeFor = (idleFor + TimeSpan.FromSeconds(1)) * attempts + TimeSpan.FromSeconds(10);
@@ -1430,18 +1432,21 @@ internal static partial class SelfCheck
         report.Note($@"and another writes HKEY_CURRENT_USER\{registryKey} every half second ({(registryWriter is null ? "it could not be started" : "started")})");
         var logs = new[] { "ntuser.dat.LOG1", "ntuser.dat.LOG2" }.Select(name => Path.Combine(app.IndexedFolder ?? "", name)).ToArray();
         var logsBefore = logs.Select(File.GetLastWriteTimeUtc).ToArray();
+        var index = Path.Combine(app.DataFolder ?? "", "file-index.bin");
+        var savedBefore = false;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             // The shell works on inside the app for a moment after each reading of the list (#219).
             await Task.Delay(IdleReading.WaitBefore(TimeSpan.FromMilliseconds(Environment.TickCount64 - app.Apps.LastReadAt)));
             var me = Process.GetCurrentProcess();
-            var before = me.TotalProcessorTime;
+            var indexBefore = File.GetLastWriteTimeUtc(index);
+            var before = ProcessorTime.OfProcess();
             var threadsBefore = ThreadTimes(me);
             var readings = app.Apps.Readings;
             var packageEvents = app.PackageEvents;
             await Task.Delay(idleFor);
-            me.Refresh();
-            var used = me.TotalProcessorTime - before;
+            var used = ProcessorTime.OfProcess() - before;
+            var saved = File.GetLastWriteTimeUtc(index) != indexBefore;
             var read = app.Apps.Readings - readings;
             var heard = app.PackageEvents - packageEvents;
             // Which threads used it, to find what runs while nothing should.
@@ -1463,15 +1468,16 @@ internal static partial class SelfCheck
             var busy = running
                 .Where(t => t.Used >= TimeSpan.FromMilliseconds(1))
                 .OrderByDescending(t => t.Used)
-                .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key} (started at {ThreadNames.StartOf((uint)t.Key) ?? "?"})"} {t.Used.TotalMilliseconds:0} ms");
+                .Select(t => $"{names.GetValueOrDefault(t.Key) ?? ThreadNames.Of((uint)t.Key) ?? $"thread {t.Key} (started at {ThreadNames.StartOf((uint)t.Key) ?? "?"})"} {t.Used.TotalMilliseconds:0.0} ms");
             var sinceRead = TimeSpan.FromMilliseconds(Environment.TickCount64 - app.Apps.LastReadAt);
-            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0} ms of processor; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}, last {sinceRead.TotalSeconds:0} s before the window ended; Windows reported {heard} Store package events{(heard > 0 ? $" (last: {app.LastPackageEvent})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0} ms");
+            report.Note($"idle window {attempt}: {used.TotalMilliseconds:0.0} ms of processor; the index was {(saved ? "saved" : "not saved")}; the list was read {read} times{(read > 0 ? $" (last woken by {app.Apps.LastChange})" : "")}, last {sinceRead.TotalSeconds:0} s before the window ended; Windows reported {heard} Store package events{(heard > 0 ? $" (last: {app.LastPackageEvent})" : "")}; threads still running that ran: {string.Join(", ", busy.DefaultIfEmpty("none"))}; threads that ended in the window: {ended.TotalMilliseconds:0.0} ms");
             var reading = new IdleReading(used, idleFor);
-            if (reading.Counts(read, heard))
+            if (reading.Counts(read, heard, saved, savedBefore))
             {
                 report.Check(reading.Passes, reading.Check);
                 break;
             }
+            savedBefore = saved;
             if (attempt == attempts)
             {
                 report.Note($"idle NOT MEASURED: in each of {attempts} windows of {idleFor.TotalSeconds:0} s something on this machine changed the apps, or installed Store apps while the app used more than the bar; on a real PC Task Manager shows it");
@@ -1570,13 +1576,10 @@ internal static partial class SelfCheck
         var times = new Dictionary<int, TimeSpan>();
         foreach (ProcessThread thread in process.Threads)
         {
-            try
+            // None once the thread has ended.
+            if (ProcessorTime.OfThread((uint)thread.Id) is TimeSpan used)
             {
-                times[thread.Id] = thread.TotalProcessorTime;
-            }
-            catch (Exception)
-            {
-                // The thread ended.
+                times[thread.Id] = used;
             }
         }
         return times;
