@@ -21,7 +21,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::disk::{folder_rules, Contents, Reader, Rules};
 use crate::files::EntryKind;
 use crate::indexer::Shared;
-use crate::reconcile::{Outcome, CHANGES_PER_LOCK};
+use crate::reconcile::{Changed, Outcome, CHANGES_PER_LOCK};
 use crate::write_index;
 
 #[cfg(test)]
@@ -59,7 +59,13 @@ pub(crate) fn read(shared: &Shared, reader: &Reader, root: u32, path: &Path) -> 
     if reader.cancelled() {
         Outcome::Cancelled
     } else {
-        Outcome::Done { changed }
+        Outcome::Done {
+            changed: if changed {
+                Changed::Items
+            } else {
+                Changed::Nothing
+            },
+        }
     }
 }
 

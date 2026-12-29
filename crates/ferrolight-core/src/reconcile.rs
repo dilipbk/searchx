@@ -33,11 +33,21 @@ pub(crate) struct Target {
     pub deep: bool,
 }
 
+/// What changed in the index, the least first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Changed {
+    Nothing,
+    /// Only when files or folders were last modified.
+    Times,
+    /// Which files and folders there are, or where.
+    Items,
+}
+
 /// What became of an update.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
-    /// The index matches what was listed; whether anything changed.
-    Done { changed: bool },
+    /// The index matches what was listed.
+    Done { changed: Changed },
     /// The update was cancelled before anything was applied.
     Cancelled,
 }
@@ -158,7 +168,14 @@ pub(crate) fn update(index: &RwLock<Index>, reader: &Reader, targets: &[Target])
         let index = read_index(index);
         plan.pair_moves(&index.files)
     };
-    let changed = !changes.is_empty();
+    let changed = changes
+        .iter()
+        .map(|change| match change {
+            Change::Modified(..) => Changed::Times,
+            _ => Changed::Items,
+        })
+        .max()
+        .unwrap_or(Changed::Nothing);
     apply(index, changes);
     Outcome::Done { changed }
 }

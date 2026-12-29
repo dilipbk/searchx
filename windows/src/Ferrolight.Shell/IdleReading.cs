@@ -5,29 +5,16 @@ namespace Ferrolight.Shell;
 /// <summary>
 /// One reading of the processor time the app used while hidden and idle, over
 /// <paramref name="Length"/>, judged against the bar of under 0.1% of one core
-/// (#129). Windows counts a thread's processor time in whole ticks of its
-/// clock, 15.625 ms by default. At each tick it charges the whole tick to the
-/// thread running then, so a thread that wakes for far less than a millisecond
-/// can be charged 15.6 ms, and a reading is always a whole number of ticks.
-/// Over 30 s, 0.1% is 30 ms, less than two ticks, so two stray ticks failed an
-/// app that was idle. The window is therefore long enough that two whole ticks
-/// stay under 0.1% of it: the bar is the same, and steady work still goes
-/// past it.
+/// (#129). The time is exact, counted in the processor's cycles.
 /// </summary>
 public sealed record IdleReading(TimeSpan Used, TimeSpan Length)
 {
-    /// <summary>Windows' default clock interval, the most a single tick charges.</summary>
-    public static TimeSpan Tick { get; } = TimeSpan.FromTicks(156_250);
-
-    /// <summary>How many stray ticks a window has room for under the bar.</summary>
-    public const int StrayTicks = 2;
-
     /// <summary>
-    /// The shortest whole number of seconds in which <see cref="StrayTicks"/>
-    /// ticks are under 0.1%: 32 s, where the bar is 32 ms and two ticks 31.25 ms.
+    /// How long a window is: the bar is then 32 ms. What wakes the app while
+    /// nothing is done with it, such as other programs' logs on the drives, added
+    /// at most 22 ms on a CI runner.
     /// </summary>
-    public static TimeSpan Window { get; } =
-        TimeSpan.FromSeconds(Math.Floor((Tick * StrayTicks * 1000).TotalSeconds) + 1);
+    public static TimeSpan Window { get; } = TimeSpan.FromSeconds(32);
 
     /// <summary>
     /// How long after a reading of the app list the shell may still work inside
@@ -48,18 +35,19 @@ public sealed record IdleReading(TimeSpan Used, TimeSpan Length)
     /// Whether this reading says how the app does when idle, or must be taken
     /// again: not when the app list was read in it, and not when it is past the
     /// bar while Windows reported <paramref name="packageEvents"/> steps of
-    /// installing Store apps, each of which wakes the app (#219).
+    /// installing Store apps, each of which wakes the app (#219), or while the
+    /// index was saved, all of it at once, as another program had made or removed
+    /// a file on the drives. That excuses one window only: if the index was also
+    /// <paramref name="savedBefore"/>, in the window before, the reading counts,
+    /// so an app that saves it over and over still fails.
     /// </summary>
-    public bool Counts(int listReadings, int packageEvents) =>
-        listReadings == 0 && (Passes || packageEvents == 0);
-
-    /// <summary>The reading in whole ticks of <see cref="Tick"/>.</summary>
-    public int WholeTicks => (int)Math.Round(Used / Tick);
+    public bool Counts(int listReadings, int packageEvents, bool saved, bool savedBefore) =>
+        listReadings == 0 && (Passes || (packageEvents == 0 && (!saved || savedBefore)));
 
     /// <summary>The self-check's line for this reading.</summary>
     public string Check => string.Create(
         CultureInfo.InvariantCulture,
-        $"hidden and idle, the app used {Used.TotalMilliseconds:0} ms of processor ({WholeTicks} {(WholeTicks == 1 ? "tick" : "ticks")} of {Tick.TotalMilliseconds:0.0} ms) in {Length.TotalSeconds:0} s ({Used / Length * 100:0.000}% of one core; under 0.1% passes)");
+        $"hidden and idle, the app used {Used.TotalMilliseconds:0.0} ms of processor in {Length.TotalSeconds:0} s ({Used / Length * 100:0.000}% of one core; under 0.1% passes)");
 
     /// <summary>
     /// The part of <paramref name="used"/>, the whole process's time over a

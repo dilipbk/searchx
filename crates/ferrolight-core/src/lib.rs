@@ -555,8 +555,8 @@ impl Core {
     ///
     /// With a `data_dir`, a saved index found there is loaded before this
     /// returns, so it can be searched at once: of each root it holds, with what is
-    /// excluded now left out. The index is saved there now and then while it
-    /// changes and when indexing stops. A saved index that is missing or cannot
+    /// excluded now left out. The index is saved there now and then while
+    /// files and folders come and go, and when indexing stops. A saved index that is missing or cannot
     /// be used is never an error: the folders are then read from scratch, as is a
     /// root the saved index does not hold.
     ///

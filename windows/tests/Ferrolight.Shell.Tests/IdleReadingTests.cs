@@ -4,13 +4,13 @@ namespace Ferrolight.Shell.Tests;
 
 /// <summary>
 /// The self-check's idle bar (#129): hidden and idle, the app uses under 0.1%
-/// of one core. Windows charges processor time in whole ticks of 15.625 ms, so
-/// the window is long enough that a stray tick or two stays under the bar,
-/// while steady work still goes past it.
+/// of one core, and a reading in which it had something to do is taken again.
 /// </summary>
 public class IdleReadingTests
 {
-    private static TimeSpan Ticks(int count) => IdleReading.Tick * count;
+    private static TimeSpan Milliseconds(double count) => TimeSpan.FromMilliseconds(count);
+
+    private static IdleReading Used(double milliseconds) => new(TimeSpan.FromMilliseconds(milliseconds), IdleReading.Window);
 
     [Fact]
     public void A_window_starts_only_once_the_shell_has_settled_after_the_list_was_read()
@@ -22,39 +22,12 @@ public class IdleReadingTests
     }
 
     [Fact]
-    public void A_tick_is_Windows_default_clock_interval()
+    public void What_other_programs_wake_the_app_for_passes()
     {
-        Assert.Equal(TimeSpan.FromMilliseconds(15.625), IdleReading.Tick);
-    }
-
-    [Fact]
-    public void The_window_is_the_shortest_whole_number_of_seconds_in_which_two_ticks_stay_under_the_bar()
-    {
-        Assert.Equal(TimeSpan.FromSeconds(32), IdleReading.Window);
-        Assert.True(new IdleReading(Ticks(2), IdleReading.Window).Passes);
-        Assert.False(new IdleReading(Ticks(2), IdleReading.Window - TimeSpan.FromSeconds(1)).Passes);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void A_stray_tick_or_two_passes(int ticks)
-    {
-        Assert.True(new IdleReading(Ticks(ticks), IdleReading.Window).Passes);
-    }
-
-    [Fact]
-    public void The_reading_that_failed_on_arm64_passes()
-    {
-        // Run 48571205468: 31 ms, two ticks, with nothing else wrong.
-        Assert.True(new IdleReading(TimeSpan.FromTicks(312_500), IdleReading.Window).Passes);
-    }
-
-    [Fact]
-    public void Three_ticks_fail()
-    {
-        Assert.False(new IdleReading(Ticks(3), IdleReading.Window).Passes);
+        // The most measured on a CI runner in a window with nothing else going on was 22 ms.
+        Assert.True(Used(0).Passes);
+        Assert.True(Used(22).Passes);
+        Assert.True(Used(31.9).Passes);
     }
 
     [Fact]
@@ -70,48 +43,42 @@ public class IdleReadingTests
     public void A_reading_past_the_bar_is_taken_again_while_Store_apps_are_installed()
     {
         // Windows installed Store apps on a CI runner: 320 steps of it reported in 32 s, 438 ms used hearing of them.
-        var busy = new IdleReading(TimeSpan.FromMilliseconds(438), IdleReading.Window);
-        Assert.False(busy.Counts(listReadings: 0, packageEvents: 320));
+        Assert.False(Used(438).Counts(listReadings: 0, packageEvents: 320, saved: false, savedBefore: false));
         // With nothing reported the time is the app's own, and the check fails.
-        Assert.True(busy.Counts(listReadings: 0, packageEvents: 0));
+        Assert.True(Used(438).Counts(listReadings: 0, packageEvents: 0, saved: false, savedBefore: false));
 
-        var idle = new IdleReading(Ticks(1), IdleReading.Window);
-        Assert.True(idle.Counts(listReadings: 0, packageEvents: 3));
-        Assert.False(idle.Counts(listReadings: 1, packageEvents: 0));
+        Assert.True(Used(16).Counts(listReadings: 0, packageEvents: 3, saved: false, savedBefore: false));
+        Assert.False(Used(16).Counts(listReadings: 1, packageEvents: 0, saved: false, savedBefore: false));
     }
 
     [Fact]
-    public void A_reading_is_counted_in_whole_ticks()
+    public void A_reading_past_the_bar_is_taken_again_once_when_the_index_was_saved_in_it()
     {
-        Assert.Equal(0, new IdleReading(TimeSpan.Zero, IdleReading.Window).WholeTicks);
-        Assert.Equal(1, new IdleReading(Ticks(1), IdleReading.Window).WholeTicks);
-        Assert.Equal(2, new IdleReading(TimeSpan.FromMilliseconds(31), IdleReading.Window).WholeTicks);
-        Assert.Equal(8, new IdleReading(TimeSpan.FromMilliseconds(125), IdleReading.Window).WholeTicks);
+        Assert.False(Used(45).Counts(listReadings: 0, packageEvents: 0, saved: true, savedBefore: false));
+        // Saved in the window before too, the time is the app's own, and the check fails.
+        Assert.True(Used(45).Counts(listReadings: 0, packageEvents: 0, saved: true, savedBefore: true));
+        Assert.True(Used(16).Counts(listReadings: 0, packageEvents: 0, saved: true, savedBefore: false));
     }
 
     [Fact]
-    public void The_check_says_the_time_its_ticks_and_its_share_of_one_core()
+    public void The_check_says_the_time_and_its_share_of_one_core()
     {
         Assert.Equal(
-            "hidden and idle, the app used 31 ms of processor (2 ticks of 15.6 ms) in 32 s (0.098% of one core; under 0.1% passes)",
-            new IdleReading(Ticks(2), IdleReading.Window).Check);
-        Assert.Equal(
-            "hidden and idle, the app used 16 ms of processor (1 tick of 15.6 ms) in 32 s (0.049% of one core; under 0.1% passes)",
-            new IdleReading(Ticks(1), IdleReading.Window).Check);
+            "hidden and idle, the app used 12.8 ms of processor in 32 s (0.040% of one core; under 0.1% passes)",
+            Used(12.8).Check);
     }
 
     [Fact]
     public void Time_not_used_by_a_thread_still_running_was_used_by_threads_that_ended()
     {
-        // In the failing run every thread still running read 0 ms, so all 31 ms went to threads that ended.
-        Assert.Equal(Ticks(2), IdleReading.UsedByEndedThreads(Ticks(2), [TimeSpan.Zero, TimeSpan.Zero]));
-        Assert.Equal(Ticks(1), IdleReading.UsedByEndedThreads(Ticks(2), [Ticks(1)]));
-        Assert.Equal(TimeSpan.Zero, IdleReading.UsedByEndedThreads(Ticks(1), [Ticks(1)]));
+        Assert.Equal(Milliseconds(2), IdleReading.UsedByEndedThreads(Milliseconds(2), [TimeSpan.Zero, TimeSpan.Zero]));
+        Assert.Equal(Milliseconds(1), IdleReading.UsedByEndedThreads(Milliseconds(2), [Milliseconds(1)]));
+        Assert.Equal(TimeSpan.Zero, IdleReading.UsedByEndedThreads(Milliseconds(1), [Milliseconds(1)]));
     }
 
     [Fact]
     public void Threads_read_a_moment_apart_from_the_process_never_make_the_ended_threads_time_negative()
     {
-        Assert.Equal(TimeSpan.Zero, IdleReading.UsedByEndedThreads(Ticks(1), [Ticks(2)]));
+        Assert.Equal(TimeSpan.Zero, IdleReading.UsedByEndedThreads(Milliseconds(1), [Milliseconds(2)]));
     }
 }
