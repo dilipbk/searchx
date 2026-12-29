@@ -23,8 +23,8 @@
 //! watch ended is watched again then too. What Windows marks to be left out,
 //! written there, such as the registry's logs in the user folder, lists nothing.
 //! The thread saves the
-//! index once it has caught up, now and then after that when it changed, and
-//! once more when it stops.
+//! index once it has caught up, now and then after that when something was made,
+//! removed or renamed, and once more when it stops.
 
 use std::collections::HashSet;
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
@@ -46,7 +46,7 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use crate::disk::{folder_rules, left_out_by_attributes, Contents, Reader, Rules, USERS};
 use crate::files::{seconds, EntryKind, Files};
 use crate::first_read;
-use crate::reconcile::{update, Outcome, Target};
+use crate::reconcile::{update, Changed, Outcome, Target};
 use crate::saved::{self, Counts};
 use crate::{read_index, write_index, Index, IndexState};
 
@@ -64,8 +64,10 @@ const LONGEST_BATCH: Duration = Duration::from_secs(1);
 /// again and again while it lasts.
 const FLOOD: usize = 1_000;
 const LONGEST_FLOOD: Duration = Duration::from_secs(5);
-/// How often the index is saved, if it changed: at most, and for each
-/// [`SAVED_AT_ONCE`] files and folders it holds, as the whole of it is written.
+/// How often the index is saved, if something was made, removed or renamed: at
+/// most, and for each [`SAVED_AT_ONCE`] files and folders it holds, as the whole
+/// of it is written. New times alone wait until the thread stops: some program is
+/// always writing to a log on a drive, and the next start reads every time again.
 const SAVE_EVERY: Duration = Duration::from_secs(60);
 const SAVED_AT_ONCE: usize = 100_000;
 /// How often the whole folder is read again when it cannot be watched: at most,
@@ -108,8 +110,8 @@ pub(crate) struct Folders {
     pub excluded: Vec<PathBuf>,
     pub data_dir: Option<PathBuf>,
     pub canonical_data_dir: Option<PathBuf>,
-    /// Whether the index changed since it was last saved.
-    pub changed: bool,
+    /// What changed in the index since it was last saved.
+    pub changed: Changed,
 }
 
 /// One indexed folder.
@@ -389,7 +391,7 @@ impl Shared {
             excluded: excluded.to_vec(),
             data_dir: data_dir.map(Path::to_path_buf),
             canonical_data_dir: data_dir.and_then(|dir| std::fs::canonicalize(dir).ok()),
-            changed: false,
+            changed: Changed::Nothing,
         });
         drop(folders);
         self.set_state(IndexState::Scanning);
@@ -418,7 +420,7 @@ impl Shared {
         // app ends uncleanly, and its save is not left for the periodic one to
         // do later, while the app sits unused. Nothing is written if the saved
         // index loaded was already current. A failed save is tried again later.
-        let _ = self.save_if_changed();
+        let _ = self.save_if_changed(Changed::Times);
         self.set_state(if watching {
             IndexState::Watching
         } else {
@@ -456,7 +458,7 @@ impl Shared {
             }
             if last_save.elapsed() >= save_every(read_index(&self.index).files.len()) {
                 // A failed save is tried again next time; the index itself is fine.
-                let _ = self.save_if_changed();
+                let _ = self.save_if_changed(Changed::Items);
                 last_save = Instant::now();
             }
         }
@@ -465,7 +467,7 @@ impl Shared {
 
     fn finish(&self, watch: Option<Watch>) {
         drop(watch);
-        let _ = self.save_if_changed();
+        let _ = self.save_if_changed(Changed::Times);
         self.set_state(IndexState::Idle);
     }
 
@@ -602,7 +604,7 @@ impl Shared {
                 .readers()
                 .install(|| update(&self.index, &reader, &targets));
             if let Outcome::Done { changed } = outcome {
-                folders.changed |= changed;
+                folders.changed = folders.changed.max(changed);
                 self.update_root_item(&folders.roots[root]);
             }
         }
@@ -647,7 +649,7 @@ impl Shared {
         };
         let mut unreadable_folders = 0;
         let mut non_unicode_names = 0;
-        let mut any_changed = false;
+        let mut any_changed = Changed::Nothing;
         for (at, step) in steps.iter().enumerate() {
             let mut guard = self.lock_folders();
             let Some(folders) = guard.as_mut() else {
@@ -684,8 +686,8 @@ impl Shared {
             self.update_root_item(folder);
             unreadable_folders += reader.unreadable_folders.into_inner();
             non_unicode_names += reader.non_unicode_names.into_inner();
-            folders.changed |= changed;
-            any_changed |= changed;
+            folders.changed = folders.changed.max(changed);
+            any_changed = any_changed.max(changed);
             compact_if_needed(&self.index);
             drop(guard);
             if !steps[at + 1..].iter().any(|step| step.first_reading) {
@@ -696,7 +698,7 @@ impl Shared {
             .store(unreadable_folders, Ordering::Relaxed);
         self.non_unicode_names
             .store(non_unicode_names, Ordering::Relaxed);
-        if any_changed {
+        if any_changed != Changed::Nothing {
             // After a whole reading, give back the room the index grew into.
             let _folders = self.lock_folders();
             write_index(&self.index).files.shrink_to_fit();
@@ -763,10 +765,11 @@ impl Shared {
         self.save_folders(folders)
     }
 
-    fn save_if_changed(&self) -> io::Result<()> {
+    /// Saves the index if what changed since it was last saved is `least` or more.
+    fn save_if_changed(&self, least: Changed) -> io::Result<()> {
         let mut folders = self.lock_folders();
         match folders.as_mut() {
-            Some(folders) if folders.changed && folders.data_dir.is_some() => {
+            Some(folders) if folders.changed >= least && folders.data_dir.is_some() => {
                 self.save_folders(folders)
             }
             _ => Ok(()),
@@ -790,12 +793,12 @@ impl Shared {
             saved::encode(&index.files, &roots, self.counts())
         };
         saved::write(data_dir, &bytes)?;
-        folders.changed = false;
+        folders.changed = Changed::Nothing;
         Ok(())
     }
 }
 
-/// How often an index of `entries` files and folders is saved, if it changed.
+/// How often an index of `entries` files and folders is saved while it changes.
 fn save_every(entries: usize) -> Duration {
     SAVE_EVERY.mul_f64((entries as f64 / SAVED_AT_ONCE as f64).max(1.0))
 }
@@ -1212,16 +1215,16 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{self, Receiver};
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, UNIX_EPOCH};
 
     use notify::event::{Flag, ModifyKind};
     use notify::{Event, EventKind, Watcher};
 
-    use super::{save_every, tag_of, top_folders, watch, Followed, Message, Watch};
+    use super::{save_every, tag_of, top_folders, watch, Changed, Followed, Message, Watch};
     use crate::disk::{Contents, Scanned};
     use crate::files::EntryKind;
     use crate::test_support::{eventually, found, TempFolder};
-    use crate::{Core, IndexState, Kind};
+    use crate::{read_index, Core, IndexState, Kind};
 
     fn scanned(name: &str, kind: EntryKind, contents: Contents) -> Scanned {
         Scanned {
@@ -1498,6 +1501,53 @@ mod tests {
 
         let watched: Vec<bool> = watch.unwrap().roots.iter().map(|root| root.1).collect();
         assert_eq!(watched, [true, false]);
+    }
+
+    #[test]
+    fn while_it_runs_the_index_is_saved_for_what_was_made_and_not_for_what_was_written_to() {
+        let tree = TempFolder::new("save-worth");
+        let data = TempFolder::new("save-worth-data");
+        let log = tree.file("Logs/service.log");
+        let core = Core::new();
+        core.index_folder(tree.path(), Some(data.path())).unwrap();
+        eventually("watching", || {
+            core.index_status().state == IndexState::Watching
+        });
+        let saved = || std::fs::read(data.path().join("file-index.bin")).unwrap();
+        let first = saved();
+        let written_at = |time: i64| {
+            let files = &read_index(&core.shared.index).files;
+            let entry = files.find(Path::new(&log)).unwrap().0;
+            files.modified(entry) == time
+        };
+
+        std::fs::File::options()
+            .write(true)
+            .open(&log)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+            .unwrap();
+        eventually("the time is followed", || written_at(1_000_000_000));
+        core.shared.save_if_changed(Changed::Items).unwrap();
+        assert_eq!(saved(), first, "not saved for a time alone");
+
+        tree.file("Logs/new.log");
+        eventually("the new file is found", || {
+            found(&core, "new.log") == [(Kind::File, tree.at("Logs/new.log"))]
+        });
+        core.shared.save_if_changed(Changed::Items).unwrap();
+        let second = saved();
+        assert_ne!(second, first, "saved for a new file");
+
+        std::fs::File::options()
+            .write(true)
+            .open(&log)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1_100_000_000))
+            .unwrap();
+        eventually("the time is followed", || written_at(1_100_000_000));
+        drop(core);
+        assert_ne!(saved(), second, "the time is kept once it stops");
     }
 
     #[test]
