@@ -716,17 +716,36 @@ impl Core {
         // lets a scan skip work, and an app that ranks above every settings page
         // and file is kept however many of them match better than it.
         let apps = index
-            .scan(&index.apps, &query, limit, apps_filter.and(Filter::APPS))
+            .scan(
+                &index.apps,
+                &query,
+                limit,
+                apps_filter.and(Filter::APPS),
+                false,
+            )
             .merge(
                 index.scan(
                     &index.apps,
                     &query,
                     limit,
                     apps_filter.and(Filter::AFTER_APPS),
+                    false,
                 ),
                 &index,
             );
-        let files = index.scan(&index.files.names, &query, limit, files_filter);
+        // Beside a better match no Loose one is ranked, so none is looked for.
+        // One picked for this very Query is, and is among the learned.
+        let found_better = apps.keeps_better_than_loose()
+            || learned
+                .iter()
+                .any(|(candidate, _)| candidate.tier < Tier::Loose);
+        let files = index.scan(
+            &index.files.names,
+            &query,
+            limit,
+            files_filter,
+            found_better,
+        );
         rank::rank(&index, apps, files, learned, files_first, limit)
             .into_iter()
             .map(|(candidate, why)| index.result(&candidate, Some(candidate.tier), why))
@@ -1115,14 +1134,22 @@ impl Index {
             .reduce(|| Top::new(limit), |a, b| a.merge(b, self))
     }
 
-    /// The best `limit` candidates among `names` that `filter` lets through.
-    fn scan(&self, names: &Names, query: &FoldedQuery, limit: usize, filter: Filter) -> Top {
+    /// The best `limit` candidates among `names` that `filter` lets through;
+    /// no Loose ones if `found_better`: a better one is known elsewhere.
+    fn scan(
+        &self,
+        names: &Names,
+        query: &FoldedQuery,
+        limit: usize,
+        filter: Filter,
+        found_better: bool,
+    ) -> Top {
         if filter == Filter::NONE {
             return Top::new(limit);
         }
         let chunks = names.len().div_ceil(ITEMS_PER_CHUNK);
         // Set once any task keeps a candidate better than Loose.
-        let better_than_loose = AtomicBool::new(false);
+        let better_than_loose = AtomicBool::new(found_better);
         (0..chunks)
             .into_par_iter()
             .with_min_len(MIN_CHUNKS_PER_TASK)
