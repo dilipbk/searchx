@@ -4,8 +4,50 @@ using Xunit;
 namespace Ferrolight.Win32.Tests;
 
 /// <summary>The exact processor time the self-check's idle reading takes.</summary>
+[Collection(ProcessorTimeCollection.Name)]
 public sealed class ProcessorTimeTests
 {
+    [Fact]
+    public void The_cycles_a_millisecond_takes_are_right_while_every_processor_is_busy()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Counting cycles needs Windows.");
+        // Pairs of threads, four for each processor, one of each pair at work while the other waits for it.
+        using var stop = new CancellationTokenSource();
+        var threads = new List<Thread>();
+        for (var pair = 0; pair < Environment.ProcessorCount * 4; pair++)
+        {
+            var turns = new[] { new SemaphoreSlim(1), new SemaphoreSlim(0) };
+            threads.Add(new Thread(() => TakeTurns(turns[0], turns[1], stop.Token)));
+            threads.Add(new Thread(() => TakeTurns(turns[1], turns[0], stop.Token)));
+        }
+        threads.ForEach(thread => thread.Start());
+        double[] measured;
+        try
+        {
+            measured = [.. Enumerable.Range(0, 5).Select(_ => ProcessorTime.MeasureCycles())];
+        }
+        finally
+        {
+            stop.Cancel();
+            threads.ForEach(thread => thread.Join());
+        }
+        Assert.True(measured.Min() > measured.Max() * 0.9, $"cycles a millisecond: {string.Join(", ", measured.Select(cycles => $"{cycles:0}"))}");
+    }
+
+    private static void TakeTurns(SemaphoreSlim mine, SemaphoreSlim next, CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            // Not for ever: the other thread may have stopped already.
+            mine.Wait(100);
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalMilliseconds < 1)
+            {
+            }
+            next.Release();
+        }
+    }
+
     [Fact]
     public void Work_shorter_than_a_clock_tick_is_counted_for_its_thread_and_the_process()
     {
@@ -42,4 +84,11 @@ public sealed class ProcessorTimeTests
         // Thread IDs are multiples of four, so this one is never in use.
         Assert.Null(ProcessorTime.OfThread(1));
     }
+}
+
+/// <summary>Run after the other tests, not beside them: one keeps every processor busy, and others here measure time.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ProcessorTimeCollection
+{
+    public const string Name = "Processor time";
 }

@@ -49,19 +49,20 @@ public static unsafe class ProcessorTime
     }
 
     /// <summary>
-    /// The cycles a millisecond of work takes: this thread is kept busy for 10 ms
-    /// three times, and the most counted is taken, as another program can take
-    /// the processor away meanwhile.
+    /// The cycles a millisecond of work takes: this thread is kept busy for 1 ms
+    /// thirty times, and the most counted is taken. Each is that short so that some
+    /// pass without another thread taking the processor: on a busy PC longer ones
+    /// all lose part of their time, and work then seems to take longer than it did.
     /// </summary>
-    private static double MeasureCycles()
+    public static double MeasureCycles()
     {
         var me = PInvoke.GetCurrentThreadId();
         var most = 1.0;
-        for (var time = 0; time < 3; time++)
+        for (var time = 0; time < 30; time++)
         {
             var before = CyclesOf(me) ?? 0;
             var clock = Stopwatch.StartNew();
-            while (clock.Elapsed.TotalMilliseconds < 10)
+            while (clock.Elapsed.TotalMilliseconds < 1)
             {
             }
             most = Math.Max(most, ((CyclesOf(me) ?? 0) - before) / clock.Elapsed.TotalMilliseconds);
