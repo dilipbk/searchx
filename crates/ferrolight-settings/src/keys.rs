@@ -3,6 +3,8 @@
 
 use toml_edit::{Array, Document, DocumentMut, Item, Table, TableLike};
 
+use crate::items::{self, ITEMS};
+use crate::taken::Taken;
 use crate::{hotkey, line_of, quicklinks, Problem, SetError, Settings, Value};
 
 /// The hotkey that shows and hides Ferrolight.
@@ -134,13 +136,16 @@ pub(crate) fn check(key: &str, value: Value) -> Result<Value, SetError> {
 /// Why the setting `key` cannot take `value`, which [`check`] has checked,
 /// beside the other `settings`: two hotkeys cannot be the same keys.
 pub(crate) fn clash(key: &str, value: &Value, settings: &Settings) -> Option<String> {
-    let (other, does) = match key {
-        HOTKEY => (&settings.clipboard_hotkey, "shows the clipboard history"),
-        CLIPBOARD_HOTKEY => (&settings.hotkey, "shows Ferrolight"),
+    let mut others = settings.clone();
+    match key {
+        HOTKEY => others.hotkey.clear(),
+        CLIPBOARD_HOTKEY => others.clipboard_hotkey.clear(),
         _ => return None,
-    };
-    matches!(value, Value::Text(keys) if keys == other)
-        .then(|| format!("{other} already {does}; choose other keys"))
+    }
+    match value {
+        Value::Text(keys) => others.taken().clash(keys),
+        _ => None,
+    }
 }
 
 /// Whether `entry` names a folder the same way on any computer: `~` for the
@@ -181,8 +186,14 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
         });
     };
     let root = document.as_table();
+    // Read after the two hotkeys, wherever they are in the file.
+    let (mut listed_quicklinks, mut listed_items) = (None, None);
     for (table_name, item) in root.iter() {
         let line = line_in(text, root, table_name);
+        if table_name == ITEMS {
+            listed_items = Some((line, item));
+            continue;
+        }
         if !is_table(table_name) {
             report(
                 line,
@@ -203,16 +214,7 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
             let key = format!("{table_name}.{name}");
             let line = line_in(text, table, name).or(line);
             if key == QUICKLINKS {
-                match quicklinks::read(text, item) {
-                    Some(listed) => {
-                        for (line, message) in listed.wrong {
-                            report(line, &key, message);
-                        }
-                        let usable = listed.usable.into_iter();
-                        settings.quicklinks = usable.map(|(_, link)| link).collect();
-                    }
-                    None => report(line, &key, quicklinks::must_be()),
-                }
+                listed_quicklinks = Some((line, item));
                 continue;
             }
             let Some(shape) = shape(&key) else {
@@ -246,15 +248,44 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
             }
         }
     }
-    // Checked last, as the file can name the two hotkeys in either order.
-    let clipboard_hotkey = Value::Text(settings.clipboard_hotkey.clone());
-    if let Some(reason) = clash(CLIPBOARD_HOTKEY, &clipboard_hotkey, &settings) {
+    // Checked after both are read, as the file can name them in either order.
+    if settings.clipboard_hotkey == settings.hotkey {
+        let reason = format!(
+            "{} already shows Ferrolight; choose other keys",
+            settings.hotkey
+        );
         let line = root
             .get("clipboard")
             .and_then(Item::as_table_like)
             .and_then(|table| line_in(text, table, "hotkey"));
         report(line, CLIPBOARD_HOTKEY, reason);
         settings.clipboard_hotkey.clear();
+    }
+    // Then what counts first when two have the same Keyword or keys.
+    let mut taken = Taken::by_ferrolight(&settings);
+    if let Some((line, item)) = listed_quicklinks {
+        match quicklinks::read(text, item, &mut taken) {
+            Some(listed) => {
+                for (line, message) in listed.wrong {
+                    report(line, QUICKLINKS, message);
+                }
+                let usable = listed.usable.into_iter();
+                settings.quicklinks = usable.map(|(_, link)| link).collect();
+            }
+            None => report(line, QUICKLINKS, quicklinks::must_be()),
+        }
+    }
+    if let Some((line, item)) = listed_items {
+        let mut taken = settings.taken();
+        match items::read(text, item, &mut taken) {
+            Some(listed) => {
+                for (line, message) in listed.wrong {
+                    report(line, ITEMS, message);
+                }
+                settings.items = listed.usable;
+            }
+            None => report(line, ITEMS, items::must_be()),
+        }
     }
     problems.sort_by_key(|problem| problem.line.unwrap_or(usize::MAX));
     (settings, problems)

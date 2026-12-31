@@ -70,11 +70,14 @@ public readonly record struct Item(string Name, string Locator);
 /// in the field in place of the Query ("g "), and nothing is opened. Its
 /// <see cref="SavedAddress"/> is the address as the settings have it, without any
 /// words, which names it there. All three are empty for every other Result.
+/// An app, file, folder, settings page or Command with a Keyword has it as its
+/// <see cref="Keyword"/>, for the line under its name to start with (ADR 0020);
+/// it is empty for every other Result, as a Quicklink's note has its own.
 /// </summary>
 public sealed record Result(
     string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "",
     bool IsChoosable = true, bool MayShowInField = false, ClipboardEntry? Entry = null,
-    string Words = "", string Fill = "", string SavedAddress = "")
+    string Words = "", string Fill = "", string SavedAddress = "", string Keyword = "")
 {
     /// <summary>
     /// Whether this is the same Result as <paramref name="other"/>, wherever either
@@ -172,7 +175,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 27;
+    public const uint ExpectedAbiVersion = 28;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -296,31 +299,7 @@ public sealed unsafe partial class Core : IDisposable
                 {
                     continue;
                 }
-                found.Add(new Result(
-                    Utf8.Read(result.name, result.name_len),
-                    Utf8.Read(result.locator, result.locator_len),
-                    (Kind)result.kind,
-                    (Tier)result.tier,
-                    Utf8.Read(result.lead, result.lead_len),
-                    Utf8.Read(result.note, result.note_len),
-                    result.forgettable,
-                    Utf8.Read(result.copied, result.copied_len),
-                    result.choosable,
-                    result.may_show_in_field,
-                    result.entry_id == 0
-                        ? null
-                        : new ClipboardEntry(
-                            result.entry_id,
-                            DateTimeOffset.FromUnixTimeMilliseconds(result.copied_at_ms),
-                            Utf8.Read(result.source_app, result.source_app_len),
-                            (ContentKind)result.content_kind,
-                            result.pinned,
-                            (EntryType)result.entry_type,
-                            result.colour,
-                            result.has_picture),
-                    Utf8.Read(result.words, result.words_len),
-                    Utf8.Read(result.fill, result.fill_len),
-                    Utf8.Read(result.saved_address, result.saved_address_len)));
+                found.Add(Read(result));
             }
             nuint completionLength;
             var completion = Native.ferrolight_results_completion(results, &completionLength);
@@ -339,6 +318,62 @@ public sealed unsafe partial class Core : IDisposable
             Native.ferrolight_results_free(results);
         }
     }
+
+    /// <summary>
+    /// What to do when <paramref name="hotkey"/>, one the settings give an Item or a
+    /// Quicklink, is pressed in any app: the one Result to choose as if Enter were
+    /// pressed on it, or a notice that names an Item that is gone, which cannot be
+    /// chosen; null when nothing has those keys (ADR 0020). Once it is opened, tell
+    /// <see cref="RecordPick"/> with an empty Query, which counts it as a use.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public Result? Pressed(string hotkey)
+    {
+        var text = Encoding.UTF8.GetBytes(hotkey);
+        FerrolightResults* results;
+        using (var core = Hold())
+        fixed (byte* start = text)
+        {
+            results = Native.ferrolight_core_hotkey(core.Pointer, start, (nuint)text.Length);
+        }
+        try
+        {
+            FerrolightResult result;
+            return Native.ferrolight_results_get(results, 0, &result) ? Read(result) : null;
+        }
+        finally
+        {
+            Native.ferrolight_results_free(results);
+        }
+    }
+
+    /// <summary>The Result the core described, its text copied.</summary>
+    private static Result Read(in FerrolightResult result) => new(
+        Utf8.Read(result.name, result.name_len),
+        Utf8.Read(result.locator, result.locator_len),
+        (Kind)result.kind,
+        (Tier)result.tier,
+        Utf8.Read(result.lead, result.lead_len),
+        Utf8.Read(result.note, result.note_len),
+        result.forgettable,
+        Utf8.Read(result.copied, result.copied_len),
+        result.choosable,
+        result.may_show_in_field,
+        result.entry_id == 0
+            ? null
+            : new ClipboardEntry(
+                result.entry_id,
+                DateTimeOffset.FromUnixTimeMilliseconds(result.copied_at_ms),
+                Utf8.Read(result.source_app, result.source_app_len),
+                (ContentKind)result.content_kind,
+                result.pinned,
+                (EntryType)result.entry_type,
+                result.colour,
+                result.has_picture),
+        Utf8.Read(result.words, result.words_len),
+        Utf8.Read(result.fill, result.fill_len),
+        Utf8.Read(result.saved_address, result.saved_address_len),
+        Utf8.Read(result.keyword, result.keyword_len));
 
     /// <summary>
     /// Tells the core <paramref name="result"/> was chosen for <paramref name="query"/>, so it

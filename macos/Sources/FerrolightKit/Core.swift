@@ -471,6 +471,10 @@ public struct SearchResult: Sendable, Hashable {
     /// A Quicklink's address as the settings have it, without any words, which
     /// names it there; nil for everything else.
     public let savedAddress: String?
+    /// The Keyword of an app, file, folder, settings page or Command, for the
+    /// line under its name to start with (ADR 0020); nil for one without and for
+    /// everything else, as a Quicklink's note has its own.
+    public let keyword: String?
     /// A clipboard entry's id, time, source app, content and whether it is
     /// pinned; nil for every other Result, and for a clipboard notice.
     public let clipboard: ClipboardDetails?
@@ -501,7 +505,8 @@ public struct SearchResult: Sendable, Hashable {
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
         note: String? = nil, lead: String? = nil, words: String? = nil, fill: String? = nil,
-        savedAddress: String? = nil, clipboard: ClipboardDetails? = nil, isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
+        savedAddress: String? = nil, keyword: String? = nil, clipboard: ClipboardDetails? = nil,
+        isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
     ) {
         self.name = name
         self.locator = locator
@@ -513,6 +518,7 @@ public struct SearchResult: Sendable, Hashable {
         self.words = words
         self.fill = fill
         self.savedAddress = savedAddress
+        self.keyword = keyword
         self.clipboard = clipboard
         self.isForgettable = isForgettable
         self.isChoosable = isChoosable
@@ -632,7 +638,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 27
+    public static let expectedABIVersion: UInt32 = 28
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -718,38 +724,56 @@ public final class Core: @unchecked Sendable {
         var results: [SearchResult] = []
         results.reserveCapacity(count)
         var result = FerrolightResult()
-        for index in 0..<count {
-            guard ferrolight_results_get(found, index, &result),
-                let kind = Kind(code: result.kind)
-            else { continue }
-            // An answer and a clipboard entry have no Tier, nor has an Item
-            // listed with nothing typed.
-            let tier = Tier(code: result.tier)
-            let note = Self.string(result.note, result.note_len)
-            let lead = Self.string(result.lead, result.lead_len)
-            let words = Self.string(result.words, result.words_len)
-            let fill = Self.string(result.fill, result.fill_len)
-            let savedAddress = Self.string(result.saved_address, result.saved_address_len)
-            results.append(
-                SearchResult(
-                    name: Self.string(result.name, result.name_len),
-                    locator: Self.string(result.locator, result.locator_len),
-                    kind: kind,
-                    tier: tier,
-                    copied: Self.string(result.copied, result.copied_len),
-                    note: note.isEmpty ? nil : note,
-                    lead: lead.isEmpty ? nil : lead,
-                    words: words.isEmpty ? nil : words,
-                    fill: fill.isEmpty ? nil : fill,
-                    savedAddress: savedAddress.isEmpty ? nil : savedAddress,
-                    clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
-                    isForgettable: result.forgettable,
-                    isChoosable: result.choosable,
-                    mayShowInField: result.may_show_in_field))
+        for index in 0..<count where ferrolight_results_get(found, index, &result) {
+            if let read = Self.searchResult(result) { results.append(read) }
         }
         return Found(
             results: results, completion: completion, scope: scope, correction: correction,
             selected: ferrolight_results_selected(found))
+    }
+
+    /// What to do when `hotkey`, one the settings give an Item or a Quicklink, is
+    /// pressed in any app: the one Result to choose as if Return were pressed on
+    /// it, or a notice that names an Item that is gone, which cannot be chosen;
+    /// nil when nothing has those keys (ADR 0020). Once it is opened, tell
+    /// `recordPick` with an empty Query, which counts it as a use.
+    public func pressed(_ hotkey: String) -> SearchResult? {
+        var hotkey = hotkey
+        let found = hotkey.withUTF8 {
+            ferrolight_core_hotkey(handle, $0.baseAddress, $0.count)
+        }
+        defer { ferrolight_results_free(found) }
+        var result = FerrolightResult()
+        guard ferrolight_results_get(found, 0, &result) else { return nil }
+        return Self.searchResult(result)
+    }
+
+    /// The Result the core described, its text copied; nil for a Kind this app
+    /// does not know.
+    private static func searchResult(_ result: FerrolightResult) -> SearchResult? {
+        guard let kind = Kind(code: result.kind) else { return nil }
+        func text(_ start: UnsafePointer<UInt8>?, _ length: Int) -> String? {
+            let text = string(start, length)
+            return text.isEmpty ? nil : text
+        }
+        return SearchResult(
+            name: string(result.name, result.name_len),
+            locator: string(result.locator, result.locator_len),
+            kind: kind,
+            // An answer and a clipboard entry have no Tier, nor has an Item
+            // listed with nothing typed.
+            tier: Tier(code: result.tier),
+            copied: string(result.copied, result.copied_len),
+            note: text(result.note, result.note_len),
+            lead: text(result.lead, result.lead_len),
+            words: text(result.words, result.words_len),
+            fill: text(result.fill, result.fill_len),
+            savedAddress: text(result.saved_address, result.saved_address_len),
+            keyword: text(result.keyword, result.keyword_len),
+            clipboard: kind == .clipboard ? clipboardDetails(result) : nil,
+            isForgettable: result.forgettable,
+            isChoosable: result.choosable,
+            mayShowInField: result.may_show_in_field)
     }
 
     /// What a clipboard Result says about its entry; nil for a notice.

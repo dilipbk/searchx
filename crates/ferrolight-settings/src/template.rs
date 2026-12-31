@@ -7,6 +7,13 @@ use crate::hotkey::{default_hotkey, SPELLING};
 pub(crate) fn template() -> String {
     let modifiers = SPELLING.written().join(", ");
     let hotkey = default_hotkey();
+    let app = if cfg!(target_os = "macos") {
+        "/System/Applications/Calculator.app"
+    } else if cfg!(windows) {
+        "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+    } else {
+        "/usr/share/applications/org.gnome.Calculator.desktop"
+    };
     format!(
         r#"# Ferrolight settings
 #
@@ -59,6 +66,17 @@ search_engine = "google"
 # Check for updates, and only when you choose it.
 download_exchange_rates = true
 
+# An app, file, folder, settings page or command can have a keyword, which finds
+# it at once, keys that open it from any app, or both. Set them in Ferrolight,
+# which knows what to write as its item. Quicklinks below can have a hotkey too.
+#
+# [[items]]
+# name = "Calculator"
+# kind = "app"
+# item = "{app}"
+# keyword = "calc"
+# hotkey = "{modifier}+Shift+C"
+#
 # Quicklinks open a site or an app by a keyword: with these, "g rust" searches
 # Google for rust. Six come with Ferrolight: g, ddg, yt, w, gh and maps. To
 # change them, write your own list at the end of this file, which then is the
@@ -68,6 +86,7 @@ download_exchange_rates = true
 # name = "Google"
 # keyword = "g"
 # address = "https://www.google.com/search?q={{query}}"
-"#
+"#,
+        modifier = SPELLING.names[1],
     )
 }

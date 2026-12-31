@@ -25,6 +25,11 @@ pub(crate) const SIGN_STAR: u32 = 10;
 pub(crate) const SIGN_TAB: u32 = 11;
 pub(crate) const SIGN_EYE: u32 = 12;
 pub(crate) const SIGN_KEYWORD: u32 = 13;
+pub(crate) const SIGN_HOTKEY: u32 = 14;
+
+/// Whether the interface's list of actions can give an Item a Keyword or a
+/// hotkey yet: on macOS with #266, on Windows with #267, which draw the sign too.
+const ITEMS_CAN_BE_GIVEN_KEYS: bool = false;
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -52,6 +57,8 @@ enum Needs {
     Nothing,
     ClipboardHistory,
     ExchangeRates,
+    /// A way to give an Item a Keyword or a hotkey.
+    GivingItemsKeys,
     /// The Quicklink that searches Google by the Keyword `g`.
     GoogleByG,
 }
@@ -66,7 +73,7 @@ const fn tip(title: &'static str, text: &'static str, sign: u32) -> Tip {
 }
 
 /// Every Tip, in the order they are shown.
-const TIPS: [Tip; 14] = [
+const TIPS: [Tip; 15] = [
     tip(
         "Narrow with /",
         "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.",
@@ -116,6 +123,17 @@ const TIPS: [Tip; 14] = [
         ),
         SIGN_MENU,
     ),
+    Tip {
+        needs: Needs::GivingItemsKeys,
+        ..tip(
+            "Keys of your own",
+            on(
+                "⌘K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app.",
+                "Ctrl+K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app.",
+            ),
+            SIGN_HOTKEY,
+        )
+    },
     tip(
         "Open by number",
         on(
@@ -185,6 +203,7 @@ fn shown(tip: &Tip, settings: &Values) -> bool {
     match tip.needs {
         Needs::Nothing => true,
         Needs::ClipboardHistory => settings.keep_clipboard_history == Some(true),
+        Needs::GivingItemsKeys => ITEMS_CAN_BE_GIVEN_KEYS,
         Needs::ExchangeRates => settings.download_exchange_rates,
         Needs::GoogleByG => settings.quicklinks.iter().any(|link| {
             link.takes_words()
@@ -205,7 +224,7 @@ mod tests {
     fn every_sign_but_none_is_held_by_exactly_one_tip() {
         let mut signs: Vec<u32> = TIPS.iter().map(|tip| tip.sign).collect();
         signs.sort_unstable();
-        assert_eq!(signs, (SIGN_NONE..=SIGN_KEYWORD).collect::<Vec<_>>());
+        assert_eq!(signs, (SIGN_NONE..=SIGN_HOTKEY).collect::<Vec<_>>());
     }
 
     #[test]
@@ -234,7 +253,7 @@ mod tests {
         let tips = Tips::default();
         let shown: Vec<u32> = (0..22).map(|_| tips.next(&settings).sign).collect();
         assert_eq!(shown.len(), 22);
-        for off in [SIGN_COIN, SIGN_CLIPBOARD, SIGN_KEYWORD] {
+        for off in [SIGN_COIN, SIGN_CLIPBOARD, SIGN_KEYWORD, SIGN_HOTKEY] {
             assert!(!shown.contains(&off));
         }
         assert_eq!(shown[..11], shown[11..]);

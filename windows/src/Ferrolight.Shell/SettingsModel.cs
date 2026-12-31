@@ -258,13 +258,15 @@ public sealed class SettingsModel
         Changed?.Invoke();
     }
 
-    /// <summary>Saves the Quicklink being added or changed as <paramref name="typed"/>; one the core refuses is explained and stays as it was typed.</summary>
+    /// <summary>Saves the Quicklink being added or changed as <paramref name="typed"/>, keeping its hotkey; one the core refuses is explained and stays as it was typed.</summary>
     public void SaveQuicklink(Quicklink typed)
     {
         if (QuicklinkEdit is not { } edit)
         {
             return;
         }
+        // The window has no field for its hotkey.
+        typed = typed with { Hotkey = edit.Link.Hotkey };
         var saved = IsSaved(SettingKeys.Quicklinks, _store.ChangeQuicklink(edit.SavedAddress, typed));
         QuicklinkEdit = saved ? null : edit with { Link = typed };
         Changed?.Invoke();

@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use ferrolight_settings::{
-    decline_move_offer, finish_setup, move_offer_due, setup_due, Problem, Quicklink, SearchEngine,
-    SetError, Settings as Values, SettingsFile, Value, KEYS,
+    decline_move_offer, finish_setup, move_offer_due, setup_due, ItemKeys, Problem, Quicklink,
+    SearchEngine, SetError, Settings as Values, SettingsFile, Value, KEYS,
 };
 
 /// What `ferrolight_core_set_setting_*` returns: the setting is changed and saved.
@@ -87,6 +87,12 @@ impl Settings {
     /// [`SettingsFile::change_quicklink`] does, returning a `SET_SETTING_` code.
     pub(crate) fn change_quicklink(&self, address: Option<&str>, link: Option<Quicklink>) -> u32 {
         self.change(|file| file.change_quicklink(address, link))
+    }
+
+    /// Gives an Item its Keyword and hotkey, as [`SettingsFile::change_item`]
+    /// does, returning a `SET_SETTING_` code.
+    pub(crate) fn change_item(&self, item: ItemKeys) -> u32 {
+        self.change(|file| file.change_item(item))
     }
 
     /// Makes `change` to the file, keeping why it was refused if it was, and
@@ -189,6 +195,9 @@ impl Settings {
 pub(crate) struct Snapshot {
     values: Vec<(&'static str, Value)>,
     pub quicklinks: Vec<Quicklink>,
+    pub items: Vec<ItemKeys>,
+    /// Whether each of `items` is gone, once asked of the core.
+    pub gone: Vec<bool>,
     pub problems: Vec<Problem>,
     pub damaged: bool,
     pub path: String,
@@ -205,6 +214,8 @@ impl Snapshot {
                 .filter_map(|key| Some((*key, settings.get(key)?)))
                 .collect(),
             quicklinks: settings.quicklinks.clone(),
+            items: settings.items.clone(),
+            gone: Vec::new(),
             problems: file.problems().to_vec(),
             damaged: file.is_damaged(),
             path: file.path().to_string_lossy().into_owned(),

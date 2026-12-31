@@ -12,11 +12,14 @@
 
 #![forbid(unsafe_code)]
 
+mod entries;
 mod hotkey;
+mod items;
 mod keys;
 mod move_offer;
 mod quicklinks;
 mod setup;
+mod taken;
 mod template;
 
 use std::error::Error;
@@ -27,6 +30,9 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::{Document, DocumentMut};
 
+use crate::taken::Taken;
+
+pub use crate::items::ItemKeys;
 pub use crate::keys::KEYS;
 pub use crate::move_offer::{decline_move_offer, move_offer_due};
 pub use crate::quicklinks::Quicklink;
@@ -75,6 +81,9 @@ pub struct Settings {
     /// come with Ferrolight while the file lists none.
     /// [`SettingsFile::change_quicklink`] changes them, not `set`.
     pub quicklinks: Vec<Quicklink>,
+    /// `items`: the Items other than Quicklinks with a Keyword or a hotkey, in
+    /// the file's order. [`SettingsFile::change_item`] changes them, not `set`.
+    pub items: Vec<ItemKeys>,
     /// `privacy.download_exchange_rates`: whether public exchange rates are
     /// downloaded once a day, the only time Ferrolight connects to the internet
     /// without being asked to.
@@ -97,6 +106,7 @@ impl Default for Settings {
             clipboard_hotkey: String::new(),
             search_engine: SearchEngine::Google,
             quicklinks: quicklinks::built_in(),
+            items: Vec::new(),
             download_exchange_rates: true,
         }
     }
@@ -123,6 +133,18 @@ impl Settings {
             "privacy.download_exchange_rates" => Value::Bool(self.download_exchange_rates),
             _ => return None,
         })
+    }
+
+    /// The Keywords and hotkeys Ferrolight, the Quicklinks and the Items have.
+    fn taken(&self) -> Taken {
+        let mut taken = Taken::by_ferrolight(self);
+        for link in &self.quicklinks {
+            taken.add(&link.name, link.keyword.as_deref(), link.hotkey.as_deref());
+        }
+        for item in &self.items {
+            taken.add(&item.name, item.keyword.as_deref(), item.hotkey.as_deref());
+        }
+        taken
     }
 
     /// The indexed folders as paths on this computer, with `~` as `home`.
@@ -433,7 +455,23 @@ impl SettingsFile {
                 let reason = "that Quicklink is not in the settings file any more";
                 return Err(SetError::Invalid(reason.to_string()));
             }
-            quicklinks::write(document, current, at.flatten(), link)
+            let mut others = settings.clone();
+            if let Some(at) = at.flatten() {
+                others.quicklinks.remove(at);
+            }
+            let own = Taken::by_ferrolight(settings);
+            quicklinks::write(document, current, at.flatten(), link, own, &others.taken())
+        })
+    }
+
+    /// Gives an Item other than a Quicklink the Keyword and the hotkey `item`
+    /// says, in place of any it has; with neither, its entry is removed. Only
+    /// the lines of that entry change.
+    pub fn change_item(&mut self, item: ItemKeys) -> Result<(), SetError> {
+        self.change(|document, settings| {
+            let mut others = settings.clone();
+            others.items.retain(|other| !other.is_for(&item));
+            items::write(document, item, &others.taken())
         })
     }
 

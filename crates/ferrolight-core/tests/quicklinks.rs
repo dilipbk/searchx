@@ -144,7 +144,7 @@ fn a_quicklink_is_found_by_its_name_too() {
 }
 
 #[test]
-fn only_a_pick_for_this_very_query_comes_before_a_keyword() {
+fn only_a_pick_for_this_very_query_comes_before_a_keyword_with_words() {
     let core = core();
     let file = home().join("g rust notes.md");
     let now = SystemTime::now();
@@ -165,18 +165,14 @@ fn only_a_pick_for_this_very_query_comes_before_a_keyword() {
 }
 
 #[test]
-fn a_keyword_picked_for_itself_keeps_the_order_of_the_picks() {
+fn a_keyword_that_takes_no_words_comes_before_every_pick() {
     let core = core();
-    let day = Duration::from_secs(86_400);
-    let now = SystemTime::now();
-    core.record_pick("standup", Kind::Quicklink, STANDUP, now - day)
-        .unwrap();
     let timer = "/Applications/Standup Timer.app";
-    assert_eq!(names(&core.search("standup", 50))[0], "Daily notes");
-    core.record_pick("standup", Kind::App, timer, now).unwrap();
+    core.record_pick("standup", Kind::App, timer, SystemTime::now())
+        .unwrap();
     let results = core.search("standup", 50);
-    assert_eq!(names(&results), ["Standup Timer", "Daily notes"]);
-    assert!(results[1].why.by_keyword);
+    assert_eq!(names(&results), ["Daily notes", "Standup Timer"]);
+    assert!(results[0].why.by_keyword);
 }
 
 #[test]

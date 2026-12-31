@@ -46,6 +46,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::files::{seconds, Epoch};
+use crate::keywords::Keyworded;
 use crate::names::{Names, DEAD, HIDDEN};
 use crate::query::FoldedQuery;
 use crate::stored::{
@@ -70,9 +71,10 @@ const MAX_PICKS: usize = 1000;
 /// the weight of their Picks is more than this above the weight of the apps'.
 const APPS_HEAD_START: f64 = 2.0;
 
-/// Where a remembered Item was last looked for, and what was found.
+/// Where an Item known by its Kind and locator was last looked for, and what was
+/// found.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Found {
+pub(crate) enum Found {
     /// Not looked for yet.
     Unknown,
     /// The app at this entry of the apps as numbered in `epoch`.
@@ -83,6 +85,86 @@ enum Found {
     File { epoch: Epoch, entry: u32 },
     /// Not in the file index of `epoch` after its `changes`th change.
     MissingFile { epoch: Epoch, changes: u64 },
+}
+
+/// The entries of the apps by their Kind and locator, built only once an app has
+/// to be looked for: apps are listed again now and then, and every one of them
+/// is looked for then.
+#[derive(Default)]
+pub(crate) struct AppEntries<'a>(Option<HashMap<(Kind, &'a str), u32>>);
+
+impl<'a> AppEntries<'a> {
+    fn entry(&mut self, kind: Kind, locator: &str, index: &'a Index) -> Option<u32> {
+        let entries = self.0.get_or_insert_with(|| {
+            index
+                .app_locators
+                .iter()
+                .enumerate()
+                .map(|(entry, locator)| ((index.app_kind(entry), locator.as_str()), entry as u32))
+                .collect()
+        });
+        entries.get(&(kind, locator)).copied()
+    }
+}
+
+impl Found {
+    /// Where the Item of `kind` at `locator` is in `index`, or that it is not
+    /// there: this again while it still holds, or else looked for.
+    pub fn look_again<'a>(
+        self,
+        kind: Kind,
+        locator: &str,
+        index: &'a Index,
+        apps: &mut AppEntries<'a>,
+    ) -> Found {
+        let files = &index.files;
+        match (kind, self) {
+            // Settings pages, Commands and Quicklinks are kept among the apps.
+            (Kind::App | Kind::SettingsPage | Kind::Command | Kind::Quicklink, _) => match self {
+                Found::App { epoch, .. } if epoch == index.apps_epoch => self,
+                Found::MissingApp { changes } if changes == index.apps_changes => self,
+                _ => match apps.entry(kind, locator, index) {
+                    Some(entry) => Found::App {
+                        epoch: index.apps_epoch,
+                        entry,
+                    },
+                    None => Found::MissingApp {
+                        changes: index.apps_changes,
+                    },
+                },
+            },
+            (Kind::File | Kind::Folder, Found::File { epoch, entry })
+                if epoch == files.epoch() && files.is_item(entry) =>
+            {
+                self
+            }
+            (Kind::File | Kind::Folder, Found::MissingFile { epoch, changes })
+                if epoch == files.epoch() && changes == files.changes() =>
+            {
+                self
+            }
+            (Kind::File | Kind::Folder, _) => match files.find_item(Path::new(locator)) {
+                Some(entry) if files.kind(entry).kind() == kind => Found::File {
+                    epoch: files.epoch(),
+                    entry,
+                },
+                _ => Found::MissingFile {
+                    epoch: files.epoch(),
+                    changes: files.changes(),
+                },
+            },
+        }
+    }
+
+    /// Whether what was found is a file or folder, and its entry among those or
+    /// among the apps; none if nothing was.
+    pub fn entry(self) -> Option<(bool, u32)> {
+        match self {
+            Found::App { entry, .. } => Some((false, entry)),
+            Found::File { entry, .. } => Some((true, entry)),
+            _ => None,
+        }
+    }
 }
 
 /// An Item something was learned about.
@@ -292,8 +374,14 @@ impl Memory {
     }
 
     /// Every remembered Item in `index` that matches `query`, as a candidate,
-    /// with what is learned about it for that Query.
-    pub fn matching(&mut self, index: &Index, query: &FoldedQuery) -> Vec<(Candidate, Learning)> {
+    /// with what is learned about it for that Query. It matches by its Keyword
+    /// among `keywords` too.
+    pub fn matching(
+        &mut self,
+        index: &Index,
+        keywords: &Keyworded,
+        query: &FoldedQuery,
+    ) -> Vec<(Candidate, Learning)> {
         self.look_for_items(index);
         let mut exact: Vec<Option<(i64, usize)>> = vec![None; self.items.len()];
         let mut inherited: Vec<Option<Inherited>> = vec![None; self.items.len()];
@@ -317,19 +405,22 @@ impl Memory {
         }
         let mut matching = Vec::new();
         for (item, remembered) in self.items.iter().enumerate() {
-            let Some((names, entry)) = remembered.entry_in(index) else {
+            let Some((is_file, entry)) = remembered.found.entry() else {
                 continue;
             };
+            let names = index.names_among(is_file);
+            let by_name = index.tier_of(remembered.kind, names, entry as usize, query);
+            let by_keyword = keywords.tier(is_file, entry, query);
             // An Item picked for this very Query is offered even when its name
             // no longer matches it, as when the Query was a typo it was found
             // for by a Correction (ADR 0009); it ranks as Loose, first by its Pick.
-            let tier = match index.tier_of(remembered.kind, names, entry, query) {
+            let tier = match by_name.into_iter().chain(by_keyword).min() {
                 Some(tier) => tier,
                 None if exact[item].is_some() => Tier::Loose,
                 None => continue,
             };
             matching.push((
-                candidate(names, entry, tier),
+                candidate(names, entry as usize, tier),
                 Learning {
                     exact: exact[item],
                     inherited: inherited[item].take(),
@@ -348,7 +439,8 @@ impl Memory {
         self.items
             .iter()
             .filter_map(|remembered| {
-                let (names, entry) = remembered.entry_in(index)?;
+                let (is_file, entry) = remembered.found.entry()?;
+                let (names, entry) = (index.names_among(is_file), entry as usize);
                 if names.flags[entry] & (HIDDEN | DEAD) != 0 {
                     return None;
                 }
@@ -368,68 +460,11 @@ impl Memory {
     /// Looks for every remembered Item in `index`, unless where it was found
     /// before, or that it was not, still holds.
     fn look_for_items(&mut self, index: &Index) {
-        // Built only if an app has to be looked for: apps are listed again now
-        // and then, and every app remembered is looked for then.
-        let mut apps: Option<HashMap<(Kind, &str), u32>> = None;
+        let mut apps = AppEntries::default();
         for item in &mut self.items {
-            item.found = match item.kind {
-                // Settings pages, Commands and Quicklinks are kept among the apps.
-                Kind::App | Kind::SettingsPage | Kind::Command | Kind::Quicklink => {
-                    match item.found {
-                        Found::App { epoch, .. } if epoch == index.apps_epoch => item.found,
-                        Found::MissingApp { changes } if changes == index.apps_changes => {
-                            item.found
-                        }
-                        _ => {
-                            let apps = apps.get_or_insert_with(|| {
-                                index
-                                    .app_locators
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(entry, locator)| {
-                                        let kind = index.app_kind(entry);
-                                        ((kind, locator.as_str()), entry as u32)
-                                    })
-                                    .collect()
-                            });
-                            match apps.get(&(item.kind, item.locator.as_str())) {
-                                Some(&entry) => Found::App {
-                                    epoch: index.apps_epoch,
-                                    entry,
-                                },
-                                None => Found::MissingApp {
-                                    changes: index.apps_changes,
-                                },
-                            }
-                        }
-                    }
-                }
-                Kind::File | Kind::Folder => {
-                    let files = &index.files;
-                    match item.found {
-                        Found::File { epoch, entry }
-                            if epoch == files.epoch() && files.is_item(entry) =>
-                        {
-                            item.found
-                        }
-                        Found::MissingFile { epoch, changes }
-                            if epoch == files.epoch() && changes == files.changes() =>
-                        {
-                            item.found
-                        }
-                        _ => match files.find_item(Path::new(&item.locator)) {
-                            Some(entry) if files.kind(entry).kind() == item.kind => Found::File {
-                                epoch: files.epoch(),
-                                entry,
-                            },
-                            _ => Found::MissingFile {
-                                epoch: files.epoch(),
-                                changes: files.changes(),
-                            },
-                        },
-                    }
-                }
-            };
+            item.found = item
+                .found
+                .look_again(item.kind, &item.locator, index, &mut apps);
         }
     }
 
@@ -494,7 +529,7 @@ impl Memory {
         let mut text = String::from(FIRST_LINE);
         text.push('\n');
         for item in &self.items {
-            let _ = write!(text, "item\t{}\t{}\t", kind_name(item.kind), item.level);
+            let _ = write!(text, "item\t{}\t{}\t", item.kind.word(), item.level);
             escape(&item.locator, &mut text);
             text.push('\n');
         }
@@ -509,47 +544,12 @@ impl Memory {
     }
 }
 
-impl Remembered {
-    /// The store and entry the Item was found at by the last
-    /// [`Memory::look_for_items`] over `index`, if it was.
-    fn entry_in<'a>(&self, index: &'a Index) -> Option<(&'a Names, usize)> {
-        match self.found {
-            Found::App { entry, .. } => Some((&index.apps, entry as usize)),
-            Found::File { entry, .. } => Some((&index.files.names, entry as usize)),
-            _ => None,
-        }
-    }
-}
-
-fn candidate(names: &Names, entry: usize, tier: Tier) -> Candidate {
+pub(crate) fn candidate(names: &Names, entry: usize, tier: Tier) -> Candidate {
     Candidate {
         tier,
         key: names.keys[entry],
         length: names.lengths[entry],
         index: entry as u32,
-    }
-}
-
-fn kind_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::App => "app",
-        Kind::File => "file",
-        Kind::Folder => "folder",
-        Kind::SettingsPage => "settings",
-        Kind::Command => "command",
-        Kind::Quicklink => "quicklink",
-    }
-}
-
-fn kind_named(name: &str) -> Option<Kind> {
-    match name {
-        "app" => Some(Kind::App),
-        "file" => Some(Kind::File),
-        "folder" => Some(Kind::Folder),
-        "settings" => Some(Kind::SettingsPage),
-        "command" => Some(Kind::Command),
-        "quicklink" => Some(Kind::Quicklink),
-        _ => None,
     }
 }
 
@@ -570,7 +570,7 @@ fn load(path: &Path) -> Option<(Vec<Remembered>, Vec<Pick>)> {
         let fields: Vec<&str> = line.split('\t').collect();
         match fields.as_slice() {
             ["item", kind, level, locator] if picks.is_empty() => items.push(Remembered {
-                kind: kind_named(kind)?,
+                kind: Kind::from_word(kind)?,
                 level: finite(level)?,
                 locator: unescape(locator)?,
                 found: Found::Unknown,

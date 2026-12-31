@@ -169,6 +169,8 @@ fn link(name: &str, keyword: &str, address: &str) -> FerrolightQuicklink {
         keyword_len: keyword.len(),
         address: address.as_ptr(),
         address_len: address.len(),
+        hotkey: ptr::null(),
+        hotkey_len: 0,
     }
 }
 
@@ -334,7 +336,7 @@ fn a_keyword_that_is_also_a_scopes_name_comes_before_the_scope() {
 }
 
 #[test]
-fn only_a_pick_comes_between_the_field_and_a_quicklink_first_for_its_keyword() {
+fn a_quicklink_first_for_its_keyword_comes_before_a_pick_and_past_queries() {
     let page = "[[web.quicklinks]]\nname = \"Handbook\"\nkeyword = \"docs\"\naddress = \"https://docs.example/\"\n";
     let held = held(Some(page));
     replace_apps(held.core, &["Docs", "Word"]);
@@ -346,9 +348,9 @@ fn only_a_pick_comes_between_the_field_and_a_quicklink_first_for_its_keyword() {
     let found = search(held.core, "docs");
     assert_eq!(
         names(&found.rows)[..3],
-        ["Docs", "Handbook", "docs for work"]
+        ["Handbook", "docs for work", "Docs"]
     );
-    assert_eq!(found.rows[2].kind, KIND_SUGGESTION);
+    assert_eq!(found.rows[1].kind, KIND_SUGGESTION);
     assert_eq!(found.selected, 0);
     assert!(found.rows.iter().all(|row| row.kind != KIND_SCOPE));
 }

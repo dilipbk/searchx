@@ -1,14 +1,11 @@
 //! Quicklinks: what one may be, the six that come with Ferrolight, and
 //! reading and writing them in the settings file (ADR 0019).
 
-use ferrolight_core::same_keyword;
-use toml_edit::visit_mut::{visit_table_mut, VisitMut};
-use toml_edit::{
-    Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, RawString, Table, TableLike,
-};
+use toml_edit::{DocumentMut, Item, Table, TableLike};
 
-use crate::keys::{line_in, put};
-use crate::{line_of, SetError};
+use crate::entries::{self, Parts, Wrong};
+use crate::taken::Taken;
+use crate::SetError;
 
 /// What the words typed after the Keyword take the place of in an address.
 const WORDS: &str = "{query}";
@@ -37,6 +34,9 @@ pub struct Quicklink {
     pub keyword: Option<String>,
     /// The site or app link it opens, with `{query}` where the words go.
     pub address: String,
+    /// The keys that open it from any app, or show its Keyword in the search
+    /// field when it takes words; written as `general.hotkey` is.
+    pub hotkey: Option<String>,
 }
 
 impl Quicklink {
@@ -120,60 +120,37 @@ pub(crate) fn built_in() -> Vec<Quicklink> {
         name: name.to_string(),
         keyword: Some(keyword.to_string()),
         address: address.to_string(),
+        hotkey: None,
     })
     .into()
 }
 
 /// `link` without the space around its parts, if it can be used beside the
-/// `others`; or else why not.
+/// `others`, with nothing that is `taken`; or else why not.
 fn check<'a>(
     link: Quicklink,
-    mut others: impl Iterator<Item = &'a Quicklink> + Clone,
+    mut others: impl Iterator<Item = &'a Quicklink>,
+    taken: &Taken,
 ) -> Result<Quicklink, String> {
-    let link = Quicklink {
-        name: link.name.trim().to_string(),
-        keyword: link
-            .keyword
-            .map(|keyword| keyword.trim().to_string())
-            .filter(|keyword| !keyword.is_empty()),
-        address: link.address.trim().to_string(),
-    };
-    if link.name.is_empty() {
-        return Err("a name is needed".to_string());
-    }
-    if link.name.contains(char::is_control) {
-        return Err("the name must be on one line".to_string());
-    }
-    check_address(&link.address)?;
+    let name = entries::name(&link.name)?;
+    let address = link.address.trim().to_string();
+    check_address(&address)?;
     // What is learned about a Quicklink is kept by its address.
-    let mut same = others.clone().filter(|other| other.address == link.address);
-    if let Some(other) = same.next() {
+    if let Some(other) = others.find(|other| other.address == address) {
         return Err(format!("the address is already used by {}", other.name));
     }
-    let Some(keyword) = &link.keyword else {
-        if link.takes_words() {
-            return Err(format!(
-                "a keyword is needed, as {WORDS} in the address is what is typed after it"
-            ));
-        }
-        return Ok(link);
+    let link = Quicklink {
+        name,
+        keyword: taken.free_keyword(link.keyword)?,
+        address,
+        hotkey: taken.free_hotkey(link.hotkey)?,
     };
-    if !keyword.starts_with(char::is_alphabetic)
-        || keyword.contains(|c: char| c.is_whitespace() || c.is_control())
-    {
-        return Err("the keyword must be one word that starts with a letter".to_string());
+    if link.takes_words() && link.keyword.is_none() {
+        return Err(format!(
+            "a keyword is needed, as {WORDS} in the address is what is typed after it"
+        ));
     }
-    let taken = others.find(|other| {
-        let theirs = other.keyword.as_ref();
-        theirs.is_some_and(|theirs| same_keyword(theirs, keyword))
-    });
-    match taken {
-        Some(other) => Err(format!(
-            "the keyword {keyword} is already used by {}",
-            other.name
-        )),
-        None => Ok(link),
-    }
+    Ok(link)
 }
 
 /// Why `address` cannot be opened, if it cannot.
@@ -217,38 +194,53 @@ fn check_address(address: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The names of a Quicklink's parts in the settings file.
+const PARTS: &[&str] = &["name", "keyword", "address", "hotkey"];
+
 /// The Quicklinks a settings file lists.
 #[derive(Default)]
 pub(crate) struct Listed {
     /// Each one that can be used, with its place among all those listed.
     pub usable: Vec<(usize, Quicklink)>,
-    /// What cannot be used: its line and why.
-    pub wrong: Vec<(Option<usize>, String)>,
+    /// What cannot be used.
+    pub wrong: Vec<Wrong>,
 }
 
-/// The Quicklinks listed in `item`, from a file holding `text`; `None` if it
-/// is not a list.
-pub(crate) fn read(text: &str, item: &Item) -> Option<Listed> {
+/// The Quicklinks listed in `item`, from a file holding `text`, with nothing
+/// that is `taken`, which what they have is added to; `None` if it is not a list.
+pub(crate) fn read(text: &str, item: &Item, taken: &mut Taken) -> Option<Listed> {
     let mut listed = Listed::default();
-    match item {
-        Item::ArrayOfTables(tables) => {
-            for (at, table) in tables.iter().enumerate() {
-                let line = table.span().map(|span| line_of(text, span.start));
-                read_one(text, at, table, line, &mut listed);
+    for (at, (line, table)) in entries::each(text, item)?.into_iter().enumerate() {
+        let Some(table) = table else {
+            listed.wrong.push((line, must_be()));
+            continue;
+        };
+        let takes = "a Quicklink has a name, a keyword, an address and a hotkey";
+        entries::report_unknown(text, table, PARTS, takes, &mut listed.wrong);
+        match read_one(table, &listed, taken) {
+            Ok(link) => {
+                taken.add(&link.name, link.keyword.as_deref(), link.hotkey.as_deref());
+                listed.usable.push((at, link));
+            }
+            Err(reason) => {
+                let message = entries::left_out(table, "one Quicklink", &reason);
+                listed.wrong.push((line, message));
             }
         }
-        Item::Value(toml_edit::Value::Array(array)) => {
-            for (at, value) in array.iter().enumerate() {
-                let line = value.span().map(|span| line_of(text, span.start));
-                match value.as_inline_table() {
-                    Some(table) => read_one(text, at, table, line, &mut listed),
-                    None => listed.wrong.push((line, must_be())),
-                }
-            }
-        }
-        _ => return None,
     }
     Some(listed)
+}
+
+/// The Quicklink in `table`, if it can be used after the ones `listed`.
+fn read_one(table: &dyn TableLike, listed: &Listed, taken: &Taken) -> Result<Quicklink, String> {
+    let part = |name| entries::part(table, name);
+    let link = Quicklink {
+        name: part("name")?.unwrap_or_default(),
+        keyword: part("keyword")?,
+        address: part("address")?.unwrap_or_default(),
+        hotkey: part("hotkey")?,
+    };
+    check(link, listed.usable.iter().map(|(_, link)| link), taken)
 }
 
 /// What `web.quicklinks` takes, for when it was given something else.
@@ -257,67 +249,35 @@ pub(crate) fn must_be() -> String {
         .to_string()
 }
 
-/// Adds the Quicklink in `table`, the one at `at` in the file, to `listed`.
-fn read_one(
-    text: &str,
-    at: usize,
-    table: &dyn TableLike,
-    line: Option<usize>,
-    listed: &mut Listed,
-) {
-    for (name, _) in table.iter() {
-        if !["name", "keyword", "address"].contains(&name) {
-            let message = format!(
-                "does not take {name}; it is kept but does nothing (a Quicklink has a name, \
-                 a keyword and an address)"
-            );
-            listed.wrong.push((line_in(text, table, name), message));
-        }
-    }
-    let part = |name: &str| match table.get(name) {
-        Some(item) => match item.as_str() {
-            Some(part) => Ok(Some(part.to_string())),
-            None => Err(format!("its {name} must be text in quotes")),
-        },
-        None => Ok(None),
-    };
-    let link = (|| {
-        let link = Quicklink {
-            name: part("name")?.unwrap_or_default(),
-            keyword: part("keyword")?,
-            address: part("address")?.unwrap_or_default(),
-        };
-        check(link, listed.usable.iter().map(|(_, link)| link))
-    })();
-    match link {
-        Ok(link) => listed.usable.push((at, link)),
-        Err(reason) => {
-            let which = match table.get("name").and_then(Item::as_str) {
-                Some(name) if !name.trim().is_empty() => format!("\"{}\"", name.trim()),
-                _ => "one Quicklink".to_string(),
-            };
-            let message = format!("{which} is left out: {reason}");
-            listed.wrong.push((line, message));
-        }
-    }
+/// `link` as it is written in the file.
+fn parts(link: &Quicklink) -> Parts<'_> {
+    vec![
+        ("name", Some(&link.name)),
+        ("keyword", link.keyword.as_deref()),
+        ("address", Some(&link.address)),
+        ("hotkey", link.hotkey.as_deref()),
+    ]
 }
 
 /// Changes the Quicklinks in `document`, which has the `current` ones: the one
 /// at `at` in `current` becomes `link`, or goes away if that is `None`, and
 /// with no `at`, `link` is added at the end. Only that one's lines change,
-/// except that a file listing none gets the whole list.
+/// except that a file listing none gets the whole list. `own` is what Ferrolight
+/// itself has taken, and `taken` what everything but the one changed has.
 pub(crate) fn write(
     document: &mut DocumentMut,
     current: &[Quicklink],
     at: Option<usize>,
     link: Option<Quicklink>,
+    mut own: Taken,
+    taken: &Taken,
 ) -> Result<(), SetError> {
     let others = current.iter().enumerate();
     let others = others
         .filter(|(other, _)| Some(*other) != at)
         .map(|(_, other)| other);
     let link = link
-        .map(|link| check(link, others))
+        .map(|link| check(link, others, taken))
         .transpose()
         .map_err(SetError::Invalid)?;
 
@@ -335,11 +295,14 @@ pub(crate) fn write(
     let Some(web) = web.as_table_like_mut() else {
         return Ok(());
     };
-
-    let places: Vec<usize> = match web.get("quicklinks").and_then(|item| read("", item)) {
+    let places: Vec<usize> = match web
+        .get("quicklinks")
+        .and_then(|item| read("", item, &mut own))
+    {
         Some(listed) => listed.usable.into_iter().map(|(place, _)| place).collect(),
         None => {
-            web.insert("quicklinks", list(current, in_tables));
+            let current: Vec<_> = current.iter().map(parts).collect();
+            web.insert("quicklinks", entries::list(&current, in_tables));
             (0..current.len()).collect()
         }
     };
@@ -347,147 +310,14 @@ pub(crate) fn write(
     let Some(item) = web.get_mut("quicklinks") else {
         return Ok(());
     };
-    // The comments above a table that goes, and its place in the file.
-    let mut above = None;
-    match (place, link) {
-        (Some(place), Some(link)) => {
-            let table: Option<&mut dyn TableLike> = match item {
-                Item::ArrayOfTables(tables) => tables.get_mut(place).map(|table| table as _),
-                item => item
-                    .as_array_mut()
-                    .and_then(|array| array.get_mut(place)?.as_inline_table_mut())
-                    .map(|table| table as _),
-            };
-            if let Some(table) = table {
-                fill(table, &link);
-            }
-        }
-        (Some(place), None) => {
-            if let Some(array) = item.as_array_mut() {
-                let gone = array.remove(place);
-                let comments = around(gone.decor());
-                match array.get_mut(place) {
-                    _ if !comments.contains('#') => {}
-                    Some(next) => put_above(next.decor_mut(), &comments),
-                    None => array.set_trailing(comments + text_of(Some(array.trailing()))),
-                }
-            } else if let Some(tables) = item.as_array_of_tables_mut() {
-                above = tables.get(place).map(|table| {
-                    let comments = text_of(table.decor().prefix()).to_string();
-                    (table.position(), comments)
-                });
-                tables.remove(place);
-                // With no list at all the ones that come with Ferrolight are back.
-                if tables.is_empty() {
-                    *item = list(&[], in_tables);
-                }
-            }
-        }
-        (None, Some(link)) => {
-            if let Some(tables) = item.as_array_of_tables_mut() {
-                let mut table = Table::new();
-                fill(&mut table, &link);
-                tables.push(table);
-            } else if let Some(array) = item.as_array_mut() {
-                let mut table = InlineTable::new();
-                fill(&mut table, &link);
-                array.push(table);
-            }
-        }
-        (None, None) => {}
+    let gone = entries::change(item, place, link.as_ref().map(parts));
+    // With no list at all the ones that come with Ferrolight are back.
+    if item
+        .as_array_of_tables()
+        .is_some_and(|tables| tables.is_empty())
+    {
+        *item = entries::list(&[], in_tables);
     }
-    if let Some((at, comments)) = above.filter(|(_, comments)| comments.contains('#')) {
-        put_above_next(document, at, &comments);
-    }
+    entries::keep_comments(document, gone);
     Ok(())
-}
-
-/// What is written as `raw`, empty if there is nothing.
-fn text_of(raw: Option<&RawString>) -> &str {
-    raw.and_then(RawString::as_str).unwrap_or_default()
-}
-
-/// The space and comments around a value.
-fn around(decor: &Decor) -> String {
-    [text_of(decor.prefix()), text_of(decor.suffix())].concat()
-}
-
-/// Puts `comments` before what stands above what `decor` is of.
-fn put_above(decor: &mut Decor, comments: &str) {
-    let above = [comments, text_of(decor.prefix())].concat();
-    decor.set_prefix(above);
-}
-
-/// Puts `comments` above the first table after the place `at` in `document`,
-/// or at its end if there is none.
-fn put_above_next(document: &mut DocumentMut, at: Option<isize>, comments: &str) {
-    let mut next = None;
-    EachTable(|table: &mut Table| {
-        let later = table.position().filter(|_| table.position() > at);
-        next = next.into_iter().chain(later).min();
-    })
-    .visit_document_mut(document);
-    if next.is_none() {
-        let end = [comments, text_of(Some(document.trailing()))].concat();
-        document.set_trailing(end);
-        return;
-    }
-    EachTable(|table: &mut Table| {
-        if table.position() == next {
-            put_above(table.decor_mut(), comments);
-        }
-    })
-    .visit_document_mut(document);
-}
-
-/// Calls what it holds with every table that has a line of its own.
-struct EachTable<F>(F);
-
-impl<F: FnMut(&mut Table)> VisitMut for EachTable<F> {
-    fn visit_table_mut(&mut self, table: &mut Table) {
-        if !table.is_implicit() && !table.is_dotted() {
-            (self.0)(table);
-        }
-        visit_table_mut(self, table);
-    }
-}
-
-/// `links` as the value of `quicklinks`: each under its own `[[...]]` line if
-/// `in_tables`, or else in one line. None is always `[]`.
-fn list(links: &[Quicklink], in_tables: bool) -> Item {
-    if in_tables && !links.is_empty() {
-        let mut tables = ArrayOfTables::new();
-        for link in links {
-            let mut table = Table::new();
-            fill(&mut table, link);
-            tables.push(table);
-        }
-        return Item::ArrayOfTables(tables);
-    }
-    let mut array = Array::new();
-    for link in links {
-        let mut table = InlineTable::new();
-        fill(&mut table, link);
-        array.push(table);
-    }
-    Item::Value(array.into())
-}
-
-/// Writes `link` in `table`, leaving a part that is the same as it is written.
-fn fill(table: &mut dyn TableLike, link: &Quicklink) {
-    let parts = [
-        ("name", Some(&link.name)),
-        ("keyword", link.keyword.as_ref()),
-        ("address", Some(&link.address)),
-    ];
-    for (name, part) in parts {
-        let Some(part) = part else {
-            table.remove(name);
-            continue;
-        };
-        let written = table.get(name).and_then(Item::as_str);
-        if written.map(str::trim) != Some(part) {
-            put(table, name, part.as_str().into());
-        }
-    }
 }

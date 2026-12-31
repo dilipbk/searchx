@@ -11,6 +11,7 @@ fn link(name: &str, keyword: Option<&str>, address: &str) -> Quicklink {
         name: name.into(),
         keyword: keyword.map(Into::into),
         address: address.into(),
+        hotkey: None,
     }
 }
 

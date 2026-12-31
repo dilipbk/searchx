@@ -42,20 +42,20 @@ public unsafe class LayoutTests
     [Fact]
     public void Result()
     {
-        Assert.Equal(192, sizeof(FerrolightResult));
+        Assert.Equal(208, sizeof(FerrolightResult));
         var r = new FerrolightResult();
         Assert.Equal(32, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.kind)));
         Assert.Equal(36, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.tier)));
-        Assert.Equal(136, Offset(ref r, ref Unsafe.As<long, byte>(ref r.entry_id)));
-        Assert.Equal(144, Offset(ref r, ref Unsafe.As<long, byte>(ref r.copied_at_ms)));
-        Assert.Equal(168, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.content_kind)));
-        Assert.Equal(172, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.entry_type)));
-        Assert.Equal(176, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.colour)));
-        Assert.Equal(180, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.has_picture)));
-        Assert.Equal(181, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.pinned)));
-        Assert.Equal(182, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.forgettable)));
-        Assert.Equal(183, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.choosable)));
-        Assert.Equal(184, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.may_show_in_field)));
+        Assert.Equal(152, Offset(ref r, ref Unsafe.As<long, byte>(ref r.entry_id)));
+        Assert.Equal(160, Offset(ref r, ref Unsafe.As<long, byte>(ref r.copied_at_ms)));
+        Assert.Equal(184, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.content_kind)));
+        Assert.Equal(188, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.entry_type)));
+        Assert.Equal(192, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.colour)));
+        Assert.Equal(196, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.has_picture)));
+        Assert.Equal(197, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.pinned)));
+        Assert.Equal(198, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.forgettable)));
+        Assert.Equal(199, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.choosable)));
+        Assert.Equal(200, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.may_show_in_field)));
     }
 
     [Fact]
@@ -88,7 +88,16 @@ public unsafe class LayoutTests
     }
 
     [Fact]
-    public void Quicklink() => Assert.Equal(48, sizeof(FerrolightQuicklink));
+    public void Quicklink() => Assert.Equal(64, sizeof(FerrolightQuicklink));
+
+    [Fact]
+    public void ItemKeys()
+    {
+        Assert.Equal(72, sizeof(FerrolightItemKeys));
+        var i = new FerrolightItemKeys();
+        Assert.Equal(64, Offset(ref i, ref Unsafe.As<uint, byte>(ref i.kind)));
+        Assert.Equal(68, Offset(ref i, ref Unsafe.As<bool, byte>(ref i.gone)));
+    }
 
     [Fact]
     public void SettingsProblem()

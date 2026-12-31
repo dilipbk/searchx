@@ -66,6 +66,12 @@ public unsafe partial struct FerrolightResult
     public nuint note_len;
 
     [NativeTypeName("const uint8_t *")]
+    public byte* keyword;
+
+    [NativeTypeName("size_t")]
+    public nuint keyword_len;
+
+    [NativeTypeName("const uint8_t *")]
     public byte* lead;
 
     [NativeTypeName("size_t")]
@@ -360,6 +366,45 @@ public unsafe partial struct FerrolightQuicklink
 
     [NativeTypeName("size_t")]
     public nuint address_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* hotkey;
+
+    [NativeTypeName("size_t")]
+    public nuint hotkey_len;
+}
+
+public unsafe partial struct FerrolightItemKeys
+{
+    [NativeTypeName("const uint8_t *")]
+    public byte* name;
+
+    [NativeTypeName("size_t")]
+    public nuint name_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* locator;
+
+    [NativeTypeName("size_t")]
+    public nuint locator_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* keyword;
+
+    [NativeTypeName("size_t")]
+    public nuint keyword_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* hotkey;
+
+    [NativeTypeName("size_t")]
+    public nuint hotkey_len;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("_Bool")]
+    public bool gone;
 }
 
 public static unsafe partial class Native
@@ -643,6 +688,14 @@ public static unsafe partial class Native
     public static extern bool ferrolight_settings_quicklink([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings, [NativeTypeName("size_t")] nuint index, FerrolightQuicklink* @out);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("size_t")]
+    public static extern nuint ferrolight_settings_item_count([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_settings_item([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings, [NativeTypeName("size_t")] nuint index, FerrolightItemKeys* @out);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
     public static extern bool ferrolight_settings_damaged([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings);
 
@@ -673,6 +726,13 @@ public static unsafe partial class Native
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("uint32_t")]
     public static extern uint ferrolight_core_change_quicklink(FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* address, [NativeTypeName("size_t")] nuint address_len, [NativeTypeName("const FerrolightQuicklink *")] FerrolightQuicklink* link);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("uint32_t")]
+    public static extern uint ferrolight_core_change_item(FerrolightCore* core, [NativeTypeName("const FerrolightItemKeys *")] FerrolightItemKeys* item);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern FerrolightResults* ferrolight_core_hotkey([NativeTypeName("const FerrolightCore *")] FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* hotkey, [NativeTypeName("size_t")] nuint hotkey_len);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
@@ -856,6 +916,9 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_TIP_SIGN_KEYWORD 13u")]
     public const uint FERROLIGHT_TIP_SIGN_KEYWORD = 13U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_HOTKEY 14u")]
+    public const uint FERROLIGHT_TIP_SIGN_HOTKEY = 14U;
 
     [NativeTypeName("#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u")]
     public const uint FERROLIGHT_OPEN_CLIPBOARD_OPENED = 0U;
