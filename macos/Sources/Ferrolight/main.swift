@@ -108,7 +108,9 @@ func selfCheck() -> Int32 {
     // Some releases of macOS 15 refused hotkeys of Option alone, or Shift and
     // Option, with a letter (ADR 0020), so whether this one does is reported too.
     for keys in ["Option+P", "Option+Shift+P", "Option+Q", "Option+Shift+1", "Control+Option+P"] {
-        guard let combination = HotKeyCombination(keys) else { return "\(keys) should be a hotkey" }
+        guard let combination = HotKeyCombination(keys) else {
+            return fail("\(keys) should be a hotkey")
+        }
         let hotKey = HotKey(combination, id: 99) {}
         print("hotkey \(combination.symbols): \(hotKey.register())")
         hotKey.unregister()
