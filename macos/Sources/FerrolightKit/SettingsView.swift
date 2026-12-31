@@ -207,7 +207,7 @@ public struct SettingsView: View {
     private var quicklinks: some View {
         Section("Quicklinks") {
             if model.settings.quicklinks.isEmpty {
-                Text("There are no Quicklinks.")
+                Text("Add a site or an app's link to open it by its name or its keyword.")
                     .foregroundStyle(.secondary)
             }
             ForEach(Array(model.settings.quicklinks.enumerated()), id: \.offset) { _, link in

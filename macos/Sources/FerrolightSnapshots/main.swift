@@ -1292,6 +1292,9 @@ let settingsStates: [SettingsState] = [
         model.startRecordingHotKey(SettingKey.clipboardHotkey)
         model.recordHotKey(keyCode: 49, modifiers: [.option])  // Option-Space, the hotkey
     },
+    SettingsState(name: "quicklinks-none", pages: [.web]) { model in
+        for link in model.settings.quicklinks { model.removeQuicklink(at: link.address) }
+    },
     SettingsState(name: "quicklink-adding", pages: [.web]) { model in
         model.addQuicklink()
     },

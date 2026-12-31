@@ -471,11 +471,11 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// Shows the settings window, a view of settings.toml whose changes go
     /// through the core and are applied as soon as they are saved.
     @objc public func showSettings() {
-        showSettings(at: nil)
+        openSettings(at: nil)
     }
 
     /// Shows the settings window at `page`, or at the tab shown last.
-    private func showSettings(at page: SettingsPage?) {
+    private func openSettings(at page: SettingsPage?) {
         if settingsWindow == nil {
             guard let settings = SettingsModel(core: core, home: Self.homeFolder) else {
                 NSLog("Ferrolight has no settings to show: its data folder could not be used")
@@ -492,7 +492,7 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     /// Shows the Quicklink that opens `address` in Settings, to change it.
     private func editQuicklink(at address: String) {
-        showSettings(at: .web)
+        openSettings(at: .web)
         settingsWindow?.model.editQuicklink(at: address)
     }
 
