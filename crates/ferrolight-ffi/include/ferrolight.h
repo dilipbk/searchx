@@ -933,6 +933,8 @@ bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
 #define FERROLIGHT_TIP_SIGN_TAB 11u
 /* An eye. */
 #define FERROLIGHT_TIP_SIGN_EYE 12u
+/* The Keyword `g`, and a space. */
+#define FERROLIGHT_TIP_SIGN_KEYWORD 13u
 
 /*
  * A Tip, written by ferrolight_core_next_tip. Its text is never freed: it lasts
@@ -951,8 +953,9 @@ typedef struct FerrolightTip {
 /*
  * Writes the Tip after the last one this `core` gave to `out`, in a fixed order
  * that wraps round; the first is the first of the order. Leaves out the
- * clipboard Tip while clipboard.keep_history is not true, and the money Tip
- * while privacy.download_exchange_rates is false, as the settings are at the
+ * clipboard Tip while clipboard.keep_history is not true, the money Tip while
+ * privacy.download_exchange_rates is false, and the Quicklink Tip while no
+ * Quicklink searches Google by the Keyword `g`, as the settings are at the
  * call. Which was last is kept only until `core` is freed, never in the
  * settings file. Quick, and reads no file. Returns false, writing nothing and
  * moving nothing on, if either is null.

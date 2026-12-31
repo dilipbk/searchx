@@ -355,7 +355,7 @@ let states: [SnapshotState] = [
     // elsewhere; then with the pointer over the search field, which Flick
     // looks at; the same under Reduce Motion, which keeps Flick's eyes ahead;
     // and Flick asleep for the Commands Tip, beaming with the star, and
-    // holding the clock.
+    // holding the clock and the Keyword of a Quicklink.
     SnapshotState(
         "preview-nothing-typed", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -373,6 +373,9 @@ let states: [SnapshotState] = [
     SnapshotState(
         "tip-clock", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
         tip: TipStep(sign: .clock)),
+    SnapshotState(
+        "tip-keyword", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .keyword)),
     SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(

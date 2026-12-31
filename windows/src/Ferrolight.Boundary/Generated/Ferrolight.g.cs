@@ -848,6 +848,9 @@ public static unsafe partial class Native
     [NativeTypeName("#define FERROLIGHT_TIP_SIGN_EYE 12u")]
     public const uint FERROLIGHT_TIP_SIGN_EYE = 12U;
 
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_KEYWORD 13u")]
+    public const uint FERROLIGHT_TIP_SIGN_KEYWORD = 13U;
+
     [NativeTypeName("#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u")]
     public const uint FERROLIGHT_OPEN_CLIPBOARD_OPENED = 0U;
 

@@ -33,7 +33,7 @@ public static class FlickDrawing
     public enum Arm { Rest, Raised }
 
     /// <summary>What Flick holds up for a Tip.</summary>
-    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye }
+    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye, Keyword }
 
     /// <summary>The parts of one pose, back to front.</summary>
     public static IReadOnlyList<Part> Parts(Face face, Arm arm, Sign? sign)
@@ -72,6 +72,7 @@ public static class FlickDrawing
         Sign.Star => [Star],
         Sign.Tab => [TabText],
         Sign.Eye => [EyeShape, EyeIris],
+        Sign.Keyword => [KeywordText, KeywordSpace],
         _ => throw new ArgumentOutOfRangeException(nameof(sign)),
     };
 
@@ -214,4 +215,8 @@ public static class FlickDrawing
         "F1 M148 96 C158 86.667 168 86.667 178 96 C168 105.333 158 105.333 148 96 Z");
     public static readonly Part EyeIris = new("eyeIris", PaintKind.Heat, 0, 0, 0, 1,
         "F1 M168.5 96 C168.5 99.038 166.038 101.5 163 101.5 C159.962 101.5 157.5 99.038 157.5 96 C157.5 92.962 159.962 90.5 163 90.5 C166.038 90.5 168.5 92.962 168.5 96 Z");
+    public static readonly Part KeywordText = new("keywordText", PaintKind.Fill, 0xD9481F, 0, 0, 1,
+        "F1 M155.742 106.18 C159.434 106.18 162.082 104.445 162.082 100.895 L162.082 87.898 L158.625 87.898 L158.625 90.102 L158.473 90.102 C157.992 89.059 156.914 87.734 154.711 87.734 C151.805 87.734 149.367 89.996 149.367 94.426 C149.367 98.762 151.746 100.812 154.699 100.812 C156.82 100.812 157.852 99.734 158.332 98.68 L158.602 98.68 L158.602 101.094 C158.602 102.816 157.512 103.625 155.719 103.625 C154.008 103.625 153.199 102.863 152.871 102.125 L149.848 102.969 C150.422 104.844 152.461 106.18 155.742 106.18 Z M155.801 98.141 C153.973 98.141 152.977 96.688 152.977 94.402 C152.977 92.152 153.949 90.547 155.801 90.547 C157.605 90.547 158.613 92.082 158.613 94.402 C158.613 96.746 157.594 98.141 155.801 98.141 Z");
+    public static readonly Part KeywordSpace = new("keywordSpace", PaintKind.Stroke, 0, 0x121012, 2.5, 0.5,
+        "F1 M166 99 L166 104 L177 104 L177 99");
 }

@@ -584,6 +584,8 @@ public struct Tip: Sendable, Hashable {
         /// A `Tab` key.
         case tab
         case eye
+        /// The Keyword `g`, and a space.
+        case keyword
 
         init?(code: UInt32) {
             switch code {
@@ -600,6 +602,7 @@ public struct Tip: Sendable, Hashable {
             case UInt32(FERROLIGHT_TIP_SIGN_STAR): self = .star
             case UInt32(FERROLIGHT_TIP_SIGN_TAB): self = .tab
             case UInt32(FERROLIGHT_TIP_SIGN_EYE): self = .eye
+            case UInt32(FERROLIGHT_TIP_SIGN_KEYWORD): self = .keyword
             default: return nil
             }
         }

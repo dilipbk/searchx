@@ -394,6 +394,8 @@ def sign_parts():
         "tab": [t("tabText", "Tab", 14, 27, EMBER)],
         "eye": [Part("eyeShape", parse("M7 22 Q22 8 37 22 Q22 36 7 22 Z"), stroke=NEAR_BLACK, width=2.5),
                 f("eyeIris", circle(22, 22, 5.5), "heat")],
+        "keyword": [f("keywordText", text("g", 24, 15, 27, "middle"), EMBER),
+                    s("keywordSpace", "M25 25 v5 h11 v-5", NEAR_BLACK, 2.5, 0.5)],
     }
     for parts in signs.values():
         for part in parts:

@@ -219,6 +219,6 @@ public sealed class TipRotationCoreTests : IDisposable
         Assert.Equal(new Tip("Narrow with /", "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.", TipSign.Slash), tips.Shown);
         tips.PanelHidden();
         tips.Update(wanted: true);
-        Assert.Equal(TipSign.EqualsSign, tips.Shown?.Sign);
+        Assert.Equal(TipSign.Keyword, tips.Shown?.Sign);
     }
 }

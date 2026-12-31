@@ -39,6 +39,7 @@ public static class TipPicture
         TipSign.Star => new(Face.Beaming, Arm.Raised, Sign.Star),
         TipSign.Tab => Holding(Sign.Tab),
         TipSign.Eye => Holding(Sign.Eye),
+        TipSign.Keyword => Holding(Sign.Keyword),
         _ => throw new ArgumentOutOfRangeException(nameof(sign)),
     };
 

@@ -60,10 +60,10 @@ final class SearchModelTipTests: XCTestCase {
 
         timers[0].tick()
 
-        XCTAssertEqual(model.tip?.tip.sign, .equals)
+        XCTAssertEqual(model.tip?.tip.sign, .keyword)
         XCTAssertEqual(model.tip?.changesInMotion, true)
         timers[0].tick()
-        XCTAssertEqual(model.tip?.tip.sign, .percent)
+        XCTAssertEqual(model.tip?.tip.sign, .equals)
         XCTAssertEqual(runningTimers, 1)
     }
 
@@ -84,7 +84,7 @@ final class SearchModelTipTests: XCTestCase {
         XCTAssertNil(model.tip)
         model.query = ""
 
-        XCTAssertEqual(model.tip?.tip.sign, .equals, "the same Tip, not the next")
+        XCTAssertEqual(model.tip?.tip.sign, .keyword, "the same Tip, not the next")
         XCTAssertEqual(model.tip?.changesInMotion, false)
         XCTAssertEqual(runningTimers, 1)
     }
@@ -96,7 +96,7 @@ final class SearchModelTipTests: XCTestCase {
 
         model.panelShowing()
 
-        XCTAssertEqual(model.tip?.tip.sign, .equals)
+        XCTAssertEqual(model.tip?.tip.sign, .keyword)
         XCTAssertEqual(model.tip?.changesInMotion, false)
     }
 
@@ -150,7 +150,7 @@ final class SearchModelTipTests: XCTestCase {
         XCTAssertTrue(timers.isEmpty)
         model.panelHidden()
         model.panelShowing()
-        XCTAssertEqual(model.tip?.tip.sign, .equals)
+        XCTAssertEqual(model.tip?.tip.sign, .keyword)
         XCTAssertEqual(model.tip?.changesInMotion, false)
     }
 }

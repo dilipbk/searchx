@@ -863,6 +863,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_TIP_SIGN_STAR 10u",
         "#define FERROLIGHT_TIP_SIGN_TAB 11u",
         "#define FERROLIGHT_TIP_SIGN_EYE 12u",
+        "#define FERROLIGHT_TIP_SIGN_KEYWORD 13u",
         "#define FERROLIGHT_PREVIEW_ICON 0u",
         "#define FERROLIGHT_PREVIEW_TEXT 1u",
         "#define FERROLIGHT_PREVIEW_PICTURE 2u",
