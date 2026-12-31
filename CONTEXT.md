@@ -63,7 +63,7 @@ An **Item** that opens an address a person saved, such as a web search or a page
 _Avoid_: Web shortcut, bookmark, bang, custom search
 
 **Keyword**:
-The short word that stands for a **Quicklink** in a **Query**, such as `g` for Google.
+The short word a person gives an **Item** to stand for it in a **Query**, such as `ps` for Photoshop or `g` for Google; no two **Items** have the same one.
 _Avoid_: Alias, prefix, trigger, shortcut
 
 ### Answers

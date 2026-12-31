@@ -12,7 +12,7 @@ Ferrolight itself sends nothing. The words leave the device only when the row is
 | The whole **Keyword** of a **Quicklink** without `{query}` ("standup") | It is first, above apps |
 | Anything else that matches its name or its **Keyword**, which counts as a second name ("goo", "g", "stand") | It ranks with settings pages and **Commands**, below the apps that match by name, prefix, word or initials |
 
-- Only an **Instant Answer** ("g * 2" is 2 g) and a **Pick** for exactly the typed **Query** come before a **Quicklink** that is first by its **Keyword**.
+- Only an **Instant Answer** ("g * 2" is 2 g) comes before a **Quicklink** that is first by its **Keyword**. Before one with `{query}`, so does a **Pick** for exactly the typed **Query**. One without goes before a **Pick**, as any other **Item** does by its **Keyword** (ADR 0020).
 - A **Quicklink** with `{query}` waits for its words before it goes first, so that "w" still finds Word although `w` is Wikipedia's **Keyword**.
 - Chosen before any words are typed, such as after "goo", it puts its **Keyword** and a space in the field, and the **Panel** stays. It does not open the site's front page, which would need a second address for each **Quicklink**.
 - The **Scope** `/quicklink`, also `/quicklinks` and `/ql`, lists them all.
@@ -48,7 +48,7 @@ address = "https://www.google.com/search?q={query}"
 
 - A file that lists none has the six that come with Ferrolight, also for people who update. The first change made in Settings writes the whole list to the file. From then on the file is the list, and `quicklinks = []` means none.
 - A **Keyword** is one word that starts with a letter, in any script. Case and accents are ignored, as in a search, so `e` and `É` are the same **Keyword**. A **Quicklink** with `{query}` needs one; without, it is optional.
-- Settings refuses a **Keyword** that is taken, an address that another **Quicklink** has, and an address that may not be opened. What is learned about a **Quicklink** is kept by its address, so two with one address would be learned as one. In a file edited by hand, a **Quicklink** with such a mistake is left out and reported with its line number, and the others still apply. Of two with the same **Keyword** or address, the first counts.
+- Settings refuses a **Keyword** that any **Item** has (ADR 0020), an address that another **Quicklink** has, and an address that may not be opened. What is learned about a **Quicklink** is kept by its address, so two with one address would be learned as one. In a file edited by hand, a **Quicklink** with such a mistake is left out and reported with its line number, and the others still apply. Of two with the same **Keyword** or address, the first counts.
 
 | Keyword | Name | Address |
 |---|---|---|
@@ -75,4 +75,4 @@ address = "https://www.google.com/search?q={query}"
 - Once someone has changed the list, a **Quicklink** added by a later version does not reach them.
 - "Search the web for ..." keeps its own setting, so the names of the search engines are in two places.
 - A **Tip** says that `g` and a space searches Google. It is left out when no **Quicklink** has that **Keyword**.
-- Aliases for any **Item**, listed under Next, can build on how a **Keyword** is matched.
+- Every **Item** but a clipboard entry can have a **Keyword** too, and a hotkey (ADR 0020).

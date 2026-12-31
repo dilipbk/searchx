@@ -74,6 +74,14 @@ The third Next feature, designed in [ADR 0019](adr/0019-a-quicklink-is-an-item-f
 2. macOS: their rows, actions and **Preview**, the list in Settings, and the **Tip** with its sign ([#259](https://github.com/dilipbk/searchx/issues/259)).
 3. Windows: the same ([#260](https://github.com/dilipbk/searchx/issues/260)).
 
+## Build order for Keywords and hotkeys
+
+The fourth Next feature, designed in [ADR 0020](adr/0020-any-item-can-have-a-keyword-and-a-hotkey.md).
+
+1. The core reads and changes the **Keyword** and hotkey of any **Item** in the settings file, finds and ranks an **Item** by its **Keyword**, and says what its hotkey does ([#265](https://github.com/dilipbk/searchx/issues/265)).
+2. macOS: the hotkeys, the action, the list in Settings, and the **Tip** with its sign ([#266](https://github.com/dilipbk/searchx/issues/266)).
+3. Windows: the same, and a running app is brought to the front ([#267](https://github.com/dilipbk/searchx/issues/267)).
+
 ## Build order for Tips
 
 Designed in [ADR 0013](adr/0013-flick-shows-a-tip-in-the-empty-preview.md).
@@ -219,7 +227,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - Whole-disk indexing as an opt-in, using a small privileged helper.
 - Opt-in automatic update check. *(added)*
 - Search inside file contents. *(added)*
-- Aliases and a personal hotkey for any **Item**. *(added)*
+- **A Keyword and a hotkey for any Item** (ADR 0020): "ps" puts Photoshop first, and a hotkey opens it from any app, or puts it away when it is in front. An app, file, folder, settings page, **Command** or **Quicklink** can have either or both, set from ⌘K (Ctrl+K) and kept in the settings file. *(added)*
 - **Quicklinks** (ADR 0019): a saved address opened by its name or its **Keyword**, with the words typed after the **Keyword** filled in ("g rust tauri" searches Google). Google, DuckDuckGo, YouTube, Wikipedia, GitHub and Google Maps come with Ferrolight; people add, change and remove them in Settings. Nothing is sent until the row is chosen, and the words are never remembered. *(added)*
 - Emoji and symbol picker. *(added)*
 - Snippets and text expansion. *(added)*
