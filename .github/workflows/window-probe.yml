@@ -1,0 +1,28 @@
+# Temporary (#267): how the windows of running apps can be told. Removed again before the pull request is ready.
+name: Window probe
+on:
+  push:
+    branches: [claude/keywords-windows]
+    paths: [windows/probe/**, .github/workflows/window-probe.yml]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+      - name: Prepare the desktop
+        shell: pwsh
+        run: scripts/prepare-windows-desktop.ps1 -Arch ${{ matrix.arch }}
+      - name: Probe
+        working-directory: windows
+        shell: pwsh
+        run: dotnet run --project probe -c Release

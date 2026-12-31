@@ -71,27 +71,51 @@ public static unsafe class ForegroundApp
         return id;
     }
 
-    private static string? ProcessPath(uint processId)
+    /// <summary>The AppUserModelID the process of <paramref name="window"/> runs under, as a Store app's does; null when it has none, or it could not be read.</summary>
+    public static string? ProcessAumid(nint window) => ReadProcess(ProcessOf(window), static process =>
+    {
+        // The length is given only for a process that has one.
+        uint length = 0;
+        if (PInvoke.GetApplicationUserModelId(process, &length, null) != WIN32_ERROR.ERROR_INSUFFICIENT_BUFFER)
+        {
+            return null;
+        }
+        var id = new char[length];
+        fixed (char* start = id)
+        {
+            return PInvoke.GetApplicationUserModelId(process, &length, start) == WIN32_ERROR.ERROR_SUCCESS ? new string(start) : null;
+        }
+    });
+
+    private static string? ProcessPath(uint processId) => ReadProcess(processId, static process =>
+    {
+        Span<char> path = stackalloc char[1024];
+        var length = (uint)path.Length;
+        fixed (char* start = path)
+        {
+            return PInvoke.QueryFullProcessImageName(process, PROCESS_NAME_FORMAT.PROCESS_NAME_WIN32, start, &length)
+                ? new string(path[..(int)length])
+                : null;
+        }
+    });
+
+    private delegate T? ProcessCall<T>(HANDLE process);
+
+    /// <summary>What <paramref name="read"/> says of the process numbered <paramref name="processId"/>; null when it cannot be opened.</summary>
+    private static T? ReadProcess<T>(uint processId, ProcessCall<T> read)
     {
         if (processId == 0)
         {
-            return null;
+            return default;
         }
         var process = PInvoke.OpenProcess(PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
         if (process.IsNull)
         {
-            return null;
+            return default;
         }
         try
         {
-            Span<char> path = stackalloc char[1024];
-            var length = (uint)path.Length;
-            fixed (char* start = path)
-            {
-                return PInvoke.QueryFullProcessImageName(process, PROCESS_NAME_FORMAT.PROCESS_NAME_WIN32, start, &length)
-                    ? new string(path[..(int)length])
-                    : null;
-            }
+            return read(process);
         }
         finally
         {
@@ -99,26 +123,7 @@ public static unsafe class ForegroundApp
         }
     }
 
-    private static uint? IntegrityLevel(uint processId)
-    {
-        if (processId == 0)
-        {
-            return null;
-        }
-        var process = PInvoke.OpenProcess(PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
-        if (process.IsNull)
-        {
-            return null;
-        }
-        try
-        {
-            return LevelOfProcess(process);
-        }
-        finally
-        {
-            PInvoke.CloseHandle(process);
-        }
-    }
+    private static uint? IntegrityLevel(uint processId) => ReadProcess(processId, LevelOfProcess);
 
     /// <summary>The mandatory integrity level of <paramref name="process"/>'s token; null if it could not be read, as for most apps run as administrator.</summary>
     private static uint? LevelOfProcess(HANDLE process)
