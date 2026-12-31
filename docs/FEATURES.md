@@ -66,6 +66,14 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 4. Clipboard entries on both ([#238](https://github.com/dilipbk/searchx/issues/238)), designed in [ADR 0016](adr/0016-a-copied-thing-is-previewed-whole.md).
 5. A file's text scrolls, and an image says its size in pixels ([#240](https://github.com/dilipbk/searchx/issues/240)).
 
+## Build order for Quicklinks
+
+The third Next feature, designed in [ADR 0019](adr/0019-a-quicklink-is-an-item-found-by-its-keyword.md).
+
+1. The core reads and changes **Quicklinks** in the settings file, finds and ranks them, fills in their words, and lists them in the `/quicklink` **Scope**.
+2. macOS: their rows, actions and **Preview**, the list in Settings, and the **Tip** with its sign.
+3. Windows: the same.
+
 ## Build order for Tips
 
 Designed in [ADR 0013](adr/0013-flick-shows-a-tip-in-the-empty-preview.md).
@@ -212,7 +220,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - Opt-in automatic update check. *(added)*
 - Search inside file contents. *(added)*
 - Aliases and a personal hotkey for any **Item**. *(added)*
-- Quicklinks and web-search shortcuts ("g rust tauri"). *(added)*
+- **Quicklinks** (ADR 0019): a saved address opened by its name or its **Keyword**, with the words typed after the **Keyword** filled in ("g rust tauri" searches Google). Google, DuckDuckGo, YouTube, Wikipedia, GitHub and Google Maps come with Ferrolight; people add, change and remove them in Settings. Nothing is sent until the row is chosen, and the words are never remembered. *(added)*
 - Emoji and symbol picker. *(added)*
 - Snippets and text expansion. *(added)*
 - Window switcher; browser tabs, bookmarks and history. *(added)*

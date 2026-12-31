@@ -145,7 +145,7 @@ So the single largest cost a launcher can add is not a key; it is an M. One M co
 | O2 | At most 8 rows are visible before the list scrolls (`panel.visibleRows`). A **Query** that finds more shows the best 8 and lets the arrows go on. | screenshots |
 | O3 | An **Instant Answer** is always first when the **Query** is calculable; when it fits, it is drawn in the field itself. | core tests, screenshots |
 | O4 | At most two **Suggestions**, right after the first **Result**. | core tests |
-| O5 | Each row says what it is in its first line (the name) and where it is in its second (the folder, shortened at its middle so its start and end stay). Nothing else is on an unselected row. | screenshots |
+| O5 | Each row says what it is in its first line (the name) and where it is in its second (the folder, shortened at its middle so its start and end stay; for a **Quicklink**, its site, with its **Keyword** before it while no words are typed). Nothing else is on an unselected row. | screenshots |
 | O6 | What is not needed to choose is behind one key: other actions behind ⌘K (Ctrl+K), the **Preview** behind ⌘Y (Alt+P), row numbers while ⌘ (Ctrl) is held. | review |
 | O7 | When nothing local fits, the last row offers the web; nothing is sent until it is chosen. | core tests |
 | O8 | An empty **Scope** or history says how it fills up, in one line ("Press Return on an answer to keep it here"), never only that it is empty. Nothing found is never a dead end: there is always a next step (the web row, a **Correction**, leaving the **Scope**). | screenshots |
