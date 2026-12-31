@@ -237,20 +237,31 @@ internal static partial class SelfCheck
             settings.SetTheme("system");
 
             // A list's own arrows, closed and then open, as its items are made again on each change.
-            WindowStyle.BringToFront(Ui.Handle(window));
-            window.FocusKeepDays();
-            await Task.Delay(Settle);
             var kept = settings.Settings.ClipboardKeepDays;
-            Keyboard.Press(Key.UpArrow);
-            await Task.Delay(Settle);
-            var once = settings.Settings.ClipboardKeepDays;
-            foreach (var key in new[] { Key.Space, Key.UpArrow, Key.Enter })
+            uint once = 0, twice = 0;
+            for (var tries = 1; tries <= 3; tries++)
             {
-                Keyboard.Press(key);
+                settings.SetClipboardKeepDays(kept);
+                WindowStyle.BringToFront(Ui.Handle(window));
+                window.FocusKeepDays();
                 await Task.Delay(Settle);
+                Keyboard.Press(Key.UpArrow);
+                await Task.Delay(Settle);
+                once = settings.Settings.ClipboardKeepDays;
+                foreach (var key in new[] { Key.Space, Key.UpArrow, Key.Enter })
+                {
+                    Keyboard.Press(key);
+                    await Task.Delay(Settle);
+                }
+                await Until(() => settings.Settings.ClipboardKeepDays != once, TimeSpan.FromSeconds(3));
+                twice = settings.Settings.ClipboardKeepDays;
+                if (WindowStyle.IsInFront(Ui.Handle(window)))
+                {
+                    break;
+                }
+                // On the ARM64 runner a console's notice about WSL came in front between two of the keys, and took the rest (#121).
+                report.Note($"the settings window was not in front for the keys ({TopWindows.Title(ForegroundApp.Window)} was), so they are pressed again ({tries} of 3)");
             }
-            await Until(() => settings.Settings.ClipboardKeepDays != once, TimeSpan.FromSeconds(3));
-            var twice = settings.Settings.ClipboardKeepDays;
             report.Check(once < kept && twice < once, $"the arrows choose how long the clipboard history is kept, in the list closed and open ({kept} days, then {once}, then {twice})");
 
             settings.SetStartAtLogin(true);
