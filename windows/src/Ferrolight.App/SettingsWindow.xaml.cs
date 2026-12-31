@@ -69,6 +69,8 @@ public sealed partial class SettingsWindow : Window
         _clipboardHotkey = new HotKeyRecorder(model, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
         _quicklinks = new QuicklinkList(model);
         _items = new ItemList(model);
+        _items.KeepFormTogether(_scroll);
+        _quicklinks.KeepFormTogether(_scroll);
         _openFromBanner.Click += (_, _) => _openFile();
         _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);

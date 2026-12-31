@@ -90,6 +90,21 @@ internal abstract class FormList
     /// <summary>What each row shows; for the checks.</summary>
     internal IReadOnlyList<ListRow> RowsShown => _drawn ?? [];
 
+    /// <summary>
+    /// Has <paramref name="viewer"/> scroll to all of the form where it would scroll to
+    /// the control in it that takes the keyboard, which left the name above that out of
+    /// sight. A form taller than the window scrolls to the control.
+    /// </summary>
+    internal void KeepFormTogether(ScrollViewer viewer) => _form.BringIntoViewRequested += (_, e) =>
+    {
+        if (e.TargetElement != _form && _form.ActualHeight <= viewer.ViewportHeight)
+        {
+            e.TargetElement = _form;
+            e.TargetRect = new Windows.Foundation.Rect(0, 0, _form.ActualWidth, _form.ActualHeight);
+            e.AnimationDesired = false;
+        }
+    };
+
     /// <summary>Whether all of the form is in sight in <paramref name="viewer"/>; for the checks.</summary>
     internal bool IsFormInSight(ScrollViewer viewer)
     {
@@ -290,11 +305,11 @@ internal abstract class FormList
                 return;
             }
             _awaited = null;
+            view.UpdateLayout();
+            view.StartBringIntoView(AtOnce());
             control.Focus(FocusState.Programmatic);
             // Typing replaces the name, as after Tab.
             (control as TextBox)?.SelectAll();
-            // Afterwards, as taking the keyboard scrolls to the control alone, and could leave what is above it out of sight.
-            control.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => view.StartBringIntoView(AtOnce()));
         }
         if (control.IsLoaded)
         {
