@@ -461,7 +461,7 @@ internal static partial class Snapshots
             "\"vs\" puts Visual Studio Code first, with its Keyword under its name"),
         ["keyword-rows"] = ((_, model) => model.Results.Any(r => ResultText.Subtitle(r)?.StartsWith("snd \u00B7 ", StringComparison.Ordinal) == true),
             "Sound shows its Keyword under its name"),
-        ["hotkey-not-found"] = ((_, model) => model.ShowsAlone && model.Results is [{ Name: "Photoshop" } gone] && ResultText.NamesGoneItem(gone),
+        ["hotkey-not-found"] = ((_, model) => model.ShowsAlone && model.Results is [{ Name: "Photoshop was not found" } gone] && ResultText.NamesGoneItem(gone),
             "the hotkey of an app that is gone shows it alone, saying it was not found"),
         ["hotkey-command-asking"] = ((_, model) => model.ShowsAlone && model.Results is [{ Name: "Restart" }] && model.Confirming is { Name: "Restart" },
             "the hotkey of Restart shows it alone, asking first"),
@@ -476,9 +476,9 @@ internal static partial class Snapshots
             "\"g rust tauri\" lists Google first, with the words, and its site under them"),
         ["quicklink-waiting"] = ((_, model) => model.Results.Any(r => r is { Kind: Kind.Quicklink, Name: "Google", Fill: "g ", Note: "g \u00B7 google.com" }),
             "\"goo\" lists Google waiting for its words, with its Keyword and site under it"),
-        ["actions-quicklink"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 3
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyPath, ResultAction.EditInSettings }),
-            "a Quicklink lists Open, Copy address and Edit in Settings"),
+        ["actions-quicklink"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 4
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyPath, ResultAction.SetKeys, ResultAction.EditInSettings }),
+            "a Quicklink lists Open, Copy address, Set keyword or hotkey and Edit in Settings"),
         ["failed-quicklink"] = ((panel, model) => model.Failure?.Why == "No app on this PC opens https: addresses" && panel.KeyHintShown.Length == 0,
             "a Quicklink no app opens says so on its row, with no Key Hint"),
         ["scope-quicklinks"] = ((_, model) => model.Results.Count == 6 && model.Results.All(r => r.Kind == Kind.Quicklink),
@@ -504,8 +504,8 @@ internal static partial class Snapshots
             "the drop has moved to the second row, and the Key Hint with it: the second row's own"),
         ["many-results-ninth-selected"] = ((panel, _) => panel.DropRow == 8,
             "the drop is behind the ninth row"),
-        ["settings-pages"] = ((panel, model) => model.Selected is { Kind: Kind.Settings } && panel.KeyHintShown == "Enter Open",
-            "a settings page's Key Hint is \"Enter Open\" alone: Ctrl+K lists nothing more"),
+        ["settings-pages"] = ((panel, model) => model.Selected is { Kind: Kind.Settings } && panel.KeyHintShown == "Enter Open \u00B7 Ctrl+K Actions",
+            "a settings page's Key Hint names Ctrl+K, which can give it a Keyword or a hotkey"),
         ["query-network-picked"] = ((panel, _) => panel.KeyHintShown.EndsWith(" · " + ResultText.ForgetHint, StringComparison.Ordinal),
             "the Pick's Key Hint ends with the key that forgets it"),
         ["answer-in-field"] = ((panel, _) => panel.DropRow is null && panel.KeyHintShown.Length == 0,
@@ -1160,8 +1160,8 @@ internal static partial class Snapshots
             var notepad = new ItemKeys(Kind.App, "Notepad", SampleApps.First(app => app.Name == "Notepad").Locator, "", "");
             settings.EditItem(notepad);
             await PictureAsync("settings-item-adding", window.Contents,
-                () => window.ItemTyped == notepad && window.KeyboardIn == "Keyword" && window.FormHotKeyShown == ("Choose keys…", ""),
-                "Notepad's Keyword and hotkey are empty, and the Keyword has the keyboard");
+                () => window.ItemTyped == notepad && window.KeyboardIn == "Keyword" && window.FormHotKeyShown == ("Choose keys…", "") && window.ItemFormInSight,
+                "Notepad's Keyword and hotkey are empty, the Keyword has the keyboard, and all of the form is in sight, its name too");
             CheckTabReaches("settings-item-adding", window.Contents);
             settings.StartRecordingHotKey(SettingKeys.Items);
             await PictureAsync("settings-item-recording", window.Contents,
@@ -1178,7 +1178,7 @@ internal static partial class Snapshots
                 "each Item shows its Keyword and hotkey, Edge that another app has its keys, and Photoshop that it is not found");
             settings.EditItem(settings.Settings.Items[4]);
             await PictureAsync("settings-item-changing", window.Contents,
-                () => window.ItemTyped is { Keyword: "ps", Hotkey: "Ctrl+Alt+Q" } && window.FormHotKeyShown.Note.Contains("types @", StringComparison.Ordinal),
+                () => window.ItemTyped is { Keyword: "ps", Hotkey: "Ctrl+Alt+Q" } && window.FormHotKeyShown.Note.Contains("types @", StringComparison.Ordinal) && window.ItemFormInSight,
                 "Photoshop's Keyword and hotkey are in the form, which says that Ctrl+Alt+Q types @ on this keyboard");
             CheckTabReaches("settings-item-changing", window.Contents);
             await OnScreenAsync("settings-item-on-screen", window);

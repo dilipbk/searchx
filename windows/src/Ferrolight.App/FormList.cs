@@ -90,6 +90,13 @@ internal abstract class FormList
     /// <summary>What each row shows; for the checks.</summary>
     internal IReadOnlyList<ListRow> RowsShown => _drawn ?? [];
 
+    /// <summary>Whether all of the form is in sight in <paramref name="viewer"/>; for the checks.</summary>
+    internal bool IsFormInSight(ScrollViewer viewer)
+    {
+        var top = _form.TransformToVisual(viewer).TransformPoint(default).Y;
+        return IsFormShown && top >= 0 && top + _form.ActualHeight <= viewer.ActualHeight;
+    }
+
     /// <summary>Whether the form is shown.</summary>
     protected bool IsFormShown => _formAt >= 0;
 
@@ -283,10 +290,11 @@ internal abstract class FormList
                 return;
             }
             _awaited = null;
-            view.StartBringIntoView(AtOnce());
             control.Focus(FocusState.Programmatic);
             // Typing replaces the name, as after Tab.
             (control as TextBox)?.SelectAll();
+            // Afterwards, as taking the keyboard scrolls to the control alone, and could leave what is above it out of sight.
+            control.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => view.StartBringIntoView(AtOnce()));
         }
         if (control.IsLoaded)
         {

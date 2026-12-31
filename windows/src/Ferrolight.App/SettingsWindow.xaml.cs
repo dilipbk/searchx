@@ -111,6 +111,9 @@ public sealed partial class SettingsWindow : Window
     /// <summary>What the form of the Item being changed holds; null while there is none. For the checks.</summary>
     internal ItemKeys? ItemTyped => _items.Typed;
 
+    /// <summary>Whether all of the Item's form is in sight; for the checks.</summary>
+    internal bool ItemFormInSight => _items.IsFormInSight(_scroll);
+
     /// <summary>The rows of the Items with a Keyword or a hotkey, and of the Quicklinks; for the checks.</summary>
     internal (IReadOnlyList<ListRow> Items, IReadOnlyList<ListRow> Quicklinks) RowsShown => (_items.RowsShown, _quicklinks.RowsShown);
 
