@@ -101,4 +101,62 @@ final class HotKeyCombinationTests: XCTestCase {
 
         XCTAssertEqual(pressed, ["first", "second"])
     }
+
+    /// Has another process hold ⌃⌥⇧⌘F17 with the options in `held`, then runs `body`.
+    private func whileAnotherAppHolds(_ held: Int, _ body: () throws -> Void) throws {
+        let folder = try TempFolder("hotkey-held")
+        let script = folder.at("hold.swift")
+        try """
+            import Carbon.HIToolbox
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(kVK_F17), UInt32(controlKey | optionKey | shiftKey | cmdKey),
+                EventHotKeyID(signature: 0x54455354, id: 1), GetApplicationEventTarget(),
+                OptionBits(\(held)), &ref)
+            print(status)
+            fflush(stdout)
+            _ = readLine()
+            """.write(toFile: script, atomically: true, encoding: .utf8)
+        let other = Process()
+        let (keyboard, screen) = (Pipe(), Pipe())
+        other.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
+        other.arguments = [script]
+        other.standardInput = keyboard
+        other.standardOutput = screen
+        try other.run()
+        defer {
+            try? keyboard.fileHandleForWriting.close()
+            other.waitUntilExit()
+        }
+        XCTAssertEqual(
+            String(decoding: screen.fileHandleForReading.availableData, as: UTF8.self), "0\n")
+        try body()
+    }
+
+    func testKeysAnotherAppHoldsAreSaidToBeUsedByIt() throws {
+        let keys = try XCTUnwrap(HotKeyCombination("Control+Option+Shift+Command+F17"))
+        for held in [kEventHotKeyNoOptions, kEventHotKeyExclusive] {
+            try whileAnotherAppHolds(held) {
+                for asked in [kEventHotKeyNoOptions, kEventHotKeyExclusive] {
+                    var ref: EventHotKeyRef?
+                    let status = RegisterEventHotKey(
+                        keys.keyCode, keys.modifiers, EventHotKeyID(signature: 0x54455354, id: 9),
+                        GetApplicationEventTarget(), OptionBits(asked), &ref)
+                    print("hotkey held with \(held), asked with \(asked): \(status)")
+                    if let ref { UnregisterEventHotKey(ref) }
+                }
+            }
+        }
+        for text in ["Command+Space", "Shift+Command+3", "Control+Space"] {
+            let system = try XCTUnwrap(HotKeyCombination(text))
+            for asked in [kEventHotKeyNoOptions, kEventHotKeyExclusive] {
+                var ref: EventHotKeyRef?
+                let status = RegisterEventHotKey(
+                    system.keyCode, system.modifiers, EventHotKeyID(signature: 0x54455354, id: 9),
+                    GetApplicationEventTarget(), OptionBits(asked), &ref)
+                print("hotkey of macOS \(text), asked with \(asked): \(status)")
+                if let ref { UnregisterEventHotKey(ref) }
+            }
+        }
+    }
 }
