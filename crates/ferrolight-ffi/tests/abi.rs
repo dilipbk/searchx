@@ -102,6 +102,10 @@ fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResu
         note_len: 0,
         lead: ptr::null(),
         lead_len: 0,
+        words: ptr::null(),
+        words_len: 0,
+        fill: ptr::null(),
+        fill_len: 0,
         entry_id: 0,
         copied_at_ms: 0,
         source_app: ptr::null(),
@@ -166,7 +170,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 25);
+    assert_eq!(ferrolight_abi_version(), 26);
 }
 
 #[test]
@@ -837,6 +841,11 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_KIND_SUGGESTION 6u",
         "#define FERROLIGHT_KIND_COMMAND 7u",
         "#define FERROLIGHT_KIND_WEB_SEARCH 8u",
+        "#define FERROLIGHT_KIND_QUICKLINK 10u",
+        "size_t ferrolight_settings_quicklink_count(const FerrolightSettings *settings);",
+        "bool ferrolight_settings_quicklink(const FerrolightSettings *settings, size_t index, FerrolightQuicklink *out);",
+        "uint32_t ferrolight_core_set_quicklink(FerrolightCore *core, size_t index, const FerrolightQuicklink *link);",
+        "uint32_t ferrolight_core_remove_quicklink(FerrolightCore *core, size_t index);",
         "uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);",
         "uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);",
         "bool ferrolight_core_close_clipboard(FerrolightCore *core);",
@@ -1007,7 +1016,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 84, "every exported function was checked");
+    assert_eq!(exported, 88, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -1037,6 +1046,23 @@ fn header_declares_the_settings_problem_fields_in_the_order_and_sizes_rust_lays_
             "const uint8_t *message;",
             "size_t message_len;",
             "uint32_t line;",
+        ]
+    );
+}
+
+#[test]
+fn header_declares_the_quicklink_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightQuicklink"),
+        [
+            "const uint8_t *name;",
+            "size_t name_len;",
+            "const uint8_t *keyword;",
+            "size_t keyword_len;",
+            "const uint8_t *address;",
+            "size_t address_len;",
         ]
     );
 }
@@ -1094,6 +1120,10 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "size_t note_len;",
             "const uint8_t *lead;",
             "size_t lead_len;",
+            "const uint8_t *words;",
+            "size_t words_len;",
+            "const uint8_t *fill;",
+            "size_t fill_len;",
             "int64_t entry_id;",
             "int64_t copied_at_ms;",
             "const uint8_t *source_app;",

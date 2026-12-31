@@ -70,9 +70,9 @@ The second Next feature, designed in [ADR 0012](adr/0012-preview-is-a-picture-or
 
 The third Next feature, designed in [ADR 0019](adr/0019-a-quicklink-is-an-item-found-by-its-keyword.md).
 
-1. The core reads and changes **Quicklinks** in the settings file, finds and ranks them, fills in their words, and lists them in the `/quicklink` **Scope**.
-2. macOS: their rows, actions and **Preview**, the list in Settings, and the **Tip** with its sign.
-3. Windows: the same.
+1. The core reads and changes **Quicklinks** in the settings file, finds and ranks them, fills in their words, and lists them in the `/quicklink` **Scope** ([#258](https://github.com/dilipbk/searchx/issues/258)).
+2. macOS: their rows, actions and **Preview**, the list in Settings, and the **Tip** with its sign ([#259](https://github.com/dilipbk/searchx/issues/259)).
+3. Windows: the same ([#260](https://github.com/dilipbk/searchx/issues/260)).
 
 ## Build order for Tips
 

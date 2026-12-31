@@ -71,6 +71,18 @@ public unsafe partial struct FerrolightResult
     [NativeTypeName("size_t")]
     public nuint lead_len;
 
+    [NativeTypeName("const uint8_t *")]
+    public byte* words;
+
+    [NativeTypeName("size_t")]
+    public nuint words_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* fill;
+
+    [NativeTypeName("size_t")]
+    public nuint fill_len;
+
     [NativeTypeName("int64_t")]
     public long entry_id;
 
@@ -321,6 +333,27 @@ public unsafe partial struct FerrolightSettingsProblem
 
     [NativeTypeName("uint32_t")]
     public uint line;
+}
+
+public unsafe partial struct FerrolightQuicklink
+{
+    [NativeTypeName("const uint8_t *")]
+    public byte* name;
+
+    [NativeTypeName("size_t")]
+    public nuint name_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* keyword;
+
+    [NativeTypeName("size_t")]
+    public nuint keyword_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* address;
+
+    [NativeTypeName("size_t")]
+    public nuint address_len;
 }
 
 public static unsafe partial class Native
@@ -596,6 +629,14 @@ public static unsafe partial class Native
     public static extern bool ferrolight_settings_problem([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings, [NativeTypeName("size_t")] nuint index, FerrolightSettingsProblem* @out);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("size_t")]
+    public static extern nuint ferrolight_settings_quicklink_count([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_settings_quicklink([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings, [NativeTypeName("size_t")] nuint index, FerrolightQuicklink* @out);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
     public static extern bool ferrolight_settings_damaged([NativeTypeName("const FerrolightSettings *")] FerrolightSettings* settings);
 
@@ -622,6 +663,14 @@ public static unsafe partial class Native
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("uint32_t")]
     public static extern uint ferrolight_core_set_setting_list(FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* key, [NativeTypeName("size_t")] nuint key_len, [NativeTypeName("const FerrolightText *")] FerrolightText* items, [NativeTypeName("size_t")] nuint count);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("uint32_t")]
+    public static extern uint ferrolight_core_set_quicklink(FerrolightCore* core, [NativeTypeName("size_t")] nuint index, [NativeTypeName("const FerrolightQuicklink *")] FerrolightQuicklink* link);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("uint32_t")]
+    public static extern uint ferrolight_core_remove_quicklink(FerrolightCore* core, [NativeTypeName("size_t")] nuint index);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
@@ -676,6 +725,9 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_KIND_SCOPE 9u")]
     public const uint FERROLIGHT_KIND_SCOPE = 9U;
+
+    [NativeTypeName("#define FERROLIGHT_KIND_QUICKLINK 10u")]
+    public const uint FERROLIGHT_KIND_QUICKLINK = 10U;
 
     [NativeTypeName("#define FERROLIGHT_TIER_EXACT_NAME 0u")]
     public const uint FERROLIGHT_TIER_EXACT_NAME = 0U;

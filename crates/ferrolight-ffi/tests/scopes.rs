@@ -76,6 +76,10 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> (Ve
                 note_len: 0,
                 lead: ptr::null(),
                 lead_len: 0,
+                words: ptr::null(),
+                words_len: 0,
+                fill: ptr::null(),
+                fill_len: 0,
                 entry_id: 0,
                 copied_at_ms: 0,
                 source_app: ptr::null(),
@@ -562,6 +566,7 @@ fn a_slash_alone_offers_every_scope_in_order() {
                 "Videos",
                 "Audio",
                 "Settings pages",
+                "Quicklinks",
                 "Clipboard history"
             ],
             "{query:?}"

@@ -28,7 +28,7 @@ public static class PreviewText
     private static readonly string[] Units = ["KB", "MB", "GB", "TB", "PB", "EB"];
 
     /// <summary>Its name, in the words of its row: after its lead, such as "Search the web for", if it has one.</summary>
-    public static string Name(Result result) => result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : result.Name;
+    public static string Name(Result result) => result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : ResultText.Title(result);
 
     /// <summary>
     /// The lines under the name: the type, an image's pixels and the size, then when it last changed,

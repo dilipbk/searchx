@@ -6,6 +6,13 @@ namespace Ferrolight.Boundary;
 /// <summary>Something in the settings file that could not be used: the setting's key (or a table's name, or empty for the whole file), what is wrong, and its line (0 when not known).</summary>
 public sealed record SettingsProblem(string Key, string Message, int Line);
 
+/// <summary>
+/// A Quicklink of the settings (ADR 0019): the name shown and searched for, the
+/// one word that finds it at once (empty for none), and what it opens, with
+/// <c>{query}</c> where the words typed for it go.
+/// </summary>
+public sealed record Quicklink(string Name, string Keyword, string Address);
+
 /// <summary>What GitHub's answer to "Check for updates" means: a FERROLIGHT_RELEASE_ code.</summary>
 public enum ReleaseOutcomeKind : uint
 {
@@ -122,6 +129,66 @@ public sealed unsafe partial class Core
                 handle.Free();
             }
         }
+    }
+
+    /// <summary>
+    /// The Quicklinks, in the order of the file: those it lists, or the ones that
+    /// come with Ferrolight while it lists none. None without a data folder.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public IReadOnlyList<Quicklink> Quicklinks() =>
+        WithSettings<IReadOnlyList<Quicklink>>([], settings =>
+        {
+            var links = new List<Quicklink>();
+            var count = Native.ferrolight_settings_quicklink_count(settings);
+            for (nuint i = 0; i < count; i++)
+            {
+                FerrolightQuicklink link;
+                if (Native.ferrolight_settings_quicklink(settings, i, &link))
+                {
+                    links.Add(new Quicklink(Utf8.Read(link.name, link.name_len), Utf8.Read(link.keyword, link.keyword_len), Utf8.Read(link.address, link.address_len)));
+                }
+            }
+            return links;
+        });
+
+    /// <summary>
+    /// Changes the Quicklink at <paramref name="index"/> of <see cref="Quicklinks"/>,
+    /// or adds one when it is how many there are, and saves the list. When it is
+    /// refused, <see cref="SettingsRefusal"/> says why. Writes a small file.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public SetSettingOutcome SetQuicklink(int index, Quicklink link)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        var name = Encoding.UTF8.GetBytes(link.Name);
+        var keyword = Encoding.UTF8.GetBytes(link.Keyword);
+        var address = Encoding.UTF8.GetBytes(link.Address);
+        using var core = Hold();
+        fixed (byte* nameStart = name)
+        fixed (byte* keywordStart = keyword)
+        fixed (byte* addressStart = address)
+        {
+            var given = new FerrolightQuicklink
+            {
+                name = nameStart,
+                name_len = (nuint)name.Length,
+                keyword = keywordStart,
+                keyword_len = (nuint)keyword.Length,
+                address = addressStart,
+                address_len = (nuint)address.Length,
+            };
+            return (SetSettingOutcome)Native.ferrolight_core_set_quicklink(core.Pointer, (nuint)index, &given);
+        }
+    }
+
+    /// <summary>Removes the Quicklink at <paramref name="index"/> of <see cref="Quicklinks"/> and saves the list.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public SetSettingOutcome RemoveQuicklink(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        using var core = Hold();
+        return (SetSettingOutcome)Native.ferrolight_core_remove_quicklink(core.Pointer, (nuint)index);
     }
 
     /// <summary>What in the settings file could not be used when it was last read, in the order of its lines; none without a data folder.</summary>

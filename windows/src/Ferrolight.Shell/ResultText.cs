@@ -5,7 +5,7 @@ namespace Ferrolight.Shell;
 /// <summary>
 /// What a Result says beyond its name, and what Narrator reads out for it. As on
 /// the Mac, the line under the name is the note of an answer, a Suggestion or
-/// the web search (its search engine), "Command" for a Scope offered, and the folder a file or folder is in:
+/// the web search (its search engine) or a Quicklink (its site), "Command" for a Scope offered, and the folder a file or folder is in:
 /// inside the user folder from there, as <c>Documents\Taxes</c>, and elsewhere
 /// as its full path (ADR 0010; Windows people do not read the Mac's `~`); for a
 /// clipboard entry, the app it was copied from and how long ago ("Notepad · 5
@@ -23,11 +23,14 @@ public static class ResultText
     public static string? Subtitle(Result result, DateTimeOffset? now = null, string? userFolder = null) => result switch
     {
         { Kind: Kind.Clipboard, Entry: { } entry } => ClipboardSubtitle(entry, now ?? DateTimeOffset.Now),
-        { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Clipboard, Note.Length: > 0 } => result.Note,
+        { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Quicklink or Kind.Clipboard, Note.Length: > 0 } => result.Note,
         { Kind: Kind.Scope } => KindLabel.For(Kind.Scope),
         { Kind: Kind.File or Kind.Folder } => ShownFolder(result.Locator, userFolder),
         _ => null,
     };
+
+    /// <summary>A Result's name, with the words typed for a Quicklink after it ("Google  rust tauri").</summary>
+    public static string Title(Result result) => result.Words.Length > 0 ? $"{result.Name}  {result.Words}" : result.Name;
 
     /// <summary>
     /// The folder that holds what is at <paramref name="path"/>, as the line under
@@ -257,7 +260,7 @@ public static class ResultText
     /// </summary>
     public static string Spoken(Result result, int index, int count, DateTimeOffset? now = null, string? userFolder = null)
     {
-        var title = result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : result.Name;
+        var title = result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : Title(result);
         var line = result.Kind switch
         {
             Kind.File or Kind.Folder => SpokenFolder(result.Locator, userFolder),

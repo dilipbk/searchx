@@ -150,6 +150,8 @@ public static class ResultActions
         Kind.Suggestion => "Use",
         Kind.WebSearch => "Search",
         Kind.Scope => "Search in it",
+        // It waits for its words: its Keyword is put in the field, as a Suggestion is.
+        Kind.Quicklink when result.Fill.Length > 0 => "Use",
         _ => "Open",
     };
 
@@ -162,6 +164,7 @@ public static class ResultActions
         Kind.Suggestion => "Use suggestion",
         Kind.WebSearch => "Search the web",
         Kind.Scope => "Search in it",
+        Kind.Quicklink when result.Fill.Length > 0 => "Use Quicklink",
         _ => "Open",
     };
 

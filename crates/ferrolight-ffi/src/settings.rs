@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use ferrolight_settings::{
-    decline_move_offer, finish_setup, move_offer_due, setup_due, Problem, SearchEngine, SetError,
-    Settings as Values, SettingsFile, Value, KEYS,
+    decline_move_offer, finish_setup, move_offer_due, setup_due, Problem, Quicklink, SearchEngine,
+    SetError, Settings as Values, SettingsFile, Value, KEYS,
 };
 
 /// What `ferrolight_core_set_setting_*` returns: the setting is changed and saved.
@@ -80,11 +80,27 @@ impl Settings {
 
     /// Changes the setting `key` to `value`, returning a `SET_SETTING_` code.
     pub(crate) fn set(&self, key: &str, value: Value) -> u32 {
+        self.change(|file| file.set(key, value))
+    }
+
+    /// Changes the Quicklink at `at` to `link`, adds it when `at` is how many
+    /// there are, or with no `link` removes the one there, returning a
+    /// `SET_SETTING_` code.
+    pub(crate) fn set_quicklink(&self, at: usize, link: Option<Quicklink>) -> u32 {
+        self.change(|file| match link {
+            Some(link) => file.set_quicklink(at, link),
+            None => file.remove_quicklink(at),
+        })
+    }
+
+    /// Makes `change` to the file, keeping why it was refused if it was, and
+    /// returns a `SET_SETTING_` code.
+    fn change(&self, change: impl FnOnce(&mut SettingsFile) -> Result<(), SetError>) -> u32 {
         let mut file = lock(&self.file);
         let Some(file) = file.as_mut() else {
             return SET_SETTING_FAILED;
         };
-        let result = file.set(key, value);
+        let result = change(file);
         *lock(&self.refusal) = result.as_ref().err().map(SetError::to_string);
         match result {
             Ok(()) => SET_SETTING_SAVED,
@@ -176,6 +192,7 @@ impl Settings {
 #[derive(Debug)]
 pub(crate) struct Snapshot {
     values: Vec<(&'static str, Value)>,
+    pub quicklinks: Vec<Quicklink>,
     pub problems: Vec<Problem>,
     pub damaged: bool,
     pub path: String,
@@ -191,6 +208,7 @@ impl Snapshot {
                 .iter()
                 .filter_map(|key| Some((*key, settings.get(key)?)))
                 .collect(),
+            quicklinks: settings.quicklinks.clone(),
             problems: file.problems().to_vec(),
             damaged: file.is_damaged(),
             path: file.path().to_string_lossy().into_owned(),

@@ -631,10 +631,10 @@ fn fingerprint(corrected: &Corrected) -> u64 {
             .strip_prefix(&home)
             .unwrap_or(&result.locator)
             .replace('\\', "/");
-        text += &format!(
-            "{:?} {locator} {:?} {:?}\n",
-            result.kind, result.tier, result.why
-        );
+        // Said only of a Quicklink, which the gate has none of, so what was
+        // recorded before there were any still tells whether Results changed.
+        let why = format!("{:?}", result.why).replace(", by_keyword: false", "");
+        text += &format!("{:?} {locator} {:?} {why}\n", result.kind, result.tier);
     }
     fnv1a(&text)
 }

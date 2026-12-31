@@ -36,6 +36,12 @@ public enum Kind: Sendable, Hashable {
     /// the Scope's, and its locator the Query that narrows to it. Not an Item,
     /// so nothing is learned from it.
     case scope
+    /// A Quicklink of the settings: a named address, opened in the default
+    /// browser or in the app it belongs to. Its locator is the address with the
+    /// `words` typed for it filled in; while it waits for them, choosing it puts
+    /// its `fill` in the search field instead. Nothing is sent until it is
+    /// chosen.
+    case quicklink
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -51,6 +57,7 @@ public enum Kind: Sendable, Hashable {
         case .webSearch: return "Web"
         // "Scope" is never said in the interface (rule W9).
         case .scope: return "Command"
+        case .quicklink: return "Quicklink"
         }
     }
 
@@ -66,6 +73,7 @@ public enum Kind: Sendable, Hashable {
         case .command: return UInt32(FERROLIGHT_KIND_COMMAND)
         case .webSearch: return UInt32(FERROLIGHT_KIND_WEB_SEARCH)
         case .scope: return UInt32(FERROLIGHT_KIND_SCOPE)
+        case .quicklink: return UInt32(FERROLIGHT_KIND_QUICKLINK)
         }
     }
 
@@ -81,15 +89,16 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_COMMAND): self = .command
         case UInt32(FERROLIGHT_KIND_WEB_SEARCH): self = .webSearch
         case UInt32(FERROLIGHT_KIND_SCOPE): self = .scope
+        case UInt32(FERROLIGHT_KIND_QUICKLINK): self = .quicklink
         default: return nil
         }
     }
 
     /// Whether this is an Item that can be chosen and learned about: an app,
-    /// file, folder, settings page or Command.
+    /// file, folder, settings page, Command or Quicklink.
     var isItem: Bool {
         switch self {
-        case .app, .file, .folder, .settingsPage, .command: return true
+        case .app, .file, .folder, .settingsPage, .command, .quicklink: return true
         case .answer, .clipboard, .suggestion, .webSearch, .scope: return false
         }
     }
@@ -452,6 +461,13 @@ public struct SearchResult: Sendable, Hashable {
     /// for a web search, "Search the web for", the name being the Query; nil for
     /// everything else.
     public let lead: String?
+    /// The words typed for a Quicklink, shown after its name; nil for one without
+    /// words and for everything else. Never logged or kept.
+    public let words: String?
+    /// What choosing a Quicklink that waits for its words puts in the search
+    /// field, its Keyword and a space ("g "), in place of opening it; nil for
+    /// everything else.
+    public let fill: String?
     /// A clipboard entry's id, time, source app, content and whether it is
     /// pinned; nil for every other Result, and for a clipboard notice.
     public let clipboard: ClipboardDetails?
@@ -481,8 +497,8 @@ public struct SearchResult: Sendable, Hashable {
 
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
-        note: String? = nil, lead: String? = nil, clipboard: ClipboardDetails? = nil,
-        isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
+        note: String? = nil, lead: String? = nil, words: String? = nil, fill: String? = nil,
+        clipboard: ClipboardDetails? = nil, isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
     ) {
         self.name = name
         self.locator = locator
@@ -491,6 +507,8 @@ public struct SearchResult: Sendable, Hashable {
         self.copied = copied
         self.note = note
         self.lead = lead
+        self.words = words
+        self.fill = fill
         self.clipboard = clipboard
         self.isForgettable = isForgettable
         self.isChoosable = isChoosable
@@ -607,7 +625,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 25
+    public static let expectedABIVersion: UInt32 = 26
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -702,6 +720,8 @@ public final class Core: @unchecked Sendable {
             let tier = Tier(code: result.tier)
             let note = Self.string(result.note, result.note_len)
             let lead = Self.string(result.lead, result.lead_len)
+            let words = Self.string(result.words, result.words_len)
+            let fill = Self.string(result.fill, result.fill_len)
             results.append(
                 SearchResult(
                     name: Self.string(result.name, result.name_len),
@@ -711,6 +731,8 @@ public final class Core: @unchecked Sendable {
                     copied: Self.string(result.copied, result.copied_len),
                     note: note.isEmpty ? nil : note,
                     lead: lead.isEmpty ? nil : lead,
+                    words: words.isEmpty ? nil : words,
+                    fill: fill.isEmpty ? nil : fill,
                     clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
                     isForgettable: result.forgettable,
                     isChoosable: result.choosable,

@@ -37,6 +37,22 @@ public struct SettingsProblem: Equatable, Sendable {
     }
 }
 
+/// A Quicklink of the settings (ADR 0019).
+public struct Quicklink: Equatable, Sendable {
+    /// The name shown and searched for, such as "Google".
+    public var name: String
+    /// The one word that finds it at once, such as "g"; empty for none.
+    public var keyword: String
+    /// What it opens, with `{query}` where the words typed for it go.
+    public var address: String
+
+    public init(name: String, keyword: String, address: String) {
+        self.name = name
+        self.keyword = keyword
+        self.address = address
+    }
+}
+
 /// The settings as the core read them at one moment. The core applies the
 /// folders, the clipboard's days, the search engine and the exchange rates
 /// itself; the app applies the hotkeys, the theme, starting at login and
@@ -58,6 +74,9 @@ public struct AppSettings: Equatable, Sendable {
     public var clipboardHotkey: String
     /// The search engine's key, such as "duckduckgo".
     public var searchEngine: String
+    /// Those the file lists, in its order, or the ones that come with Ferrolight
+    /// while it lists none.
+    public var quicklinks: [Quicklink] = []
     public var downloadsExchangeRates: Bool
     /// What in the file could not be used, in the order of its lines.
     public var problems: [SettingsProblem]
@@ -188,6 +207,15 @@ extension Core {
                 message: Self.string(problem.message, problem.message_len),
                 line: problem.line == 0 ? nil : Int(problem.line))
         }
+        let quicklinks = (0..<ferrolight_settings_quicklink_count(settings)).compactMap {
+            index -> Quicklink? in
+            var link = FerrolightQuicklink()
+            guard ferrolight_settings_quicklink(settings, index, &link) else { return nil }
+            return Quicklink(
+                name: Self.string(link.name, link.name_len),
+                keyword: Self.string(link.keyword, link.keyword_len),
+                address: Self.string(link.address, link.address_len))
+        }
         var pathLength = 0
         let path = Self.string(ferrolight_settings_path(settings, &pathLength), pathLength)
         var refusalLength = 0
@@ -206,6 +234,7 @@ extension Core {
             clipboardKeepDays: number(SettingKey.clipboardKeepDays) ?? 30,
             clipboardHotkey: text(SettingKey.clipboardHotkey),
             searchEngine: text(SettingKey.searchEngine),
+            quicklinks: quicklinks,
             downloadsExchangeRates: bool(SettingKey.downloadExchangeRates) ?? true,
             problems: problems,
             isDamaged: ferrolight_settings_damaged(settings),
@@ -261,6 +290,32 @@ extension Core {
             }
         }
         return SettingChange(code: code)
+    }
+
+    /// Changes the Quicklink at `index` of the settings to `link`, or adds it when
+    /// `index` is how many there are, and saves the list; when it is refused, the
+    /// settings' `refusal` says why. Writes one small file.
+    @discardableResult
+    public func setQuicklink(at index: Int, to link: Quicklink) -> SettingChange {
+        var (name, keyword, address) = (link.name, link.keyword, link.address)
+        let code = name.withUTF8 { name in
+            keyword.withUTF8 { keyword in
+                address.withUTF8 { address in
+                    var given = FerrolightQuicklink(
+                        name: name.baseAddress, name_len: name.count,
+                        keyword: keyword.baseAddress, keyword_len: keyword.count,
+                        address: address.baseAddress, address_len: address.count)
+                    return ferrolight_core_set_quicklink(handle, index, &given)
+                }
+            }
+        }
+        return SettingChange(code: code)
+    }
+
+    /// Removes the Quicklink at `index` of the settings and saves the list.
+    @discardableResult
+    public func removeQuicklink(at index: Int) -> SettingChange {
+        SettingChange(code: ferrolight_core_remove_quicklink(handle, index))
     }
 
     /// Tells the core where this Mac's built-in drives are, and any other place

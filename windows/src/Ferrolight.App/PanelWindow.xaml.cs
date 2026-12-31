@@ -2039,7 +2039,7 @@ public sealed partial class PanelWindow : Window
         var isAnswer = result is { Kind: Kind.Answer, IsChoosable: true };
         if (result.Lead.Length == 0)
         {
-            return isAnswer ? AnswerName(result.Name) : new TextBlock { Style = _rowNameStyle, Text = result.Name };
+            return isAnswer ? AnswerName(result.Name) : new TextBlock { Style = _rowNameStyle, Text = ResultText.Title(result) };
         }
         var title = new Grid();
         title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

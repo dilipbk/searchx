@@ -29,6 +29,8 @@ public static class ScopeGlyphs
         "Audio" => "\uEC4F",
         // Settings
         "Settings pages" => "\uE713",
+        // Globe, as on a Quicklink's row
+        "Quicklinks" => "\uE774",
         // Copy
         "Clipboard history" => "\uE8C8",
         _ => Unknown,

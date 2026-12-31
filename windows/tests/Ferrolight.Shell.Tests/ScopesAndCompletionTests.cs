@@ -80,9 +80,9 @@ public sealed class ScopesAndCompletionTests : IDisposable
         _model.EditField("/");
 
         Assert.Equal(
-            ["Apps", "Files", "Folders", "Documents", "Images", "Videos", "Audio", "Settings pages", "Clipboard history"],
-            _model.Results.Take(9).Select(r => r.Name));
-        Assert.All(_model.Results.Take(9), r => Assert.Equal(Kind.Scope, r.Kind));
+            ["Apps", "Files", "Folders", "Documents", "Images", "Videos", "Audio", "Settings pages", "Quicklinks", "Clipboard history"],
+            _model.Results.Take(10).Select(r => r.Name));
+        Assert.All(_model.Results.Take(10), r => Assert.Equal(Kind.Scope, r.Kind));
         Assert.Equal(0, _model.SelectedIndex);
     }
 

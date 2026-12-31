@@ -46,6 +46,33 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(settings.path, data.at("settings.toml"))
     }
 
+    func testQuicklinksAreAddedChangedRemovedAndRefusedWithTheReason() throws {
+        let data = try TempFolder("settings-quicklinks")
+        let core = try core(in: data)
+        let before = try XCTUnwrap(core.settings()).quicklinks
+        XCTAssertEqual(
+            before.first,
+            Quicklink(
+                name: "Google", keyword: "g", address: "https://www.google.com/search?q={query}"))
+        var notes = Quicklink(
+            name: "Größe", keyword: "größe", address: "https://notes.example/standup")
+
+        XCTAssertEqual(core.setQuicklink(at: before.count, to: notes), .saved)
+        XCTAssertEqual(core.settings()?.quicklinks, before + [notes])
+        XCTAssertEqual(core.search("größe", limit: 5).first?.locator, notes.address)
+
+        notes.keyword = ""
+        XCTAssertEqual(core.setQuicklink(at: before.count, to: notes), .saved)
+        XCTAssertEqual(core.settings()?.quicklinks.last?.keyword, "")
+
+        notes.keyword = "g"
+        XCTAssertEqual(core.setQuicklink(at: before.count, to: notes), .invalid)
+        XCTAssertNotNil(core.settings()?.refusal)
+
+        XCTAssertEqual(core.removeQuicklink(at: before.count), .saved)
+        XCTAssertEqual(core.settings()?.quicklinks, before)
+    }
+
     func testEveryKindOfSettingChangedThroughTheCoreIsReadBack() throws {
         let data = try TempFolder("settings-change")
         let core = try core(in: data)

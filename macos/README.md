@@ -93,6 +93,15 @@ the web for rust tauri"). Return opens that search in your default browser.
 Nothing leaves the Mac until you choose that row, and a Scope (`/file`, `/app`
 and the others) never offers it.
 
+Quicklinks are saved addresses with a short Keyword. `g rust tauri` lists
+"Google  rust tauri" first, and Return searches Google for it in your default
+browser. `ddg`, `yt`, `w`, `gh` and `maps` do the same for DuckDuckGo, YouTube,
+Wikipedia, GitHub and Google Maps. Found by its name, before any words are typed
+("goo"), Return puts `g ` in the field and keeps the panel open. `/quicklink`
+lists them all. They are the `[[web.quicklinks]]` entries in `settings.toml`, each
+with a `name`, a `keyword` and an `address`, where `{query}` stands for the words.
+Nothing leaves the Mac until you choose the row, and the words are not remembered.
+
 Command-1 to Command-9 open the first nine rows, as a click does. Hold Command
 alone to see each row's number at its right.
 
@@ -200,10 +209,11 @@ Tab enters it. Return still opens the best Result found, which stays selected;
 the Scope is selected, and Return enters it, only when nothing fits better.
 
 A Scope can be typed with a slash too: `/app`, `/file`,
-`/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings` or `/clipboard`,
+`/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings`, `/quicklink` or
+`/clipboard`,
 or one of their aliases (`/apps`, `/files`, `/folders`, `/dir`, `/docs`,
 `/documents`, `/images`, `/photos`, `/pictures`, `/videos`, `/movies`, `/music`,
-`/prefs`, `/clip`, `/cb`), or a beginning of one (`/se`). A beginning several
+`/prefs`, `/ql`, `/clip`, `/cb`), or a beginning of one (`/se`). A beginning several
 share (`/f`) offers each of them, and a space enters the first. Letters in
 order in a name (`/stgs`) offer the Scope too, but as they are only a guess, a
 space does not enter it.
@@ -682,6 +692,9 @@ Scopes, Completion and Suggestions:
   and keeps the panel open. `/usr/local` offers no Scope.
 - With VoiceOver, the row reads "Clipboard history, Command", and the field,
   once entered, "Search clipboard history".
+- `g rust tauri` lists Google with the words after it and `google.com` under it;
+  Return opens Google's results for them in the default browser. `goo` and Return
+  puts `g ` in the field and keeps the panel. `/ql ` lists the six Quicklinks.
 - `/settings ` lists the pages System Settings shows, in the Mac's language
   (compare with System Settings' sidebar, and note any missing or extra);
   Return on one, such as Keyboard or Displays, opens System Settings at that

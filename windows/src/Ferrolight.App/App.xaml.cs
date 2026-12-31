@@ -722,7 +722,8 @@ public partial class App : Application
             Kind.File or Kind.Folder => Opener.OpenPath(result.Locator),
             _ => Opener.Open(result.Locator),
         };
-        LogUnless(error, result.Locator, "opened");
+        // The words typed for a Quicklink are in its address, and are kept nowhere (ADR 0019).
+        LogUnless(error, result.Kind == Kind.Quicklink ? result.Name : result.Locator, "opened");
         // Any other error Windows has shown itself.
         if (error == Opener.Gone)
         {

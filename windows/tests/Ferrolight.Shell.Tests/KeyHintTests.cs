@@ -45,6 +45,15 @@ public class KeyHintTests
     }
 
     [Fact]
+    public void A_quicklink_opens_and_one_that_waits_for_its_words_is_used()
+    {
+        var google = new Result("Google", "https://www.google.com/search?q=rust", Kind.Quicklink, Tier.None, Note: "google.com", Words: "rust");
+
+        Assert.Equal("Enter Open", Hint(google));
+        Assert.Equal("Enter Use", Hint(google with { Words = "", Fill = "g " }));
+    }
+
+    [Fact]
     public void A_scope_offered_names_tab_also_while_a_result_under_it_is_selected()
     {
         var clipboard = new Result("Clipboard history", "/clipboard ", Kind.Scope, Tier.None);

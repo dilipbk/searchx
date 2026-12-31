@@ -1212,9 +1212,7 @@ impl Index {
         if self.quicklinks.is_empty() || !filter.admits(QUICKLINK) {
             return results;
         }
-        let typed = typed.trim();
-        let (word, words) = typed.split_once(char::is_whitespace).unwrap_or((typed, ""));
-        let words = words.trim_start();
+        let (word, words) = split_keyword(typed);
         let word = fold::fold_query(word);
         let first = (0..self.quicklinks.len())
             .find(|&at| !word.is_empty() && self.keywords.folded(at) == word)
@@ -1494,6 +1492,14 @@ impl Index {
             }
         }
     }
+}
+
+/// The first word of `typed`, which can be a Keyword, and the words after it,
+/// without the spaces around them.
+pub fn split_keyword(typed: &str) -> (&str, &str) {
+    let typed = typed.trim();
+    let (word, words) = typed.split_once(char::is_whitespace).unwrap_or((typed, ""));
+    (word, words.trim_start())
 }
 
 /// The text that would finish `typed` as `name` (Completion): the rest of

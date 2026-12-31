@@ -113,6 +113,7 @@ enum ResultRows {
         case "Videos": return "film"
         case "Audio": return "music.note"
         case "Settings pages": return "gearshape"
+        case "Quicklinks": return IconProvider.webSearchSymbolName
         case "Clipboard history": return "doc.on.doc"
         default: return unknownScopeSymbol
         }
@@ -200,6 +201,7 @@ enum ResultRows {
         if let question { return .question(question) }
         if !result.isChoosable { return .notice(result.name) }
         if let lead = result.lead { return .lead(lead, result.name) }
+        if let words = result.words { return .plain(result.name + "  " + words) }
         return result.kind == .answer ? .answer(result.name) : .plain(result.name)
     }
 
@@ -211,7 +213,7 @@ enum ResultRows {
             return .clipboard(
                 result.clipboard, fallback: clipboardSymbol(result.clipboard?.type))
         case .suggestion: return .suggestionSymbol
-        case .webSearch: return .symbol(IconProvider.webSearchSymbolName)
+        case .webSearch, .quicklink: return .symbol(IconProvider.webSearchSymbolName)
         case .scope: return .symbol(scopeSymbol(result.name))
         case .command:
             if let command = SystemCommand(result) { return .symbol(command.symbol) }

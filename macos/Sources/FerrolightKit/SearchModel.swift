@@ -462,7 +462,8 @@ public final class SearchModel: ObservableObject {
     /// dismissed, then runs it; one that asks first (Restart, Shut Down and
     /// Empty Trash) only asks, and runs on the next Enter while it is still
     /// selected. On the web search, opens its address, learning nothing, and
-    /// asks to be dismissed. On a Scope offered, enters it, as Tab does. On a
+    /// asks to be dismissed. On a Quicklink that waits for its words, puts its
+    /// Keyword in the field. On a Scope offered, enters it, as Tab does. On a
     /// clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
@@ -489,7 +490,11 @@ public final class SearchModel: ObservableObject {
             _ = does(result) {
                 paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
             }
-        case .app, .file, .folder, .settingsPage:
+        case .quicklink where result.fill != nil:
+            // Told first: the Query it was chosen for is replaced. The panel stays.
+            core.recordPick(query: query, result: result)
+            query = result.fill ?? query
+        case .app, .file, .folder, .settingsPage, .quicklink:
             guard does(result, { open(result) }) else { return }
             core.recordPick(query: query, result: result)
             onDismiss()
