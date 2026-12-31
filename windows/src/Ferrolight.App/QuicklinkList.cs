@@ -40,9 +40,9 @@ internal sealed class QuicklinkList
     public QuicklinkList(SettingsModel model)
     {
         _model = model;
-        _name = Field("Wikipedia");
-        _keyword = Field("w");
-        _address = Field("https://en.wikipedia.org/w/index.php?search={query}");
+        _name = Field("Goodreads");
+        _keyword = Field("gr");
+        _address = Field("https://www.goodreads.com/search?q={query}");
         var save = new Button { Content = "Save", MinWidth = 96, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         save.Click += (_, _) => Save();
         var cancel = new Button { Content = "Cancel", MinWidth = 96 };
@@ -193,10 +193,10 @@ internal sealed class QuicklinkList
         return row;
     }
 
-    /// <summary>A field for one part, with <paramref name="example"/> in it while it is empty; the ring around it with the keyboard is Heat, as around the other controls (Ui.Place).</summary>
+    /// <summary>A field for one part, with <paramref name="example"/> in it while it is empty, said to be one as a contrast theme draws it like typed text; the ring around it with the keyboard is Heat, as around the other controls (Ui.Place).</summary>
     private TextBox Field(string example)
     {
-        var field = new TextBox { PlaceholderText = example, IsSpellCheckEnabled = false, UseSystemFocusVisuals = true, FocusVisualMargin = new Thickness(-3) };
+        var field = new TextBox { PlaceholderText = $"Such as {example}", IsSpellCheckEnabled = false, UseSystemFocusVisuals = true, FocusVisualMargin = new Thickness(-3) };
         field.TextCompositionStarted += (_, _) => _composing = true;
         field.TextCompositionEnded += (_, _) => _composing = false;
         return field;
@@ -227,6 +227,8 @@ internal sealed class QuicklinkList
         {
             view.StartBringIntoView(AtOnce());
             control.Focus(FocusState.Programmatic);
+            // Typing replaces the name, as after Tab.
+            (control as TextBox)?.SelectAll();
         }
         if (control.IsLoaded)
         {

@@ -1088,7 +1088,7 @@ internal static partial class Snapshots
             settings.AddQuicklink();
             await PictureAsync("settings-quicklink-adding", window.Contents,
                 () => window.QuicklinkTyped == new Quicklink("", "", "") && window.NoticesShown.Count == 0 && window.KeyboardIn == "Name",
-                "the fields are empty, each with an example in it, and the first has the keyboard");
+                "the fields are empty, each saying what goes in it by an example, and the first has the keyboard");
             await OnScreenAsync("settings-quicklink-on-screen", window);
             settings.CancelQuicklink();
             foreach (var link in settings.Settings.Quicklinks)

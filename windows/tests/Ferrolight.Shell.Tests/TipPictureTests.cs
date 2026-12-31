@@ -64,6 +64,15 @@ public sealed class TipPictureTests
     }
 
     [Fact]
+    public void A_line_of_the_tip_never_ends_between_the_slash_and_the_word_after_it()
+    {
+        var tip = new Tip("Search a site", "Type /ql for every Quicklink.", TipSign.Keyword);
+
+        Assert.Equal("Type /\u2060ql for every Quicklink.", TipPicture.Drawn(tip));
+        Assert.DoesNotContain('\u2060', TipPicture.Spoken(tip));
+    }
+
+    [Fact]
     public void In_a_contrast_theme_the_tip_is_text_alone_and_still()
     {
         var look = TipPicture.Look(contrast: true, animationsOn: true);

@@ -80,6 +80,9 @@ public static class TipPicture
         return (dx / distance * travel, dy / distance * travel);
     }
 
+    /// <summary>The text of <paramref name="tip"/> as it is drawn: Windows would end a line after the "/" of "/ql", so a word joiner holds them together.</summary>
+    public static string Drawn(Tip tip) => tip.Text.Replace("/", "/\u2060", StringComparison.Ordinal);
+
     /// <summary>What Narrator reads of the Preview while it shows <paramref name="tip"/>: one element, "Tip:", the title and the text.</summary>
     public static string Spoken(Tip tip) => $"Tip: {tip.Title}. {tip.Text}";
 }
