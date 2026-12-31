@@ -30,6 +30,9 @@ public enum TipSign : uint
 
     /// <summary>The Keyword "g", and a space.</summary>
     Keyword = Native.FERROLIGHT_TIP_SIGN_KEYWORD,
+
+    /// <summary>Two keys, one a "P".</summary>
+    Hotkey = Native.FERROLIGHT_TIP_SIGN_HOTKEY,
 }
 
 /// <summary>

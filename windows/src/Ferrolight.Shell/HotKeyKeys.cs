@@ -124,6 +124,10 @@ public static class HotKeyChoice
     public static string? FirstFreeInstead(string taken, Func<string, bool> isFree) =>
         Offered.Where(keys => !HotKeyKeys.Same(keys, taken)).FirstOrDefault(isFree);
 
+    /// <summary>What Settings says of <paramref name="keys"/> that type <paramref name="typed"/> until they are a hotkey, as Ctrl+Alt+Q types "@" on a German keyboard.</summary>
+    public static string TypesMessage(string keys, string typed) =>
+        $"{keys} types {typed switch { " " => "a space", "\u00A0" => "a non-breaking space", _ => typed }} on this keyboard. As a hotkey, it stops typing that in every app.";
+
     /// <summary>What setup says when another app holds <paramref name="keys"/>; for Alt+Space, the apps that usually do.</summary>
     public static string TakenMessage(string keys) =>
         HotKeyKeys.Same(keys, HotKeyStatus.DefaultKeys)

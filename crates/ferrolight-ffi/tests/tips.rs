@@ -76,7 +76,7 @@ const COMMANDS: &str = if cfg!(target_os = "macos") {
 
 /// Every Tip's title, in order, with clipboard history on.
 fn all() -> Vec<&'static str> {
-    let mut all = vec![
+    vec![
         "Narrow with /",
         "Search a site",
         "Sums you did before",
@@ -92,12 +92,7 @@ fn all() -> Vec<&'static str> {
         "It learns your picks",
         "Tab finishes the word",
         "Hide this pane",
-    ];
-    // Until Windows can give an Item its keys (#267).
-    if !cfg!(target_os = "macos") {
-        all.retain(|title| *title != "Keys of your own");
-    }
-    all
+    ]
 }
 
 #[test]
@@ -150,17 +145,15 @@ fn each_tip_has_its_text_and_sign() {
     } else {
         "Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; Alt+Enter keeps formatting."
     };
-    if mac {
-        assert_eq!(
-            tips[8],
-            (
-                "Keys of your own".into(),
-                "⌘K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app."
-                    .into(),
-                SIGN_HOTKEY
-            )
-        );
-    }
+    let keys = if mac {
+        "⌘K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app."
+    } else {
+        "Ctrl+K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app."
+    };
+    assert_eq!(
+        tips[8],
+        ("Keys of your own".into(), keys.into(), SIGN_HOTKEY)
+    );
     let copied = named("What you copied earlier");
     assert_eq!((copied.1.as_str(), copied.2), (clipboard, SIGN_CLIPBOARD));
     assert_eq!(named(COMMANDS).2, SIGN_NONE, "Flick sleeps");

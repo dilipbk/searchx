@@ -113,6 +113,9 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
         }
         switch (result.Kind)
         {
+            case var _ when ResultText.NamesGoneItem(result):
+                Set(new PreviewShown(result, PreviewContent.Icon));
+                break;
             case Kind.File or Kind.Folder:
                 ShowNothingYet(result, load);
                 ReadFile(load, result);

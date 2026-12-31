@@ -29,11 +29,28 @@ public sealed class SystemActions
     /// <summary>Shows the Quicklink saved with an address in Settings, to change it, once the panel is hidden.</summary>
     public Action<string> EditQuicklink { get; set; } = _ => { };
 
+    /// <summary>Shows an Item in Settings, to give it a Keyword or a hotkey, once the panel is hidden.</summary>
+    public Action<Result> SetKeys { get; set; } = _ => { };
+
+    /// <summary>What an app's hotkey does with the window of the app whose AppUserModelID is given, and says which it did.</summary>
+    public Func<string, AppSwitch> SwitchTo { get; set; } = _ => AppSwitch.NoWindow;
+
     /// <summary>Start's entry for the app whose AppUserModelID is given; null when not known.</summary>
     public Func<string, ShellApp?> AppFor { get; set; } = _ => null;
 
     /// <summary>The command Windows registers to run a PowerShell script ("Run with PowerShell"), "%1" for its path; null when there is none.</summary>
     public string? PowerShellCommand { get; set; }
+}
+
+/// <summary>What an app's hotkey did with its windows (ADR 0020).</summary>
+public enum AppSwitch
+{
+    /// <summary>None was found, or Windows let none be brought to the front: the app is opened, as Enter does.</summary>
+    NoWindow,
+    /// <summary>The one used last was brought to the front.</summary>
+    BroughtToFront,
+    /// <summary>The one in front was minimised.</summary>
+    Minimised,
 }
 
 /// <summary>

@@ -85,6 +85,18 @@ internal static class Ui
         Foreground = Brush("SystemFillColorCriticalBrush"),
     };
 
+    /// <summary>Something to know that stops nothing, in Windows' colour for it, after a warning sign.</summary>
+    public static TextBlock Caution(string text)
+    {
+        var words = Problem(text);
+        words.Foreground = Brush("SystemFillColorCautionBrush");
+        words.Text = "";
+        words.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = Glyphs.Failure + " ", FontFamily = (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"] });
+        words.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(words, text);
+        return words;
+    }
+
     /// <summary>
     /// Sets up <paramref name="window"/> as an ordinary window of its own, titled
     /// <paramref name="title"/>: not resizable, <paramref name="width"/> by

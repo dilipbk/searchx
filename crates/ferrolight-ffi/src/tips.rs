@@ -27,10 +27,6 @@ pub(crate) const SIGN_EYE: u32 = 12;
 pub(crate) const SIGN_KEYWORD: u32 = 13;
 pub(crate) const SIGN_HOTKEY: u32 = 14;
 
-/// Whether the interface's list of actions can give an Item a Keyword or a
-/// hotkey yet: on macOS, and on Windows with #267.
-const ITEMS_CAN_BE_GIVEN_KEYS: bool = MAC;
-
 const MAC: bool = cfg!(target_os = "macos");
 
 /// `mac` on macOS, `other` elsewhere.
@@ -57,8 +53,6 @@ enum Needs {
     Nothing,
     ClipboardHistory,
     ExchangeRates,
-    /// A way to give an Item a Keyword or a hotkey.
-    GivingItemsKeys,
     /// The Quicklink that searches Google by the Keyword `g`.
     GoogleByG,
 }
@@ -123,17 +117,14 @@ const TIPS: [Tip; 15] = [
         ),
         SIGN_MENU,
     ),
-    Tip {
-        needs: Needs::GivingItemsKeys,
-        ..tip(
-            "Keys of your own",
-            on(
-                "⌘K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app.",
-                "Ctrl+K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app.",
-            ),
-            SIGN_HOTKEY,
-        )
-    },
+    tip(
+        "Keys of your own",
+        on(
+            "⌘K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app.",
+            "Ctrl+K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app.",
+        ),
+        SIGN_HOTKEY,
+    ),
     tip(
         "Open by number",
         on(
@@ -203,7 +194,6 @@ fn shown(tip: &Tip, settings: &Values) -> bool {
     match tip.needs {
         Needs::Nothing => true,
         Needs::ClipboardHistory => settings.keep_clipboard_history == Some(true),
-        Needs::GivingItemsKeys => ITEMS_CAN_BE_GIVEN_KEYS,
         Needs::ExchangeRates => settings.download_exchange_rates,
         Needs::GoogleByG => settings.quicklinks.iter().any(|link| {
             link.takes_words()
@@ -251,12 +241,12 @@ mod tests {
             ..Values::default()
         };
         let tips = Tips::default();
-        let count = if MAC { 12 } else { 11 };
+        let count = 12;
         let shown: Vec<u32> = (0..2 * count).map(|_| tips.next(&settings).sign).collect();
         for off in [SIGN_COIN, SIGN_CLIPBOARD, SIGN_KEYWORD] {
             assert!(!shown.contains(&off));
         }
-        assert_eq!(shown.contains(&SIGN_HOTKEY), MAC);
+        assert!(shown.contains(&SIGN_HOTKEY));
         assert_eq!(shown[..count], shown[count..]);
     }
 }

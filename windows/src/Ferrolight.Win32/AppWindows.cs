@@ -21,8 +21,8 @@ namespace Ferrolight.Win32;
 public static unsafe class AppWindows
 {
     /// <summary>
-    /// The windows a person can switch to, the one used last first, those
-    /// minimised after the others: visible, with no owner, not tool windows, nor the
+    /// The windows a person can switch to, front to back, those minimised
+    /// after the others and the last minimised last: visible, with no owner, not tool windows, nor the
     /// desktop itself, on any virtual desktop.
     /// </summary>
     public static IReadOnlyList<nint> All()
@@ -131,8 +131,8 @@ public static unsafe class AppWindows
 
     /// <summary>
     /// Brings <paramref name="window"/> to the front, or the dialog it has open, as
-    /// clicking it in the taskbar does, and restores it if it is minimised. False if
-    /// Windows refused, as it does for one minimised by an app run as administrator.
+    /// clicking it in the taskbar does, and restores it if it is minimised. An app run
+    /// as administrator allows it too. False if Windows refused.
     /// </summary>
     public static bool BringToFront(nint window)
     {

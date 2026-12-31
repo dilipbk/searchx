@@ -14,6 +14,17 @@ public sealed record WindowOwner(string? Aumid, string? ProcessAumid, string? Pr
 /// </summary>
 public static class AppWindowRules
 {
+    /// <summary>File Explorer, which Start names a folder for, and whose windows say only that they are explorer.exe's.</summary>
+    private const string FileExplorer = "Microsoft.Windows.Explorer";
+
+    /// <summary>
+    /// The window used last of <paramref name="windows"/>, an app's, front to back; 0 with none.
+    /// Windows puts a window behind every other as it is minimised, so with all of them
+    /// minimised it is the last.
+    /// </summary>
+    public static nint UsedLast(IReadOnlyList<nint> windows, Func<nint, bool> isMinimised) =>
+        windows.FirstOrDefault(window => !isMinimised(window)) is var open and not 0 ? open : windows.LastOrDefault();
+
     /// <summary>
     /// Whether the window <paramref name="owner"/> describes is of the app whose
     /// AppUserModelID is <paramref name="aumid"/>, one of <paramref name="entries"/>,
@@ -30,6 +41,10 @@ public static class AppWindowRules
         if (!string.IsNullOrEmpty(owner.ProcessAumid))
         {
             return Same(owner.ProcessAumid, aumid);
+        }
+        if (Same(aumid, FileExplorer))
+        {
+            return owner.Program?.EndsWith(@"\explorer.exe", StringComparison.OrdinalIgnoreCase) == true;
         }
         return entries.FirstOrDefault(entry => Same(entry.Aumid, aumid)) is { Target.Length: > 0 } app
             && Same(app.Target, owner.Program)

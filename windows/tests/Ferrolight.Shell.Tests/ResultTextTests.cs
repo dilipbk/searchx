@@ -10,6 +10,30 @@ public class ResultTextTests
     private static readonly Result Web = new("zzqqxx", "https://www.google.com/search?q=zzqqxx", Kind.WebSearch, Tier.None, Lead: "Search the web for", Note: "Google");
 
     [Fact]
+    public void An_items_keyword_comes_before_the_line_under_its_name()
+    {
+        var paint = new Result("Paint", "paint", Kind.App, Tier.ExactName, Keyword: "ps");
+        Assert.Equal("ps · App", ResultText.Subtitle(paint));
+        Assert.Equal("ps · Settings", ResultText.Subtitle(Bluetooth with { Keyword = "ps" }));
+        Assert.Equal("Paint, ps · App, 1 of 2", ResultText.Spoken(paint, 0, 2));
+        var file = new Result("a.txt", @"C:\Users\dilip\Documents\Taxes\a.txt", Kind.File, Tier.ExactName, Keyword: "tax");
+        Assert.Equal((@"tax · Documents", @"\Taxes"), ResultText.SubtitleParts(file, userFolder: UserFolder));
+        Assert.Equal("a.txt, tax, in Documents, Taxes, File, 1 of 2", ResultText.Spoken(file, 0, 2, userFolder: UserFolder));
+    }
+
+    [Theory]
+    [InlineData(Kind.App)]
+    [InlineData(Kind.File)]
+    public void A_notice_that_names_an_item_says_why_it_is_not_there_and_has_no_icon(Kind kind)
+    {
+        var gone = new Result("a.txt was not found", @"C:\Users\dilip\a.txt", kind, Tier.None, Note: "It was moved", IsChoosable: false);
+        Assert.True(ResultText.NamesGoneItem(gone));
+        Assert.Equal("It was moved", ResultText.Subtitle(gone, userFolder: UserFolder));
+        Assert.StartsWith("a.txt was not found, It was moved, ", ResultText.Spoken(gone, 0, 1, userFolder: UserFolder));
+        Assert.Null(IconKey.For(gone, new HashSet<string>()));
+    }
+
+    [Fact]
     public void An_item_has_no_line_under_its_name()
     {
         Assert.Null(ResultText.Subtitle(Bluetooth));

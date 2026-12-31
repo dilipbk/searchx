@@ -28,6 +28,7 @@ internal static class Glyphs
     /// <summary>The glyph for <paramref name="result"/>: its Kind's, or for a clipboard entry, its type's, and for a Scope offered, the Scope's.</summary>
     public static string For(Result result) => result switch
     {
+        _ when ResultText.NamesGoneItem(result) => Failure,
         { Entry: { } entry } => EntryGlyphs.For(entry.Type),
         _ when result.Kind == Kind.Scope => ScopeGlyphs.For(result.Name),
         _ when SystemCommands.From(result) is SystemCommand command => For(command),
@@ -60,6 +61,8 @@ internal static class Glyphs
         // OpenPane: a pane opening at the side, as the Preview does.
         ResultAction.TogglePreview => "\uE8A0",
         ResultAction.EditInSettings => "\uE70F",
+        // KeyboardClassic.
+        ResultAction.SetKeys => "\uE765",
         _ => For(result),
     };
 

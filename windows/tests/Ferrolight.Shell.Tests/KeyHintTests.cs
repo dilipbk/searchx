@@ -30,6 +30,13 @@ public class KeyHintTests
     }
 
     [Fact]
+    public void A_settings_page_and_a_command_list_their_keyword_or_hotkey_with_ctrl_k()
+    {
+        Assert.Equal("Enter Open · Ctrl+K Actions", Hint(Bluetooth));
+        Assert.Equal("Enter Run · Ctrl+K Actions", Hint(Lock));
+    }
+
+    [Fact]
     public void An_instant_answer_says_enter_copies_it()
     {
         Assert.Equal("Enter Copy", Hint(Answer));
@@ -38,8 +45,6 @@ public class KeyHintTests
     [Fact]
     public void A_result_whose_list_holds_only_what_enter_does_offers_no_ctrl_k()
     {
-        Assert.Equal("Enter Open", Hint(Bluetooth));
-        Assert.Equal("Enter Run", Hint(Lock));
         Assert.Equal("Enter Use", Hint(Past));
         Assert.Equal("Enter Search", Hint(Web));
     }

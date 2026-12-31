@@ -337,7 +337,7 @@ public sealed class CommandsAndActionsTests : IDisposable
         var list = _model.ActionList!;
         Assert.Equal(_notes, list.Result.Locator);
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.SetKeys, ResultAction.TogglePreview],
             list.Actions);
         Assert.Equal(["Notepad", "WordPad"], list.Apps.Select(app => app.Name));
         Assert.Equal(0, list.SelectedIndex);
@@ -358,7 +358,7 @@ public sealed class CommandsAndActionsTests : IDisposable
         {
             _model.SelectNext();
         }
-        Assert.Equal(5, _model.ActionList!.SelectedIndex);
+        Assert.Equal(6, _model.ActionList!.SelectedIndex);
         Assert.Equal(0, _model.SelectedIndex);
     }
 
@@ -492,7 +492,7 @@ public sealed class CommandsAndActionsTests : IDisposable
         _model.Edit("command prompt");
         _model.ToggleActions();
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.TogglePreview],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.SetKeys, ResultAction.TogglePreview],
             _model.ActionList!.Actions);
 
         _model.Perform(ResultAction.RunAsAdministrator);
@@ -501,11 +501,11 @@ public sealed class CommandsAndActionsTests : IDisposable
     }
 
     [Fact]
-    public void A_command_lists_only_run_and_running_it_from_the_list_still_asks_first()
+    public void A_command_lists_run_and_its_keyword_or_hotkey_and_running_it_from_the_list_still_asks_first()
     {
         _model.Edit("restart");
         _model.ToggleActions();
-        Assert.Equal([ResultAction.Choose], _model.ActionList!.Actions);
+        Assert.Equal([ResultAction.Choose, ResultAction.SetKeys], _model.ActionList!.Actions);
 
         _model.OpenSelection();
 

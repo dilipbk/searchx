@@ -363,8 +363,8 @@ internal static partial class SelfCheck
                 {
                     await PressWithControlAsync(Key.K);
                     var actions = model.ActionList?.Actions ?? Array.Empty<ResultAction>();
-                    report.Check(actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview }),
-                        $"Ctrl+K on {store.Name}, a Store app, lists only Open, Copy name and Show Preview ({string.Join(", ", actions)})");
+                    report.Check(actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName, ResultAction.SetKeys, ResultAction.TogglePreview }),
+                        $"Ctrl+K on {store.Name}, a Store app, lists only Open, Copy name, Set keyword or hotkey and Show Preview ({string.Join(", ", actions)})");
                 }
             }
             else

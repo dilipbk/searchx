@@ -41,4 +41,7 @@ public static class SettingKeys
 
     /// <summary>The Quicklinks (ADR 0019), a list of tables, which the core changes one at a time.</summary>
     public const string Quicklinks = "web.quicklinks";
+
+    /// <summary>The other Items with a Keyword or a hotkey (ADR 0020), a list of tables, which the core changes one at a time.</summary>
+    public const string Items = "items";
 }
