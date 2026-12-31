@@ -106,6 +106,10 @@
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
             </Style>
+            <!-- A Quicklink's name, then the words typed for it, quiet. No space between the two: it would be one more Run. -->
+            <DataTemplate x:Key="NameWithWords">
+                <TextBlock Style="{StaticResource RowNameStyle}"><Run /><Run Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></TextBlock>
+            </DataTemplate>
             <!-- Semibold, as on the Mac (rule T4): after a lead, the name, which is what was typed; and a question. -->
             <Style x:Key="RowEmphasisNameStyle" TargetType="TextBlock" BasedOn="{StaticResource RowNameStyle}">
                 <Setter Property="FontWeight" Value="{StaticResource WeightEmphasis}" />

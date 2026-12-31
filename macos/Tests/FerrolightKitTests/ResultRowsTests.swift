@@ -152,7 +152,8 @@ final class ResultRowsTests: XCTestCase {
 
         let made = rows([google])
 
-        XCTAssertEqual(made[0].title, .plain("Google  rust"))
+        XCTAssertEqual(made[0].title, .words("Google", "rust"))
+        XCTAssertEqual(made[0].title.text, "Google  rust")
         XCTAssertEqual(made[0].subtitle, "google.com")
         XCTAssertEqual(made[0].icon, .symbol(IconProvider.webSearchSymbolName))
         XCTAssertEqual(ResultRows.keyHint(for: google), "↵ Open")

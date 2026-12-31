@@ -24,6 +24,7 @@ using Windows.UI.Text;
 using Windows.UI.ViewManagement;
 using WinRT;
 using LogicalDirection = Microsoft.UI.Xaml.Documents.LogicalDirection;
+using Run = Microsoft.UI.Xaml.Documents.Run;
 using TextHighlighter = Microsoft.UI.Xaml.Documents.TextHighlighter;
 using TextRange = Microsoft.UI.Xaml.Documents.TextRange;
 
@@ -53,6 +54,7 @@ public sealed partial class PanelWindow : Window
     private readonly List<RowView> _rows = [];
     private readonly Style _rowStyle, _rowContentStyle, _rowIconStyle;
     private readonly FontFamily _fixedWidthFont;
+    private readonly DataTemplate _nameWithWords;
     private readonly Style _rowLeadStyle, _rowNameStyle, _rowEmphasisNameStyle, _rowAnswerStyle, _rowSubtitleStyle, _keyHintStyle, _scopeTileStyle;
     private readonly Style _inlineAnswerStyle, _inlineAnswerSelectedStyle, _previewGlyphStyle;
     private readonly Style _swatchStyle;
@@ -225,6 +227,7 @@ public sealed partial class PanelWindow : Window
         _rowIconStyle = Resource<Style>(styles, "RowIconStyle");
         _rowLeadStyle = Resource<Style>(styles, "RowLeadStyle");
         _rowNameStyle = Resource<Style>(styles, "RowNameStyle");
+        _nameWithWords = Resource<DataTemplate>(styles, "NameWithWords");
         _rowEmphasisNameStyle = Resource<Style>(styles, "RowEmphasisNameStyle");
         _rowAnswerStyle = Resource<Style>(styles, "RowAnswerStyle");
         _rowSubtitleStyle = Resource<Style>(styles, "RowSubtitleStyle");
@@ -2039,7 +2042,7 @@ public sealed partial class PanelWindow : Window
         var isAnswer = result is { Kind: Kind.Answer, IsChoosable: true };
         if (result.Lead.Length == 0)
         {
-            return isAnswer ? AnswerName(result.Name) : new TextBlock { Style = _rowNameStyle, Text = ResultText.Title(result) };
+            return isAnswer ? AnswerName(result.Name) : result.Words.Length > 0 ? NameWithWords(result) : new TextBlock { Style = _rowNameStyle, Text = result.Name };
         }
         var title = new Grid();
         title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -2049,6 +2052,15 @@ public sealed partial class PanelWindow : Window
         title.Children.Add(new TextBlock { Style = _rowLeadStyle, Text = result.Lead });
         title.Children.Add(name);
         return title;
+    }
+
+    /// <summary>A Quicklink's name, then the words typed for it, quiet: one line, so its end is cut when it is too long.</summary>
+    private TextBlock NameWithWords(Result result)
+    {
+        var line = _nameWithWords.LoadContent().As<TextBlock>();
+        line.Inlines[0].As<Run>().Text = result.Name;
+        line.Inlines[1].As<Run>().Text = ResultText.Title(result)[result.Name.Length..];
+        return line;
     }
 
     /// <summary>
