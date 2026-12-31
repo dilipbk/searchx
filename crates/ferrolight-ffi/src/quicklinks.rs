@@ -23,9 +23,9 @@ pub(crate) fn for_core(links: &[Quicklink]) -> Vec<ferrolight_core::Quicklink> {
         .collect()
 }
 
-/// What the row of a Quicklink says and does.
+/// What the row of a Quicklink says, opens and puts in the search field.
 #[derive(Default)]
-pub(crate) struct Says {
+pub(crate) struct RowText {
     /// The words typed for it, shown after its name.
     pub words: String,
     /// Its second line: its site, after its Keyword while no words are typed.
@@ -37,8 +37,8 @@ pub(crate) struct Says {
     pub fill: String,
 }
 
-/// What the row of `found`, a Quicklink, says and does.
-pub(crate) fn says(found: &SearchResult) -> Says {
+/// The text of the row of `found`, a Quicklink.
+pub(crate) fn row_text(found: &SearchResult) -> RowText {
     let link = Quicklink {
         name: found.name.clone(),
         keyword: found.keyword.clone(),
@@ -46,7 +46,7 @@ pub(crate) fn says(found: &SearchResult) -> Says {
     };
     let site = link.site();
     if let Some(words) = &found.words {
-        return Says {
+        return RowText {
             words: words.clone(),
             note: site.to_string(),
             address: link.address_for(words),
@@ -54,7 +54,7 @@ pub(crate) fn says(found: &SearchResult) -> Says {
         };
     }
     let keyword = link.keyword.as_deref();
-    Says {
+    RowText {
         words: String::new(),
         note: keyword.map_or_else(|| site.to_string(), |keyword| format!("{keyword} · {site}")),
         fill: keyword
@@ -65,8 +65,8 @@ pub(crate) fn says(found: &SearchResult) -> Says {
     }
 }
 
-/// Which Quicklink was chosen.
-pub(crate) enum Chosen<'a> {
+/// Which Quicklink a chosen row opened, and how.
+pub(crate) enum Opened<'a> {
     /// The one with this address, found without words for it.
     WithoutWords(&'a str),
     /// The one with this address, with words in it that are not to be kept.
@@ -75,7 +75,7 @@ pub(crate) enum Chosen<'a> {
 
 /// Which of `links` a row found for `typed` (what follows a Scope, if there is
 /// one) opened `address` for; none if none of them gives that row.
-pub(crate) fn chosen<'a>(links: &'a [Quicklink], typed: &str, address: &str) -> Option<Chosen<'a>> {
+pub(crate) fn opened<'a>(links: &'a [Quicklink], typed: &str, address: &str) -> Option<Opened<'a>> {
     let (word, words) = split_keyword(typed);
     let with_words = |link: &&Quicklink| {
         let keyword = link.keyword.as_deref();
@@ -87,8 +87,8 @@ pub(crate) fn chosen<'a>(links: &'a [Quicklink], typed: &str, address: &str) -> 
     // Looked for first: another Quicklink can be saved with those very words in
     // its address, and they are not to be kept then either.
     if let Some(link) = links.iter().find(with_words) {
-        return Some(Chosen::WithWords(&link.address));
+        return Some(Opened::WithWords(&link.address));
     }
     let link = links.iter().find(|link| link.address == address)?;
-    Some(Chosen::WithoutWords(&link.address))
+    Some(Opened::WithoutWords(&link.address))
 }

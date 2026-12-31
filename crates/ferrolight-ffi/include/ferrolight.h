@@ -1342,8 +1342,7 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *   privacy.download_exchange_rates  true or false
  *
  * The Quicklinks, web.quicklinks in the file, are not read or changed by key but
- * with ferrolight_settings_quicklink, ferrolight_core_set_quicklink and
- * ferrolight_core_remove_quicklink.
+ * with ferrolight_settings_quicklink and ferrolight_core_change_quicklink.
  *
  * The core applies the Quicklinks, the search engine (the web search row's note
  * and address),
@@ -1381,7 +1380,7 @@ typedef struct FerrolightSettingsProblem {
 /*
  * A Quicklink of the settings: what ferrolight_settings_quicklink gives, its
  * text valid until its settings are freed, and what
- * ferrolight_core_set_quicklink takes, copied during the call.
+ * ferrolight_core_change_quicklink takes, copied during the call.
  */
 typedef struct FerrolightQuicklink {
     /* The name shown and searched for, such as "Google". */
@@ -1508,25 +1507,22 @@ uint32_t ferrolight_core_set_setting_text(FerrolightCore *core, const uint8_t *k
 uint32_t ferrolight_core_set_setting_list(FerrolightCore *core, const uint8_t *key, size_t key_len, const FerrolightText *items, size_t count);
 
 /*
- * Changes Quicklink `index`, as last read from the settings (read them again
- * after a change to any setting, which reads the file again), to the one at
- * `link`, or adds it at the end when `index` is how many there are, and saves
- * it as the calls above save a setting; the first change to a file that lists
- * none writes them all. Returns a FERROLIGHT_SET_SETTING_ code:
+ * Changes the Quicklink whose address is the `address_len` bytes at `address`,
+ * as ferrolight_settings_quicklink gave it, to the one at `link`; removes it when
+ * `link` is null; and with no address (`address_len` is 0) adds `link` at the end.
+ * Saves it as the calls above save a setting; the first change to a file that
+ * lists none writes them all. Returns a FERROLIGHT_SET_SETTING_ code:
  * FERROLIGHT_SET_SETTING_INVALID, with ferrolight_settings_refusal saying why,
  * when the Keyword is taken or not one word starting with a letter, when the
- * address has `{query}` in it and there is no Keyword, when the address may not
- * be opened (it must start with a scheme such as https: or an app's own, and
- * never file:, javascript:, vbscript:, data:, shell:, ms-msdt:, search-ms:,
- * search: or url:, a web address has no backslash, and `{query}` cannot be in
- * the name of the site), and when that Quicklink was
- * changed in the file meanwhile. FERROLIGHT_SET_SETTING_FAILED too if `link` is
- * null.
+ * address has `{query}` in it and there is no Keyword, when another Quicklink
+ * has the address, when the address may not be opened (it must start with a
+ * scheme such as https: or an app's own, and never file:, javascript:, vbscript:,
+ * data:, shell:, ms-msdt:, search-ms:, search: or url:, it has no space, a web
+ * address has no backslash, and `{query}` cannot be in the name of the site),
+ * when no Quicklink in the file has `address` any more, and when there is
+ * neither an address nor a `link`.
  */
-uint32_t ferrolight_core_set_quicklink(FerrolightCore *core, size_t index, const FerrolightQuicklink *link);
-
-/* Removes Quicklink `index`, as ferrolight_core_set_quicklink changes one. */
-uint32_t ferrolight_core_remove_quicklink(FerrolightCore *core, size_t index);
+uint32_t ferrolight_core_change_quicklink(FerrolightCore *core, const uint8_t *address, size_t address_len, const FerrolightQuicklink *link);
 
 /*
  * Reads the settings file again, such as after it was edited in a text editor,

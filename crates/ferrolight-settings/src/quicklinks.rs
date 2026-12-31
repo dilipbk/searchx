@@ -128,7 +128,7 @@ pub(crate) fn built_in() -> Vec<Quicklink> {
 /// `others`; or else why not.
 fn check<'a>(
     link: Quicklink,
-    others: impl IntoIterator<Item = &'a Quicklink>,
+    mut others: impl Iterator<Item = &'a Quicklink> + Clone,
 ) -> Result<Quicklink, String> {
     let link = Quicklink {
         name: link.name.trim().to_string(),
@@ -145,6 +145,11 @@ fn check<'a>(
         return Err("the name must be on one line".to_string());
     }
     check_address(&link.address)?;
+    // What is learned about a Quicklink is kept by its address.
+    let mut same = others.clone().filter(|other| other.address == link.address);
+    if let Some(other) = same.next() {
+        return Err(format!("the address is already used by {}", other.name));
+    }
     let Some(keyword) = &link.keyword else {
         if link.takes_words() {
             return Err(format!(
@@ -158,7 +163,7 @@ fn check<'a>(
     {
         return Err("the keyword must be one word that starts with a letter".to_string());
     }
-    let taken = others.into_iter().find(|other| {
+    let taken = others.find(|other| {
         let theirs = other.keyword.as_ref();
         theirs.is_some_and(|theirs| same_keyword(theirs, keyword))
     });

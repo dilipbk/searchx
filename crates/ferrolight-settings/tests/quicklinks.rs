@@ -3,7 +3,7 @@
 
 mod support;
 
-use ferrolight_settings::{Quicklink, SetError, SettingsFile};
+use ferrolight_settings::{Quicklink, SetError, SettingsFile, Value};
 use support::TempFolder;
 
 fn link(name: &str, keyword: Option<&str>, address: &str) -> Quicklink {
@@ -12,6 +12,20 @@ fn link(name: &str, keyword: Option<&str>, address: &str) -> Quicklink {
         keyword: keyword.map(Into::into),
         address: address.into(),
     }
+}
+
+/// Changes the Quicklink at `at` in the settings to `link`, or adds it when
+/// there is none there.
+fn set(file: &mut SettingsFile, at: usize, link: Quicklink) -> Result<(), SetError> {
+    let there = file.settings().quicklinks.get(at);
+    let address = there.map(|there| there.address.clone());
+    file.change_quicklink(address.as_deref(), Some(link))
+}
+
+/// Removes the Quicklink at `at` in the settings.
+fn remove(file: &mut SettingsFile, at: usize) -> Result<(), SetError> {
+    let address = file.settings().quicklinks[at].address.clone();
+    file.change_quicklink(Some(&address), None)
 }
 
 /// The names of the Quicklinks in a settings file holding `text`, and what
@@ -37,7 +51,7 @@ fn refused(address: &str) -> Option<String> {
     let folder = TempFolder::new("address");
     let mut file = SettingsFile::load(folder.path());
     let count = file.settings().quicklinks.len();
-    match file.set_quicklink(count, link("Test", Some("test"), address)) {
+    match set(&mut file, count, link("Test", Some("test"), address)) {
         Ok(()) => None,
         Err(SetError::Invalid(reason)) => Some(reason),
         Err(error) => panic!("{address}: {error}"),
@@ -67,7 +81,7 @@ fn the_ones_that_come_with_ferrolight_could_be_added_by_a_person() {
     let mut file = SettingsFile::load(folder.path());
     let six = ferrolight_settings::Settings::default().quicklinks;
     for (at, link) in six.iter().enumerate() {
-        file.set_quicklink(at, link.clone()).unwrap();
+        set(&mut file, at, link.clone()).unwrap();
     }
     assert_eq!(file.settings().quicklinks, six);
 }
@@ -201,7 +215,7 @@ fn a_keyword_is_one_word_that_starts_with_a_letter() {
     let mut file = SettingsFile::load(folder.path());
     let count = file.settings().quicklinks.len();
     let mut set = |keyword: Option<&str>, address: &str| {
-        file.set_quicklink(count, link("Test", keyword, address))
+        set(&mut file, count, link("Test", keyword, address))
     };
     for keyword in ["", " ", "a b", "1a", "/a", "=", "-x", "a\tb"] {
         let refused = set(Some(keyword), "https://example.com/{query}");
@@ -224,7 +238,11 @@ fn a_keyword_that_is_taken_is_refused_and_says_by_what() {
     let folder = TempFolder::new("taken");
     let mut file = SettingsFile::load(folder.path());
     let before = folder.settings_text();
-    let refused = file.set_quicklink(6, link("Gitea", Some("G"), "https://gitea.example/{query}"));
+    let refused = set(
+        &mut file,
+        6,
+        link("Gitea", Some("G"), "https://gitea.example/{query}"),
+    );
     let Err(SetError::Invalid(reason)) = refused else {
         panic!("{refused:?}");
     };
@@ -235,18 +253,19 @@ fn a_keyword_that_is_taken_is_refused_and_says_by_what() {
         .into_iter()
         .enumerate()
     {
-        let address = "https://a.example/{query}";
+        let (address, other) = ("https://a.example/{query}", "https://b.example/{query}");
         let text = format!("[[web.quicklinks]]\nname = \"Mine\"\nkeyword = \"{keyword}\"\naddress = \"{address}\"\n");
         let folder = TempFolder::with_settings(&format!("same-{n}"), &text);
         let mut file = SettingsFile::load(folder.path());
-        let refused = file.set_quicklink(1, link("Other", Some(same), address));
+        let refused = set(&mut file, 1, link("Other", Some(same), other));
         assert!(
             matches!(refused, Err(SetError::Invalid(_))),
             "{keyword} {same}"
         );
     }
     // A Quicklink may keep its own.
-    file.set_quicklink(
+    set(
+        &mut file,
         0,
         link("Search", Some("G"), "https://www.google.com/{query}"),
     )
@@ -260,7 +279,7 @@ fn the_first_change_writes_the_whole_list_and_keeps_the_rest_of_the_file() {
     let folder = TempFolder::with_settings("first", original);
     let mut file = SettingsFile::load(folder.path());
     let jira = link("Jira", Some("j"), "https://jira.example/browse/{query}");
-    file.set_quicklink(6, jira.clone()).unwrap();
+    set(&mut file, 6, jira.clone()).unwrap();
 
     let text = folder.settings_text();
     for line in original.lines() {
@@ -280,7 +299,8 @@ fn changing_one_quicklink_changes_only_its_lines() {
     let original = "[[web.quicklinks]]\n# For work\nname = \"Jira\" # ours\nkeyword = \"j\"\naddress = \"https://jira.example/{query}\"\ncolour = 1\n\n[[web.quicklinks]]\nname = \"Notes\"\naddress = \"obsidian://open\"\n";
     let folder = TempFolder::with_settings("one", original);
     let mut file = SettingsFile::load(folder.path());
-    file.set_quicklink(
+    set(
+        &mut file,
         0,
         link("Tickets", Some("j"), "https://jira.example/{query}"),
     )
@@ -290,8 +310,7 @@ fn changing_one_quicklink_changes_only_its_lines() {
         original.replace("\"Jira\"", "\"Tickets\"")
     );
     // A Keyword taken away leaves no line behind.
-    file.set_quicklink(0, link("Tickets", None, "https://jira.example/"))
-        .unwrap();
+    set(&mut file, 0, link("Tickets", None, "https://jira.example/")).unwrap();
     assert!(!folder.settings_text().contains("keyword"));
     assert_eq!(file.settings().quicklinks[0].keyword, None);
 }
@@ -302,13 +321,12 @@ fn a_quicklink_left_out_for_a_mistake_is_kept_in_the_file_by_a_change_to_another
     let folder = TempFolder::with_settings("bad", original);
     let mut file = SettingsFile::load(folder.path());
     // The first Ferrolight could use, which is the second in the file.
-    file.set_quicklink(0, link("Better", None, "https://good.example/"))
-        .unwrap();
+    set(&mut file, 0, link("Better", None, "https://good.example/")).unwrap();
     assert_eq!(
         folder.settings_text(),
         original.replace("\"Good\"", "\"Better\"")
     );
-    file.remove_quicklink(0).unwrap();
+    remove(&mut file, 0).unwrap();
     assert!(folder.settings_text().contains("file:///etc"));
     assert!(file.settings().quicklinks.is_empty());
 }
@@ -318,7 +336,7 @@ fn removing_every_quicklink_leaves_none_and_not_the_six_again() {
     let folder = TempFolder::new("remove");
     let mut file = SettingsFile::load(folder.path());
     for left in (0..6).rev() {
-        file.remove_quicklink(0).unwrap();
+        remove(&mut file, 0).unwrap();
         assert_eq!(file.settings().quicklinks.len(), left);
     }
     let reread = SettingsFile::load(folder.path());
@@ -326,7 +344,7 @@ fn removing_every_quicklink_leaves_none_and_not_the_six_again() {
     assert!(reread.problems().is_empty(), "{:?}", reread.problems());
     // And one can be added again.
     let notes = link("Notes", None, "obsidian://open");
-    file.set_quicklink(0, notes.clone()).unwrap();
+    set(&mut file, 0, notes.clone()).unwrap();
     assert_eq!(
         SettingsFile::load(folder.path()).settings().quicklinks,
         [notes]
@@ -344,11 +362,10 @@ fn comments_beside_a_quicklink_stay_when_it_goes() {
     };
     let before = comments(&new.settings_text());
     while !file.settings().quicklinks.is_empty() {
-        file.remove_quicklink(0).unwrap();
+        remove(&mut file, 0).unwrap();
         assert_eq!(comments(&new.settings_text()), before);
     }
-    file.set_quicklink(0, link("Notes", None, "obsidian://open"))
-        .unwrap();
+    set(&mut file, 0, link("Notes", None, "obsidian://open")).unwrap();
     assert_eq!(comments(&new.settings_text()), before);
 
     let table = |name: &str| {
@@ -362,7 +379,7 @@ fn comments_beside_a_quicklink_stay_when_it_goes() {
     ] {
         let folder = TempFolder::with_settings("comment", &text);
         let mut file = SettingsFile::load(folder.path());
-        file.remove_quicklink(removed).unwrap();
+        remove(&mut file, removed).unwrap();
         assert_eq!(folder.settings_text(), left);
     }
 
@@ -375,14 +392,14 @@ fn comments_beside_a_quicklink_stay_when_it_goes() {
     ] {
         let folder = TempFolder::with_settings("comment", text);
         let mut file = SettingsFile::load(folder.path());
-        file.set_quicklink(at, link("Notes", None, "obsidian://open"))
+        set(&mut file, at, link("Notes", None, "obsidian://open"))
             .unwrap();
         while !file.settings().quicklinks.is_empty() {
             for comment in ["# Mine", "# none for now"] {
                 let text = folder.settings_text();
                 assert!(text.contains(comment), "{comment} is kept in\n{text}");
             }
-            file.remove_quicklink(0).unwrap();
+            remove(&mut file, 0).unwrap();
         }
         let text = folder.settings_text();
         assert!(text.contains("# Mine") && text.contains("# none for now"), "{text}");
@@ -401,11 +418,11 @@ fn a_list_written_in_one_line_or_with_dots_is_changed_too() {
     ] {
         let folder = TempFolder::with_settings("inline", text);
         let mut file = SettingsFile::load(folder.path());
-        file.set_quicklink(1, mine.clone()).unwrap();
+        set(&mut file, 1, mine.clone()).unwrap();
         let both = SettingsFile::load(folder.path());
         assert!(both.problems().is_empty(), "{:?}", both.problems());
         assert_eq!(both.settings().quicklinks, [notes.clone(), mine.clone()]);
-        file.remove_quicklink(0).unwrap();
+        remove(&mut file, 0).unwrap();
         let one = SettingsFile::load(folder.path());
         assert_eq!(
             one.settings().quicklinks,
@@ -420,7 +437,7 @@ fn a_list_written_in_one_line_or_with_dots_is_changed_too() {
     ] {
         let folder = TempFolder::with_settings("dotted", text);
         let mut file = SettingsFile::load(folder.path());
-        file.set_quicklink(6, mine.clone()).unwrap();
+        set(&mut file, 6, mine.clone()).unwrap();
         let reread = SettingsFile::load(folder.path());
         assert!(reread.problems().is_empty(), "{:?}", reread.problems());
         assert_eq!(reread.settings().quicklinks.len(), 7, "{text}");
@@ -429,39 +446,67 @@ fn a_list_written_in_one_line_or_with_dots_is_changed_too() {
 }
 
 #[test]
-fn a_change_reads_the_file_first_and_never_changes_another_quicklink() {
-    let folder = TempFolder::with_settings(
-        "stale",
-        "[[web.quicklinks]]\nname = \"One\"\naddress = \"https://one.example/\"\n",
-    );
+fn a_change_is_to_the_quicklink_with_that_address_wherever_it_is_now() {
+    let table = |name: &str| {
+        format!("[[web.quicklinks]]\nname = \"{name}\"\naddress = \"https://{name}.example/\"\n\n")
+    };
+    let folder = TempFolder::with_settings("stale", &table("one"));
     let mut file = SettingsFile::load(folder.path());
-    // Edited meanwhile: another one is first now.
-    let edited = "[[web.quicklinks]]\nname = \"New\"\naddress = \"https://new.example/\"\n\n[[web.quicklinks]]\nname = \"One\"\naddress = \"https://one.example/\"\n";
+    // Another one is first since, and another change has read the file since.
+    let edited = [table("new"), table("one")].concat();
     std::fs::write(folder.settings_path(), edited).unwrap();
-    file.remove_quicklink(0).unwrap();
+    file.set("general.theme", Value::Text("dark".into()))
+        .unwrap();
+    file.change_quicklink(Some("https://one.example/"), None)
+        .unwrap();
     let names: Vec<_> = file.settings().quicklinks.iter().map(|l| &l.name).collect();
-    assert_eq!(names, ["New"], "the one meant is found where it is now");
+    assert_eq!(names, ["new"]);
 
-    // Edited meanwhile: the one meant is gone.
-    let gone = "[[web.quicklinks]]\nname = \"Other\"\naddress = \"https://other.example/\"\n";
-    std::fs::write(folder.settings_path(), gone).unwrap();
-    let refused = file.remove_quicklink(0);
-    assert!(matches!(refused, Err(SetError::Invalid(_))), "{refused:?}");
-    assert_eq!(folder.settings_text(), gone);
-    assert_eq!(file.settings().quicklinks[0].name, "Other");
+    // It is gone since.
+    let gone = table("other");
+    std::fs::write(folder.settings_path(), &gone).unwrap();
+    let notes = link("Notes", None, "obsidian://open");
+    for change in [None, Some(notes)] {
+        let refused = file.change_quicklink(Some("https://new.example/"), change);
+        assert!(matches!(refused, Err(SetError::Invalid(_))), "{refused:?}");
+        assert_eq!(folder.settings_text(), gone);
+        assert_eq!(file.settings().quicklinks[0].name, "other");
+    }
 }
 
 #[test]
-fn a_place_past_the_end_and_a_damaged_file_are_refused() {
-    let folder = TempFolder::new("past");
+fn no_two_have_the_same_address() {
+    let one = "[[web.quicklinks]]\nname = \"One\"\naddress = \"https://a.example/\"\n\n";
+    let text = format!("{one}{}", one.replace("One", "Two"));
+    let (names, problems) = read(&text);
+    assert_eq!(names, ["One"]);
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].0, Some(5));
+    assert!(problems[0].1.contains("One"), "{}", problems[0].1);
+
+    let folder = TempFolder::with_settings("address", one);
     let mut file = SettingsFile::load(folder.path());
-    let notes = link("Notes", None, "obsidian://open");
-    assert!(file.set_quicklink(7, notes.clone()).is_err());
-    assert!(file.remove_quicklink(6).is_err());
+    let same = link("Two", None, " https://a.example/ ");
+    let refused = set(&mut file, 1, same.clone());
+    let Err(SetError::Invalid(reason)) = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(reason.contains("One"), "{reason}");
+    // A Quicklink may keep its own.
+    set(&mut file, 0, same).unwrap();
+    assert_eq!(file.settings().quicklinks[0].name, "Two");
+}
+
+#[test]
+fn no_change_and_a_damaged_file_are_refused() {
+    let folder = TempFolder::new("none");
+    let mut file = SettingsFile::load(folder.path());
+    assert!(file.change_quicklink(None, None).is_err());
 
     let damaged = TempFolder::with_settings("damaged", "[web\n");
     let mut file = SettingsFile::load(damaged.path());
-    let refused = file.set_quicklink(6, notes);
+    let notes = link("Notes", None, "obsidian://open");
+    let refused = file.change_quicklink(None, Some(notes));
     assert!(matches!(refused, Err(SetError::Damaged)), "{refused:?}");
     assert_eq!(damaged.settings_text(), "[web\n");
 }

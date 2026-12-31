@@ -47,8 +47,12 @@ pub(crate) const SETTINGS_PAGE: u8 = 5 << 5;
 pub(crate) const APP: u8 = 6 << 5;
 /// A Command, among the apps.
 pub(crate) const COMMAND: u8 = 7 << 5;
-/// A Quicklink, among the apps, where no entry is a video.
-pub(crate) const QUICKLINK: u8 = 1 << 5;
+/// A Quicklink, among the apps. All eight classes are taken, so it shares one
+/// with the videos, which are only among the files: each store has a [`Filter`]
+/// of its own, and nothing compares a class of one with a class of the other.
+///
+/// [`Filter`]: crate::Filter
+pub(crate) const QUICKLINK: u8 = VIDEO;
 
 /// The extensions, in lower case, that make a file a video, an image, a sound
 /// or a document. Ambiguous ones are left out: `.ts` is as often TypeScript as

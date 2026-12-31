@@ -6,7 +6,7 @@ mod support;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use ferrolight_core::{Core, Item, Kind, Quicklink, Scope, SearchResult, Tier};
+use ferrolight_core::{Core, FileType, Item, Kind, Quicklink, Scope, SearchResult, Tier};
 use support::TempFolder;
 
 fn home() -> PathBuf {
@@ -250,6 +250,27 @@ fn the_scope_lists_every_quicklink_and_nothing_else() {
 }
 
 #[test]
+fn the_scopes_of_quicklinks_and_of_videos_never_mix() {
+    let core = core();
+    let changed = SystemTime::UNIX_EPOCH + Duration::from_secs(1_750_000_000);
+    core.add_path(Kind::File, &home().join("google talk.mov"), changed);
+    let videos = Some(Scope::FileType(FileType::Video));
+    for query in ["", "goo", "g rust"] {
+        let quicklinks = core.search_in(query, Some(Scope::Quicklinks), 50);
+        assert!(!quicklinks.is_empty(), "{query:?}");
+        assert!(quicklinks.iter().all(|r| r.kind == Kind::Quicklink));
+        assert!(core
+            .search_in(query, videos, 50)
+            .iter()
+            .all(|r| r.kind == Kind::File));
+    }
+    assert_eq!(
+        names(&core.search_in("goo", videos, 50)),
+        ["google talk.mov"]
+    );
+}
+
+#[test]
 fn a_quicklink_whose_name_starts_with_a_dot_is_found_and_listed_like_any_other() {
     let core = core();
     let docs = "https://learn.example/{query}";
@@ -281,11 +302,9 @@ fn a_quicklink_to_a_settings_page_leaves_that_page_learned() {
     assert_eq!(names(&core.search("", 50)), ["Display"]);
     core.record_pick("scr", Kind::Quicklink, &display.locator, now)
         .unwrap();
-    let mut both = names(&core.search("", 50)).join(", ");
-    if both.starts_with('S') {
-        both = "Display, Screen".to_string();
-    }
-    assert_eq!(both, "Display, Screen");
+    let mut both = core.search("", 50);
+    both.sort_by_key(|result| result.name.clone());
+    assert_eq!(names(&both), ["Display", "Screen"]);
 }
 
 #[test]

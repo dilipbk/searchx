@@ -57,20 +57,21 @@ final class SettingsTests: XCTestCase {
         var notes = Quicklink(
             name: "Größe", keyword: "größe", address: "https://notes.example/standup")
 
-        XCTAssertEqual(core.setQuicklink(at: before.count, to: notes), .saved)
+        XCTAssertEqual(core.changeQuicklink(at: nil, to: notes), .saved)
         XCTAssertEqual(core.settings()?.quicklinks, before + [notes])
         XCTAssertEqual(core.search("größe", limit: 5).first?.locator, notes.address)
 
         notes.keyword = ""
-        XCTAssertEqual(core.setQuicklink(at: before.count, to: notes), .saved)
+        XCTAssertEqual(core.changeQuicklink(at: notes.address, to: notes), .saved)
         XCTAssertEqual(core.settings()?.quicklinks.last?.keyword, "")
 
         notes.keyword = "g"
-        XCTAssertEqual(core.setQuicklink(at: before.count, to: notes), .invalid)
+        XCTAssertEqual(core.changeQuicklink(at: notes.address, to: notes), .invalid)
         XCTAssertNotNil(core.settings()?.refusal)
 
-        XCTAssertEqual(core.removeQuicklink(at: before.count), .saved)
+        XCTAssertEqual(core.changeQuicklink(at: notes.address, to: nil), .saved)
         XCTAssertEqual(core.settings()?.quicklinks, before)
+        XCTAssertEqual(core.changeQuicklink(at: notes.address, to: nil), .invalid)
     }
 
     func testEveryKindOfSettingChangedThroughTheCoreIsReadBack() throws {

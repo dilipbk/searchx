@@ -15,6 +15,7 @@ mod names;
 mod preview;
 mod queries;
 mod query;
+mod quicklinks;
 mod rank;
 mod reconcile;
 mod saved;
@@ -46,11 +47,13 @@ use crate::names::{
 };
 use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
+use crate::quicklinks::Quicklinks;
 use crate::top::{Candidate, Top};
 
 pub use crate::code::{code_parts, CodeKind, CodePart};
 pub use crate::disk::is_folder;
 pub use crate::preview::{preview, Preview, Shows};
+pub use crate::quicklinks::{same_keyword, split_keyword, Quicklink};
 
 /// The category an Item belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,9 +75,9 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Whether Items of this Kind are handed to the core as [`Item`]s and kept
-    /// with the apps, rather than found in the file index.
-    fn is_among_apps(self) -> bool {
+    /// Whether Items of this Kind are handed to the core as [`Item`]s, rather
+    /// than found in the file index or, for Quicklinks, listed in the settings.
+    fn is_handed_over(self) -> bool {
         matches!(self, Kind::App | Kind::SettingsPage | Kind::Command)
     }
 }
@@ -205,21 +208,6 @@ pub struct Item {
     /// Where the interface finds the Item to open it, such as an app's bundle path.
     /// The core never reads it; it only hands it back with each Result.
     pub locator: String,
-}
-
-/// An Item that opens an address a person saved, as the core finds it; the
-/// address itself is read by whoever opens it (ADR 0019).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Quicklink {
-    /// What a Query is matched against, as a person sees it.
-    pub name: String,
-    /// One word that a Query is matched against too, as a second name.
-    pub keyword: Option<String>,
-    /// What the Quicklink is known by, such as its address without any words
-    /// filled in. The core only hands it back and learns by it.
-    pub locator: String,
-    /// Whether words typed after its Keyword are for it.
-    pub takes_words: bool,
 }
 
 /// How well an Item's name matches a Query, best first.
@@ -393,12 +381,8 @@ pub(crate) struct Index {
     apps_epoch: u64,
     /// Changes whenever an app is added or the apps are listed again.
     apps_changes: u64,
-    /// The Quicklinks, and the entry of the first among the apps, where they
-    /// follow one another; found as one more Kind there, but for the Keyword.
-    quicklinks: Vec<Quicklink>,
-    first_quicklink: usize,
-    /// Their Keywords as second names, in the same order; empty for none.
-    keywords: Names,
+    /// The Quicklinks, which are among the apps too, one after another.
+    quicklinks: Quicklinks,
     /// The files and folders.
     files: Files,
 }
@@ -481,7 +465,7 @@ impl Core {
     /// If the Item is not an app, a settings page or a Command.
     pub fn add(&self, item: Item) {
         assert!(
-            item.kind.is_among_apps(),
+            item.kind.is_handed_over(),
             "Items added this way are apps, settings pages and Commands"
         );
         self.write().add_app(item);
@@ -497,7 +481,7 @@ impl Core {
     /// SettingsPage or Command.
     pub fn replace(&self, kind: Kind, items: impl IntoIterator<Item = Item>) {
         assert!(
-            kind.is_among_apps(),
+            kind.is_handed_over(),
             "only apps, settings pages and Commands are replaced this way"
         );
         let items: Vec<Item> = items.into_iter().collect();
@@ -511,14 +495,14 @@ impl Core {
         let mut listed = index.items_but(kind);
         listed.extend(items);
         let quicklinks = std::mem::take(&mut index.quicklinks);
-        index.list_apps(listed, quicklinks);
+        index.list_apps(listed, quicklinks.links);
     }
 
     /// Replaces every Quicklink with `quicklinks`, as when they are changed in
     /// the settings. Of two with the same Keyword the first counts.
     pub fn replace_quicklinks(&self, quicklinks: Vec<Quicklink>) {
         let mut index = self.write();
-        if index.quicklinks != quicklinks {
+        if index.quicklinks.links != quicklinks {
             let kept = index.items_but(Kind::Quicklink);
             index.list_apps(kept, quicklinks);
         }
@@ -870,10 +854,8 @@ impl Core {
             let flags = index.apps.flags[entry];
             if flags & (HIDDEN | DEAD | ROOT) == 0 && apps_filter.admits(flags) {
                 vocabulary.add(index.apps.folded(entry), 0.0);
-                if let Some(at) = entry.checked_sub(index.first_quicklink) {
-                    if at < index.quicklinks.len() {
-                        vocabulary.add(index.keywords.folded(at), 0.0);
-                    }
+                if let Some(keyword) = index.quicklinks.keyword(entry) {
+                    vocabulary.add(keyword, 0.0);
                 }
             }
         }
@@ -1146,17 +1128,14 @@ impl Index {
                 self.add_app(item.clone());
             }
         }
-        self.first_quicklink = self.apps.len();
-        self.keywords = Names::default();
         for link in &quicklinks {
             let entry = self.apps.push(&link.name, AFTER_APPS_KEY, QUICKLINK);
             // A dot hides a file, not an address saved as ".NET docs".
             self.apps.flags[entry as usize] &= !HIDDEN;
             self.app_locators.push(link.locator.clone());
-            let keyword = link.keyword.as_deref().unwrap_or_default();
-            self.keywords.push(keyword, AFTER_APPS_KEY, QUICKLINK);
         }
-        self.quicklinks = quicklinks;
+        let first = self.apps.len() - quicklinks.len();
+        self.quicklinks = Quicklinks::new(quicklinks, first);
         self.apps_epoch += 1;
         self.apps_changes += 1;
     }
@@ -1174,90 +1153,8 @@ impl Index {
         if kind != Kind::Quicklink {
             return by_name;
         }
-        let by_keyword = tier_of(&self.keywords, entry - self.first_quicklink, query);
+        let by_keyword = self.quicklinks.tier_by_keyword(entry, query);
         by_name.into_iter().chain(by_keyword).min()
-    }
-
-    /// The best `limit` Quicklinks that match `query`, if `filter` lets them
-    /// through. There are few, so each is looked at.
-    fn scan_quicklinks(&self, query: &FoldedQuery, limit: usize, filter: Filter) -> Top {
-        let mut top = Top::new(limit);
-        if !filter.admits(QUICKLINK) {
-            return top;
-        }
-        for entry in self.first_quicklink..self.first_quicklink + self.quicklinks.len() {
-            if let Some(tier) = self.tier_of(Kind::Quicklink, &self.apps, entry, query) {
-                top.offer(
-                    Candidate {
-                        tier,
-                        key: self.apps.keys[entry],
-                        length: self.apps.lengths[entry],
-                        index: entry as u32,
-                    },
-                    self,
-                );
-            }
-        }
-        top
-    }
-
-    /// `results`, found for `typed`, led by the Quicklink whose Keyword is typed
-    /// whole, if `filter` lets one through: with the words after it if it takes
-    /// words, and at once if it takes none. Only what was picked for this very
-    /// Query stays before it. At most `limit` are kept.
-    fn lead_with_keyword(
-        &self,
-        mut results: Vec<SearchResult>,
-        typed: &str,
-        filter: Filter,
-        limit: usize,
-    ) -> Vec<SearchResult> {
-        if self.quicklinks.is_empty() || !filter.admits(QUICKLINK) {
-            return results;
-        }
-        let (word, words) = split_keyword(typed);
-        let word = fold::fold_query(word);
-        let first = (0..self.quicklinks.len())
-            .find(|&at| !word.is_empty() && self.keywords.folded(at) == word)
-            .filter(|&at| self.quicklinks[at].takes_words != words.is_empty());
-        let Some(at) = first else {
-            return results;
-        };
-        let link = &self.quicklinks[at];
-        let takes_words = link.takes_words;
-        let is_it = |result: &SearchResult| {
-            result.kind == Kind::Quicklink
-                && result.name == link.name
-                && result.locator == link.locator
-        };
-        let picked = |result: &SearchResult| result.why.picked == Some(Picked::ThisQuery);
-        let mut why = Why::default();
-        if let Some(found) = results.iter().position(is_it) {
-            if !takes_words && picked(&results[found]) {
-                results[found].why.by_keyword = true;
-                return results;
-            }
-            let found = results.remove(found);
-            if !takes_words {
-                why = found.why;
-            }
-        }
-        why.by_keyword = true;
-        let place = results.iter().take_while(|result| picked(result)).count();
-        results.insert(
-            place,
-            SearchResult {
-                kind: Kind::Quicklink,
-                name: link.name.clone(),
-                locator: link.locator.clone(),
-                tier: (!takes_words).then_some(Tier::ExactName),
-                why,
-                keyword: link.keyword.clone(),
-                words: takes_words.then(|| words.to_string()),
-            },
-        );
-        results.truncate(limit);
-        results
     }
 
     /// The Kind of entry `entry` of the apps.
@@ -1466,20 +1363,14 @@ impl Index {
         let index = candidate.index as usize;
         if candidate.key & FILE_KEY == 0 {
             let kind = self.app_kind(index);
-            let keyword = (kind == Kind::Quicklink)
-                .then(|| {
-                    self.quicklinks[index - self.first_quicklink]
-                        .keyword
-                        .clone()
-                })
-                .flatten();
+            let quicklink = self.quicklinks.at(index);
             SearchResult {
                 kind,
                 name: self.apps.name(index).to_string(),
                 locator: self.app_locators[index].clone(),
                 tier,
                 why,
-                keyword,
+                keyword: quicklink.and_then(|link| link.keyword.clone()),
                 words: None,
             }
         } else {
@@ -1495,20 +1386,6 @@ impl Index {
             }
         }
     }
-}
-
-/// The first word of `typed`, which can be a Keyword, and the words after it,
-/// without the spaces around them.
-pub fn split_keyword(typed: &str) -> (&str, &str) {
-    let typed = typed.trim();
-    let (word, words) = typed.split_once(char::is_whitespace).unwrap_or((typed, ""));
-    (word, words.trim_start())
-}
-
-/// Whether `one` and `other` are the same Keyword to a search, which ignores
-/// case and accents.
-pub fn same_keyword(one: &str, other: &str) -> bool {
-    fold::fold_query(one) == fold::fold_query(other)
 }
 
 /// The text that would finish `typed` as `name` (Completion): the rest of

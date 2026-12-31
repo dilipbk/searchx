@@ -386,7 +386,7 @@ pub struct FerrolightItem {
 
 /// One Result read back from the core. The text stays valid until its Results are freed.
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct FerrolightResult {
     pub name: *const u8,
     pub name_len: usize,
@@ -486,7 +486,7 @@ pub struct FerrolightSettingsProblem {
 
 /// A Quicklink of the settings: what [`ferrolight_settings_quicklink`] gives,
 /// its text valid until its settings are freed, and what
-/// [`ferrolight_core_set_quicklink`] takes.
+/// [`ferrolight_core_change_quicklink`] takes.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct FerrolightQuicklink {
@@ -1320,9 +1320,13 @@ fn with_suggestions(
 }
 
 fn item_row(result: SearchResult) -> Row {
-    let says = (result.kind == Kind::Quicklink).then(|| quicklinks::says(&result));
-    let quicklink = says.is_some();
-    let says = says.unwrap_or_default();
+    let text = match result.kind {
+        Kind::Quicklink => quicklinks::row_text(&result),
+        _ => quicklinks::RowText {
+            address: result.locator,
+            ..Default::default()
+        },
+    };
     Row {
         kind: kind_code(result.kind),
         tier: result.tier.map_or(TIER_NONE, tier_code),
@@ -1331,14 +1335,10 @@ fn item_row(result: SearchResult) -> Row {
         forgettable: result.why.picked == Some(Picked::ThisQuery)
             || (result.tier.is_none() && result.why.opened_before),
         name: result.name,
-        locator: if quicklink {
-            says.address
-        } else {
-            result.locator
-        },
-        note: says.note,
-        words: says.words,
-        fill: says.fill,
+        locator: text.address,
+        note: text.note,
+        words: text.words,
+        fill: text.fill,
         by_keyword: result.why.by_keyword,
         ..Row::default()
     }
@@ -2045,61 +2045,37 @@ pub unsafe extern "C" fn ferrolight_settings_quicklink(
     })
 }
 
-/// Changes Quicklink `index` to the one at `link`, or adds it when `index` is
-/// how many there are, saving it, and returns a `FERROLIGHT_SET_SETTING_` code.
+/// The Quicklink `link` holds the text of; none if that is not UTF-8.
 ///
 /// # Safety
 ///
-/// `core` is null or a live Core that is not being freed. `link` is null or
-/// valid for reads, and each of its non-null pointers is valid for reads of its
-/// length.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ferrolight_core_set_quicklink(
-    core: *mut FerrolightCore,
-    index: usize,
-    link: *const FerrolightQuicklink,
-) -> u32 {
-    guard(SET_SETTING_FAILED, || {
-        // SAFETY: by this function's contract, `core` is null or live and not
-        // being freed; its settings synchronise every other call. `link` is null
-        // or valid for reads.
-        let (Some(core), Some(link)) = (unsafe { (core.as_ref(), link.as_ref()) }) else {
-            return SET_SETTING_FAILED;
-        };
-        // SAFETY: by this function's contract, each pointer is null or valid for
-        // reads of its length.
-        let parts = unsafe {
-            (
-                path_text(link.name, link.name_len),
-                path_text(link.keyword, link.keyword_len),
-                path_text(link.address, link.address_len),
-            )
-        };
-        let (Some(name), Some(keyword), Some(address)) = parts else {
-            core.settings.refuse("the text is not UTF-8");
-            return SET_SETTING_INVALID;
-        };
-        let link = Quicklink {
-            name,
-            keyword: Some(keyword),
-            address,
-        };
-        let code = core.settings.set_quicklink(index, Some(link));
-        apply_settings(core);
-        code
-    })
+/// Each non-null pointer of `link` is valid for reads of its length.
+unsafe fn quicklink(link: &FerrolightQuicklink) -> Option<Quicklink> {
+    // SAFETY: by this function's contract.
+    unsafe {
+        Some(Quicklink {
+            name: path_text(link.name, link.name_len)?,
+            keyword: Some(path_text(link.keyword, link.keyword_len)?),
+            address: path_text(link.address, link.address_len)?,
+        })
+    }
 }
 
-/// Removes Quicklink `index` from the settings, saving it, and returns a
-/// `FERROLIGHT_SET_SETTING_` code.
+/// Changes the Quicklink whose address is the `address_len` bytes at `address`
+/// to the one at `link`, removes it if `link` is null, or adds `link` if there is
+/// no address, saving it, and returns a `FERROLIGHT_SET_SETTING_` code.
 ///
 /// # Safety
 ///
-/// `core` is null or a live Core that is not being freed.
+/// `core` is null or a live Core that is not being freed. `address` is null or
+/// valid for reads of `address_len` bytes. `link` is null or valid for reads, and
+/// each of its non-null pointers is valid for reads of its length.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ferrolight_core_remove_quicklink(
+pub unsafe extern "C" fn ferrolight_core_change_quicklink(
     core: *mut FerrolightCore,
-    index: usize,
+    address: *const u8,
+    address_len: usize,
+    link: *const FerrolightQuicklink,
 ) -> u32 {
     guard(SET_SETTING_FAILED, || {
         // SAFETY: by this function's contract, `core` is null or live and not
@@ -2107,7 +2083,17 @@ pub unsafe extern "C" fn ferrolight_core_remove_quicklink(
         let Some(core) = (unsafe { core.as_ref() }) else {
             return SET_SETTING_FAILED;
         };
-        let code = core.settings.set_quicklink(index, None);
+        // SAFETY: by this function's contract, `address` is null or valid for
+        // reads of its length, and `link` null or valid for reads.
+        let (address, link) = unsafe { (path_text(address, address_len), link.as_ref()) };
+        // SAFETY: by this function's contract, so is each of its pointers.
+        let given = link.map(|link| unsafe { quicklink(link) });
+        let (Some(address), None | Some(Some(_))) = (address, &given) else {
+            core.settings.refuse("the text is not UTF-8");
+            return SET_SETTING_INVALID;
+        };
+        let address = Some(address.as_str()).filter(|address| !address.is_empty());
+        let code = core.settings.change_quicklink(address, given.flatten());
         apply_settings(core);
         code
     })
@@ -2983,10 +2969,10 @@ pub unsafe extern "C" fn ferrolight_core_record_pick(
             Chosen::One { words, .. } => words,
             _ => &query,
         };
-        let (query, address) = match quicklinks::chosen(&links, typed, &locator) {
-            Some(quicklinks::Chosen::WithoutWords(address)) => (query.as_str(), address),
+        let (query, address) = match quicklinks::opened(&links, typed, &locator) {
+            Some(quicklinks::Opened::WithoutWords(address)) => (query.as_str(), address),
             // The words are kept nowhere, so only the use is recorded.
-            Some(quicklinks::Chosen::WithWords(address)) => ("", address),
+            Some(quicklinks::Opened::WithWords(address)) => ("", address),
             None => return false,
         };
         core.core.record_pick(query, kind, address, now).is_ok()

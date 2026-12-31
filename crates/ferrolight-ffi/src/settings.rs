@@ -83,14 +83,10 @@ impl Settings {
         self.change(|file| file.set(key, value))
     }
 
-    /// Changes the Quicklink at `at` to `link`, adds it when `at` is how many
-    /// there are, or with no `link` removes the one there, returning a
-    /// `SET_SETTING_` code.
-    pub(crate) fn set_quicklink(&self, at: usize, link: Option<Quicklink>) -> u32 {
-        self.change(|file| match link {
-            Some(link) => file.set_quicklink(at, link),
-            None => file.remove_quicklink(at),
-        })
+    /// Changes, adds or removes a Quicklink, as
+    /// [`SettingsFile::change_quicklink`] does, returning a `SET_SETTING_` code.
+    pub(crate) fn change_quicklink(&self, address: Option<&str>, link: Option<Quicklink>) -> u32 {
+        self.change(|file| file.change_quicklink(address, link))
     }
 
     /// Makes `change` to the file, keeping why it was refused if it was, and

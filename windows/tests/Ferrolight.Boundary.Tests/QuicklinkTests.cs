@@ -41,15 +41,16 @@ public sealed class QuicklinkTests : IDisposable
         Assert.Equal(new Quicklink("Google", "g", "https://www.google.com/search?q={query}"), before[0]);
         var notes = new Quicklink("Größe", "größe", "https://notes.example/standup");
 
-        Assert.Equal(SetSettingOutcome.Saved, core.SetQuicklink(before.Count, notes));
+        Assert.Equal(SetSettingOutcome.Saved, core.ChangeQuicklink(null, notes));
         Assert.Equal(notes, core.Quicklinks()[^1]);
         Assert.Equal("https://notes.example/standup", core.Search("größe", 10)[0].Locator);
 
-        Assert.Equal(SetSettingOutcome.Saved, core.SetQuicklink(before.Count, notes with { Keyword = "" }));
+        Assert.Equal(SetSettingOutcome.Saved, core.ChangeQuicklink(notes.Address, notes with { Keyword = "" }));
         Assert.Equal("", core.Quicklinks()[^1].Keyword);
 
-        Assert.Equal(SetSettingOutcome.Saved, core.RemoveQuicklink(before.Count));
+        Assert.Equal(SetSettingOutcome.Saved, core.ChangeQuicklink(notes.Address, null));
         Assert.Equal(before, core.Quicklinks());
+        Assert.Equal(SetSettingOutcome.Invalid, core.ChangeQuicklink(notes.Address, null));
     }
 
     [Theory]
@@ -64,7 +65,7 @@ public sealed class QuicklinkTests : IDisposable
         Assert.True(core.SetDataDirectory(_data.Path));
         var before = core.Quicklinks();
 
-        Assert.Equal(SetSettingOutcome.Invalid, core.SetQuicklink(before.Count, new Quicklink(name, keyword, address)));
+        Assert.Equal(SetSettingOutcome.Invalid, core.ChangeQuicklink(null, new Quicklink(name, keyword, address)));
 
         Assert.False(string.IsNullOrEmpty(core.SettingsRefusal));
         Assert.Equal(before, core.Quicklinks());
@@ -76,7 +77,7 @@ public sealed class QuicklinkTests : IDisposable
         using var core = new Core();
 
         Assert.Empty(core.Quicklinks());
-        Assert.Equal(SetSettingOutcome.Failed, core.SetQuicklink(0, new Quicklink("Docs", "docs", "https://docs.example/")));
-        Assert.Equal(SetSettingOutcome.Failed, core.RemoveQuicklink(0));
+        Assert.Equal(SetSettingOutcome.Failed, core.ChangeQuicklink(null, new Quicklink("Docs", "docs", "https://docs.example/")));
+        Assert.Equal(SetSettingOutcome.Failed, core.ChangeQuicklink("https://docs.example/", null));
     }
 }

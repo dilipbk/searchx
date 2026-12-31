@@ -2,8 +2,6 @@
 //! this device, through the boundary. It only carries the address to open:
 //! nothing is sent until the person chooses it.
 
-use std::ptr;
-
 use ferrolight_ffi::{
     ferrolight_core_free, ferrolight_core_new, ferrolight_core_record_pick,
     ferrolight_core_replace_items, ferrolight_core_search, ferrolight_results_count,
@@ -50,34 +48,10 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
     let shown = (0..count)
         .map(|index| {
             let mut result = FerrolightResult {
-                name: ptr::null(),
-                name_len: 0,
-                locator: ptr::null(),
-                locator_len: 0,
                 kind: u32::MAX - 1,
                 tier: u32::MAX - 1,
-                copied: ptr::null(),
-                copied_len: 0,
-                note: ptr::null(),
-                note_len: 0,
-                lead: ptr::null(),
-                lead_len: 0,
-                words: ptr::null(),
-                words_len: 0,
-                fill: ptr::null(),
-                fill_len: 0,
-                entry_id: 0,
-                copied_at_ms: 0,
-                source_app: ptr::null(),
-                source_app_len: 0,
-                content_kind: 0,
-                entry_type: 0,
-                colour: 0,
-                has_picture: false,
-                pinned: false,
-                forgettable: false,
-                choosable: false,
                 may_show_in_field: true,
+                ..Default::default()
             };
             // SAFETY: `results` is alive and `result` is a valid place to write.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });

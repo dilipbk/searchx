@@ -7,14 +7,14 @@ use std::mem::MaybeUninit;
 use std::{fs, ptr};
 
 use ferrolight_ffi::{
-    ferrolight_core_forget, ferrolight_core_free, ferrolight_core_new, ferrolight_core_record_pick,
-    ferrolight_core_reload_settings, ferrolight_core_remove_quicklink,
+    ferrolight_core_change_quicklink, ferrolight_core_forget, ferrolight_core_free,
+    ferrolight_core_new, ferrolight_core_record_pick, ferrolight_core_reload_settings,
     ferrolight_core_replace_items, ferrolight_core_search, ferrolight_core_set_data_directory,
-    ferrolight_core_set_quicklink, ferrolight_core_settings, ferrolight_results_correction,
-    ferrolight_results_count, ferrolight_results_free, ferrolight_results_get,
-    ferrolight_results_scope, ferrolight_results_selected, ferrolight_settings_free,
-    ferrolight_settings_quicklink, ferrolight_settings_quicklink_count,
-    ferrolight_settings_refusal, FerrolightCore, FerrolightItem, FerrolightQuicklink,
+    ferrolight_core_settings, ferrolight_results_correction, ferrolight_results_count,
+    ferrolight_results_free, ferrolight_results_get, ferrolight_results_scope,
+    ferrolight_results_selected, ferrolight_settings_free, ferrolight_settings_quicklink,
+    ferrolight_settings_quicklink_count, ferrolight_settings_refusal, FerrolightCore,
+    FerrolightItem, FerrolightQuicklink,
 };
 
 use crate::support::TempFolder;
@@ -170,6 +170,14 @@ fn link(name: &str, keyword: &str, address: &str) -> FerrolightQuicklink {
     }
 }
 
+/// Changes the Quicklink that opens `address` to `link`, removes it, or adds
+/// `link` for no address.
+fn change(core: *mut FerrolightCore, address: &str, link: Option<&FerrolightQuicklink>) -> u32 {
+    let link = link.map_or(ptr::null(), ptr::from_ref);
+    // SAFETY: `core` is null or live, and the text outlives the call.
+    unsafe { ferrolight_core_change_quicklink(core, address.as_ptr(), address.len(), link) }
+}
+
 /// The Quicklinks in the settings, and why the last change was refused.
 fn listed(core: *const FerrolightCore) -> (Vec<(String, String, String)>, String) {
     // SAFETY: the settings are alive until they are freed below, once.
@@ -260,12 +268,10 @@ fn a_core_without_a_data_directory_has_the_ones_that_come_with_ferrolight() {
     let core = ferrolight_core_new();
     assert_eq!(search(core, "yt lofi").rows[0].name, "YouTube");
     let new = link("A", "a", "https://a.example/");
-    // SAFETY: `core` is live until freed below, once; `new` outlives the call.
-    unsafe {
-        assert_eq!(ferrolight_core_set_quicklink(core, 6, &new), FAILED);
-        assert_eq!(ferrolight_core_remove_quicklink(core, 0), FAILED);
-        ferrolight_core_free(core);
-    }
+    assert_eq!(change(core, "", Some(&new)), FAILED);
+    assert_eq!(change(core, GOOGLE, None), FAILED);
+    // SAFETY: freed once, and not used again.
+    unsafe { ferrolight_core_free(core) };
 }
 
 #[test]
@@ -446,52 +452,44 @@ fn quicklinks_are_added_changed_and_removed() {
     assert_eq!(links.len(), 6);
     assert_eq!(links[0], ("Google".into(), "g".into(), GOOGLE.into()));
 
-    let jira = link("Jira", "j", "https://jira.example/{query}");
-    // SAFETY: `core` is live, and each Quicklink and its text outlive the calls.
+    let address = "https://jira.example/{query}";
+    let jira = link("Jira", "j", address);
+    assert_eq!(change(held.core, "", Some(&jira)), SAVED);
+    assert_eq!(search(held.core, "j FER-1").rows[0].name, "Jira");
+    let renamed = link("Tickets", "", "https://jira.example/");
+    assert_eq!(change(held.core, address, Some(&renamed)), SAVED);
+    assert_eq!(
+        listed(held.core).0[6],
+        ("Tickets".into(), "".into(), "https://jira.example/".into())
+    );
+    assert_eq!(change(held.core, "https://jira.example/", None), SAVED);
+    assert_eq!(change(held.core, GOOGLE, None), SAVED);
+    assert_eq!(listed(held.core).0.len(), 5);
+    let rows = search(held.core, "g rust").rows;
+    assert!(rows.iter().all(|row| row.kind != KIND_QUICKLINK));
+
+    // Refused, saying why, and nothing changes.
+    let taken = link("Other", "DDG", "https://other.example/{query}");
+    assert_eq!(change(held.core, "", Some(&taken)), INVALID);
+    let (links, refusal) = listed(held.core);
+    assert!(refusal.contains("DuckDuckGo"), "{refusal}");
+    assert_eq!(links.len(), 5);
+    let file = link("Disk", "", "file:///etc/passwd");
+    assert_eq!(change(held.core, "", Some(&file)), INVALID);
+    assert!(listed(held.core).1.contains("file:"));
+    let mut bad = link("Bad", "b", "https://b.example/");
+    bad.name = [0xFF].as_ptr();
+    bad.name_len = 1;
+    assert_eq!(change(held.core, "", Some(&bad)), INVALID);
+    assert_eq!(change(held.core, GOOGLE, None), INVALID, "it is gone");
+    assert_eq!(change(held.core, "", None), INVALID);
+    assert_eq!(listed(held.core).0, links);
+
+    assert_eq!(change(ptr::null_mut(), "", Some(&jira)), FAILED);
+    let mut out = link("", "", "");
+    // SAFETY: null settings are allowed, and `out` is valid for writing.
     unsafe {
-        assert_eq!(ferrolight_core_set_quicklink(held.core, 6, &jira), SAVED);
-        assert_eq!(search(held.core, "j FER-1").rows[0].name, "Jira");
-        let renamed = link("Tickets", "", "https://jira.example/");
-        assert_eq!(ferrolight_core_set_quicklink(held.core, 6, &renamed), SAVED);
-        assert_eq!(
-            listed(held.core).0[6],
-            ("Tickets".into(), "".into(), "https://jira.example/".into())
-        );
-        assert_eq!(ferrolight_core_remove_quicklink(held.core, 6), SAVED);
-        assert_eq!(ferrolight_core_remove_quicklink(held.core, 0), SAVED);
-        assert_eq!(listed(held.core).0.len(), 5);
-        assert!(search(held.core, "g rust")
-            .rows
-            .iter()
-            .all(|row| row.kind != KIND_QUICKLINK));
-
-        // Refused, saying why, and nothing changes.
-        let taken = link("Other", "DDG", "https://other.example/{query}");
-        assert_eq!(ferrolight_core_set_quicklink(held.core, 5, &taken), INVALID);
-        let (links, refusal) = listed(held.core);
-        assert!(refusal.contains("DuckDuckGo"), "{refusal}");
-        assert_eq!(links.len(), 5);
-        let file = link("Disk", "", "file:///etc/passwd");
-        assert_eq!(ferrolight_core_set_quicklink(held.core, 5, &file), INVALID);
-        assert!(listed(held.core).1.contains("file:"));
-        let mut bad = link("Bad", "b", "https://b.example/");
-        bad.name = [0xFF].as_ptr();
-        bad.name_len = 1;
-        assert_eq!(ferrolight_core_set_quicklink(held.core, 5, &bad), INVALID);
-        assert_eq!(ferrolight_core_remove_quicklink(held.core, 5), INVALID);
-        assert_eq!(ferrolight_core_set_quicklink(held.core, 9, &file), INVALID);
-
-        assert_eq!(
-            ferrolight_core_set_quicklink(held.core, 0, ptr::null()),
-            FAILED
-        );
-        assert_eq!(
-            ferrolight_core_set_quicklink(ptr::null_mut(), 0, &file),
-            FAILED
-        );
-        assert_eq!(ferrolight_core_remove_quicklink(ptr::null_mut(), 0), FAILED);
         assert_eq!(ferrolight_settings_quicklink_count(ptr::null()), 0);
-        let mut out = link("", "", "");
         assert!(!ferrolight_settings_quicklink(ptr::null(), 0, &mut out));
     }
 }

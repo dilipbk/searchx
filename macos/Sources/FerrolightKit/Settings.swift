@@ -292,30 +292,24 @@ extension Core {
         return SettingChange(code: code)
     }
 
-    /// Changes the Quicklink at `index` of the settings to `link`, or adds it when
-    /// `index` is how many there are, and saves the list; when it is refused, the
-    /// settings' `refusal` says why. Writes one small file.
+    /// Changes the Quicklink of the settings that opens `address` to `link`, or
+    /// removes it for nil; with no `address`, adds `link`. Saves the list; when
+    /// it is refused, the settings' `refusal` says why. Writes one small file.
     @discardableResult
-    public func setQuicklink(at index: Int, to link: Quicklink) -> SettingChange {
-        var (name, keyword, address) = (link.name, link.keyword, link.address)
-        let code = name.withUTF8 { name in
-            keyword.withUTF8 { keyword in
-                address.withUTF8 { address in
-                    var given = FerrolightQuicklink(
-                        name: name.baseAddress, name_len: name.count,
-                        keyword: keyword.baseAddress, keyword_len: keyword.count,
-                        address: address.baseAddress, address_len: address.count)
-                    return ferrolight_core_set_quicklink(handle, index, &given)
-                }
+    public func changeQuicklink(at address: String?, to link: Quicklink?) -> SettingChange {
+        let parts = [address ?? "", link?.name ?? "", link?.keyword ?? "", link?.address ?? ""]
+        let code = Self.withTexts(parts) { texts, _ -> UInt32 in
+            guard let texts else { return UInt32(FERROLIGHT_SET_SETTING_FAILED) }
+            let given = FerrolightQuicklink(
+                name: texts[1].text, name_len: texts[1].len,
+                keyword: texts[2].text, keyword_len: texts[2].len,
+                address: texts[3].text, address_len: texts[3].len)
+            return withUnsafePointer(to: given) {
+                ferrolight_core_change_quicklink(
+                    handle, texts[0].text, texts[0].len, link == nil ? nil : $0)
             }
         }
         return SettingChange(code: code)
-    }
-
-    /// Removes the Quicklink at `index` of the settings and saves the list.
-    @discardableResult
-    public func removeQuicklink(at index: Int) -> SettingChange {
-        SettingChange(code: ferrolight_core_remove_quicklink(handle, index))
     }
 
     /// Tells the core where this Mac's built-in drives are, and any other place

@@ -73,7 +73,7 @@ pub struct Settings {
     pub search_engine: SearchEngine,
     /// `web.quicklinks`: the Quicklinks, in the file's order; the ones that
     /// come with Ferrolight while the file lists none.
-    /// [`SettingsFile::set_quicklink`] changes them, not `set`.
+    /// [`SettingsFile::change_quicklink`] changes them, not `set`.
     pub quicklinks: Vec<Quicklink>,
     /// `privacy.download_exchange_rates`: whether public exchange rates are
     /// downloaded once a day, the only time Ferrolight connects to the internet
@@ -416,41 +416,24 @@ impl SettingsFile {
         })
     }
 
-    /// Changes the Quicklink at `at` in [`Settings::quicklinks`] to `link`,
-    /// or adds `link` when `at` is how many there are. Only its lines in the
-    /// file change; the first change to a file listing none writes them all.
-    /// The file is read again first, and a Quicklink that is no longer in it
-    /// is not changed.
-    pub fn set_quicklink(&mut self, at: usize, link: Quicklink) -> Result<(), SetError> {
-        self.change_quicklinks(at, Some(link))
-    }
-
-    /// Takes the Quicklink at `at` in [`Settings::quicklinks`] out of the
-    /// file, as [`set_quicklink`](Self::set_quicklink) changes one.
-    pub fn remove_quicklink(&mut self, at: usize) -> Result<(), SetError> {
-        self.change_quicklinks(at, None)
-    }
-
-    fn change_quicklinks(&mut self, at: usize, link: Option<Quicklink>) -> Result<(), SetError> {
-        let meant = self.settings.quicklinks.get(at).cloned();
-        if meant.is_none() && (link.is_none() || at > self.settings.quicklinks.len()) {
-            return Err(SetError::Invalid("there is no such Quicklink".to_string()));
-        }
+    /// Changes the Quicklink that opens `address`, one of
+    /// [`Settings::quicklinks`], to `link`, or removes it if that is `None`;
+    /// without an `address`, adds `link`. Only its lines in the file change;
+    /// the first change to a file listing none writes them all. The file is
+    /// read again first, so it is the one with that address then.
+    pub fn change_quicklink(
+        &mut self,
+        address: Option<&str>,
+        link: Option<Quicklink>,
+    ) -> Result<(), SetError> {
         self.change(|document, settings| {
             let current = &settings.quicklinks;
-            let at = match &meant {
-                Some(meant) => match current.iter().position(|link| link == meant) {
-                    Some(at) => Some(at),
-                    None => {
-                        return Err(SetError::Invalid(format!(
-                            "{} was changed in the settings file meanwhile",
-                            meant.name
-                        )))
-                    }
-                },
-                None => None,
-            };
-            quicklinks::write(document, current, at, link)
+            let at = address.map(|address| current.iter().position(|link| link.address == address));
+            if at == Some(None) || (at.is_none() && link.is_none()) {
+                let reason = "that Quicklink is not in the settings file any more";
+                return Err(SetError::Invalid(reason.to_string()));
+            }
+            quicklinks::write(document, current, at.flatten(), link)
         })
     }
 

@@ -666,11 +666,7 @@ public static unsafe partial class Native
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("uint32_t")]
-    public static extern uint ferrolight_core_set_quicklink(FerrolightCore* core, [NativeTypeName("size_t")] nuint index, [NativeTypeName("const FerrolightQuicklink *")] FerrolightQuicklink* link);
-
-    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("uint32_t")]
-    public static extern uint ferrolight_core_remove_quicklink(FerrolightCore* core, [NativeTypeName("size_t")] nuint index);
+    public static extern uint ferrolight_core_change_quicklink(FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* address, [NativeTypeName("size_t")] nuint address_len, [NativeTypeName("const FerrolightQuicklink *")] FerrolightQuicklink* link);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]

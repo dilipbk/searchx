@@ -153,21 +153,23 @@ public sealed unsafe partial class Core
         });
 
     /// <summary>
-    /// Changes the Quicklink at <paramref name="index"/> of <see cref="Quicklinks"/>,
-    /// or adds one when it is how many there are, and saves the list. When it is
-    /// refused, <see cref="SettingsRefusal"/> says why. Writes a small file.
+    /// Changes the one of <see cref="Quicklinks"/> that opens <paramref name="address"/>
+    /// to <paramref name="link"/>, or removes it for null; with no address, adds
+    /// <paramref name="link"/>. Saves the list. When it is refused,
+    /// <see cref="SettingsRefusal"/> says why. Writes a small file.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public SetSettingOutcome SetQuicklink(int index, Quicklink link)
+    public SetSettingOutcome ChangeQuicklink(string? address, Quicklink? link)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(index);
-        var name = Encoding.UTF8.GetBytes(link.Name);
-        var keyword = Encoding.UTF8.GetBytes(link.Keyword);
-        var address = Encoding.UTF8.GetBytes(link.Address);
+        var was = Encoding.UTF8.GetBytes(address ?? "");
+        var name = Encoding.UTF8.GetBytes(link?.Name ?? "");
+        var keyword = Encoding.UTF8.GetBytes(link?.Keyword ?? "");
+        var opens = Encoding.UTF8.GetBytes(link?.Address ?? "");
         using var core = Hold();
+        fixed (byte* wasStart = was)
         fixed (byte* nameStart = name)
         fixed (byte* keywordStart = keyword)
-        fixed (byte* addressStart = address)
+        fixed (byte* opensStart = opens)
         {
             var given = new FerrolightQuicklink
             {
@@ -175,20 +177,11 @@ public sealed unsafe partial class Core
                 name_len = (nuint)name.Length,
                 keyword = keywordStart,
                 keyword_len = (nuint)keyword.Length,
-                address = addressStart,
-                address_len = (nuint)address.Length,
+                address = opensStart,
+                address_len = (nuint)opens.Length,
             };
-            return (SetSettingOutcome)Native.ferrolight_core_set_quicklink(core.Pointer, (nuint)index, &given);
+            return (SetSettingOutcome)Native.ferrolight_core_change_quicklink(core.Pointer, wasStart, (nuint)was.Length, link is null ? null : &given);
         }
-    }
-
-    /// <summary>Removes the Quicklink at <paramref name="index"/> of <see cref="Quicklinks"/> and saves the list.</summary>
-    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
-    public SetSettingOutcome RemoveQuicklink(int index)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(index);
-        using var core = Hold();
-        return (SetSettingOutcome)Native.ferrolight_core_remove_quicklink(core.Pointer, (nuint)index);
     }
 
     /// <summary>What in the settings file could not be used when it was last read, in the order of its lines; none without a data folder.</summary>

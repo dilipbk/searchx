@@ -90,34 +90,10 @@ fn rows(results: *const FerrolightResults) -> Vec<Row> {
 
 fn get(results: *const FerrolightResults, index: usize) -> Option<FerrolightResult> {
     let mut result = FerrolightResult {
-        name: ptr::null(),
-        name_len: 0,
-        locator: ptr::null(),
-        locator_len: 0,
         kind: u32::MAX,
         tier: u32::MAX,
-        copied: ptr::null(),
-        copied_len: 0,
-        note: ptr::null(),
-        note_len: 0,
-        lead: ptr::null(),
-        lead_len: 0,
-        words: ptr::null(),
-        words_len: 0,
-        fill: ptr::null(),
-        fill_len: 0,
-        entry_id: 0,
-        copied_at_ms: 0,
-        source_app: ptr::null(),
-        source_app_len: 0,
-        content_kind: 0,
-        entry_type: 0,
-        colour: 0,
-        has_picture: false,
-        pinned: false,
-        forgettable: false,
-        choosable: false,
         may_show_in_field: true,
+        ..Default::default()
     };
     // SAFETY: `result` is a valid place to write one Result.
     unsafe { ferrolight_results_get(results, index, &mut result) }.then_some(result)
@@ -844,8 +820,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_KIND_QUICKLINK 10u",
         "size_t ferrolight_settings_quicklink_count(const FerrolightSettings *settings);",
         "bool ferrolight_settings_quicklink(const FerrolightSettings *settings, size_t index, FerrolightQuicklink *out);",
-        "uint32_t ferrolight_core_set_quicklink(FerrolightCore *core, size_t index, const FerrolightQuicklink *link);",
-        "uint32_t ferrolight_core_remove_quicklink(FerrolightCore *core, size_t index);",
+        "uint32_t ferrolight_core_change_quicklink(FerrolightCore *core, const uint8_t *address, size_t address_len, const FerrolightQuicklink *link);",
         "uint32_t ferrolight_core_open_clipboard(FerrolightCore *core, const uint8_t *data_dir, size_t data_dir_len, const uint8_t *key, size_t key_len);",
         "uint32_t ferrolight_core_record_clipboard(FerrolightCore *core, const FerrolightCopied *copied, int64_t *id);",
         "bool ferrolight_core_close_clipboard(FerrolightCore *core);",
@@ -1016,7 +991,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 88, "every exported function was checked");
+    assert_eq!(exported, 87, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
