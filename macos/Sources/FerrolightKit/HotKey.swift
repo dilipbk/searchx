@@ -148,7 +148,7 @@ extension HotKeyCombination {
     func warning(typing character: String) -> String {
         let named =
             character == " " ? "a space" : character == "\u{A0}" ? "a non-breaking space" : character
-        return "\(symbols) types \(named) on this keyboard. As a hotkey it no longer does, in any app."
+        return "\(symbols) types \(named) on this keyboard. As a hotkey, it stops typing that in every app."
     }
 }
 

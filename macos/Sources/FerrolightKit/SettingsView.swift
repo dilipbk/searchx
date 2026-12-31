@@ -188,6 +188,7 @@ public struct SettingsView: View {
         HStack(spacing: 8) {
             Image(systemName: Self.symbol(of: item))
                 .foregroundStyle(.secondary)
+                .frame(width: Self.listSymbolWidth)
                 .accessibilityHidden(true)
             Text(item.name)
                 .lineLimit(1)
@@ -235,6 +236,8 @@ public struct SettingsView: View {
     }
 
     private static let editButtonsID = "edit buttons"
+    /// The room of each symbol in a list, whatever its own width, so that the names line up.
+    private static let listSymbolWidth: CGFloat = 16
 
     /// The symbol beside an Item listed: a Command's own, and otherwise its Kind's.
     static func symbol(of item: ItemKeys) -> String {
@@ -366,6 +369,7 @@ public struct SettingsView: View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
                 .foregroundStyle(.secondary)
+                .frame(width: Self.listSymbolWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)

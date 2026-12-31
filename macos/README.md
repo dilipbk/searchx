@@ -112,7 +112,9 @@ Quicklink that waits for words, and shows the question of a Command that asks
 first, which only Return then runs. When the Item is gone, the panel says so.
 General in Settings lists them all, with "Not found" for one that is gone and
 "⌥⇧P is used by another app" for keys that did not register. Those are tried again
-when Ferrolight next starts. Keys that type a character on the keyboard in use,
+when Ferrolight next starts. macOS tells only of an app that has the keys for
+itself alone: it says nothing of keys another app shares, as most do, nor of its
+own shortcuts, such as Command-Space. Keys that type a character on the keyboard in use,
 as Option and a letter do, can be chosen, and Settings names the character they
 stop typing. They are the `[[items]]` entries in `settings.toml`.
 

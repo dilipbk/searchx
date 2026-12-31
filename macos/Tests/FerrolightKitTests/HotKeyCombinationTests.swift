@@ -84,10 +84,10 @@ final class HotKeyCombinationTests: XCTestCase {
         let keys = try XCTUnwrap(HotKeyCombination("Option+Shift+P"))
         XCTAssertEqual(
             keys.warning(typing: "∏"),
-            "⌥⇧P types ∏ on this keyboard. As a hotkey it no longer does, in any app.")
+            "⌥⇧P types ∏ on this keyboard. As a hotkey, it stops typing that in every app.")
         XCTAssertEqual(
             HotKeyCombination.optionSpace.warning(typing: "\u{A0}"),
-            "⌥Space types a non-breaking space on this keyboard. As a hotkey it no longer does, in any app."
+            "⌥Space types a non-breaking space on this keyboard. As a hotkey, it stops typing that in every app."
         )
     }
 
