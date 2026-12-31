@@ -102,6 +102,12 @@ lists them all. They are the `[[web.quicklinks]]` entries in `settings.toml`, ea
 with a `name`, a `keyword` and an `address`, where `{query}` stands for the words.
 Nothing leaves the Mac until you choose the row, and the words are not remembered.
 
+Any app, file, folder, settings page or Command can have a Keyword of its own too
+(ADR 0020): typing all of it puts that Item first. For now they are given by hand,
+as `[[items]]` entries in `settings.toml`; the file has an example. The hotkeys
+such an entry or a Quicklink can have there are read and checked, but nothing
+registers them yet ([#266](https://github.com/dilipbk/searchx/issues/266)).
+
 Command-1 to Command-9 open the first nine rows, as a click does. Hold Command
 alone to see each row's number at its right.
 

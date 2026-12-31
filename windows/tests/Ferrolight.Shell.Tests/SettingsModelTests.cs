@@ -121,6 +121,18 @@ public sealed class SettingsModelTests : IDisposable
     }
 
     [Fact]
+    public void A_quicklink_changed_in_the_window_keeps_its_hotkey()
+    {
+        Assert.Equal(SetSettingOutcome.Saved, _core.ChangeQuicklink(null, Docs with { Hotkey = "F9" }));
+        _model.Refresh();
+
+        _model.EditQuicklink(Docs.Address);
+        _model.SaveQuicklink(Docs with { Name = "Handbook" });
+
+        Assert.Equal(Docs with { Name = "Handbook", Hotkey = "F9" }, _model.Settings.Quicklinks[^1]);
+    }
+
+    [Fact]
     public void A_quicklink_the_core_refuses_stays_as_typed_with_its_reason_until_cancelled()
     {
         var before = _model.Settings.Quicklinks;

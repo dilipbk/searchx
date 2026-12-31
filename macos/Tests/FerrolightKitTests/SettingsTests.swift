@@ -74,6 +74,53 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(core.changeQuicklink(at: notes.address, to: nil), .invalid)
     }
 
+    func testAnItemsKeywordAndHotkeyAreChangedShownPressedAndRefusedWithTheReason() throws {
+        let data = try TempFolder("settings-items")
+        let core = try core(in: data)
+        let paint = Item(name: "Größe Paint", locator: "/Applications/Größe Paint.app")
+        let notes = Item(name: "Notes", locator: "/Applications/Notes.app")
+        core.replaceItems(kind: .app, items: [paint, notes])
+        var keys = ItemKeys(
+            kind: .app, name: paint.name, locator: paint.locator, keyword: "gp",
+            hotkey: "Option+Shift+P")
+        XCTAssertEqual(core.settings()?.items, [])
+
+        XCTAssertEqual(core.changeItem(keys), .saved)
+        XCTAssertEqual(core.settings()?.items, [keys])
+        XCTAssertEqual(core.search("GP", limit: 5).first?.locator, paint.locator)
+        XCTAssertEqual(core.search("GP", limit: 5).first?.keyword, "gp")
+        XCTAssertNil(core.search("notes", limit: 5).first?.keyword)
+        XCTAssertEqual(core.pressed("Option+Shift+P")?.locator, paint.locator)
+        XCTAssertNil(core.pressed("Option+Shift+O"))
+
+        let taken = ItemKeys(
+            kind: .app, name: notes.name, locator: notes.locator, keyword: "gp", hotkey: "")
+        XCTAssertEqual(core.changeItem(taken), .invalid)
+        XCTAssertEqual(core.settings()?.refusal?.contains(paint.name), true)
+
+        core.replaceItems(kind: .app, items: [notes])
+        XCTAssertEqual(core.pressed("Option+Shift+P")?.name, "Größe Paint was not found")
+        XCTAssertEqual(core.pressed("Option+Shift+P")?.isChoosable, false)
+        XCTAssertEqual(core.settings()?.items.first?.isGone, true)
+
+        keys.keyword = ""
+        keys.hotkey = ""
+        XCTAssertEqual(core.changeItem(keys), .saved)
+        XCTAssertEqual(core.settings()?.items, [])
+    }
+
+    func testAQuicklinksHotkeyIsKeptAndGivesWhatToPutInTheField() throws {
+        let data = try TempFolder("settings-quicklink-hotkey")
+        let core = try core(in: data)
+        var google = try XCTUnwrap(core.settings()?.quicklinks.first)
+        google.hotkey = "Option+G"
+
+        XCTAssertEqual(core.changeQuicklink(at: google.address, to: google), .saved)
+
+        XCTAssertEqual(core.settings()?.quicklinks.first, google)
+        XCTAssertEqual(core.pressed("Option+G")?.fill, "g ")
+    }
+
     func testEveryKindOfSettingChangedThroughTheCoreIsReadBack() throws {
         let data = try TempFolder("settings-change")
         let core = try core(in: data)

@@ -28,7 +28,8 @@
 //! compare across these. So among Items not remembered, each keeps its usual
 //! order, and any of them in the best `limit` overall is in its own scan's best
 //! `limit`. Every remembered Item that matches is offered besides, whatever its
-//! place in its scan.
+//! place in its scan, and so is every Item whose Keyword matches, as no scan
+//! looks at those (ADR 0020).
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -66,13 +67,13 @@ impl Ranked {
 }
 
 /// The best `limit` candidates from the scans of the apps and of the files and
-/// folders, and the remembered Items that match, in ranked order, each with why
-/// it is there.
+/// folders, and the Items that match and are remembered or do so by their
+/// Keyword, in ranked order, each with why it is there.
 pub(crate) fn rank(
     index: &Index,
     apps: Top,
     files: Top,
-    learned: Vec<(Candidate, Learning)>,
+    besides: Vec<(Candidate, Option<Learning>)>,
     files_first: bool,
     limit: usize,
 ) -> Vec<(Candidate, Why)> {
@@ -90,13 +91,17 @@ pub(crate) fn rank(
         .enumerate()
         .map(|(at, ranked)| ((ranked.is_file(), ranked.candidate.index), at))
         .collect();
-    for (candidate, learning) in learned {
+    for (candidate, learning) in besides {
         let item = Ranked {
             candidate,
-            learning: Some(learning),
+            learning,
         };
         match at.get(&(item.is_file(), candidate.index)) {
-            Some(&found) => ranked[found].learning = item.learning,
+            Some(&found) => {
+                let found = &mut ranked[found];
+                found.candidate.tier = found.candidate.tier.min(candidate.tier);
+                found.learning = found.learning.take().or(item.learning);
+            }
             None => {
                 at.insert((item.is_file(), candidate.index), ranked.len());
                 ranked.push(item);

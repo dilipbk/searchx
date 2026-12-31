@@ -114,20 +114,21 @@ impl Index {
 
     /// `results`, found for `typed`, led by the Quicklink whose Keyword is typed
     /// whole, if `filter` lets one through: with the words after it if it takes
-    /// words, and at once if it takes none. Only what was picked for this very
-    /// Query stays before it. At most `limit` are kept.
-    pub(crate) fn lead_with_keyword(
+    /// words, and then only what was picked for this very Query stays before it;
+    /// or at once, before everything, if it takes none. At most `limit` are
+    /// kept. Returns whether there is one.
+    pub(crate) fn lead_with_quicklink(
         &self,
-        mut results: Vec<SearchResult>,
+        results: &mut Vec<SearchResult>,
         typed: &str,
         filter: Filter,
         limit: usize,
-    ) -> Vec<SearchResult> {
+    ) -> bool {
         if !filter.admits(QUICKLINK) {
-            return results;
+            return false;
         }
         let Some((link, words)) = self.quicklinks.called(typed) else {
-            return results;
+            return false;
         };
         let takes_words = link.takes_words;
         let is_it = |result: &SearchResult| {
@@ -138,17 +139,17 @@ impl Index {
         let picked = |result: &SearchResult| result.why.picked == Some(Picked::ThisQuery);
         let mut why = Why::default();
         if let Some(found) = results.iter().position(is_it) {
-            if !takes_words && picked(&results[found]) {
-                results[found].why.by_keyword = true;
-                return results;
-            }
             let found = results.remove(found);
             if !takes_words {
                 why = found.why;
             }
         }
         why.by_keyword = true;
-        let place = results.iter().take_while(|result| picked(result)).count();
+        let place = if takes_words {
+            results.iter().take_while(|result| picked(result)).count()
+        } else {
+            0
+        };
         results.insert(
             place,
             SearchResult {
@@ -162,7 +163,7 @@ impl Index {
             },
         );
         results.truncate(limit);
-        results
+        true
     }
 }
 

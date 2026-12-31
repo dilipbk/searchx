@@ -45,6 +45,7 @@ pub(crate) fn row_text(found: &SearchResult) -> RowText {
         name: found.name.clone(),
         keyword: found.keyword.clone(),
         address: found.locator.clone(),
+        hotkey: None,
     };
     let site = link.site();
     if let Some(words) = &found.words {

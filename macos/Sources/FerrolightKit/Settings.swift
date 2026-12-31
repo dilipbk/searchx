@@ -46,11 +46,42 @@ public struct Quicklink: Equatable, Sendable {
     public var keyword: String
     /// What it opens, with `{query}` where the words typed for it go.
     public var address: String
+    /// The keys that open it from any app, as the file writes them; empty for none.
+    public var hotkey: String
 
-    public init(name: String, keyword: String, address: String) {
+    public init(name: String, keyword: String, address: String, hotkey: String = "") {
         self.name = name
         self.keyword = keyword
         self.address = address
+        self.hotkey = hotkey
+    }
+}
+
+/// An app, file, folder, settings page or Command with a Keyword, a hotkey or
+/// both in the settings (ADR 0020).
+public struct ItemKeys: Equatable, Sendable {
+    public var kind: Kind
+    /// What to call it where it is listed, even when it is gone.
+    public var name: String
+    /// Where it is, as its Results have it.
+    public var locator: String
+    /// The one word that finds it at once, such as "ps"; empty for none.
+    public var keyword: String
+    /// The keys that open it from any app, as the file writes them; empty for none.
+    public var hotkey: String
+    /// Whether it is not found any more, which only the core says.
+    public var isGone: Bool
+
+    public init(
+        kind: Kind, name: String, locator: String, keyword: String, hotkey: String,
+        isGone: Bool = false
+    ) {
+        self.kind = kind
+        self.name = name
+        self.locator = locator
+        self.keyword = keyword
+        self.hotkey = hotkey
+        self.isGone = isGone
     }
 }
 
@@ -78,6 +109,8 @@ public struct AppSettings: Equatable, Sendable {
     /// Those the file lists, in its order, or the ones that come with Ferrolight
     /// while it lists none.
     public var quicklinks: [Quicklink] = []
+    /// The other Items with a Keyword or a hotkey, in the order of the file.
+    public var items: [ItemKeys] = []
     public var downloadsExchangeRates: Bool
     /// What in the file could not be used, in the order of its lines.
     public var problems: [SettingsProblem]
@@ -215,7 +248,22 @@ extension Core {
             return Quicklink(
                 name: Self.string(link.name, link.name_len),
                 keyword: Self.string(link.keyword, link.keyword_len),
-                address: Self.string(link.address, link.address_len))
+                address: Self.string(link.address, link.address_len),
+                hotkey: Self.string(link.hotkey, link.hotkey_len))
+        }
+        let items = (0..<ferrolight_settings_item_count(settings)).compactMap {
+            index -> ItemKeys? in
+            var item = FerrolightItemKeys()
+            guard ferrolight_settings_item(settings, index, &item),
+                let kind = Kind(code: item.kind)
+            else { return nil }
+            return ItemKeys(
+                kind: kind,
+                name: Self.string(item.name, item.name_len),
+                locator: Self.string(item.locator, item.locator_len),
+                keyword: Self.string(item.keyword, item.keyword_len),
+                hotkey: Self.string(item.hotkey, item.hotkey_len),
+                isGone: item.gone)
         }
         var pathLength = 0
         let path = Self.string(ferrolight_settings_path(settings, &pathLength), pathLength)
@@ -236,6 +284,7 @@ extension Core {
             clipboardHotkey: text(SettingKey.clipboardHotkey),
             searchEngine: text(SettingKey.searchEngine),
             quicklinks: quicklinks,
+            items: items,
             downloadsExchangeRates: bool(SettingKey.downloadExchangeRates) ?? true,
             problems: problems,
             isDamaged: ferrolight_settings_damaged(settings),
@@ -298,17 +347,41 @@ extension Core {
     /// it is refused, the settings' `refusal` says why. Writes one small file.
     @discardableResult
     public func changeQuicklink(at address: String?, to link: Quicklink?) -> SettingChange {
-        let parts = [address ?? "", link?.name ?? "", link?.keyword ?? "", link?.address ?? ""]
+        let parts = [
+            address ?? "", link?.name ?? "", link?.keyword ?? "", link?.address ?? "",
+            link?.hotkey ?? "",
+        ]
         let code = Self.withTexts(parts) { texts, _ -> UInt32 in
             guard let texts else { return UInt32(FERROLIGHT_SET_SETTING_FAILED) }
             let given = FerrolightQuicklink(
                 name: texts[1].text, name_len: texts[1].len,
                 keyword: texts[2].text, keyword_len: texts[2].len,
-                address: texts[3].text, address_len: texts[3].len)
+                address: texts[3].text, address_len: texts[3].len,
+                hotkey: texts[4].text, hotkey_len: texts[4].len)
             return withUnsafePointer(to: given) {
                 ferrolight_core_change_quicklink(
                     handle, texts[0].text, texts[0].len, link == nil ? nil : $0)
             }
+        }
+        return SettingChange(code: code)
+    }
+
+    /// Gives the Item of the Kind and at the locator of `item` its Keyword and
+    /// hotkey, in place of any it has; with neither, it is taken off the list.
+    /// When it is refused, the settings' `refusal` says why, naming what has the
+    /// Keyword or the hotkey already. Writes one small file.
+    @discardableResult
+    public func changeItem(_ item: ItemKeys) -> SettingChange {
+        let parts = [item.name, item.locator, item.keyword, item.hotkey]
+        let code = Self.withTexts(parts) { texts, _ -> UInt32 in
+            guard let texts else { return UInt32(FERROLIGHT_SET_SETTING_FAILED) }
+            let given = FerrolightItemKeys(
+                name: texts[0].text, name_len: texts[0].len,
+                locator: texts[1].text, locator_len: texts[1].len,
+                keyword: texts[2].text, keyword_len: texts[2].len,
+                hotkey: texts[3].text, hotkey_len: texts[3].len,
+                kind: item.kind.code, gone: false)
+            return withUnsafePointer(to: given) { ferrolight_core_change_item(handle, $0) }
         }
         return SettingChange(code: code)
     }

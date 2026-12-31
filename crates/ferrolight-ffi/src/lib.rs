@@ -19,6 +19,7 @@ mod clipboard;
 mod code;
 mod folders;
 mod history;
+mod items;
 mod preview;
 mod quicklinks;
 mod scope;
@@ -39,7 +40,7 @@ use ferrolight_clipboard::{
     Refusal, SourceApp,
 };
 use ferrolight_core::{Core, Corrected, IndexState, Item, Kind, Picked, SearchResult, Tier};
-use ferrolight_settings::{Quicklink, Value};
+use ferrolight_settings::{ItemKeys, Quicklink, Value};
 use ferrolight_updates::LATEST_RELEASE_URL;
 use zeroize::Zeroize;
 
@@ -54,7 +55,7 @@ use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 27;
+pub const ABI_VERSION: u32 = 28;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -195,7 +196,9 @@ struct Row {
     /// A Quicklink's address as the settings have it, without any words; empty
     /// for every other Result.
     saved_address: String,
-    /// A Quicklink that is first for its Keyword, which no Scope is offered above.
+    /// An Item's Keyword; empty without one, and for a Quicklink, whose note has it.
+    keyword: String,
+    /// An Item that is first for its Keyword, which no Scope is offered above.
     by_keyword: bool,
 }
 
@@ -406,6 +409,11 @@ pub struct FerrolightResult {
     /// rates; empty for an Item and for an answer without one.
     pub note: *const u8,
     pub note_len: usize,
+    /// The Keyword of an app, file, folder, settings page or Command, to start
+    /// the line under its name with; empty without one, and for every other
+    /// Result (a Quicklink's note has its own).
+    pub keyword: *const u8,
+    pub keyword_len: usize,
     /// Text shown before the name in a quieter style: for a recalled
     /// calculation, its Query and an equals sign; empty otherwise.
     pub lead: *const u8,
@@ -506,6 +514,33 @@ pub struct FerrolightQuicklink {
     /// What it opens, with `{query}` where the words go.
     pub address: *const u8,
     pub address_len: usize,
+    /// The keys that open it from any app; empty for none.
+    pub hotkey: *const u8,
+    pub hotkey_len: usize,
+}
+
+/// An Item other than a Quicklink with a Keyword, a hotkey or both: what
+/// [`ferrolight_settings_item`] gives, its text valid until its settings are
+/// freed, and what [`ferrolight_core_change_item`] takes.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightItemKeys {
+    /// What to call it where it is listed, even when it is gone.
+    pub name: *const u8,
+    pub name_len: usize,
+    /// Where it is: the locator its Results have.
+    pub locator: *const u8,
+    pub locator_len: usize,
+    /// The one word that finds it at once; empty for none.
+    pub keyword: *const u8,
+    pub keyword_len: usize,
+    /// The keys that open it from any app; empty for none.
+    pub hotkey: *const u8,
+    pub hotkey_len: usize,
+    /// Its Kind, as a `FERROLIGHT_KIND_` code.
+    pub kind: u32,
+    /// Whether it is not found any more; ignored when it is taken.
+    pub gone: bool,
 }
 
 /// Something copied: what the app hands to [`ferrolight_core_record_clipboard`],
@@ -781,7 +816,7 @@ pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
             folders: Folders::default(),
             tips: Tips::default(),
         };
-        apply_quicklinks(&core, &core.settings.values());
+        apply_keywords(&core, &core.settings.values());
         Box::into_raw(Box::new(core))
     })
 }
@@ -1199,7 +1234,7 @@ struct Offered {
 /// that name; a Scope is selected when nothing solid matches (a loose match
 /// never picked does not count), or after a `/`, which only a Scope is typed
 /// with. A plain word with an answer, such as a currency, or that is the whole
-/// Keyword of a Quicklink offers no Scope: that stays first.
+/// Keyword of an Item offers no Scope: that stays first.
 fn offered_rows(
     core: &FerrolightCore,
     query: &str,
@@ -1306,7 +1341,7 @@ fn completion(typed: &str, found: &[SearchResult]) -> String {
 }
 
 /// `rows` with up to [`SUGGESTIONS`] past Queries that start with `query`
-/// after the first of them, or after a Quicklink that only Picks come before,
+/// after the first of them, or after one that is first for its Keyword,
 /// all within `limit`.
 fn with_suggestions(
     core: &FerrolightCore,
@@ -1337,6 +1372,10 @@ fn item_row(result: SearchResult) -> Row {
     Row {
         kind: kind_code(result.kind),
         tier: result.tier.map_or(TIER_NONE, tier_code),
+        keyword: match result.kind {
+            Kind::Quicklink => String::new(),
+            _ => result.keyword.unwrap_or_default(),
+        },
         // Picked for this very Query, or listed with nothing typed because it
         // was opened before.
         forgettable: result.why.picked == Some(Picked::ThisQuery)
@@ -1456,6 +1495,8 @@ pub unsafe extern "C" fn ferrolight_results_get(
             copied_len: row.copied.len(),
             note: row.note.as_ptr(),
             note_len: row.note.len(),
+            keyword: row.keyword.as_ptr(),
+            keyword_len: row.keyword.len(),
             lead: row.lead.as_ptr(),
             lead_len: row.lead.len(),
             words: row.words.as_ptr(),
@@ -1643,17 +1684,19 @@ pub unsafe extern "C" fn ferrolight_core_set_data_directory(
 
 /// Applies the settings the core uses itself, other than those it reads each
 /// time it needs them (the search engine, and whether exchange rates are due):
-/// how long clipboard entries are kept, the Quicklinks, and which folders are
+/// how long clipboard entries are kept, the Quicklinks and the other Keywords,
+/// and which folders are
 /// indexed.
 fn apply_settings(core: &FerrolightCore) {
     let values = core.settings.values();
     core.clipboard.set_retention(values.clipboard_keep_days);
-    apply_quicklinks(core, &values);
+    apply_keywords(core, &values);
     core.folders.follow(&core.core, &values);
 }
 
-/// Hands the Quicklinks of the settings to the core, to be found.
-fn apply_quicklinks(core: &FerrolightCore, values: &ferrolight_settings::Settings) {
+/// Hands the Quicklinks and the Keywords of the settings to the core, to be found.
+fn apply_keywords(core: &FerrolightCore, values: &ferrolight_settings::Settings) {
+    core.core.set_keywords(items::for_core(&values.items));
     core.core
         .replace_quicklinks(quicklinks::for_core(&values.quicklinks));
 }
@@ -1678,7 +1721,10 @@ pub unsafe extern "C" fn ferrolight_core_settings(
         // that is not being freed; its settings synchronise every other call.
         let core = unsafe { &*core };
         match core.settings.snapshot() {
-            Some(snapshot) => Box::into_raw(Box::new(FerrolightSettings { snapshot })),
+            Some(mut snapshot) => {
+                snapshot.gone = items::gone(&core.core, &snapshot.items);
+                Box::into_raw(Box::new(FerrolightSettings { snapshot }))
+            }
             None => ptr::null_mut(),
         }
     })
@@ -2040,6 +2086,7 @@ pub unsafe extern "C" fn ferrolight_settings_quicklink(
             return false;
         }
         let keyword = link.keyword.as_deref().unwrap_or_default();
+        let hotkey = link.hotkey.as_deref().unwrap_or_default();
         let link = FerrolightQuicklink {
             name: start_or_null(link.name.as_bytes()),
             name_len: link.name.len(),
@@ -2047,6 +2094,8 @@ pub unsafe extern "C" fn ferrolight_settings_quicklink(
             keyword_len: keyword.len(),
             address: start_or_null(link.address.as_bytes()),
             address_len: link.address.len(),
+            hotkey: start_or_null(hotkey.as_bytes()),
+            hotkey_len: hotkey.len(),
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Quicklink.
@@ -2067,8 +2116,182 @@ unsafe fn quicklink(link: &FerrolightQuicklink) -> Option<Quicklink> {
             name: path_text(link.name, link.name_len)?,
             keyword: Some(path_text(link.keyword, link.keyword_len)?),
             address: path_text(link.address, link.address_len)?,
+            hotkey: Some(path_text(link.hotkey, link.hotkey_len)?),
         })
     }
+}
+
+/// How many Items other than Quicklinks the settings give a Keyword or a
+/// hotkey; 0 if `settings` is null.
+///
+/// # Safety
+///
+/// `settings` is null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_item_count(
+    settings: *const FerrolightSettings,
+) -> usize {
+    guard(0, || {
+        // SAFETY: by this function's contract, `settings` is null or live.
+        unsafe { settings.as_ref() }.map_or(0, |settings| settings.snapshot.items.len())
+    })
+}
+
+/// Writes Item `index` to `out` and returns true, its text valid until
+/// `settings` is freed; returns false, writing nothing, if `settings` or `out`
+/// is null or there is no such Item.
+///
+/// # Safety
+///
+/// `settings` is null or live. `out` is null or valid for writing one Item.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_item(
+    settings: *const FerrolightSettings,
+    index: usize,
+    out: *mut FerrolightItemKeys,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `settings` is null or live.
+        let Some(settings) = (unsafe { settings.as_ref() }) else {
+            return false;
+        };
+        let Some(item) = settings.snapshot.items.get(index) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        let keyword = item.keyword.as_deref().unwrap_or_default();
+        let hotkey = item.hotkey.as_deref().unwrap_or_default();
+        let item = FerrolightItemKeys {
+            name: start_or_null(item.name.as_bytes()),
+            name_len: item.name.len(),
+            locator: start_or_null(item.item.as_bytes()),
+            locator_len: item.item.len(),
+            keyword: start_or_null(keyword.as_bytes()),
+            keyword_len: keyword.len(),
+            hotkey: start_or_null(hotkey.as_bytes()),
+            hotkey_len: hotkey.len(),
+            kind: kind_code(item.kind),
+            gone: settings.snapshot.gone.get(index).copied().unwrap_or(false),
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one Item.
+        unsafe { out.write(item) };
+        true
+    })
+}
+
+/// Gives the Item at `item` its Keyword and its hotkey, in place of any it has;
+/// with neither, it is taken off the list. Saves it, and returns a
+/// `FERROLIGHT_SET_SETTING_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `item` is null or
+/// valid for reads, and each of its non-null pointers is valid for reads of its
+/// length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_change_item(
+    core: *mut FerrolightCore,
+    item: *const FerrolightItemKeys,
+) -> u32 {
+    guard(SET_SETTING_FAILED, || {
+        // SAFETY: by this function's contract, `core` is null or live and not
+        // being freed, its settings synchronising every other call, and `item`
+        // null or valid for reads.
+        let (Some(core), Some(item)) = (unsafe { (core.as_ref(), item.as_ref()) }) else {
+            return SET_SETTING_FAILED;
+        };
+        let Some(kind) = chosen_kind_from_code(item.kind) else {
+            core.settings.refuse("a keyword or a hotkey is only for an app, a file, a folder, a settings page or a command");
+            return SET_SETTING_INVALID;
+        };
+        // SAFETY: by this function's contract, each pointer is null or valid for
+        // reads of its length.
+        let texts = unsafe {
+            [
+                path_text(item.name, item.name_len),
+                path_text(item.locator, item.locator_len),
+                path_text(item.keyword, item.keyword_len),
+                path_text(item.hotkey, item.hotkey_len),
+            ]
+        };
+        let [Some(name), Some(item), keyword @ Some(_), hotkey @ Some(_)] = texts else {
+            core.settings.refuse("the text is not UTF-8");
+            return SET_SETTING_INVALID;
+        };
+        let code = core.settings.change_item(ItemKeys {
+            name,
+            kind,
+            item,
+            keyword,
+            hotkey,
+        });
+        apply_settings(core);
+        code
+    })
+}
+
+/// What pressing the hotkey of `hotkey_len` bytes at `hotkey` does, one of
+/// those the settings give an Item or a Quicklink: one Result, to be chosen as
+/// if Enter were pressed on it, or a notice naming an Item that is gone. No
+/// Results when nothing has those keys. Null if `core` is null; otherwise the
+/// caller frees the Results with [`ferrolight_results_free`].
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `hotkey` is null or
+/// valid for reads of `hotkey_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_hotkey(
+    core: *const FerrolightCore,
+    hotkey: *const u8,
+    hotkey_len: usize,
+) -> *mut FerrolightResults {
+    guard(ptr::null_mut(), || {
+        // SAFETY: by this function's contract, `core` is null or live and not
+        // being freed; the Core synchronises every other call itself.
+        let Some(core) = (unsafe { core.as_ref() }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: by this function's contract, `hotkey` is null or valid for
+        // reads of `hotkey_len` bytes.
+        let hotkey = unsafe { text(hotkey, hotkey_len) };
+        let values = core.settings.values();
+        let row = items::pressed(&values, &hotkey).map(|(kind, locator, name)| {
+            match core.core.item_at(kind, locator) {
+                Some(found) => item_row(found),
+                None if core.core.are_gone(&[(kind, locator)])[0] => {
+                    let (name, why) = items::not_found(kind, name);
+                    Row {
+                        name,
+                        note: why.to_string(),
+                        kind: kind_code(kind),
+                        tier: TIER_NONE,
+                        notice: true,
+                        ..Row::default()
+                    }
+                }
+                // Its Kind is not listed yet, as just after the computer starts,
+                // so it is opened by where it was.
+                None => Row {
+                    name: name.to_string(),
+                    locator: locator.to_string(),
+                    kind: kind_code(kind),
+                    tier: TIER_NONE,
+                    ..Row::default()
+                },
+            }
+        });
+        Box::into_raw(Box::new(FerrolightResults {
+            rows: row.into_iter().collect(),
+            completion: String::new(),
+            correction: String::new(),
+            scope: None,
+            selected: 0,
+        }))
+    })
 }
 
 /// Changes the Quicklink whose address is the `address_len` bytes at `address`

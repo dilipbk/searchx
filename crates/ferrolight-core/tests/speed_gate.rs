@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use ferrolight_core::{Core, Corrected, FileType, Item, Kind, Quicklink, Scope};
+use ferrolight_core::{Core, Corrected, FileType, Item, Keyword, Kind, Quicklink, Scope};
 
 const FILES: usize = 1_000_000;
 const FOLDERS: usize = 100_000;
@@ -45,6 +45,8 @@ const BUDGET: Duration = Duration::from_millis(10);
 /// As many Items as are ever learned about, and how many of them are apps.
 const LEARNED: usize = 1000;
 const LEARNED_APPS: usize = 50;
+/// The files given a Keyword, besides every app.
+const KEYWORD_FILES: usize = 300;
 
 /// Counts live heap bytes so the gate can report memory per Item.
 struct CountingAllocator;
@@ -586,6 +588,33 @@ fn quicklinks() -> Vec<Quicklink> {
     .into()
 }
 
+/// The Queries timed with Keywords besides [`QUERIES`]. Every Keyword starts
+/// with "kw", so the second is part of each.
+const KEYWORD_QUERIES: [(&str, &str); 3] = [
+    ("Keyword, file", "kwzz"),
+    ("part of Keywords", "kw"),
+    ("typo, Keyword", "kwotess"),
+];
+
+/// Gives a Keyword to every app and to [`KEYWORD_FILES`] files, far more than a
+/// person sets. Returns how many Items.
+fn give_keywords(core: &Core) -> usize {
+    let mut items = core.search_in("", Some(Scope::Apps), APPS);
+    items.extend(core.search_in("report", Some(Scope::Files), KEYWORD_FILES));
+    let letter = |n: usize| char::from(b'a' + (n % 26) as u8);
+    let keywords = items.iter().enumerate().map(|(n, item)| Keyword {
+        kind: item.kind,
+        locator: item.locator.clone(),
+        keyword: match items.len() - n {
+            1 => "kwzz".to_string(),
+            2 => "kwotes".to_string(),
+            _ => format!("kw{}{}{}", letter(n), letter(n / 26), letter(n / 676)),
+        },
+    });
+    core.set_keywords(keywords.collect());
+    items.len()
+}
+
 /// Learns about [`LEARNED`] Items: apps found by the app words, and files
 /// among `files`, each picked for the first letters of its name. Returns how
 /// many apps and files.
@@ -670,8 +699,8 @@ fn fingerprint(corrected: &Corrected) -> u64 {
             .strip_prefix(&home)
             .unwrap_or(&result.locator)
             .replace('\\', "/");
-        // Said only of a Quicklink, which the gate has none of, so what was
-        // recorded before there were any still tells whether Results changed.
+        // Said only of what is first for its Keyword, so what was recorded
+        // before there were any still tells whether Results changed.
         let why = format!("{:?}", result.why).replace(", by_keyword: false", "");
         text += &format!("{:?} {locator} {:?} {why}\n", result.kind, result.tier);
     }
@@ -680,7 +709,7 @@ fn fingerprint(corrected: &Corrected) -> u64 {
 
 /// The fingerprint of each table's Results, one per Query, as the gate found
 /// them when it was last changed. Run the gate to print the ones it finds.
-const RESULTS: [(&str, &[u64]); 7] = [
+const RESULTS: [(&str, &[u64]); 8] = [
     (
         "Query",
         &[
@@ -768,6 +797,28 @@ const RESULTS: [(&str, &[u64]); 7] = [
             0x3C9A3158DBB5B2E1,
             0x65E23A027C67E9F5,
             0x7F0197F12426FF63,
+        ],
+    ),
+    (
+        "Keywords",
+        &[
+            0xDC2BB4FFAA3F6E12,
+            0x317DC87AACE62D44,
+            0x58AA0AFE0193067A,
+            0x58AA0AFE0193067A,
+            0xBB839F480FDB151C,
+            0xFE559C1688715B63,
+            0x541D698CB4420CDD,
+            0xAEED12521E06BDAF,
+            0x704192B1799DDF7E,
+            0x33546AD8481114A3,
+            0x33546AD8481114A3,
+            0x0B037C2E1FBF62DC,
+            0x33546AD8481114A3,
+            0xD2E9BD4BFD3715CC,
+            0xAABB2361E983A25F,
+            0xE137E1DABBA22FD2,
+            0xF402DE016FCA5C1C,
         ],
     ),
     (
@@ -1008,6 +1059,19 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         slow_quicklinks
             .into_iter()
             .map(|q| format!("with Quicklinks: {q}")),
+    );
+    let keywords = give_keywords(&core);
+    let queries: Vec<Timed> = QUERIES
+        .iter()
+        .chain(&KEYWORD_QUERIES)
+        .map(|&(label, query)| (label, query, None))
+        .collect();
+    println!("{keywords} apps and files with a Keyword");
+    let slow_keywords = time_table(&core, "Keywords", "with Keywords", &queries);
+    slow.extend(
+        slow_keywords
+            .into_iter()
+            .map(|q| format!("with Keywords: {q}")),
     );
     let started = Instant::now();
     let frequent = core.search("", LIMIT).len();

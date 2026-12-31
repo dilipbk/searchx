@@ -8,10 +8,19 @@ public sealed record SettingsProblem(string Key, string Message, int Line);
 
 /// <summary>
 /// A Quicklink of the settings (ADR 0019): the name shown and searched for, the
-/// one word that finds it at once (empty for none), and what it opens, with
-/// <c>{query}</c> where the words typed for it go.
+/// one word that finds it at once (empty for none), what it opens, with
+/// <c>{query}</c> where the words typed for it go, and the keys that open it from
+/// any app (empty for none).
 /// </summary>
-public sealed record Quicklink(string Name, string Keyword, string Address);
+public sealed record Quicklink(string Name, string Keyword, string Address, string Hotkey = "");
+
+/// <summary>
+/// An app, file, folder, settings page or Command with a Keyword, a hotkey or both
+/// in the settings (ADR 0020), each empty for none: its Kind and locator, as its
+/// Results have them, and what to call it, even when it is <see cref="Gone"/>: not
+/// found any more, which only the core says.
+/// </summary>
+public sealed record ItemKeys(Kind Kind, string Name, string Locator, string Keyword, string Hotkey, bool Gone = false);
 
 /// <summary>What GitHub's answer to "Check for updates" means: a FERROLIGHT_RELEASE_ code.</summary>
 public enum ReleaseOutcomeKind : uint
@@ -146,7 +155,7 @@ public sealed unsafe partial class Core
                 FerrolightQuicklink link;
                 if (Native.ferrolight_settings_quicklink(settings, i, &link))
                 {
-                    links.Add(new Quicklink(Utf8.Read(link.name, link.name_len), Utf8.Read(link.keyword, link.keyword_len), Utf8.Read(link.address, link.address_len)));
+                    links.Add(new Quicklink(Utf8.Read(link.name, link.name_len), Utf8.Read(link.keyword, link.keyword_len), Utf8.Read(link.address, link.address_len), Utf8.Read(link.hotkey, link.hotkey_len)));
                 }
             }
             return links;
@@ -165,11 +174,13 @@ public sealed unsafe partial class Core
         var name = Encoding.UTF8.GetBytes(link?.Name ?? "");
         var keyword = Encoding.UTF8.GetBytes(link?.Keyword ?? "");
         var opens = Encoding.UTF8.GetBytes(link?.Address ?? "");
+        var hotkey = Encoding.UTF8.GetBytes(link?.Hotkey ?? "");
         using var core = Hold();
         fixed (byte* wasStart = was)
         fixed (byte* nameStart = name)
         fixed (byte* keywordStart = keyword)
         fixed (byte* opensStart = opens)
+        fixed (byte* hotkeyStart = hotkey)
         {
             var given = new FerrolightQuicklink
             {
@@ -179,8 +190,69 @@ public sealed unsafe partial class Core
                 keyword_len = (nuint)keyword.Length,
                 address = opensStart,
                 address_len = (nuint)opens.Length,
+                hotkey = hotkeyStart,
+                hotkey_len = (nuint)hotkey.Length,
             };
             return (SetSettingOutcome)Native.ferrolight_core_change_quicklink(core.Pointer, wasStart, (nuint)was.Length, link is null ? null : &given);
+        }
+    }
+
+    /// <summary>The Items other than Quicklinks with a Keyword or a hotkey, in the order of the file. None without a data folder.</summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public IReadOnlyList<ItemKeys> ItemsWithKeys() =>
+        WithSettings<IReadOnlyList<ItemKeys>>([], settings =>
+        {
+            var items = new List<ItemKeys>();
+            var count = Native.ferrolight_settings_item_count(settings);
+            for (nuint i = 0; i < count; i++)
+            {
+                FerrolightItemKeys item;
+                if (Native.ferrolight_settings_item(settings, i, &item))
+                {
+                    items.Add(new ItemKeys(
+                        (Kind)item.kind,
+                        Utf8.Read(item.name, item.name_len),
+                        Utf8.Read(item.locator, item.locator_len),
+                        Utf8.Read(item.keyword, item.keyword_len),
+                        Utf8.Read(item.hotkey, item.hotkey_len),
+                        item.gone));
+                }
+            }
+            return items;
+        });
+
+    /// <summary>
+    /// Gives the Item of the Kind and at the locator of <paramref name="item"/> its
+    /// Keyword and hotkey, in place of any it has; with neither, it is taken off the
+    /// list. When it is refused, <see cref="SettingsRefusal"/> says why, naming what
+    /// has the Keyword or the hotkey already. Writes a small file.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
+    public SetSettingOutcome ChangeItem(ItemKeys item)
+    {
+        var name = Encoding.UTF8.GetBytes(item.Name);
+        var locator = Encoding.UTF8.GetBytes(item.Locator);
+        var keyword = Encoding.UTF8.GetBytes(item.Keyword);
+        var hotkey = Encoding.UTF8.GetBytes(item.Hotkey);
+        using var core = Hold();
+        fixed (byte* nameStart = name)
+        fixed (byte* locatorStart = locator)
+        fixed (byte* keywordStart = keyword)
+        fixed (byte* hotkeyStart = hotkey)
+        {
+            var given = new FerrolightItemKeys
+            {
+                name = nameStart,
+                name_len = (nuint)name.Length,
+                locator = locatorStart,
+                locator_len = (nuint)locator.Length,
+                keyword = keywordStart,
+                keyword_len = (nuint)keyword.Length,
+                hotkey = hotkeyStart,
+                hotkey_len = (nuint)hotkey.Length,
+                kind = (uint)item.Kind,
+            };
+            return (SetSettingOutcome)Native.ferrolight_core_change_item(core.Pointer, &given);
         }
     }
 

@@ -10,6 +10,7 @@ mod files;
 mod first_read;
 mod fold;
 mod indexer;
+mod keywords;
 mod learned;
 mod names;
 mod preview;
@@ -40,7 +41,8 @@ use rayon::prelude::*;
 
 use crate::files::{EntryKind, Files, FILE_KEY};
 use crate::indexer::{Indexer, Shared};
-use crate::learned::Memory;
+use crate::keywords::{Keyworded, Keywords};
+use crate::learned::{AppEntries, Found, Learning, Memory};
 use crate::names::{
     class_of, is_item, Names, APP, AUDIO, CLASS, COMMAND, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE,
     QUICKLINK, ROOT, SETTINGS_PAGE, VIDEO,
@@ -52,6 +54,7 @@ use crate::top::{Candidate, Top};
 
 pub use crate::code::{code_parts, CodeKind, CodePart};
 pub use crate::disk::is_folder;
+pub use crate::keywords::Keyword;
 pub use crate::preview::{preview, Preview, Shows};
 pub use crate::quicklinks::{same_keyword, split_keyword, Quicklink};
 
@@ -75,6 +78,32 @@ pub enum Kind {
 }
 
 impl Kind {
+    const ALL: [Kind; 6] = [
+        Kind::App,
+        Kind::File,
+        Kind::Folder,
+        Kind::SettingsPage,
+        Kind::Command,
+        Kind::Quicklink,
+    ];
+
+    /// The word for this Kind in Ferrolight's own files.
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::App => "app",
+            Kind::File => "file",
+            Kind::Folder => "folder",
+            Kind::SettingsPage => "settings",
+            Kind::Command => "command",
+            Kind::Quicklink => "quicklink",
+        }
+    }
+
+    /// The Kind `word` is for.
+    pub fn from_word(word: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.word() == word)
+    }
+
     /// Whether Items of this Kind are handed to the core as [`Item`]s, rather
     /// than found in the file index or, for Quicklinks, listed in the settings.
     fn is_handed_over(self) -> bool {
@@ -268,7 +297,7 @@ pub struct SearchResult {
     /// nothing typed, and for a Quicklink found with words for it.
     pub tier: Option<Tier>,
     pub why: Why,
-    /// The Keyword of a Quicklink that has one.
+    /// The Item's Keyword, if it has one.
     pub keyword: Option<String>,
     /// The words typed after the Keyword of a Quicklink that takes them, as
     /// they were typed. They are never to be recorded.
@@ -285,8 +314,8 @@ pub struct Why {
     pub opened_before: bool,
     /// How its Kind placed it among Results that match differently.
     pub order: KindOrder,
-    /// Whether it is a Quicklink that is first for its Keyword: typed with
-    /// words for it, or whole when it takes none.
+    /// Whether it is first for its Keyword: typed whole, and for a Quicklink
+    /// that takes words, with some after it.
     pub by_keyword: bool,
 }
 
@@ -363,6 +392,9 @@ pub struct Core {
     /// What is learned from what is chosen. Taken after the index, never
     /// before it.
     memory: Mutex<Memory>,
+    /// The Keywords of Items other than Quicklinks. Taken after the index, never
+    /// before it.
+    keywords: Mutex<Keywords>,
     /// The Queries Results were chosen for.
     queries: Mutex<QueryHistory>,
     /// The last Correction used: the folded Query typed and the spelling
@@ -506,6 +538,51 @@ impl Core {
             let kept = index.items_but(Kind::Quicklink);
             index.list_apps(kept, quicklinks);
         }
+    }
+
+    /// Replaces the Keywords of every Item but the Quicklinks, as when they are
+    /// changed in the settings. One whose Item is not in the index finds nothing
+    /// until it is. Of two with the same Keyword the first counts, and a
+    /// Quicklink's before them.
+    pub fn set_keywords(&self, keywords: Vec<Keyword>) {
+        *self.keywords() = Keywords::new(keywords);
+    }
+
+    fn keywords(&self) -> MutexGuard<'_, Keywords> {
+        self.keywords
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Whether each of `items`, a Kind and a locator, is gone: not among the
+    /// Items, though those of its Kind are listed. Before the apps have been
+    /// handed over, or while the files are being read, nothing is gone.
+    pub fn are_gone(&self, items: &[(Kind, &str)]) -> Vec<bool> {
+        let reading = self.index_status().state == IndexState::Scanning;
+        let index = self.read();
+        let listed = |kind: Kind| match kind {
+            Kind::File | Kind::Folder => !reading && index.files.len() > 0,
+            _ => (0..index.apps.len()).any(|entry| index.app_kind(entry) == kind),
+        };
+        let mut apps = AppEntries::default();
+        items
+            .iter()
+            .map(|&(kind, locator)| {
+                let found = Found::Unknown.look_again(kind, locator, &index, &mut apps);
+                found.entry().is_none() && listed(kind)
+            })
+            .collect()
+    }
+
+    /// The Item of `kind` at `locator`, with no Tier, if it is in the index.
+    pub fn item_at(&self, kind: Kind, locator: &str) -> Option<SearchResult> {
+        let index = self.read();
+        let found = Found::Unknown.look_again(kind, locator, &index, &mut AppEntries::default());
+        let (is_file, entry) = found.entry()?;
+        let names = index.names_among(is_file);
+        let candidate = learned::candidate(names, entry as usize, Tier::ExactName);
+        let keywords = self.keywords().found_in(&index);
+        Some(index.result(&candidate, None, Why::default(), &keywords))
     }
 
     /// Adds a file or folder Item at `path`, last modified at `modified`, as if it
@@ -695,10 +772,12 @@ impl Core {
     /// are never found, whatever was learned about them, and a Loose match is
     /// left out only for a better match within the Scope.
     ///
-    /// A Quicklink is matched by its name and by its Keyword, whichever matches
-    /// better, and ranks with the settings pages and Commands. One whose Keyword
-    /// is typed whole comes before everything but the Items picked for this very
-    /// Query: if it takes words, once some follow, and otherwise at once.
+    /// An Item with a Keyword is matched by its name and by its Keyword,
+    /// whichever matches better, and ranks as its Kind does; a Quicklink with the
+    /// settings pages and Commands. One whose Keyword is the whole Query comes
+    /// before everything, Picks too (ADR 0020). A Quicklink that takes words does
+    /// so once some follow its Keyword, and then after the Items picked for this
+    /// very Query.
     ///
     /// With nothing typed, a Scope lists its Items: the ones opened most first,
     /// by Frecency, then the rest, apps and settings pages in alphabetical
@@ -720,15 +799,23 @@ impl Core {
         if limit == 0 {
             return Vec::new();
         }
-        let (mut learned, files_first) = {
+        let keywords = self.keywords().found_in(&index);
+        let (learned, files_first) = {
             let mut memory = self.memory();
-            let learned = memory.matching(&index, &query);
+            let learned = memory.matching(&index, &keywords, &query);
             (
                 learned,
                 memory.files_first(files::seconds(SystemTime::now())),
             )
         };
-        learned.retain(|(candidate, _)| index.admits(candidate, apps_filter, files_filter));
+        // What is offered to the ranking besides what the scans find.
+        let mut besides: Vec<(Candidate, Option<Learning>)> = learned
+            .into_iter()
+            .map(|(candidate, learning)| (candidate, Some(learning)))
+            .collect();
+        let by_keyword = keywords.matching(&index, &query).into_iter();
+        besides.extend(by_keyword.map(|candidate| (candidate, None)));
+        besides.retain(|(candidate, _)| index.admits(candidate, apps_filter, files_filter));
         // Apps, settings pages and Commands, and files are selected apart, then
         // ranked together. Within each a better Tier always ranks first, which
         // lets a scan skip work, and an app that ranks above every settings page
@@ -753,9 +840,9 @@ impl Core {
             )
             .merge(index.scan_quicklinks(&query, limit, apps_filter), &index);
         // Beside a better match no Loose one is ranked, so none is looked for.
-        // One picked for this very Query is, and is among the learned.
+        // One picked for this very Query is, and is among those offered besides.
         let found_better = apps.keeps_better_than_loose()
-            || learned
+            || besides
                 .iter()
                 .any(|(candidate, _)| candidate.tier < Tier::Loose);
         let files = index.scan(
@@ -765,11 +852,28 @@ impl Core {
             files_filter,
             found_better,
         );
-        let results = rank::rank(&index, apps, files, learned, files_first, limit)
+        let mut results = rank::rank(&index, apps, files, besides, files_first, limit)
             .into_iter()
-            .map(|(candidate, why)| index.result(&candidate, Some(candidate.tier), why))
+            .map(|(candidate, why)| index.result(&candidate, Some(candidate.tier), why, &keywords))
             .collect();
-        index.lead_with_keyword(results, typed, apps_filter, limit)
+        if index.lead_with_quicklink(&mut results, typed, apps_filter, limit) {
+            return results;
+        }
+        if let Some(called) = keywords.called(&index, &query) {
+            if index.admits(&called, apps_filter, files_filter) {
+                let mut first = index.result(&called, Some(called.tier), Why::default(), &keywords);
+                let is_it = |result: &SearchResult| {
+                    result.kind == first.kind && result.locator == first.locator
+                };
+                if let Some(found) = results.iter().position(is_it) {
+                    first.why = results.remove(found).why;
+                }
+                first.why.by_keyword = true;
+                results.insert(0, first);
+                results.truncate(limit);
+            }
+        }
+        results
     }
 
     /// The best `limit` Results for `query` within `scope`, as
@@ -780,11 +884,11 @@ impl Core {
     /// Solid is a Result that matches better than Loose, was picked for this
     /// very Query or is first for its Keyword. A Correction changes the one
     /// word of the Query that begins no word of the names of the apps, settings
-    /// pages, Commands and Quicklinks (their Keywords too), of the Items opened
-    /// before, or of past Queries, by at most one edit for a word of 4 to 7
+    /// pages, Commands and Quicklinks, of the Items opened before, of every
+    /// Keyword, or of past Queries, by at most one edit for a word of 4 to 7
     /// characters and two for 8 or more. It is used only if its Results hold
-    /// an app, settings page, Command or Quicklink, or an Item opened before,
-    /// that matches better than Loose. Within a Scope only its own Items
+    /// an app, settings page, Command or Quicklink, or an Item opened before or
+    /// with a Keyword, that matches better than Loose. Within a Scope only its own Items
     /// supply spellings, and a Scope of files or folders is never corrected.
     pub fn search_correcting(&self, query: &str, scope: Option<Scope>, limit: usize) -> Corrected {
         let results = self.search_in(query, scope, limit);
@@ -812,7 +916,9 @@ impl Core {
         corrected.retain(|result| result.words.is_none());
         let known = |result: &SearchResult| {
             better_than_loose(result)
-                && (!matches!(result.kind, Kind::File | Kind::Folder) || result.why.opened_before)
+                && (!matches!(result.kind, Kind::File | Kind::Folder)
+                    || result.why.opened_before
+                    || result.keyword.is_some())
         };
         if !corrected.iter().any(known) {
             return Corrected {
@@ -847,6 +953,7 @@ impl Core {
         // before the Query History, and nothing holds the Query History while
         // taking the index.
         let index = self.read();
+        let keywords = self.keywords().found_in(&index);
         let frequent = self.memory().frequent(&index);
         let queries = scope.is_none().then(|| self.queries());
         let mut vocabulary = correction::Vocabulary::default();
@@ -867,6 +974,12 @@ impl Core {
                 );
             }
         }
+        for (folded, is_file, entry) in keywords.folded() {
+            let filter = if is_file { files_filter } else { apps_filter };
+            if filter.admits(index.names_among(is_file).flags[entry as usize]) {
+                vocabulary.add(folded, 0.0);
+            }
+        }
         for folded in queries.iter().flat_map(|queries| queries.folded()) {
             vocabulary.add(folded, 0.0);
         }
@@ -877,6 +990,7 @@ impl Core {
     /// The `limit` Items opened most, by Frecency, best first.
     fn frequent(&self, limit: usize) -> Vec<SearchResult> {
         let index = self.read();
+        let keywords = self.keywords().found_in(&index);
         let mut frequent = self.memory().frequent(&index);
         frequent.sort_by(|(a, a_frecency), (b, b_frecency)| {
             b_frecency
@@ -890,7 +1004,7 @@ impl Core {
         };
         frequent
             .into_iter()
-            .map(|(candidate, _)| index.result(&candidate, None, why.clone()))
+            .map(|(candidate, _)| index.result(&candidate, None, why.clone(), &keywords))
             .collect()
     }
 
@@ -900,6 +1014,7 @@ impl Core {
         let (apps_filter, files_filter) = filters(Some(scope));
         let index = self.read();
         let limit = limit.min(index.apps.len() + index.files.len());
+        let keywords = self.keywords().found_in(&index);
         let mut frequent = self.memory().frequent(&index);
         frequent.retain(|(candidate, _)| index.admits(candidate, apps_filter, files_filter));
         frequent.sort_by(|(a, a_frecency), (b, b_frecency)| {
@@ -940,7 +1055,7 @@ impl Core {
         };
         let mut listed: Vec<SearchResult> = frequent
             .iter()
-            .map(|(candidate, _)| index.result(candidate, None, opened.clone()))
+            .map(|(candidate, _)| index.result(candidate, None, opened.clone(), &keywords))
             .collect();
         for candidate in rest {
             if listed.len() >= limit {
@@ -950,7 +1065,7 @@ impl Core {
                 kept.index == candidate.index && (kept.key & FILE_KEY) == (candidate.key & FILE_KEY)
             });
             if !is_frequent {
-                listed.push(index.result(&candidate, None, Why::default()));
+                listed.push(index.result(&candidate, None, Why::default(), &keywords));
             }
         }
         listed
@@ -1321,10 +1436,15 @@ impl Index {
 
     /// The store a candidate comes from.
     fn names_of(&self, candidate: &Candidate) -> &Names {
-        if candidate.key & FILE_KEY == 0 {
-            &self.apps
-        } else {
+        self.names_among(candidate.key & FILE_KEY != 0)
+    }
+
+    /// The names of the files and folders, or of the apps.
+    pub(crate) fn names_among(&self, files: bool) -> &Names {
+        if files {
             &self.files.names
+        } else {
+            &self.apps
         }
     }
 
@@ -1359,8 +1479,16 @@ impl Index {
             .then(a.index.cmp(&b.index))
     }
 
-    fn result(&self, candidate: &Candidate, tier: Option<Tier>, why: Why) -> SearchResult {
+    fn result(
+        &self,
+        candidate: &Candidate,
+        tier: Option<Tier>,
+        why: Why,
+        keywords: &Keyworded,
+    ) -> SearchResult {
         let index = candidate.index as usize;
+        let keyword = keywords.of(candidate.key & FILE_KEY != 0, candidate.index);
+        let keyword = keyword.map(str::to_string);
         if candidate.key & FILE_KEY == 0 {
             let kind = self.app_kind(index);
             let quicklink = self.quicklinks.at(index);
@@ -1370,7 +1498,7 @@ impl Index {
                 locator: self.app_locators[index].clone(),
                 tier,
                 why,
-                keyword: quicklink.and_then(|link| link.keyword.clone()),
+                keyword: quicklink.map_or(keyword, |link| link.keyword.clone()),
                 words: None,
             }
         } else {
@@ -1381,7 +1509,7 @@ impl Index {
                 locator: self.files.locator(entry),
                 tier,
                 why,
-                keyword: None,
+                keyword,
                 words: None,
             }
         }

@@ -192,6 +192,13 @@ typedef struct FerrolightResult {
     const uint8_t *note;
     size_t note_len;
     /*
+     * The Keyword of an app, file, folder, settings page or Command, to start
+     * the line under its name with ("ps"); empty without one, and for every
+     * other Result: a Quicklink's note has its own.
+     */
+    const uint8_t *keyword;
+    size_t keyword_len;
+    /*
      * Text shown before the name in a quieter style: for a recalled
      * calculation, its Query and an equals sign ("120 + 15% ="), so the name
      * is its answer alone; empty for everything else.
@@ -303,7 +310,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 27. Check it before making any other call. */
+/* The version of this boundary: 28. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -402,7 +409,7 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * `/` and letters that fit as above, or that only appear in order in a name,
  * which is a guess and stays an offer after a space too; and for a single word
  * without `/`, of three letters or more, that fits as above (`cli`), unless it
- * has an answer or is the whole Keyword of a Quicklink that takes no words.
+ * has an answer or is the whole Keyword of an Item, unless a Quicklink that takes words.
  * ferrolight_results_selected says which Result to select then. When nothing
  * fits, the Query is an ordinary one, so a path such as `/usr/local` is searched
  * as typed; no alias is a folder at the root of a Mac or Linux disk.
@@ -942,6 +949,8 @@ bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
 #define FERROLIGHT_TIP_SIGN_EYE 12u
 /* The Keyword `g`, and a space. */
 #define FERROLIGHT_TIP_SIGN_KEYWORD 13u
+/* Keys of an Item's own. */
+#define FERROLIGHT_TIP_SIGN_HOTKEY 14u
 
 /*
  * A Tip, written by ferrolight_core_next_tip. Its text is never freed: it lasts
@@ -1352,9 +1361,11 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *   privacy.download_exchange_rates  true or false
  *
  * The Quicklinks, web.quicklinks in the file, are not read or changed by key but
- * with ferrolight_settings_quicklink and ferrolight_core_change_quicklink.
+ * with ferrolight_settings_quicklink and ferrolight_core_change_quicklink; the
+ * Keywords and hotkeys of other Items, items in the file, with
+ * ferrolight_settings_item and ferrolight_core_change_item.
  *
- * The core applies the Quicklinks, the search engine (the web search row's note
+ * The core applies the Quicklinks, every Keyword, the search engine (the web search row's note
  * and address),
  * the exchange-rate setting (ferrolight_core_exchange_rates_due is false while
  * it is off), clipboard.keep_days (as ferrolight_core_set_clipboard_retention
@@ -1402,7 +1413,42 @@ typedef struct FerrolightQuicklink {
     /* What it opens, with `{query}` where the words typed for it go. */
     const uint8_t *address;
     size_t address_len;
+    /*
+     * The keys that open it from any app, or show its Keyword in the search
+     * field when it takes words, as text such as general.hotkey; empty for none.
+     */
+    const uint8_t *hotkey;
+    size_t hotkey_len;
 } FerrolightQuicklink;
+
+/*
+ * An app, file, folder, settings page or Command with a Keyword, a hotkey or
+ * both (ADR 0020): what ferrolight_settings_item gives, its text valid until its
+ * settings are freed, and what ferrolight_core_change_item takes, copied during
+ * the call. A Quicklink has its own, above.
+ */
+typedef struct FerrolightItemKeys {
+    /* What to call it where it is listed, even when it is gone. */
+    const uint8_t *name;
+    size_t name_len;
+    /* Where it is: the locator its Results have. */
+    const uint8_t *locator;
+    size_t locator_len;
+    /* The one word that finds it at once, such as "ps"; empty for none. */
+    const uint8_t *keyword;
+    size_t keyword_len;
+    /* The keys that open it from any app, as general.hotkey; empty for none. */
+    const uint8_t *hotkey;
+    size_t hotkey_len;
+    /* A FERROLIGHT_KIND_ code. */
+    uint32_t kind;
+    /*
+     * Whether it is not found any more, as when an app was removed or a drive is
+     * not connected; false while the apps or files are still being listed.
+     * Ignored by ferrolight_core_change_item.
+     */
+    bool gone;
+} FerrolightItemKeys;
 
 /*
  * The settings as they are now; they do not change when a setting does, so
@@ -1469,6 +1515,19 @@ size_t ferrolight_settings_quicklink_count(const FerrolightSettings *settings);
 bool ferrolight_settings_quicklink(const FerrolightSettings *settings, size_t index, FerrolightQuicklink *out);
 
 /*
+ * How many Items other than Quicklinks have a Keyword or a hotkey in the
+ * settings file, 0 if `settings` is null.
+ */
+size_t ferrolight_settings_item_count(const FerrolightSettings *settings);
+
+/*
+ * Writes Item `index` to `out` and returns true, in the order of the file.
+ * Returns false, writing nothing, if `settings` or `out` is null or there is no
+ * such Item. One left out for a mistake is among the problems instead.
+ */
+bool ferrolight_settings_item(const FerrolightSettings *settings, size_t index, FerrolightItemKeys *out);
+
+/*
  * Whether the settings file is not TOML at all, so every setting has its
  * default and none can be changed until it is fixed or reset. False if
  * `settings` is null.
@@ -1529,10 +1588,36 @@ uint32_t ferrolight_core_set_setting_list(FerrolightCore *core, const uint8_t *k
  * scheme such as https: or an app's own, and never file:, javascript:, vbscript:,
  * data:, shell:, ms-msdt:, search-ms:, search: or url:, it has no space, a web
  * address has no backslash, and `{query}` cannot be in the name of the site),
- * when no Quicklink in the file has `address` any more, and when there is
+ * when the hotkey is taken or cannot be one, when no Quicklink in the file has `address` any more, and when there is
  * neither an address nor a `link`.
  */
 uint32_t ferrolight_core_change_quicklink(FerrolightCore *core, const uint8_t *address, size_t address_len, const FerrolightQuicklink *link);
+
+/*
+ * Gives the Item of the Kind and at the locator in `item` the Keyword and the
+ * hotkey in it, in place of any it has; with neither, takes it off the list.
+ * Saves it as the calls above save a setting, and returns a
+ * FERROLIGHT_SET_SETTING_ code: FERROLIGHT_SET_SETTING_INVALID, with
+ * ferrolight_settings_refusal saying why, when the Keyword or the hotkey is one
+ * that anything in Ferrolight has already, which the reason names, when the
+ * Keyword is not one word starting with a letter, when the hotkey cannot be one,
+ * when it has no name or locator, or when it is a Quicklink or no Item.
+ */
+uint32_t ferrolight_core_change_item(FerrolightCore *core, const FerrolightItemKeys *item);
+
+/*
+ * What to do when the keys written as the `hotkey_len` bytes at `hotkey` are
+ * pressed in any app: the hotkey of an Item or a Quicklink, as the settings give
+ * it. There is one Result, to be chosen as if Enter were pressed on it: an Item
+ * is opened, a Command run or, if it asks first, asked about in the search
+ * window, and a `fill` put in the search field. When the Item is gone, the
+ * Result is a notice that names it (see `choosable`), to be shown in the search
+ * window. There are none when nothing has those keys. Once it is opened, record
+ * it with ferrolight_core_record_pick and an empty Query: that counts as a use
+ * and is no Pick, as nothing was typed. Returns null if `core` is null; free the
+ * Results with ferrolight_results_free.
+ */
+FerrolightResults *ferrolight_core_hotkey(const FerrolightCore *core, const uint8_t *hotkey, size_t hotkey_len);
 
 /*
  * Reads the settings file again, such as after it was edited in a text editor,
