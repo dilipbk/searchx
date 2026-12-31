@@ -233,6 +233,31 @@ final class KeyboardTests: XCTestCase {
         XCTAssertFalse(editor.visibleRect.isEmpty)
     }
 
+    func testAllOfTheQuicklinkBeingAddedIsInSightAndSoIsWhyItIsRefused() throws {
+        let model = try settings()
+        let settingsWindow = SettingsWindow(model: model)
+        settingsWindow.show(.web)
+        window = try XCTUnwrap(settingsWindow.tabs.view.window as? ControlsWindow)
+        /// How far the page is in sight under the name, the first of the fields.
+        func underTheName() throws -> CGFloat {
+            wait(1)
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            let page = try XCTUnwrap(editor.enclosingScrollView)
+            return editor.convert(editor.bounds, to: nil).minY - page.convert(page.bounds, to: nil).minY
+        }
+
+        model.addQuicklink()
+        let added = try underTheName()
+        // The keyword, the address, what {query} is, and the buttons.
+        XCTAssertGreaterThan(added, 150)
+
+        model.quicklinkEdit?.link = Quicklink(
+            name: "Goodreads", keyword: "g", address: "https://www.goodreads.com/search?q={query}")
+        model.saveQuicklink()
+        XCTAssertNotNil(model.notice)
+        XCTAssertGreaterThan(try underTheName(), added + 15, "the reason is above the buttons")
+    }
+
     func testHoldingSpacePressesOnce() throws {
         let model = try settings()
         for folder in ["/Volumes/A", "/Volumes/B"] {

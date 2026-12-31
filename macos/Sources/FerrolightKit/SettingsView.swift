@@ -66,11 +66,17 @@ public struct SettingsView: View {
 
     public var body: some View {
         ScrollViewReader { scroll in
-            form.onChange(of: model.quicklinkEdit?.savedAddress, initial: true) { _, address in
-                // One chosen from the Results can be far down a long list.
-                if address != nil { scroll.scrollTo(Self.quicklinkFormID) }
+            form.onChange(of: quicklinkFormShown, initial: true) { _, shown in
+                guard shown != nil else { return }
+                // Down to its buttons, once it is laid out: the list can be longer than the window.
+                Task { scroll.scrollTo(Self.quicklinkButtonsID) }
             }
         }
+    }
+
+    /// Which Quicklink the form is of, and why it was refused; nil while there is no form.
+    private var quicklinkFormShown: [String?]? {
+        model.quicklinkEdit.map { [$0.savedAddress, model.notice?.text] }
     }
 
     private var form: some View {
@@ -255,7 +261,6 @@ public struct SettingsView: View {
     @ViewBuilder private var quicklinkForm: some View {
         KeyField(title: "Name", prompt: "Wikipedia", text: typed(\.name), startsFocused: true)
             .onSubmit { model.saveQuicklink() }
-            .id(Self.quicklinkFormID)
         KeyField(title: "Keyword", prompt: "w", text: typed(\.keyword))
             .onSubmit { model.saveQuicklink() }
         KeyField(
@@ -274,9 +279,10 @@ public struct SettingsView: View {
             KeyButton("Save") { model.saveQuicklink() }
                 .keyboardShortcut(.defaultAction)
         }
+        .id(Self.quicklinkButtonsID)
     }
 
-    private static let quicklinkFormID = "quicklink"
+    private static let quicklinkButtonsID = "quicklink buttons"
 
     /// One part of the Quicklink being added or changed.
     private func typed(_ part: WritableKeyPath<Quicklink, String>) -> Binding<String> {
