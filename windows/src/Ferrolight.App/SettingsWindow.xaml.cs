@@ -1,3 +1,4 @@
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Xaml;
@@ -46,6 +47,7 @@ public sealed partial class SettingsWindow : Window
     private readonly CheckBox _keepHistory = new() { Content = "Keep a history of what you copy" };
     private readonly ComboBox _keepDays = new() { MinWidth = 180 };
     private readonly ComboBox _engine = new() { MinWidth = 180 };
+    private readonly QuicklinkList _quicklinks;
     private readonly CheckBox _rates = new() { Content = "Download exchange rates once a day" };
     private readonly TextBlock _path = Ui.Words("", secondary: true, size: 12);
     private readonly StackPanel _notices = new() { Spacing = 2 };
@@ -64,6 +66,7 @@ public sealed partial class SettingsWindow : Window
         _openFile = openFile;
         _hotkey = new HotKeyRecorder(model, SettingKeys.Hotkey, "Hotkey");
         _clipboardHotkey = new HotKeyRecorder(model, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
+        _quicklinks = new QuicklinkList(model);
         _openFromBanner.Click += (_, _) => _openFile();
         _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
@@ -76,6 +79,7 @@ public sealed partial class SettingsWindow : Window
         {
             _model.Changed -= Render;
             _model.CancelRecordingHotKey();
+            _model.CancelQuicklink();
         };
         Render();
     }
@@ -92,6 +96,17 @@ public sealed partial class SettingsWindow : Window
     /// <summary>Scrolls the clipboard hotkey into view, for its pictures.</summary>
     internal void ShowClipboardHotKey() => _clipboardHotkey.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
 
+    /// <summary>Scrolls the start of the Quicklinks to the window's top, for their pictures.</summary>
+    internal void ShowQuicklinks() => _quicklinks.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
+
+    /// <summary>What the fields of the Quicklink being added or changed hold; null while there is none. For the checks.</summary>
+    internal Quicklink? QuicklinkTyped => _quicklinks.Typed;
+
+    /// <summary>What has the keyboard in the window, as Narrator names it; for the checks.</summary>
+    internal string KeyboardIn => FocusManager.GetFocusedElement(Root.XamlRoot) is FrameworkElement focused
+        ? AutomationProperties.GetName(focused) is { Length: > 0 } name ? name : (focused as ContentControl)?.Content as string ?? focused.GetType().Name
+        : "nothing";
+
     /// <summary>Gives the keyboard to the list of how long the clipboard history is kept, for the self-check.</summary>
     internal void FocusKeepDays() => _keepDays.Focus(FocusState.Keyboard);
 
@@ -100,7 +115,8 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>The notices shown under the settings, in order; for the checks.</summary>
     internal IReadOnlyList<string> NoticesShown =>
-        _hotkey.Notes.Children.Concat(_clipboardHotkey.Notes.Children).Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text).ToArray();
+        _hotkey.Notes.Children.Concat(_clipboardHotkey.Notes.Children).Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text)
+            .Concat(new[] { _quicklinks.ProblemShown }.Where(text => text.Length > 0)).ToArray();
 
     private StackPanel Build()
     {
@@ -167,6 +183,7 @@ public sealed partial class SettingsWindow : Window
                     })),
                 Section("Web search",
                     Row("Search engine", _engine)),
+                Section("Quicklinks", _quicklinks.View),
                 Section("Privacy",
                     Row("Exchange rates", _rates)),
                 _notices,
@@ -209,7 +226,8 @@ public sealed partial class SettingsWindow : Window
         return section;
     }
 
-    private static Grid Row(string label, FrameworkElement control)
+    /// <summary>A setting's <paramref name="label"/>, which names its <paramref name="control"/> for Narrator too, beside it.</summary>
+    internal static Grid Row(string label, FrameworkElement control)
     {
         var row = new Grid { ColumnSpacing = 16 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
@@ -260,6 +278,7 @@ public sealed partial class SettingsWindow : Window
 
             _hotkey.Render();
             _clipboardHotkey.Render();
+            _quicklinks.Render();
             _theme.SelectedIndex = Math.Max(0, Array.IndexOf(Themes, settings.Theme));
             _startAtLogin.IsChecked = settings.StartAtLogin;
             Folders(_indexed, settings.IndexedFolders, SettingKeys.IndexedFolders, "No folder is indexed, so no file is found.");
@@ -281,7 +300,7 @@ public sealed partial class SettingsWindow : Window
             _path.Text = settings.FilePath;
 
             _notices.Children.Clear();
-            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey) } other)
+            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey or SettingKeys.Quicklinks) } other)
             {
                 _notices.Children.Add(Ui.Problem(SettingsModel.Sentence(other.Text)));
             }

@@ -642,7 +642,8 @@ public partial class App : Application
 
     /// <summary>
     /// What the panel has Windows do besides opening a Result (#56): run a Command,
-    /// reveal in File Explorer, open with another app, run as administrator; and
+    /// reveal in File Explorer, open with another app, run as administrator; what it
+    /// has Settings do, show a Quicklink to change it; and
     /// what it knows of Windows to offer them: Start's entry for an app, and the
     /// command Windows registers to run a PowerShell script, read once at start.
     /// </summary>
@@ -689,6 +690,11 @@ public partial class App : Application
                 _model!.Fail(ActionFailure.Gone($"Couldn't run {Path.GetFileName(launch.File)}"));
             }
         },
+        EditQuicklink = address =>
+        {
+            ShowSettings();
+            _settingsModel?.EditQuicklink(address);
+        },
         AppFor = aumid => AppList.Entries.FirstOrDefault(entry => entry.Aumid == aumid),
         PowerShellCommand = Opener.PowerShellCommand(),
     };
@@ -720,14 +726,24 @@ public partial class App : Application
         {
             Kind.App => Opener.OpenApp(result.Locator),
             Kind.File or Kind.Folder => Opener.OpenPath(result.Locator),
+            Kind.Quicklink => Opener.OpenAddress(result.Locator),
             _ => Opener.Open(result.Locator),
         };
         // The words typed for a Quicklink are in its address, and are kept nowhere (ADR 0019).
         LogUnless(error, result.Kind == Kind.Quicklink ? result.Name : result.Locator, "opened");
-        // Any other error Windows has shown itself.
-        if (error == Opener.Gone)
+        var what = $"Couldn't open {result.Name}";
+        ActionFailure? failure = error switch
         {
-            _model!.Fail(ActionFailure.Gone($"Couldn't open {result.Name}"));
+            0 => null,
+            Opener.Gone => ActionFailure.Gone(what),
+            // Any other error Windows has shown itself, but none about a Quicklink's address.
+            _ when result.Kind != Kind.Quicklink => null,
+            OpenFailure.NoApp => ActionFailure.NoApp(what, result.Locator),
+            _ => new ActionFailure(what, "Windows did not open it. Try again"),
+        };
+        if (failure is not null)
+        {
+            _model!.Fail(failure);
         }
     }
 

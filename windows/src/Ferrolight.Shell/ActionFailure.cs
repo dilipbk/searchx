@@ -10,6 +10,10 @@ public sealed record ActionFailure(string What, string Why)
     /// <summary><paramref name="what"/> failed, as the file, folder or program is no longer where it was.</summary>
     public static ActionFailure Gone(string what) => new(what, "It was moved or deleted");
 
+    /// <summary><paramref name="what"/> failed, as no app on this PC opens addresses like <paramref name="address"/>; only its scheme is said, as the rest can hold what was typed.</summary>
+    public static ActionFailure NoApp(string what, string address) =>
+        new(what, $"No app on this PC opens {address[..(address.IndexOf(':') + 1)]} addresses");
+
     /// <summary><paramref name="text"/> could not be put on the clipboard.</summary>
     public static ActionFailure NotCopied(string text) => new($"Couldn't copy {text}", "The clipboard did not take it. Try again");
 

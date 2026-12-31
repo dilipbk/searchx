@@ -100,6 +100,16 @@ public sealed class PreviewTextTests
     private static Result Entry(ClipboardEntry entry) => new("its name", "", Kind.Clipboard, Tier.None, Entry: entry);
 
     [Fact]
+    public void A_quicklink_shows_the_whole_address_it_opens()
+    {
+        var google = new Result("Google", "https://www.google.com/search?q=rust%20tauri", Kind.Quicklink, Tier.None, Note: "google.com", Words: "rust tauri");
+
+        Assert.Equal("Google  rust tauri", PreviewText.Name(google));
+        Assert.Equal([google.Locator],
+            PreviewText.Lines(new PreviewShown(google, PreviewContent.Icon), CultureInfo.InvariantCulture, TimeZoneInfo.Utc, DateTimeOffset.UnixEpoch));
+    }
+
+    [Fact]
     public void A_clipboard_entry_says_where_and_when_it_was_copied_and_whether_its_file_is_gone()
     {
         var gone = new PreviewRead(new Preview(PreviewShows.Icon, "", null, null, IsGone: true), "Text Document");

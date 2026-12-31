@@ -320,6 +320,11 @@ public sealed class CommandsAndActionsTests : IDisposable
         Assert.Equal("Couldn't empty the Recycle Bin", ActionFailure.Of(SystemCommand.EmptyRecycleBin).What);
     }
 
+    [Fact]
+    public void An_address_no_app_opens_is_said_by_its_scheme_and_never_with_the_words_in_it() =>
+        Assert.Equal(new ActionFailure("Couldn't open Notes", "No app on this PC opens obsidian: addresses"),
+            ActionFailure.NoApp("Couldn't open Notes", "obsidian://search?query=salary"));
+
     // The list Ctrl+K opens.
 
     [Fact]

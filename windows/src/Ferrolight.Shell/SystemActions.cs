@@ -3,8 +3,8 @@ using Ferrolight.Boundary;
 namespace Ferrolight.Shell;
 
 /// <summary>
-/// What the panel has Windows do with a Result besides opening it, and what it
-/// knows of Windows to offer it: each a delegate, so the app hands in Windows'
+/// What the panel has Windows, or the rest of Ferrolight, do with a Result besides
+/// opening it, and what it knows of Windows to offer it: each a delegate, so the app hands in Windows'
 /// own calls, the tests hand in recorders, and the self-check swaps in a
 /// recorder for what would lock, sleep or end the session, or ask for
 /// administrator rights. Each defaults to doing nothing.
@@ -25,6 +25,9 @@ public sealed class SystemActions
 
     /// <summary>Runs a program as administrator, which Windows asks the person to allow.</summary>
     public Action<ElevatedLaunch> RunAsAdministrator { get; set; } = _ => { };
+
+    /// <summary>Shows the Quicklink saved with an address in Settings, to change it, once the panel is hidden.</summary>
+    public Action<string> EditQuicklink { get; set; } = _ => { };
 
     /// <summary>Start's entry for the app whose AppUserModelID is given; null when not known.</summary>
     public Func<string, ShellApp?> AppFor { get; set; } = _ => null;

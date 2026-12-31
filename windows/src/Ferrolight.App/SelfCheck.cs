@@ -171,6 +171,7 @@ internal static partial class SelfCheck
             LookAtNetwork("after Ctrl+K's actions");
             await CheckRowShortcutsAsync(app, report);
             await CheckWebSearchAsync(app, report, LookAtNetwork);
+            await CheckQuicklinksAsync(app, report);
             await CheckSettingsAsync(app, report);
             LookAtNetwork("at the end");
 

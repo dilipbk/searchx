@@ -129,7 +129,7 @@ public sealed partial class PanelWindow
         }
         StopTipMotion();
         TipTitle.Text = tip.Title;
-        TipWords.Text = tip.Text;
+        TipWords.Text = TipPicture.Drawn(tip);
         _tipMoves = look.Moves;
         TipGlow.Visibility = look.ShowsFlick ? Visibility.Visible : Visibility.Collapsed;
         FlickCanvas.Children.Clear();
@@ -340,7 +340,7 @@ public sealed partial class PanelWindow
                 return;
             }
             TipTitle.Text = tip.Title;
-            TipWords.Text = tip.Text;
+            TipWords.Text = TipPicture.Drawn(tip);
             foreach (var words in new UIElement[] { TipTitle, TipWords })
             {
                 Start(words, Fade(compositor, 0, 1, 0, Motion.WordsFade));

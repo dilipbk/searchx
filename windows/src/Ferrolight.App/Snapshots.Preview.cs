@@ -75,6 +75,8 @@ internal static partial class Snapshots
         // A file not downloaded from a cloud folder: its icon, as only a cloud folder can make one, the read stands in for it.
         ("preview-not-downloaded", model => Pick(model, "trip", "Trip video.mp4"), new(true, PreviewContent.Icon)),
         ("preview-command", model => model.Edit("restart"), new(true, PreviewContent.Icon)),
+        // A Quicklink: the whole address it opens, on as many lines as it takes, and never the page (ADR 0019).
+        ("preview-quicklink", model => model.Edit("maps coffee near Durbar Marg, Kathmandu"), new(true, PreviewContent.Icon)),
         // The list Ctrl+K opens beside it, "Hide Preview" selected; and Open with's.
         ("preview-actions", model => { Pick(model, "trip", "Trip photo.png"); model.ToggleActions(); for (var i = 0; i < 5; i++) model.SelectNext(); }, new(true, PreviewContent.Picture)),
         ("preview-open-with", model => { Pick(model, "trip", "Trip plan.md"); model.Perform(ResultAction.OpenWith); }, new(true, PreviewContent.Text)),
@@ -504,6 +506,11 @@ internal static partial class Snapshots
                     if (name == "preview-picture")
                     {
                         report.Check(panel.PreviewWordsShown.Any(line => line.Contains("1200 × 800", StringComparison.Ordinal)), $"search-{name}: under the image is its size in pixels");
+                    }
+                    if (name == "preview-quicklink")
+                    {
+                        report.Check(now is not null && panel.PreviewWordsShown.Contains(now.Result.Locator) && now.Result.Locator.EndsWith("Kathmandu", StringComparison.Ordinal) && panel.PreviewAddressIsWhole,
+                            $"search-{name}: under its name is the whole address");
                     }
                     if (name is "preview-text" or "preview-copied-text")
                     {

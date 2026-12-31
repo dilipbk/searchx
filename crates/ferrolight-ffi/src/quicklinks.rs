@@ -7,7 +7,7 @@ use ferrolight_settings::Quicklink;
 
 /// What the Scope of the Quicklinks shows while there are none.
 pub(crate) const NONE_YET: &str = "No Quicklinks yet";
-pub(crate) const HOW_TO_ADD_ONE: &str = "Add one in the file settings.toml";
+pub(crate) const HOW_TO_ADD_ONE: &str = "Add one in Settings";
 
 /// The Quicklinks of the settings as the core finds them: each known by its
 /// address with no words filled in.

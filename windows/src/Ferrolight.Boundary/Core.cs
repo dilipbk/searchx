@@ -67,13 +67,14 @@ public readonly record struct Item(string Name, string Locator);
 /// A Quicklink's <see cref="Words"/> are the ones typed for it, shown after its
 /// name and never logged, and its <see cref="Locator"/> is the address with them
 /// filled in. While it waits for them, <see cref="Fill"/> is what choosing it puts
-/// in the field in place of the Query ("g "), and nothing is opened. Both are
-/// empty for every other Result.
+/// in the field in place of the Query ("g "), and nothing is opened. Its
+/// <see cref="SavedAddress"/> is the address as the settings have it, without any
+/// words, which names it there. All three are empty for every other Result.
 /// </summary>
 public sealed record Result(
     string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "",
     bool IsChoosable = true, bool MayShowInField = false, ClipboardEntry? Entry = null,
-    string Words = "", string Fill = "")
+    string Words = "", string Fill = "", string SavedAddress = "")
 {
     /// <summary>
     /// Whether this is the same Result as <paramref name="other"/>, wherever either
@@ -318,7 +319,8 @@ public sealed unsafe partial class Core : IDisposable
                             result.colour,
                             result.has_picture),
                     Utf8.Read(result.words, result.words_len),
-                    Utf8.Read(result.fill, result.fill_len)));
+                    Utf8.Read(result.fill, result.fill_len),
+                    Utf8.Read(result.saved_address, result.saved_address_len)));
             }
             nuint completionLength;
             var completion = Native.ferrolight_results_completion(results, &completionLength);

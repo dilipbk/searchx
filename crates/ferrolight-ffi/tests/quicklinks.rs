@@ -317,7 +317,7 @@ fn the_scope_lists_the_quicklinks_and_an_empty_one_says_how_to_add_one() {
     assert_eq!(notice.kind, KIND_QUICKLINK);
     assert!(!notice.choosable);
     assert_eq!(notice.name, "No Quicklinks yet");
-    assert!(notice.note.contains("settings.toml"), "{}", notice.note);
+    assert_eq!(notice.note, "Add one in Settings");
     assert_eq!((notice.locator.as_str(), notice.fill.as_str()), ("", ""));
     assert!(search(none.core, "/ql goo").rows.is_empty());
 }

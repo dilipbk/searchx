@@ -49,8 +49,8 @@ public class KeyHintTests
     {
         var google = new Result("Google", "https://www.google.com/search?q=rust", Kind.Quicklink, Tier.None, Note: "google.com", Words: "rust");
 
-        Assert.Equal("Enter Open", Hint(google));
-        Assert.Equal("Enter Use", Hint(google with { Words = "", Fill = "g " }));
+        Assert.Equal("Enter Open · Ctrl+K Actions", Hint(google));
+        Assert.Equal("Enter Use · Ctrl+K Actions", Hint(google with { Words = "", Fill = "g " }));
     }
 
     [Fact]

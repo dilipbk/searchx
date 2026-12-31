@@ -14,7 +14,7 @@ public enum ResultAction
     Choose,
     /// <summary>Shows a file, a folder or a desktop app's program selected in File Explorer.</summary>
     RevealInExplorer,
-    /// <summary>Copies a file's or folder's full path, or a desktop app's program's.</summary>
+    /// <summary>Copies a file's or folder's full path, a desktop app's program's, or the address a Quicklink opens, with the words typed for it.</summary>
     CopyPath,
     /// <summary>Copies the Result's name.</summary>
     CopyName,
@@ -38,6 +38,8 @@ public enum ResultAction
     Delete,
     /// <summary>Shows the Preview beside the Results, or hides it (Alt+P).</summary>
     TogglePreview,
+    /// <summary>Shows a Quicklink in Settings, to change it.</summary>
+    EditInSettings,
 }
 
 /// <summary>Which actions a Result has, how each is worded and its keys.</summary>
@@ -54,7 +56,8 @@ public static class ResultActions
     /// PowerShell script. A clipboard entry lists pasting formatted text with
     /// its formatting, copying a colour each way it is written, pinning and
     /// deleting. An app, file, folder or clipboard entry lists showing or hiding
-    /// the Preview last. Every other Result lists only what Enter does,
+    /// the Preview last. A Quicklink lists editing it, and copying its address
+    /// unless that waits for words. Every other Result lists only what Enter does,
     /// and a notice that cannot be chosen lists nothing.
     /// </summary>
     public static IReadOnlyList<ResultAction> For(Result result, ShellApp? app, string? powerShellCommand)
@@ -96,17 +99,25 @@ public static class ResultActions
                 }
                 actions.AddRange([ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview]);
                 break;
+            case Kind.Quicklink:
+                if (result.Fill.Length == 0)
+                {
+                    actions.Add(ResultAction.CopyPath);
+                }
+                actions.Add(ResultAction.EditInSettings);
+                break;
         }
         return actions;
     }
 
     /// <summary>
     /// The path revealing and copying the path use: a file's or folder's own,
-    /// or the program a desktop app's Start entry starts; null for anything else.
+    /// or the program a desktop app's Start entry starts; for a Quicklink, the
+    /// address it opens, which is only copied; null for anything else.
     /// </summary>
     public static string? PathOf(Result result, ShellApp? app) => result.Kind switch
     {
-        Kind.File or Kind.Folder => result.Locator,
+        Kind.File or Kind.Folder or Kind.Quicklink => result.Locator,
         Kind.App => RunAsAdministrator.ProgramOf(result, app),
         _ => null,
     };
@@ -126,7 +137,7 @@ public static class ResultActions
     {
         ResultAction.Choose => ChooseTitle(result),
         ResultAction.RevealInExplorer => "Reveal in File Explorer",
-        ResultAction.CopyPath => "Copy path",
+        ResultAction.CopyPath => result.Kind == Kind.Quicklink ? "Copy address" : "Copy path",
         ResultAction.CopyName => "Copy name",
         ResultAction.OpenWith => "Open with…",
         ResultAction.RunAsAdministrator => "Run as administrator",
@@ -138,6 +149,7 @@ public static class ResultActions
         ResultAction.TogglePin => result.Entry?.Pinned == true ? "Unpin" : "Pin",
         ResultAction.Delete => "Delete",
         ResultAction.TogglePreview => showsPreview ? "Hide Preview" : "Show Preview",
+        ResultAction.EditInSettings => "Edit in Settings",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 

@@ -8,7 +8,8 @@ namespace Ferrolight.Win32;
 /// <summary>
 /// Opens a Result's locator the way Windows opens it when clicked: an app
 /// through Start's app list, a file or folder as a double-click in Explorer
-/// does, a Settings page by its ms-settings: address, the web search by its URL.
+/// does, a Settings page by its ms-settings: address, the web search by its URL,
+/// a Quicklink by its address.
 /// </summary>
 public static unsafe class Opener
 {
@@ -85,6 +86,31 @@ public static unsafe class Opener
     public static int Open(string locator) => Open(locator, "open", workingFolder: null);
 
     /// <summary>
+    /// Opens a Quicklink's <paramref name="address"/>, as the core gives it, in the
+    /// app Windows opens its scheme with (ADR 0019). One no app opens is not handed
+    /// to Windows, which would offer to look for one in the Store: it returns
+    /// <see cref="OpenFailure.NoApp"/>, and nor does Windows show an error of its
+    /// own, as the row says what failed. Returns 0 once Windows took it, or the Win32 error.
+    /// </summary>
+    public static int OpenAddress(string address)
+    {
+        if (!HasApp(address))
+        {
+            return OpenFailure.NoApp;
+        }
+        PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
+        return Open(address, "open", workingFolder: null, quietly: true);
+    }
+
+    /// <summary>
+    /// Whether an app opens addresses with <paramref name="address"/>'s scheme: Windows
+    /// has a name for it. The name, rather than the program, as an app from the
+    /// Store has no program of its own there.
+    /// </summary>
+    public static bool HasApp(string address) =>
+        Associated(address[..Math.Max(0, address.IndexOf(':'))], ASSOCSTR.ASSOCSTR_FRIENDLYAPPNAME, "open", ASSOCF.ASSOCF_IS_PROTOCOL) is not null;
+
+    /// <summary>
     /// Runs <paramref name="launch"/>'s program as administrator, with the "runas"
     /// verb, as Explorer's "Run as administrator" does: Windows asks the person to
     /// allow it (User Account Control) and starts it. A program that is no longer
@@ -123,22 +149,23 @@ public static unsafe class Opener
     /// <summary>The program Windows opens files of type <paramref name="extension"/> with by default; null when none.</summary>
     public static string? DefaultProgram(string extension) => Associated(extension, ASSOCSTR.ASSOCSTR_EXECUTABLE, "open");
 
-    /// <summary>What Windows associates with <paramref name="extension"/> and <paramref name="verb"/> (a command, or a program); null when nothing is.</summary>
-    internal static string? Associated(string extension, ASSOCSTR what, string verb)
+    /// <summary>What Windows associates with <paramref name="extension"/> and <paramref name="verb"/> (a command, or a program); null when nothing is. A scheme is asked for with <paramref name="kind"/>.</summary>
+    internal static string? Associated(string extension, ASSOCSTR what, string verb, ASSOCF kind = 0)
     {
+        var how = ASSOCF.ASSOCF_INIT_IGNOREUNKNOWN | kind;
         uint length = 0;
         fixed (char* type = extension)
         fixed (char* verbText = verb)
         {
             // S_FALSE, with the length needed, when no buffer is given.
-            if (PInvoke.AssocQueryString(ASSOCF.ASSOCF_INIT_IGNOREUNKNOWN, what, type, verbText, default, &length).Failed || length == 0)
+            if (PInvoke.AssocQueryString(how, what, type, verbText, default, &length).Failed || length == 0)
             {
                 return null;
             }
             var buffer = new char[length];
             fixed (char* text = buffer)
             {
-                if (PInvoke.AssocQueryString(ASSOCF.ASSOCF_INIT_IGNOREUNKNOWN, what, type, verbText, text, &length).Failed)
+                if (PInvoke.AssocQueryString(how, what, type, verbText, text, &length).Failed)
                 {
                     return null;
                 }
@@ -151,9 +178,10 @@ public static unsafe class Opener
     /// <summary>
     /// Opens <paramref name="locator"/> with <paramref name="verb"/>, or its default
     /// action when null, in <paramref name="workingFolder"/>, or Ferrolight's own when null,
-    /// with <paramref name="arguments"/> when given.
+    /// with <paramref name="arguments"/> when given. Windows shows what went wrong
+    /// itself, unless <paramref name="quietly"/>.
     /// </summary>
-    private static int Open(string locator, string? verb, string? workingFolder, string? arguments = null)
+    private static int Open(string locator, string? verb, string? workingFolder, string? arguments = null, bool quietly = false)
     {
         fixed (char* verbText = verb)
         fixed (char* file = locator)
@@ -163,6 +191,7 @@ public static unsafe class Opener
             var info = new SHELLEXECUTEINFOW
             {
                 cbSize = (uint)sizeof(SHELLEXECUTEINFOW),
+                fMask = quietly ? PInvoke.SEE_MASK_FLAG_NO_UI : 0,
                 lpVerb = verbText,
                 lpFile = file,
                 lpParameters = parameters,

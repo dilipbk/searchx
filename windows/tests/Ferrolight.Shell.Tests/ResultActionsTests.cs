@@ -143,7 +143,6 @@ public sealed class ResultActionsTests
     [InlineData(Kind.Suggestion, "Use suggestion")]
     [InlineData(Kind.Scope, "Search in it")]
     [InlineData(Kind.WebSearch, "Search the web")]
-    [InlineData(Kind.Quicklink, "Open")]
     public void Everything_else_lists_only_what_enter_does(Kind kind, string title)
     {
         var result = new Result("x", "x", kind, Tier.None, Copied: "1");
@@ -156,6 +155,21 @@ public sealed class ResultActionsTests
     {
         var waits = new Result("Google", "https://www.google.com/search?q={query}", Kind.Quicklink, Tier.None, Fill: "g ");
         Assert.Equal("Use quicklink", ResultAction.Choose.Title(waits));
+        // There is no address to copy until it has them.
+        Assert.Equal([ResultAction.Choose, ResultAction.EditInSettings], ResultActions.For(waits, null, null));
+    }
+
+    [Fact]
+    public void A_quicklink_lists_copying_its_address_and_editing_it_in_settings()
+    {
+        var google = new Result("Google", "https://www.google.com/search?q=rust", Kind.Quicklink, Tier.None, Words: "rust");
+
+        var actions = ResultActions.For(google, null, null);
+
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyPath, ResultAction.EditInSettings], actions);
+        Assert.Equal(["Open", "Copy address", "Edit in Settings"], actions.Select(action => action.Title(google)));
+        Assert.Equal(["Enter", "Ctrl+Shift+C", null], actions.Select(action => action.Shortcut()));
+        Assert.Equal(google.Locator, ResultActions.PathOf(google, null));
     }
 
     [Fact]

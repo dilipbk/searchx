@@ -697,6 +697,10 @@ public sealed partial class PanelWindow : Window
             lines[i].Text = i < details.Count ? details[i] : " ";
             lines[i].Visibility = i < room ? Visibility.Visible : Visibility.Collapsed;
         }
+        // A Quicklink's address is shown whole: it says where Enter goes.
+        var isAddress = result.Kind == Kind.Quicklink;
+        PreviewDetails.TextWrapping = isAddress ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        PreviewDetails.MaxLines = isAddress ? PreviewText.MostAddressLines : 1;
         var spoken = new List<string>();
         if (result.Entry is not null && shown.Heading.Length > 0 && shown.Heading != PreviewText.Name(result))
         {
@@ -996,6 +1000,9 @@ public sealed partial class PanelWindow : Window
         new[] { PreviewName.Text, PreviewDetails.Visibility == Visibility.Visible ? PreviewDetails.Text : "", PreviewChanged.Visibility == Visibility.Visible ? PreviewChanged.Text : "",
                 PreviewOrigin.Visibility == Visibility.Visible ? PreviewOrigin.Text : "", PreviewScrollHint.Visibility == Visibility.Visible ? PreviewScrollHint.Text : "" }
             .Where(text => text.Trim().Length > 0).ToArray();
+
+    /// <summary>Whether a Quicklink's address fits in its lines, uncut.</summary>
+    internal bool PreviewAddressIsWhole => !PreviewDetails.IsTextTrimmed;
 
     /// <summary>Whether all of the text has been laid out and scrolled to.</summary>
     internal bool PreviewReadToTheEnd => _longText is { } text && _nextPiece >= text.Length && PreviewScrollHint.Visibility == Visibility.Collapsed;
