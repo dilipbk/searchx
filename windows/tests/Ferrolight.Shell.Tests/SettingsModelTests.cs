@@ -86,6 +86,99 @@ public sealed class SettingsModelTests : IDisposable
         Assert.False(settings.Damaged);
     }
 
+    private static readonly Quicklink Docs = new("Docs", "docs", "https://docs.example/?q={query}");
+    private const string Google = "https://www.google.com/search?q={query}";
+
+    [Fact]
+    public void A_quicklink_is_added_as_typed_and_found_once_saved()
+    {
+        Assert.Equal(6, _model.Settings.Quicklinks.Count);
+
+        _model.AddQuicklink();
+        Assert.Equal(new QuicklinkEdit(null, new Quicklink("", "", "")), _model.QuicklinkEdit);
+        Assert.Equal(0, _changes);
+        _model.SaveQuicklink(Docs);
+
+        Assert.Null(_model.QuicklinkEdit);
+        Assert.Equal(Docs, _model.Settings.Quicklinks[^1]);
+        Assert.Equal(7, _model.Settings.Quicklinks.Count);
+        Assert.Equal(1, _changes);
+        Assert.Equal("https://docs.example/?q=hooks", _core.Search("docs hooks", 5)[0].Locator);
+    }
+
+    [Fact]
+    public void A_quicklink_is_changed_where_it_is_in_the_list()
+    {
+        _model.EditQuicklink(Google);
+        Assert.Equal(new QuicklinkEdit(Google, new Quicklink("Google", "g", Google)), _model.QuicklinkEdit);
+
+        _model.SaveQuicklink(Docs);
+
+        Assert.Null(_model.QuicklinkEdit);
+        Assert.Equal(Docs, _model.Settings.Quicklinks[0]);
+        Assert.Equal(6, _model.Settings.Quicklinks.Count);
+        Assert.Equal(1, _changes);
+    }
+
+    [Fact]
+    public void A_quicklink_the_core_refuses_stays_as_typed_with_its_reason_until_cancelled()
+    {
+        var before = _model.Settings.Quicklinks;
+        _model.AddQuicklink();
+        _model.SaveQuicklink(Docs with { Keyword = "g" });
+
+        Assert.Equal(new QuicklinkEdit(null, Docs with { Keyword = "g" }), _model.QuicklinkEdit);
+        Assert.Equal(SettingKeys.Quicklinks, _model.Notice?.Key);
+        Assert.Contains("Google", _model.Notice!.Text);
+        Assert.Equal(0, _changes);
+
+        _model.CancelQuicklink();
+        Assert.Null(_model.QuicklinkEdit);
+        Assert.Null(_model.Notice);
+        Assert.Equal(before, _model.Settings.Quicklinks);
+    }
+
+    [Fact]
+    public void A_quicklink_is_removed_and_the_last_leaves_none()
+    {
+        foreach (var link in _model.Settings.Quicklinks)
+        {
+            _model.RemoveQuicklink(link.Address);
+        }
+
+        Assert.Empty(_model.Settings.Quicklinks);
+        Assert.Equal(6, _changes);
+    }
+
+    [Fact]
+    public void Changing_a_quicklink_stops_when_it_is_gone_from_the_file()
+    {
+        _model.EditQuicklink(Google);
+        File.WriteAllText(SettingsFile, "[general]\ntheme = \"dark\"\n");
+        Assert.True(_core.ReloadSettings());
+        _model.Refresh();
+        Assert.NotNull(_model.QuicklinkEdit);
+
+        File.WriteAllText(SettingsFile, "[web]\nquicklinks = []\n");
+        Assert.True(_core.ReloadSettings());
+        _model.Refresh();
+        Assert.Null(_model.QuicklinkEdit);
+        _model.EditQuicklink(Google);
+        Assert.Null(_model.QuicklinkEdit);
+    }
+
+    [Fact]
+    public void No_quicklink_is_changed_while_the_file_is_damaged()
+    {
+        File.WriteAllText(SettingsFile, "not [toml\n");
+        _core.ReloadSettings();
+        _model.Refresh();
+
+        _model.EditQuicklink(Google);
+
+        Assert.Null(_model.QuicklinkEdit);
+    }
+
     [Fact]
     public void A_change_is_saved_read_back_and_applied_once()
     {

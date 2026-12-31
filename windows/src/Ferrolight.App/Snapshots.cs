@@ -158,6 +158,7 @@ internal static partial class Snapshots
         ("quicklink", model => model.Edit("g rust tauri")),
         ("quicklink-waiting", model => model.Edit("goo")),
         ("scope-quicklinks", model => model.Edit("/ql ")),
+        ("actions-quicklink", model => { model.Edit("g rust tauri"); model.ToggleActions(); }),
     ];
 
     /// <summary>The apps the pictures' Open with lists for every file, the first the default.</summary>
@@ -445,6 +446,11 @@ internal static partial class Snapshots
             "\"g rust tauri\" lists Google first, with the words, and its site under them"),
         ["quicklink-waiting"] = ((_, model) => model.Results.Any(r => r is { Kind: Kind.Quicklink, Name: "Google", Fill: "g ", Note: "g \u00B7 google.com" }),
             "\"goo\" lists Google waiting for its words, with its Keyword and site under it"),
+        ["actions-quicklink"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 3
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyPath, ResultAction.EditInSettings }),
+            "a Quicklink lists Open, Copy address and Edit in Settings"),
+        ["failed-quicklink"] = ((panel, model) => model.Failure?.Why == "No app on this PC opens https: addresses" && panel.KeyHintShown.Length == 0,
+            "a Quicklink no app opens says so on its row, with no Key Hint"),
         ["scope-quicklinks"] = ((_, model) => model.Results.Count == 6 && model.Results.All(r => r.Kind == Kind.Quicklink),
             "the Quicklinks Scope lists the six that come with Ferrolight"),
     };
@@ -695,6 +701,12 @@ internal static partial class Snapshots
                     model.Edit("empty recycle");
                     failing = ActionFailure.Of(SystemCommand.EmptyRecycleBin);
                     model.OpenSelection();
+                    model.OpenSelection();
+                }),
+                ("failed-quicklink", model =>
+                {
+                    model.Edit("g rust tauri");
+                    failing = ActionFailure.NoApp($"Couldn't open {model.Selected?.Name}", model.Selected?.Locator ?? ":");
                     model.OpenSelection();
                 }),
                 ("failed-copy", model => { model.Edit("120 + 15%"); model.OpenSelection(); }),
@@ -974,7 +986,7 @@ internal static partial class Snapshots
                     Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i))
                         // Not the arrows of a scroll bar, which the keyboard scrolls without.
                         .Where(child => child is not (UIElement { Visibility: Visibility.Collapsed } or Microsoft.UI.Xaml.Controls.Primitives.RangeBase))
-                        .SelectMany(child => child is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ComboBox
+                        .SelectMany(child => child is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ComboBox or TextBox
                             ? new[] { (Control)child } : Controls(child));
                 var controls = Controls(contents).Where(control => control.IsEnabled).ToList();
                 var reached = new HashSet<object>();
@@ -1056,6 +1068,36 @@ internal static partial class Snapshots
             await Task.Delay(400);
             CheckTabReaches("settings", window.Contents);
             settings.SetClipboardHotKey("");
+            // The Quicklinks (ADR 0019): the six that come with Ferrolight, one changed, one refused, one added, then none.
+            window.ShowQuicklinks();
+            await PictureAsync("settings-quicklinks", window.Contents,
+                () => settings.Settings.Quicklinks.Count == 6 && window.QuicklinkTyped is null, "the six Quicklinks that come with Ferrolight");
+            settings.EditQuicklink("https://github.com/search?q={query}");
+            await PictureAsync("settings-quicklink-changing", window.Contents,
+                () => window.QuicklinkTyped == new Quicklink("GitHub", "gh", "https://github.com/search?q={query}") && window.KeyboardIn == "Name",
+                "GitHub's name, Keyword and address are in the fields, and the first has the keyboard");
+            CheckTabReaches("settings-quicklink-changing", window.Contents);
+            settings.CancelQuicklink();
+            settings.AddQuicklink();
+            var refused = new Quicklink("Goodreads", "g", "https://www.goodreads.com/search?q={query}");
+            settings.SaveQuicklink(refused);
+            await PictureAsync("settings-quicklink-refused", window.Contents,
+                () => window.QuicklinkTyped == refused && window.NoticesShown.Any(notice => notice.Contains("Google", StringComparison.Ordinal)),
+                "a Keyword another Quicklink has is refused with the core's reason, and what was typed stays");
+            settings.CancelQuicklink();
+            settings.AddQuicklink();
+            await PictureAsync("settings-quicklink-adding", window.Contents,
+                () => window.QuicklinkTyped == new Quicklink("", "", "") && window.NoticesShown.Count == 0 && window.KeyboardIn == "Name",
+                "the fields are empty, each with an example in it, and the first has the keyboard");
+            await OnScreenAsync("settings-quicklink-on-screen", window);
+            settings.CancelQuicklink();
+            foreach (var link in settings.Settings.Quicklinks)
+            {
+                settings.RemoveQuicklink(link.Address);
+            }
+            window.ShowQuicklinks();
+            await PictureAsync("settings-quicklinks-none", window.Contents,
+                () => settings.Settings.Quicklinks.Count == 0, "with none left, it says what to add");
             // A closed list draws its own ring, not the system's.
             window.FocusKeepDays();
             await OnScreenAsync("settings-list-on-screen", window);

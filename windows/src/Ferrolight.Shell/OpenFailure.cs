@@ -10,6 +10,9 @@ public static class OpenFailure
     /// </summary>
     public const int Gone = -1;
 
+    /// <summary>No app opens an address: Windows' own ERROR_NO_ASSOCIATION, whether Windows returns it or was not asked.</summary>
+    public const int NoApp = 1155;
+
     /// <summary>
     /// The line to log when <paramref name="what"/> could not be <paramref name="done"/>,
     /// as <paramref name="error"/> says: <see cref="Gone"/>, a Win32 error, or an

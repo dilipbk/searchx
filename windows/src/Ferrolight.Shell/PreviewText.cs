@@ -18,6 +18,9 @@ public static class PreviewText
     /// <summary>The most characters of a text laid out at once: a few times what fits, and little enough to lay out within a keystroke.</summary>
     public const int MostOfAPiece = 2_000;
 
+    /// <summary>The most lines a Quicklink's address takes under its name: about 350 characters, as on the Mac.</summary>
+    public const int MostAddressLines = 8;
+
     /// <summary>The ways the Preview writes a copied colour, in order, with the name designers write each by.</summary>
     public static readonly IReadOnlyList<(string Label, ColourNotation Notation)> Notations =
         [("HEX", ColourNotation.Hex), ("RGB", ColourNotation.Rgb), ("HSL", ColourNotation.Hsl), ("OKLCH", ColourNotation.Oklch)];
@@ -53,12 +56,17 @@ public static class PreviewText
     }
 
     /// <summary>
-    /// The lines under what <paramref name="shown"/> says it is: the details, and
+    /// The lines under what <paramref name="shown"/> says it is: for a Quicklink,
+    /// the whole address it opens, never the page (ADR 0019); otherwise the details, and
     /// for a clipboard entry where it was copied from, if known, and how long
     /// before <paramref name="now"/> ("Copied from Notepad · 1 min ago").
     /// </summary>
     public static IReadOnlyList<string> Lines(PreviewShown shown, CultureInfo culture, TimeZoneInfo zone, DateTimeOffset now)
     {
+        if (shown.Result.Kind == Kind.Quicklink)
+        {
+            return [shown.Result.Locator];
+        }
         var details = shown.Details is { } read ? Details(read, shown.Result, culture, zone) : [];
         if (shown.Result.Entry is not { } entry)
         {

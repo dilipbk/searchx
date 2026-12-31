@@ -921,6 +921,11 @@ public sealed class SearchModel(
             case ResultAction.TogglePreview:
                 TogglePreview();
                 break;
+            case ResultAction.EditInSettings:
+                ActionList = null;
+                dismiss();
+                Actions.EditQuicklink(result.SavedAddress);
+                break;
         }
     }
 

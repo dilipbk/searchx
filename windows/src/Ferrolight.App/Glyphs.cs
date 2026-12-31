@@ -59,6 +59,7 @@ internal static class Glyphs
         ResultAction.Delete => "\uE74D",
         // OpenPane: a pane opening at the side, as the Preview does.
         ResultAction.TogglePreview => "\uE8A0",
+        ResultAction.EditInSettings => "\uE70F",
         _ => For(result),
     };
 

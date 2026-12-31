@@ -38,4 +38,7 @@ public static class SettingKeys
 
     /// <summary>The web search row's engine; the core applies it itself.</summary>
     public const string SearchEngine = "web.search_engine";
+
+    /// <summary>The Quicklinks (ADR 0019), a list of tables, which the core changes one at a time.</summary>
+    public const string Quicklinks = "web.quicklinks";
 }

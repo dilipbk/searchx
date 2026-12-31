@@ -21,7 +21,7 @@ public enum AppliedSettings
 /// </summary>
 public sealed record AppSettings(
     string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, bool BuiltInDrives, IReadOnlyList<string> ExcludedFolders,
-    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, bool DownloadExchangeRates,
+    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, IReadOnlyList<Quicklink> Quicklinks, bool DownloadExchangeRates,
     IReadOnlyList<SettingsProblem> Problems, bool Damaged, string FilePath, string? Refusal)
 {
     /// <summary>The settings <paramref name="core"/> keeps in its data folder; null without one.</summary>
@@ -39,6 +39,7 @@ public sealed record AppSettings(
                 core.SettingNumber(SettingKeys.ClipboardKeepDays) ?? 30,
                 core.SettingText(SettingKeys.ClipboardHotkey) ?? "",
                 core.SettingText(SettingKeys.SearchEngine) ?? "google",
+                core.Quicklinks(),
                 core.SettingBool(SettingKeys.DownloadExchangeRates) ?? true,
                 core.SettingsProblems(),
                 core.SettingsDamaged,
@@ -91,11 +92,15 @@ public abstract record SettingValue
 }
 
 /// <summary>Where the settings are read from and changed: the core, or for pictures, settings held elsewhere.</summary>
-public sealed class SettingsStore(Func<AppSettings?> read, Func<string, SettingValue, SetSettingOutcome> write, Func<bool> reset)
+public sealed class SettingsStore(
+    Func<AppSettings?> read, Func<string, SettingValue, SetSettingOutcome> write, Func<string?, Quicklink?, SetSettingOutcome> changeQuicklink, Func<bool> reset)
 {
     public AppSettings? Read() => read();
 
     public SetSettingOutcome Write(string key, SettingValue value) => write(key, value);
+
+    /// <summary>Changes the Quicklink at <paramref name="address"/>, or adds one for null; removes it when <paramref name="link"/> is null.</summary>
+    public SetSettingOutcome ChangeQuicklink(string? address, Quicklink? link) => changeQuicklink(address, link);
 
     public bool Reset() => reset();
 
@@ -110,11 +115,18 @@ public sealed class SettingsStore(Func<AppSettings?> read, Func<string, SettingV
             SettingValue.List list => core.SetSetting(key, list.Value),
             _ => SetSettingOutcome.WrongType,
         },
+        core.ChangeQuicklink,
         core.ResetSettings);
 }
 
 /// <summary>Why a change was not made, shown under the setting it was for; an empty key for the whole file.</summary>
 public sealed record SettingsNotice(string Key, string Text);
+
+/// <summary>
+/// The Quicklink being added or changed: the address the settings have it at, null
+/// for one being added, and what its fields start with, or what the core refused.
+/// </summary>
+public sealed record QuicklinkEdit(string? SavedAddress, Quicklink Link);
 
 /// <summary>
 /// What the settings window shows and changes, as the Mac's SettingsModel: the
@@ -159,6 +171,9 @@ public sealed class SettingsModel
     /// <summary>Why the clipboard history's hotkey does not work; null while it is registered, and while there is none.</summary>
     public string? ClipboardHotKeyProblem { get; private set; }
 
+    /// <summary>The Quicklink being added or changed; null while none is.</summary>
+    public QuicklinkEdit? QuicklinkEdit { get; private set; }
+
     /// <summary>Anything the window shows changed.</summary>
     public event Action? Changed;
 
@@ -168,12 +183,16 @@ public sealed class SettingsModel
     /// <summary>Runs as recording a hotkey starts and stops, so the app can stop the hotkeys in use from taking the keys pressed meanwhile.</summary>
     public Action<bool> OnRecordingHotKey { get; set; } = _ => { };
 
-    /// <summary>Reads the settings again, as after the file was edited elsewhere.</summary>
+    /// <summary>Reads the settings again, as after the file was edited elsewhere; the Quicklink being changed is left if it is no longer there.</summary>
     public void Refresh()
     {
         if (_store.Read() is AppSettings read)
         {
             Settings = read;
+        }
+        if (QuicklinkEdit?.SavedAddress is string address && QuicklinkAt(address) is null)
+        {
+            QuicklinkEdit = null;
         }
         Changed?.Invoke();
     }
@@ -219,6 +238,66 @@ public sealed class SettingsModel
         list.RemoveAt(index);
         Set(key, new SettingValue.List(list));
     }
+
+    /// <summary>Starts adding a Quicklink, which <see cref="SaveQuicklink"/> saves.</summary>
+    public void AddQuicklink() => StartQuicklink(new QuicklinkEdit(null, new Quicklink("", "", "")));
+
+    /// <summary>Starts changing the Quicklink at <paramref name="address"/>, which <see cref="SaveQuicklink"/> saves; nothing while there is none, or the file cannot be changed.</summary>
+    public void EditQuicklink(string address)
+    {
+        if (!Settings.Damaged && QuicklinkAt(address) is { } link)
+        {
+            StartQuicklink(new QuicklinkEdit(address, link));
+        }
+    }
+
+    private void StartQuicklink(QuicklinkEdit edit)
+    {
+        Notice = null;
+        QuicklinkEdit = edit;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Saves the Quicklink being added or changed as <paramref name="typed"/>; one the core refuses is explained and stays as it was typed.</summary>
+    public void SaveQuicklink(Quicklink typed)
+    {
+        if (QuicklinkEdit is not { } edit)
+        {
+            return;
+        }
+        var saved = IsSaved(SettingKeys.Quicklinks, _store.ChangeQuicklink(edit.SavedAddress, typed));
+        QuicklinkEdit = saved ? null : edit with { Link = typed };
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    /// <summary>Stops adding or changing a Quicklink, keeping the list as it is.</summary>
+    public void CancelQuicklink()
+    {
+        if (QuicklinkEdit is null)
+        {
+            return;
+        }
+        Notice = null;
+        QuicklinkEdit = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Removes the Quicklink at <paramref name="address"/>.</summary>
+    public void RemoveQuicklink(string address)
+    {
+        var saved = IsSaved(SettingKeys.Quicklinks, _store.ChangeQuicklink(address, null));
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    private Quicklink? QuicklinkAt(string address) => Settings.Quicklinks.FirstOrDefault(link => link.Address == address);
 
     /// <summary>Starts taking the next keys pressed as the hotkey whose setting is <paramref name="key"/>.</summary>
     public void StartRecordingHotKey(string key = SettingKeys.Hotkey)
@@ -373,10 +452,12 @@ public sealed class SettingsModel
         }
     }
 
-    /// <summary>Asks the store to change <paramref name="key"/>, then reads the settings back; true if it was saved, and otherwise the core's reason is the notice.</summary>
-    private bool Write(string key, SettingValue value)
+    /// <summary>Asks the store to change <paramref name="key"/>; true if it was saved.</summary>
+    private bool Write(string key, SettingValue value) => IsSaved(key, _store.Write(key, value));
+
+    /// <summary>Reads the settings back after the change asked for <paramref name="key"/> came to <paramref name="outcome"/>; true if it was saved, and otherwise the core's reason is the notice.</summary>
+    private bool IsSaved(string key, SetSettingOutcome outcome)
     {
-        var outcome = _store.Write(key, value);
         if (_store.Read() is AppSettings read)
         {
             Settings = read;

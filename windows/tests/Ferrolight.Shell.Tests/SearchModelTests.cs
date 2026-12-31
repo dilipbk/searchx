@@ -12,6 +12,8 @@ public sealed class SearchModelTests : IDisposable
     /// <summary>Whether the clipboard takes what is copied; another app may hold it.</summary>
     private bool _copies = true;
     private int _dismissed;
+    /// <summary>The Quicklinks shown in Settings, by the address saved there, each with how often the panel had been dismissed by then.</summary>
+    private readonly List<(string Address, int Dismissed)> _edited = [];
     private readonly SearchModel _model;
 
     public SearchModelTests()
@@ -24,7 +26,7 @@ public sealed class SearchModelTests : IDisposable
             new Item("Paint", @"C:\Windows\System32\mspaint.exe"),
         ]);
         _core.ReplaceItems(Kind.Settings, SettingsPages.Items);
-        _model = new SearchModel(_core, _opened.Add, () => _dismissed++, Copy);
+        _model = new SearchModel(_core, _opened.Add, () => _dismissed++, Copy, actions: new SystemActions { EditQuicklink = address => _edited.Add((address, _dismissed)) });
     }
 
     public void Dispose()
@@ -181,6 +183,72 @@ public sealed class SearchModelTests : IDisposable
         Assert.Equal("g ", _model.FieldText);
         Assert.Empty(_opened);
         Assert.Equal(0, _dismissed);
+    }
+
+    [Fact]
+    public void A_quicklink_s_address_is_copied_with_the_words_typed_for_it()
+    {
+        _model.Edit("g rust tauri");
+
+        Assert.True(_model.Perform(ResultAction.CopyPath));
+
+        Assert.Equal(["https://www.google.com/search?q=rust%20tauri"], _copied);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Theory]
+    [InlineData("g rust tauri")]
+    [InlineData("google")]
+    public void Editing_a_quicklink_hides_the_panel_then_shows_the_one_saved(string query)
+    {
+        _model.Edit(query);
+
+        Assert.True(_model.Perform(ResultAction.EditInSettings));
+
+        Assert.Equal([("https://www.google.com/search?q={query}", 1)], _edited);
+        Assert.Empty(_opened);
+        Assert.Null(_model.ActionList);
+    }
+
+    /// <summary>
+    /// What Windows would open as a program or a file is never handed to it, though
+    /// settings.toml names it (ADR 0019): the core leaves it out, so choosing what
+    /// its name or Keyword finds opens only a web search. The one beside it works.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\\Windows\\System32\\calc.exe")]
+    [InlineData("C:/Windows/System32/calc.exe")]
+    [InlineData(@"D:")]
+    [InlineData("d:report.docx")]
+    [InlineData(@"\\\\server\\share\\calc.exe")]
+    [InlineData(@"%windir%\\System32\\calc.exe")]
+    [InlineData("calc.exe")]
+    [InlineData("file:///C:/Windows/System32/calc.exe")]
+    [InlineData("shell:AppsFolder")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("search-ms:query=x")]
+    [InlineData("ms-msdt:/id")]
+    public void A_path_a_drive_or_a_refused_scheme_in_the_settings_file_is_never_opened(string address)
+    {
+        File.WriteAllText(_data.At("settings.toml"),
+            $"[[web.quicklinks]]\nname = \"Zebra crossing\"\nkeyword = \"zc\"\naddress = \"{address}\"\n\n"
+            + "[[web.quicklinks]]\nname = \"Zebra docs\"\nkeyword = \"zd\"\naddress = \"https://docs.example/\"\n");
+        Assert.True(_core.SetDataDirectory(_data.Path));
+        Assert.Contains(_core.SettingsProblems(), problem => problem.Key.StartsWith("web.quicklinks", StringComparison.Ordinal));
+
+        foreach (var query in new[] { "zc", "zc x", "zebra", "zebra crossing", "/ql ", "/ql zebra", "zd" })
+        {
+            _model.Edit(query);
+            for (var row = 0; row < _model.Results.Count; row++)
+            {
+                _model.Edit(query);
+                _model.Activate(row);
+            }
+        }
+
+        Assert.Contains(_opened, result => result is { Kind: Kind.Quicklink, Locator: "https://docs.example/" });
+        Assert.All(_opened.Where(result => result.Kind != Kind.App && result.Kind != Kind.Settings),
+            result => Assert.StartsWith("https://", result.Locator));
     }
 
     [Fact]

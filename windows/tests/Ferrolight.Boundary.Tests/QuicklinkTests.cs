@@ -17,7 +17,8 @@ public sealed class QuicklinkTests : IDisposable
         var row = core.Search("g rust tauri", 10)[0];
 
         Assert.Equal(
-            new Result("Google", "https://www.google.com/search?q=rust%20tauri", Kind.Quicklink, Tier.None, Note: "google.com", Words: "rust tauri"),
+            new Result("Google", "https://www.google.com/search?q=rust%20tauri", Kind.Quicklink, Tier.None, Note: "google.com", Words: "rust tauri",
+                SavedAddress: "https://www.google.com/search?q={query}"),
             row);
         Assert.True(core.RecordPick("g rust tauri", row));
     }

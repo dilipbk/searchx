@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Ferrolight.Shell;
 using Xunit;
 
 namespace Ferrolight.Win32.Tests;
@@ -86,5 +87,28 @@ public class OpenerTests
         using var folder = new TempFolder("open");
 
         Assert.Equal(Opener.Gone, Opener.OpenPath(folder.At("never there.cmd")));
+    }
+
+    [Fact]
+    public void An_address_no_app_opens_is_not_handed_to_Windows_which_would_offer_the_Store()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Opening an address needs Windows.");
+        var before = Process.GetProcessesByName("OpenWith").Select(p => p.Id).ToHashSet();
+
+        Assert.Equal(OpenFailure.NoApp, Opener.OpenAddress("ferrolight-no-app-opens-this://search?q=x"));
+
+        Assert.False(Wait.Until(() => Process.GetProcessesByName("OpenWith").Any(p => !before.Contains(p.Id)), TimeSpan.FromSeconds(3)),
+            "Windows asked which app to open it with.");
+    }
+
+    /// <summary>A browser's scheme, and one that only a packaged app takes, as many apps from the Store do.</summary>
+    [Theory]
+    [InlineData("https://example.com/")]
+    [InlineData("HTTPS://example.com/")]
+    [InlineData("ms-settings:about")]
+    public void An_address_an_app_opens_is_known_to_have_one(string address)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows knows which app opens an address.");
+        Assert.True(Opener.HasApp(address), $"Windows names no app for {address}.");
     }
 }

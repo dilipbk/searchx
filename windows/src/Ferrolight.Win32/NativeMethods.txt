@@ -47,6 +47,7 @@ GetAncestor
 GetForegroundWindow
 // Opening a Result.
 ShellExecuteEx
+SEE_MASK_FLAG_NO_UI
 // The self-check: the app's own network connections.
 GetExtendedTcpTable
 MIB_TCPTABLE_OWNER_PID

@@ -265,6 +265,92 @@ internal static partial class SelfCheck
     }
 
     /// <summary>
+    /// Quicklinks (ADR 0019), from the keyboard alone: one whose scheme no app opens
+    /// is typed into the settings window and saved with Enter; chosen, it says so on
+    /// its row, and Windows shows nothing of its own; "Edit in Settings" shows it in
+    /// the settings window, where Esc leaves it as it is, and Remove takes it away.
+    /// </summary>
+    private static async Task CheckQuicklinksAsync(App app, CheckReport report)
+    {
+        if (app.Settings is not SettingsModel settings)
+        {
+            report.Fail("the settings could not be read, so Quicklinks could not be checked");
+            return;
+        }
+        var (panel, model) = (app.Panel, app.Model);
+        const string Address = "ferrolight-no-app-opens-this://find?q={query}";
+        var before = settings.Settings.Quicklinks;
+        app.ShowSettings();
+        var window = app.SettingsWindowShown!;
+        try
+        {
+            WindowStyle.BringToFront(Ui.Handle(window));
+            await Task.Delay(Settle);
+            settings.AddQuicklink();
+            await Until(() => window.KeyboardIn == "Name", TimeSpan.FromSeconds(3));
+            report.Check(window.KeyboardIn == "Name", $"adding a Quicklink gives its first field the keyboard ({window.KeyboardIn})");
+            Keyboard.Type("Nowhere");
+            Keyboard.Press(Key.Tab);
+            Keyboard.Type("nw");
+            Keyboard.Press(Key.Tab);
+            Keyboard.Type(Address);
+            await Until(() => window.QuicklinkTyped?.Address == Address, TimeSpan.FromSeconds(5));
+            var typed = window.QuicklinkTyped;
+            Keyboard.Press(Key.Enter);
+            await Until(() => settings.QuicklinkEdit is null, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(settings.Settings.Quicklinks.LastOrDefault() == new Quicklink("Nowhere", "nw", Address),
+                $"typed with Tab between its fields, Enter saves it ({typed}; {settings.Notice?.Text ?? "nothing refused"})");
+            report.Check(window.KeyboardIn == "Edit Nowhere", $"saved, its row has the keyboard ({window.KeyboardIn})");
+
+            await TypeQueryAsync(app, "nw anything");
+            Keyboard.Press(Key.Enter);
+            await Until(() => model.Failure is not null, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(panel.IsShown && model.Failure == new ActionFailure("Couldn't open Nowhere", "No app on this PC opens ferrolight-no-app-opens-this: addresses"),
+                $"Enter on an address no app opens says so on its row, and the panel stays ({model.Failure?.ToString() ?? "no failure"}; shown: {(panel.IsShown ? "yes" : "no")})");
+            report.Check(WindowStyle.IsInFront(panel.Handle), "Windows shows no window of its own about it");
+
+            await TypeQueryAsync(app, "nw anything");
+            await PressWithControlAsync(Key.K);
+            var edit = model.ActionList?.Actions.ToList().IndexOf(ResultAction.EditInSettings) ?? -1;
+            for (var i = 0; i < edit; i++)
+            {
+                Keyboard.Press(Key.DownArrow);
+            }
+            await Task.Delay(Settle);
+            Keyboard.Press(Key.Enter);
+            await Until(() => window.KeyboardIn == "Name", TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(!panel.IsShown && WindowStyle.IsInFront(Ui.Handle(window)) && window.QuicklinkTyped == new Quicklink("Nowhere", "nw", Address) && window.KeyboardIn == "Name",
+                $"Edit in Settings shows it in the settings window, in front, ready to change ({window.QuicklinkTyped?.ToString() ?? "no fields"}; the keyboard is in {window.KeyboardIn})");
+            Keyboard.Press(Key.Escape);
+            await Until(() => settings.QuicklinkEdit is null, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(settings.QuicklinkEdit is null && window.KeyboardIn == "Edit Nowhere", $"Esc leaves it as it is, and its row has the keyboard ({window.KeyboardIn})");
+            Keyboard.Press(Key.Tab);
+            Keyboard.Press(Key.Space);
+            await Until(() => settings.Settings.Quicklinks.Count == before.Count, TimeSpan.FromSeconds(3));
+            await Task.Delay(Settle);
+            report.Check(settings.Settings.Quicklinks.SequenceEqual(before) && window.KeyboardIn == "Add quicklink…",
+                $"Tab and Space on Remove take it away ({settings.Settings.Quicklinks.Count} left; the keyboard is in {window.KeyboardIn})");
+        }
+        finally
+        {
+            settings.CancelQuicklink();
+            if (settings.Settings.Quicklinks.Any(link => link.Address == Address))
+            {
+                settings.RemoveQuicklink(Address);
+            }
+            window.Close();
+            if (panel.IsShown)
+            {
+                panel.HidePanel();
+            }
+        }
+    }
+
+    /// <summary>
     /// A mistake made in settings.toml, as in Notepad, is shown in the settings
     /// window's banner once the file is read again; resetting replaces the file
     /// with the defaults and keeps the old one as settings.toml.old.
