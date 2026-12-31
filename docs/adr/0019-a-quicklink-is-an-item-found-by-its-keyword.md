@@ -26,7 +26,9 @@ Ferrolight itself sends nothing. The words leave the device only when the row is
 ## What it may open
 
 - Web addresses (`https:`, `http:`) and app links such as `slack://` or `obsidian://`. Every address must start with a scheme of at least two letters, so neither a path nor a drive such as `C:` is one.
-- Never `file:`, `javascript:`, `vbscript:`, `data:` or `shell:`, nor the Windows schemes `ms-msdt:` and `search-ms:`, which attackers have used to run programs. On Windows an address is handed to `ShellExecuteEx`, which runs a program as readily as it opens a page, and a settings file may have been copied from someone else. The core refuses these, so both interfaces do.
+- Never `file:`, `javascript:`, `vbscript:`, `data:` or `shell:`, nor the Windows schemes `ms-msdt:`, `search-ms:` and `search:`, which attackers have used to run programs, nor `url:`, which can stand before any of these. On Windows an address is handed to `ShellExecuteEx`, which runs a program as readily as it opens a page, and a settings file may have been copied from someone else. The core refuses these, so both interfaces do.
+- Never a web address with a backslash. A browser ends the site's name there and macOS does not, so the row could name one site and open another.
+- Never an address with a space in it. The message says to write `%20`, so what is opened is exactly what the file says.
 - The words are percent-encoded, a space as `%20`, which is right both in a path and after a `?`. `{query}` may appear more than once, but never in the scheme or the site's name, so what is typed cannot change where it goes.
 
 ## What is remembered
@@ -45,8 +47,8 @@ address = "https://www.google.com/search?q={query}"
 ```
 
 - A file that lists none has the six that come with Ferrolight, also for people who update. The first change made in Settings writes the whole list to the file. From then on the file is the list, and `quicklinks = []` means none.
-- A **Keyword** is one word that starts with a letter, in any script, with upper and lower case alike. A **Quicklink** with `{query}` needs one; without, it is optional.
-- Settings refuses a **Keyword** that is taken, and an address that may not be opened. In a file edited by hand, a **Quicklink** with such a mistake is left out and reported with its line number, and the others still apply. Of two with the same **Keyword**, the first counts.
+- A **Keyword** is one word that starts with a letter, in any script. Case and accents are ignored, as in a search, so `e` and `É` are the same **Keyword**. A **Quicklink** with `{query}` needs one; without, it is optional.
+- Settings refuses a **Keyword** that is taken, an address that another **Quicklink** has, and an address that may not be opened. What is learned about a **Quicklink** is kept by its address, so two with one address would be learned as one. In a file edited by hand, a **Quicklink** with such a mistake is left out and reported with its line number, and the others still apply. Of two with the same **Keyword** or address, the first counts.
 
 | Keyword | Name | Address |
 |---|---|---|
