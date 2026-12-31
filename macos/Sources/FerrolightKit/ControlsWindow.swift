@@ -2,7 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 
 /// The window of Setup, Settings or the update check. Command-W closes it, as
-/// the app has no menu bar of its own to do that, and Tab always finds a control.
+/// the app has no menu bar of its own to do that, and for the same reason it
+/// takes the text shortcuts, such as Command-V. Tab always finds a control.
 class ControlsWindow: NSWindow {
     /// Whether Escape closes the window, as one that only tells something.
     var closesOnEscape = false
@@ -35,6 +36,11 @@ class ControlsWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if super.performKeyEquivalent(with: event) { return true }
+        if let editor = firstResponder as? NSTextView, editor.isFieldEditor,
+            let action = SearchPanel.textAction(for: event)
+        {
+            return SearchPanel.perform(action, in: editor)
+        }
         let held = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard held.subtracting(.capsLock) == .command, event.charactersIgnoringModifiers == "w"
         else { return false }

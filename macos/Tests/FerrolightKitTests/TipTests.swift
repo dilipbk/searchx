@@ -9,7 +9,7 @@ final class TipTests: XCTestCase {
     func testTheTipsComeInTurnWithTheirTextAndSignInTheMacsWords() throws {
         let core = try XCTUnwrap(Core())
 
-        let tips = (0..<12).compactMap { _ in core.nextTip() }
+        let tips = (0..<13).compactMap { _ in core.nextTip() }
 
         XCTAssertEqual(
             tips.first,
@@ -21,13 +21,13 @@ final class TipTests: XCTestCase {
         XCTAssertEqual(
             tips.map(\.sign),
             [
-                .slash, .equals, .percent, .coin, .clock, .initials, .menu, .number, .none,
-                .star, .tab, .eye,
+                .slash, .keyword, .equals, .percent, .coin, .clock, .initials, .menu, .number,
+                .none, .star, .tab, .eye,
             ], "clipboard history is off until chosen")
         XCTAssertEqual(
-            tips[6].text,
+            tips[7].text,
             "⌘K lists what else you can do: reveal in Finder, copy the path, open with another app.")
-        XCTAssertEqual(tips[8].title, "Your Mac on command")
+        XCTAssertEqual(tips[9].title, "Your Mac on command")
         XCTAssertEqual(core.nextTip()?.sign, .slash, "they wrap round")
     }
 
@@ -38,11 +38,11 @@ final class TipTests: XCTestCase {
         XCTAssertEqual(core.setSetting("clipboard.keep_history", to: true), .saved)
         XCTAssertEqual(core.setSetting("privacy.download_exchange_rates", to: false), .saved)
 
-        let signs = (0..<12).compactMap { _ in core.nextTip()?.sign }
+        let signs = (0..<13).compactMap { _ in core.nextTip()?.sign }
 
         XCTAssertTrue(signs.contains(.clipboard))
         XCTAssertFalse(signs.contains(.coin))
-        let again = (0..<12).compactMap { _ in core.nextTip() }
+        let again = (0..<13).compactMap { _ in core.nextTip() }
         let clipboard = try XCTUnwrap(again.first { $0.sign == .clipboard })
         XCTAssertTrue(clipboard.text.hasSuffix("⌥↩ keeps formatting."))
     }

@@ -164,6 +164,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         model.onDismiss = { [weak panel] in panel?.hide() }
         model.onFailure = { [weak self] in self?.showFailure() }
         model.onCopied = { [weak self] in self?.say(CopiedLine.words(for: $0)) }
+        model.onEditQuicklink = { [weak self] in self?.editQuicklink(at: $0) }
         model.onDeleted = { [weak self] in self?.announce("Deleted. Command-Z to undo") }
         panel.onWillShow = { [weak self] in
             self?.copiedLine.hide()
@@ -470,6 +471,11 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// Shows the settings window, a view of settings.toml whose changes go
     /// through the core and are applied as soon as they are saved.
     @objc public func showSettings() {
+        openSettings(at: nil)
+    }
+
+    /// Shows the settings window at `page`, or at the tab shown last.
+    private func openSettings(at page: SettingsPage?) {
         if settingsWindow == nil {
             guard let settings = SettingsModel(core: core, home: Self.homeFolder) else {
                 NSLog("Ferrolight has no settings to show: its data folder could not be used")
@@ -481,7 +487,13 @@ public final class AppController: NSObject, NSMenuDelegate {
             }
             settingsWindow = SettingsWindow(model: settings)
         }
-        settingsWindow?.show()
+        settingsWindow?.show(page)
+    }
+
+    /// Shows the Quicklink that opens `address` in Settings, to change it.
+    private func editQuicklink(at address: String) {
+        openSettings(at: .web)
+        settingsWindow?.model.editQuicklink(at: address)
     }
 
     /// Stops the hotkeys from taking the keys pressed while a new one is
@@ -1181,10 +1193,16 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
         guard result.kind.isItem, result.kind != .command else { return }
         if result.kind == .quicklink {
-            guard let url = URL(string: result.locator), NSWorkspace.shared.open(url) else {
+            let url = URL(string: result.locator)
+            let what = "Couldn't open \(result.name)"
+            if let url, let scheme = url.scheme, NSWorkspace.shared.urlForApplication(toOpen: url) == nil {
+                failed(.noApp(what, opens: scheme))
+                return
+            }
+            guard let url, NSWorkspace.shared.open(url) else {
                 // Named, not by its address: the words typed for it are kept nowhere (ADR 0019).
                 NSLog("Ferrolight could not open the Quicklink %@", result.name)
-                failed(.notOpened("Couldn't open \(result.name)"))
+                failed(.notOpened(what))
                 return
             }
             return

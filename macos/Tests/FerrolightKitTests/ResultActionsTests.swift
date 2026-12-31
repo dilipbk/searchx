@@ -76,11 +76,24 @@ final class ResultActionsTests: XCTestCase {
             result(.suggestion, name: "saf", locator: "saf"),
             result(.scope, name: "Files", locator: "/file "),
             result(.webSearch, name: "rust", locator: "https://www.google.com/search?q=rust"),
-            result(.quicklink, name: "Google", locator: "https://www.google.com/search?q=rust"),
         ]
         for other in others {
             XCTAssertEqual(ResultAction.actions(for: other), [.choose], "\(other.kind)")
         }
+    }
+
+    func testAQuicklinkOffersItsAddressOnceItHasItsWordsAndEditingAlways() {
+        let ready = result(.quicklink, name: "Google", locator: "https://www.google.com/search?q=rust")
+        let waiting = SearchResult(
+            name: "Google", locator: "https://www.google.com/search?q={query}", kind: .quicklink,
+            tier: nil, fill: "g ")
+
+        XCTAssertEqual(ResultAction.actions(for: ready), [.choose, .copyPath, .editInSettings])
+        XCTAssertEqual(ResultAction.actions(for: waiting), [.choose, .editInSettings])
+        XCTAssertEqual(ResultAction.copyPath.title(for: ready, showsPreview: false), "Copy Address")
+        XCTAssertEqual(
+            ResultAction.editInSettings.title(for: ready, showsPreview: false), "Edit in Settings")
+        XCTAssertNil(ResultAction.editInSettings.shortcut)
     }
 
     func testANoticeThatCannotBeChosenHasNoActions() {

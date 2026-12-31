@@ -40,6 +40,7 @@ struct Shown {
     note: String,
     locator: String,
     fill: String,
+    saved_address: String,
     forgettable: bool,
     choosable: bool,
 }
@@ -82,6 +83,7 @@ fn search(core: *const FerrolightCore, query: &str) -> Found {
                     note: text(row.note, row.note_len),
                     locator: text(row.locator, row.locator_len),
                     fill: text(row.fill, row.fill_len),
+                    saved_address: text(row.saved_address, row.saved_address_len),
                     forgettable: row.forgettable,
                     choosable: row.choosable,
                 }
@@ -222,6 +224,7 @@ fn a_keyword_and_words_give_a_row_that_opens_the_address_with_them() {
             words: "Rust & tauri".into(),
             note: "google.com".into(),
             locator: "https://www.google.com/search?q=Rust%20%26%20tauri".into(),
+            saved_address: GOOGLE.into(),
             choosable: true,
             ..Shown::default()
         }]
@@ -241,6 +244,7 @@ fn a_quicklink_waiting_for_its_words_says_its_keyword_and_puts_it_in_the_field()
         assert_eq!(google.note, "g · google.com");
         assert_eq!(google.fill, "g ");
         assert_eq!(google.locator, GOOGLE);
+        assert_eq!(google.saved_address, GOOGLE);
         assert!(google.choosable && !google.forgettable);
     }
 }

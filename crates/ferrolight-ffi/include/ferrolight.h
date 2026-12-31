@@ -213,6 +213,13 @@ typedef struct FerrolightResult {
     const uint8_t *fill;
     size_t fill_len;
     /*
+     * A Quicklink's address as the settings have it, without any words, which
+     * names it there (see ferrolight_core_change_quicklink); empty for every
+     * other Result.
+     */
+    const uint8_t *saved_address;
+    size_t saved_address_len;
+    /*
      * A clipboard entry's id, which the clipboard calls take; 0 for a notice
      * and for every Result that is not a clipboard entry.
      */
@@ -296,7 +303,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 26. Check it before making any other call. */
+/* The version of this boundary: 27. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -933,6 +940,8 @@ bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
 #define FERROLIGHT_TIP_SIGN_TAB 11u
 /* An eye. */
 #define FERROLIGHT_TIP_SIGN_EYE 12u
+/* The Keyword `g`, and a space. */
+#define FERROLIGHT_TIP_SIGN_KEYWORD 13u
 
 /*
  * A Tip, written by ferrolight_core_next_tip. Its text is never freed: it lasts
@@ -951,8 +960,9 @@ typedef struct FerrolightTip {
 /*
  * Writes the Tip after the last one this `core` gave to `out`, in a fixed order
  * that wraps round; the first is the first of the order. Leaves out the
- * clipboard Tip while clipboard.keep_history is not true, and the money Tip
- * while privacy.download_exchange_rates is false, as the settings are at the
+ * clipboard Tip while clipboard.keep_history is not true, the money Tip while
+ * privacy.download_exchange_rates is false, and the Quicklink Tip while no
+ * Quicklink searches Google by the Keyword `g`, as the settings are at the
  * call. Which was last is kept only until `core` is freed, never in the
  * settings file. Quick, and reads no file. Returns false, writing nothing and
  * moving nothing on, if either is null.

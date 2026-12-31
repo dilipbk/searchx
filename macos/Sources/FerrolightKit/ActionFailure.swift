@@ -21,6 +21,12 @@ public struct ActionFailure: Equatable, Sendable {
         ActionFailure(what: what, why: "macOS did not open it. Try again")
     }
 
+    /// No app on this Mac opens addresses that start with `scheme`, as that of
+    /// `what`, a Quicklink, does.
+    static func noApp(_ what: String, opens scheme: String) -> ActionFailure {
+        ActionFailure(what: what, why: "No app on this Mac opens \(scheme): addresses")
+    }
+
     /// `text` could not be put on the pasteboard.
     static func notCopied(_ text: String) -> ActionFailure {
         ActionFailure(what: "Couldn't copy \(text)", why: "The clipboard did not take it. Try again")

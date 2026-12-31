@@ -547,9 +547,8 @@ public struct SearchView: View {
                 detail: app.isDefault ? .tag("Default") : nil, isSelected: isSelected)
         }
         let action = list.actions[index]
-        // Open With, which has no keys, lists more.
-        var detail = ActionRowView.Detail.more
-        if let keys = action.shortcut { detail = .keys(keys) }
+        let detail: ActionRowView.Detail? =
+            action == .openWith ? .more : action.shortcut.map { .keys($0) }
         return ActionRowView(
             title: action.title(for: list.result, showsPreview: model.showsPreview),
             icon: .symbol(action.symbol), detail: detail,

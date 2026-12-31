@@ -296,6 +296,7 @@ internal static partial class Snapshots
     private static readonly (string Name, TipSign Sign, string[] Parts)[] TipStates =
     [
         ("preview-tip-slash", TipSign.Slash, ["armRightRaised", "pupils", "signCard", "slash"]),
+        ("preview-tip-keyword", TipSign.Keyword, ["armRightRaised", "pupils", "signCard", "keywordText", "keywordSpace"]),
         ("preview-tip-commands", TipSign.None, ["armRightRest", "sleepEyes", "zLarge", "zSmall"]),
         ("preview-tip-star", TipSign.Star, ["armRightRaised", "beamEyes", "signCard", "star"]),
     ];

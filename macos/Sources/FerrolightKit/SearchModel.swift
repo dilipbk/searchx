@@ -96,6 +96,10 @@ public final class SearchModel: ObservableObject {
     /// before the panel is hidden (rulebook, E11).
     public var onCopied: (String) -> Void = { _ in }
 
+    /// Called with the address of a Quicklink as the settings have it, to change
+    /// it there, just after the panel is hidden.
+    public var onEditQuicklink: (String) -> Void = { _ in }
+
     /// How many clipboard entries deleted can still be put back with Command-Z,
     /// which the field offers while there is one (rulebook, E12): for a few seconds
     /// after each, or until something is typed or the panel is hidden.
@@ -844,6 +848,11 @@ public final class SearchModel: ObservableObject {
             togglePinOfSelection()
         case .delete:
             deleteSelection()
+        case .editInSettings:
+            actionList = nil
+            guard let address = result.savedAddress else { return }
+            onDismiss()
+            onEditQuicklink(address)
         case .togglePreview:
             togglePreview()
         }

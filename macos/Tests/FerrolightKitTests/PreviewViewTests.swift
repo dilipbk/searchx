@@ -34,6 +34,13 @@ final class PreviewViewTests: XCTestCase {
             PreviewView.details(photo, for: report), ["PNG image · 2560 × 1440 · 3.1 MB"])
     }
 
+    func testAQuicklinkShowsItsFullAddress() {
+        let address = "https://www.google.com/search?q=rust%20tauri"
+        let link = SearchResult(name: "Google", locator: address, kind: .quicklink, tier: nil)
+
+        XCTAssertEqual(PreviewView.lines(nil, for: link).lines, [address])
+    }
+
     func testAFileThatIsGoneHasNoDetails() {
         XCTAssertEqual(PreviewView.details(read(size: nil, type: nil), for: report), [])
     }

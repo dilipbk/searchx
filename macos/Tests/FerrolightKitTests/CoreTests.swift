@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 26)
+        XCTAssertEqual(Core.abiVersion, 27)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -737,7 +737,8 @@ extension CoreTests {
             search,
             SearchResult(
                 name: "Google", locator: "https://www.google.com/search?q=rust%20tauri",
-                kind: .quicklink, tier: nil, note: "google.com", words: "rust tauri"))
+                kind: .quicklink, tier: nil, note: "google.com", words: "rust tauri",
+                savedAddress: "https://www.google.com/search?q={query}"))
         XCTAssertTrue(core.recordPick(query: "g rust tauri", result: search))
 
         let waiting = try XCTUnwrap(core.search("google", limit: 50).first)

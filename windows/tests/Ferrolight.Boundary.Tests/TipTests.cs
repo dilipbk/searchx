@@ -14,7 +14,7 @@ public sealed class TipTests : IDisposable
     {
         using var core = new Core();
 
-        var tips = Enumerable.Range(0, 12).Select(_ => core.NextTip()).ToList();
+        var tips = Enumerable.Range(0, 13).Select(_ => core.NextTip()).ToList();
 
         Assert.Equal(
             new Tip("Narrow with /", "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.", TipSign.Slash),
@@ -23,13 +23,13 @@ public sealed class TipTests : IDisposable
         Assert.Equal(
             new[]
             {
-                TipSign.Slash, TipSign.EqualsSign, TipSign.Percent, TipSign.Coin, TipSign.Clock, TipSign.Initials,
-                TipSign.Menu, TipSign.Number, TipSign.None, TipSign.Star, TipSign.Tab, TipSign.Eye,
+                TipSign.Slash, TipSign.Keyword, TipSign.EqualsSign, TipSign.Percent, TipSign.Coin, TipSign.Clock,
+                TipSign.Initials, TipSign.Menu, TipSign.Number, TipSign.None, TipSign.Star, TipSign.Tab, TipSign.Eye,
             },
             tips.Select(tip => tip.Sign));
-        Assert.Equal("Ctrl+K lists what else you can do: reveal in File Explorer, copy the path, open with another app.", tips[6].Text);
-        Assert.Equal("Your PC on command", tips[8].Title);
-        Assert.Equal("Alt+P hides or shows the Preview, for a narrower Panel.", tips[11].Text);
+        Assert.Equal("Ctrl+K lists what else you can do: reveal in File Explorer, copy the path, open with another app.", tips[7].Text);
+        Assert.Equal("Your PC on command", tips[9].Title);
+        Assert.Equal("Alt+P hides or shows the Preview, for a narrower Panel.", tips[12].Text);
         Assert.Equal(TipSign.Slash, core.NextTip().Sign);
     }
 
@@ -41,7 +41,7 @@ public sealed class TipTests : IDisposable
         Assert.Equal(SetSettingOutcome.Saved, core.SetSetting("clipboard.keep_history", true));
         Assert.Equal(SetSettingOutcome.Saved, core.SetSetting("privacy.download_exchange_rates", false));
 
-        var tips = Enumerable.Range(0, 12).Select(_ => core.NextTip()).ToList();
+        var tips = Enumerable.Range(0, 13).Select(_ => core.NextTip()).ToList();
 
         Assert.DoesNotContain(tips, tip => tip.Sign == TipSign.Coin);
         var clipboard = Assert.Single(tips, tip => tip.Sign == TipSign.Clipboard);
@@ -52,6 +52,6 @@ public sealed class TipTests : IDisposable
     public void Every_sign_has_the_header_value()
     {
         Assert.Equal(0u, (uint)TipSign.None);
-        Assert.Equal(12u, (uint)TipSign.Eye);
+        Assert.Equal(13u, (uint)TipSign.Keyword);
     }
 }

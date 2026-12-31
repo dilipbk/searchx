@@ -7,6 +7,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use ferrolight_core::same_keyword;
 use ferrolight_settings::Settings as Values;
 
 /// The sign Flick holds up for a Tip, as a `FERROLIGHT_TIP_SIGN_` code.
@@ -23,6 +24,7 @@ pub(crate) const SIGN_CLIPBOARD: u32 = 9;
 pub(crate) const SIGN_STAR: u32 = 10;
 pub(crate) const SIGN_TAB: u32 = 11;
 pub(crate) const SIGN_EYE: u32 = 12;
+pub(crate) const SIGN_KEYWORD: u32 = 13;
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -50,6 +52,8 @@ enum Needs {
     Nothing,
     ClipboardHistory,
     ExchangeRates,
+    /// The Quicklink that searches Google by the Keyword `g`.
+    GoogleByG,
 }
 
 const fn tip(title: &'static str, text: &'static str, sign: u32) -> Tip {
@@ -62,12 +66,20 @@ const fn tip(title: &'static str, text: &'static str, sign: u32) -> Tip {
 }
 
 /// Every Tip, in the order they are shown.
-const TIPS: [Tip; 13] = [
+const TIPS: [Tip; 14] = [
     tip(
         "Narrow with /",
         "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.",
         SIGN_SLASH,
     ),
+    Tip {
+        needs: Needs::GoogleByG,
+        ..tip(
+            "Search a site",
+            "Type g, a space and your words to search Google. Type /ql for every Quicklink.",
+            SIGN_KEYWORD,
+        )
+    },
     tip(
         "Sums you did before",
         "Type = to bring back past calculations, newest first. Enter copies the answer again.",
@@ -174,6 +186,14 @@ fn shown(tip: &Tip, settings: &Values) -> bool {
         Needs::Nothing => true,
         Needs::ClipboardHistory => settings.keep_clipboard_history == Some(true),
         Needs::ExchangeRates => settings.download_exchange_rates,
+        Needs::GoogleByG => settings.quicklinks.iter().any(|link| {
+            link.takes_words()
+                && link.name == "Google"
+                && link
+                    .keyword
+                    .as_deref()
+                    .is_some_and(|keyword| same_keyword(keyword, "g"))
+        }),
     }
 }
 
@@ -185,7 +205,7 @@ mod tests {
     fn every_sign_but_none_is_held_by_exactly_one_tip() {
         let mut signs: Vec<u32> = TIPS.iter().map(|tip| tip.sign).collect();
         signs.sort_unstable();
-        assert_eq!(signs, (SIGN_NONE..=SIGN_EYE).collect::<Vec<_>>());
+        assert_eq!(signs, (SIGN_NONE..=SIGN_KEYWORD).collect::<Vec<_>>());
     }
 
     #[test]
@@ -208,12 +228,15 @@ mod tests {
         let settings = Values {
             keep_clipboard_history: Some(false),
             download_exchange_rates: false,
+            quicklinks: Vec::new(),
             ..Values::default()
         };
         let tips = Tips::default();
         let shown: Vec<u32> = (0..22).map(|_| tips.next(&settings).sign).collect();
         assert_eq!(shown.len(), 22);
-        assert!(!shown.contains(&SIGN_COIN) && !shown.contains(&SIGN_CLIPBOARD));
+        for off in [SIGN_COIN, SIGN_CLIPBOARD, SIGN_KEYWORD] {
+            assert!(!shown.contains(&off));
+        }
         assert_eq!(shown[..11], shown[11..]);
     }
 }

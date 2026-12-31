@@ -35,6 +35,8 @@ pub(crate) struct RowText {
     /// What choosing it puts in the search field, while it waits for words;
     /// empty when it opens its address.
     pub fill: String,
+    /// The address as the settings have it, without any words.
+    pub saved_address: String,
 }
 
 /// The text of the row of `found`, a Quicklink.
@@ -51,6 +53,7 @@ pub(crate) fn row_text(found: &SearchResult) -> RowText {
             note: site.to_string(),
             address: link.address_for(words),
             fill: String::new(),
+            saved_address: link.address,
         };
     }
     let keyword = link.keyword.as_deref();
@@ -61,7 +64,8 @@ pub(crate) fn row_text(found: &SearchResult) -> RowText {
             .filter(|_| link.takes_words())
             .map(|keyword| format!("{keyword} "))
             .unwrap_or_default(),
-        address: link.address,
+        address: link.address.clone(),
+        saved_address: link.address,
     }
 }
 

@@ -3,13 +3,16 @@ import SwiftUI
 
 /// The Preview beside the Results: what the Result it is about holds, its
 /// name, and for an app, file or folder its details (ADR 0012); for a clipboard
-/// entry, what was copied, and from where (ADR 0016). It only draws; it takes no
+/// entry, what was copied, and from where (ADR 0016); for a Quicklink, its full
+/// address, never the page (ADR 0019). It only draws; it takes no
 /// clicks and no keys, though a text scrolls under the pointer. It alone watches the loader, so that a
 /// picture arriving never draws the Results again.
 struct PreviewView: View {
     static let padding = Tokens.Panel.previewPadding
     static let iconSide = Tokens.Panel.previewIcon
     static let symbolSide = Tokens.Panel.previewSymbol
+    /// The most lines a Quicklink's address takes: about 350 characters.
+    static let addressLines = 8
 
     /// The Result its row shows as selected, which the loader follows a frame later.
     let selected: SearchResult
@@ -74,6 +77,7 @@ struct PreviewView: View {
     static func lines(
         _ loaded: PreviewLoader.Loaded?, for result: SearchResult, now: Date = Date()
     ) -> (lines: [String], room: Int) {
+        if result.kind == .quicklink { return ([result.locator], 1) }
         let details = loaded?.details.map { Self.details($0, for: result) } ?? []
         guard let entry = result.clipboard else { return (details, isFile(result) ? 2 : 0) }
         let lines = details + [origin(of: entry, now: now)]
@@ -117,7 +121,9 @@ struct PreviewView: View {
                 }
             }
             ForEach(0..<room, id: \.self) { index in
-                line(index < details.count ? details[index] : " ")
+                line(
+                    index < details.count ? details[index] : " ",
+                    most: result.kind == .quicklink ? Self.addressLines : 1)
             }
         }
         .padding(Self.padding)
@@ -138,11 +144,13 @@ struct PreviewView: View {
                 content, heading: result.clipboard == nil ? nil : heading, lines: details))
     }
 
-    private func line(_ text: String) -> some View {
+    /// `text` in secondary, on at most `most` lines.
+    private func line(_ text: String, most: Int = 1) -> some View {
         Text(text)
             .font(.system(size: Tokens.Font.secondary))
             .foregroundStyle(Legibility.secondary)
-            .lineLimit(1)
+            .lineLimit(most)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func large(_ content: PreviewLoader.Content) -> some View {

@@ -305,6 +305,34 @@ extension SearchModelActionTests {
         XCTAssertEqual(dismissals, 3)
     }
 
+    func testCopyAddressCopiesWhatAQuicklinkOpensWithItsWords() throws {
+        let model = try makeModel()
+        model.query = "g rust tauri"
+
+        XCTAssertTrue(model.perform(.copyPath))
+
+        XCTAssertEqual(copied, ["https://www.google.com/search?q=rust%20tauri"])
+        XCTAssertEqual(dismissals, 1)
+        model.query = "google"
+        XCTAssertFalse(model.perform(.copyPath), "it has no words yet")
+    }
+
+    func testEditInSettingsAsksForTheQuicklinkAsTheSettingsHaveIt() throws {
+        let model = try makeModel()
+        var edited: [String] = []
+        model.onEditQuicklink = { edited.append($0) }
+
+        for query in ["g rust tauri", "google"] {
+            model.query = query
+            XCTAssertTrue(model.perform(.editInSettings))
+        }
+
+        let google = "https://www.google.com/search?q={query}"
+        XCTAssertEqual(edited, [google, google])
+        XCTAssertEqual(dismissals, 2)
+        XCTAssertEqual(opened, [])
+    }
+
     func testAnActionTheSelectedResultDoesNotHaveDoesNothing() throws {
         let model = try makeModel()
         model.query = "120 + 15%"

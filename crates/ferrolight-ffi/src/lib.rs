@@ -54,7 +54,7 @@ use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 26;
+pub const ABI_VERSION: u32 = 27;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -192,6 +192,9 @@ struct Row {
     /// What choosing it puts in the search field in place of the Query, while a
     /// Quicklink waits for its words; empty when it is opened.
     fill: String,
+    /// A Quicklink's address as the settings have it, without any words; empty
+    /// for every other Result.
+    saved_address: String,
     /// A Quicklink that is first for its Keyword, which no Scope is offered above.
     by_keyword: bool,
 }
@@ -415,6 +418,10 @@ pub struct FerrolightResult {
     /// for a Quicklink that waits for its words; empty otherwise.
     pub fill: *const u8,
     pub fill_len: usize,
+    /// A Quicklink's address as the settings have it, which
+    /// [`ferrolight_core_change_quicklink`] takes; empty otherwise.
+    pub saved_address: *const u8,
+    pub saved_address_len: usize,
     /// A clipboard entry's id, which the clipboard calls take; 0 for a notice
     /// and for every Result that is not a clipboard entry.
     pub entry_id: i64,
@@ -1339,6 +1346,7 @@ fn item_row(result: SearchResult) -> Row {
         note: text.note,
         words: text.words,
         fill: text.fill,
+        saved_address: text.saved_address,
         by_keyword: result.why.by_keyword,
         ..Row::default()
     }
@@ -1454,6 +1462,8 @@ pub unsafe extern "C" fn ferrolight_results_get(
             words_len: row.words.len(),
             fill: row.fill.as_ptr(),
             fill_len: row.fill.len(),
+            saved_address: row.saved_address.as_ptr(),
+            saved_address_len: row.saved_address.len(),
             entry_id: row.entry_id,
             copied_at_ms: row.copied_at_ms,
             source_app: row.source_app.as_ptr(),

@@ -264,6 +264,10 @@ let states: [SnapshotState] = [
         "failed-copy", "120 + 15%", 0, .files, returnPresses: 1,
         failure: ActionFailure(
             what: "Couldn't copy 138", why: "The clipboard did not take it. Try again")),
+    SnapshotState(
+        "failed-quicklink", "g rust tauri", 0, .apps, returnPresses: 1,
+        failure: ActionFailure(
+            what: "Couldn't open Google", why: "No app on this Mac opens https: addresses")),
     // A typo the core corrected: the Results of "safari" under the line naming
     // it, the field keeping "safrai"; and the second Result selected, the line
     // never.
@@ -293,6 +297,7 @@ let states: [SnapshotState] = [
     SnapshotState(
         "actions-clipboard-rich-text", "/clipboard ", 3, .clipboard, actionList: .actions(down: 0)),
     SnapshotState("actions-command", "restart", 0, .commands, actionList: .actions(down: 0)),
+    SnapshotState("actions-quicklink", "g rust tauri", 0, .apps, actionList: .actions(down: 0)),
     // The Preview: Quick Look's picture of an image, the first lines of a text,
     // a folder's icon, the icon of a file not downloaded, and a Command's
     // symbol; the list Command-K opens beside it, and Open With's; under a
@@ -343,6 +348,9 @@ let states: [SnapshotState] = [
         preview: PreviewStep(selecting: "Notes.md", shows: .text)),
     SnapshotState("preview-command", "restart", 0, .preview, preview: PreviewStep(shows: .icon)),
     SnapshotState(
+        "preview-quicklink", "maps coffee near Durbar Marg, Kathmandu", 0, .preview,
+        preview: PreviewStep(shows: .icon)),
+    SnapshotState(
         "preview-actions", "trip", 0, .preview, actionList: .actions(down: 5),
         preview: PreviewStep(selecting: "Trip photo.png", shows: .picture)),
     SnapshotState(
@@ -355,7 +363,7 @@ let states: [SnapshotState] = [
     // elsewhere; then with the pointer over the search field, which Flick
     // looks at; the same under Reduce Motion, which keeps Flick's eyes ahead;
     // and Flick asleep for the Commands Tip, beaming with the star, and
-    // holding the clock.
+    // holding the clock and the Keyword of a Quicklink.
     SnapshotState(
         "preview-nothing-typed", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -373,6 +381,9 @@ let states: [SnapshotState] = [
     SnapshotState(
         "tip-clock", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
         tip: TipStep(sign: .clock)),
+    SnapshotState(
+        "tip-keyword", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .keyword)),
     SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -1280,6 +1291,21 @@ let settingsStates: [SettingsState] = [
     SettingsState(name: "clipboard-hotkey-refused", pages: [.clipboard]) { model in
         model.startRecordingHotKey(SettingKey.clipboardHotkey)
         model.recordHotKey(keyCode: 49, modifiers: [.option])  // Option-Space, the hotkey
+    },
+    SettingsState(name: "quicklinks-none", pages: [.web]) { model in
+        for link in model.settings.quicklinks { model.removeQuicklink(at: link.address) }
+    },
+    SettingsState(name: "quicklink-adding", pages: [.web]) { model in
+        model.addQuicklink()
+    },
+    SettingsState(name: "quicklink-changing", pages: [.web]) { model in
+        model.editQuicklink(at: "https://github.com/search?q={query}")
+    },
+    SettingsState(name: "quicklink-refused", pages: [.web]) { model in
+        model.addQuicklink()
+        model.quicklinkEdit?.link = Quicklink(
+            name: "Goodreads", keyword: "g", address: "https://www.goodreads.com/search?q={query}")
+        model.saveQuicklink()
     },
     SettingsState(
         name: "problems",

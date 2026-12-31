@@ -146,7 +146,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 26);
+    assert_eq!(ferrolight_abi_version(), 27);
 }
 
 #[test]
@@ -863,6 +863,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_TIP_SIGN_STAR 10u",
         "#define FERROLIGHT_TIP_SIGN_TAB 11u",
         "#define FERROLIGHT_TIP_SIGN_EYE 12u",
+        "#define FERROLIGHT_TIP_SIGN_KEYWORD 13u",
         "#define FERROLIGHT_PREVIEW_ICON 0u",
         "#define FERROLIGHT_PREVIEW_TEXT 1u",
         "#define FERROLIGHT_PREVIEW_PICTURE 2u",
@@ -1099,6 +1100,8 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "size_t words_len;",
             "const uint8_t *fill;",
             "size_t fill_len;",
+            "const uint8_t *saved_address;",
+            "size_t saved_address_len;",
             "int64_t entry_id;",
             "int64_t copied_at_ms;",
             "const uint8_t *source_app;",

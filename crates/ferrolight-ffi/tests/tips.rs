@@ -20,6 +20,7 @@ const SIGN_MENU: u32 = 7;
 const SIGN_CLIPBOARD: u32 = 9;
 const SIGN_STAR: u32 = 10;
 const SIGN_EYE: u32 = 12;
+const SIGN_KEYWORD: u32 = 13;
 
 /// A Tip as read back: its title, its text and the sign Flick holds.
 type Read = (String, String, u32);
@@ -76,6 +77,7 @@ const COMMANDS: &str = if cfg!(target_os = "macos") {
 fn all() -> Vec<&'static str> {
     vec![
         "Narrow with /",
+        "Search a site",
         "Sums you did before",
         "Answers in the field",
         "Money and measures",
@@ -99,7 +101,7 @@ fn each_tip_comes_in_turn_and_they_wrap_round() {
 
     let mut twice = all();
     twice.extend(all());
-    assert_eq!(titles(core, 26), twice);
+    assert_eq!(titles(core, 28), twice);
     free(core);
 }
 
@@ -108,7 +110,7 @@ fn each_tip_has_its_text_and_sign() {
     let folder = TempFolder::new("tips-text");
     let core = core_in(&folder);
     set(core, "clipboard.keep_history", true);
-    let tips: Vec<Read> = (0..13).map(|_| next(core)).collect();
+    let tips: Vec<Read> = (0..14).map(|_| next(core)).collect();
     let mac = cfg!(target_os = "macos");
 
     assert_eq!(
@@ -120,28 +122,36 @@ fn each_tip_has_its_text_and_sign() {
             SIGN_SLASH
         )
     );
-    assert_eq!(tips[3].2, SIGN_COIN);
+    assert_eq!(
+        tips[1],
+        (
+            "Search a site".into(),
+            "Type g, a space and your words to search Google. Type /ql for every Quicklink.".into(),
+            SIGN_KEYWORD
+        )
+    );
+    assert_eq!(tips[4].2, SIGN_COIN);
     let menu = if mac {
         "⌘K lists what else you can do: reveal in Finder, copy the path, open with another app."
     } else {
         "Ctrl+K lists what else you can do: reveal in File Explorer, copy the path, open with another app."
     };
-    assert_eq!(tips[6], ("More than open".into(), menu.into(), SIGN_MENU));
+    assert_eq!(tips[7], ("More than open".into(), menu.into(), SIGN_MENU));
     let clipboard = if mac {
         "Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; ⌥↩ keeps formatting."
     } else {
         "Type clip, then Tab, to search what you copied. Enter pastes it into the app you were in; Alt+Enter keeps formatting."
     };
-    assert_eq!(tips[8].1, clipboard);
-    assert_eq!(tips[8].2, SIGN_CLIPBOARD);
-    assert_eq!(tips[9].2, SIGN_NONE, "Flick sleeps");
-    assert_eq!(tips[10].2, SIGN_STAR, "Flick beams");
+    assert_eq!(tips[9].1, clipboard);
+    assert_eq!(tips[9].2, SIGN_CLIPBOARD);
+    assert_eq!(tips[10].2, SIGN_NONE, "Flick sleeps");
+    assert_eq!(tips[11].2, SIGN_STAR, "Flick beams");
     let eye = if mac {
         "⌘Y hides or shows the Preview, for a narrower Panel."
     } else {
         "Alt+P hides or shows the Preview, for a narrower Panel."
     };
-    assert_eq!(tips[12], ("Hide this pane".into(), eye.into(), SIGN_EYE));
+    assert_eq!(tips[13], ("Hide this pane".into(), eye.into(), SIGN_EYE));
 }
 
 #[test]
@@ -150,7 +160,7 @@ fn what_is_switched_off_is_left_out_from_the_next_tip_on() {
     let core = core_in(&folder);
     set(core, "privacy.download_exchange_rates", false);
 
-    let shown = titles(core, 11);
+    let shown = titles(core, 12);
 
     let mut expected = all();
     expected.retain(|title| *title != "Money and measures" && *title != "What you copied earlier");
@@ -158,8 +168,47 @@ fn what_is_switched_off_is_left_out_from_the_next_tip_on() {
 
     set(core, "clipboard.keep_history", true);
     set(core, "privacy.download_exchange_rates", true);
-    assert_eq!(titles(core, 13), all());
+    assert_eq!(titles(core, 14), all());
     free(core);
+}
+
+#[test]
+fn the_quicklink_tip_comes_only_while_g_searches_google() {
+    let folder = TempFolder::new("tips-quicklink");
+    let shown = |links: &str| {
+        std::fs::write(folder.at("settings.toml"), format!("[web]\n{links}")).unwrap();
+        let core = core_in(&folder);
+        let shown = titles(core, 14).contains(&"Search a site".to_string());
+        free(core);
+        shown
+    };
+    let link = |name: &str, keyword: &str, address: &str| {
+        format!(
+            "[[web.quicklinks]]\nname = \"{name}\"\nkeyword = \"{keyword}\"\naddress = \"{address}\"\n"
+        )
+    };
+
+    assert!(shown(""), "the ones that come with Ferrolight");
+    assert!(shown(&link(
+        "Google",
+        "G",
+        "https://www.google.de/search?q={query}"
+    )));
+    assert!(!shown("quicklinks = []\n"));
+    assert!(!shown(&link(
+        "Google",
+        "goo",
+        "https://www.google.com/search?q={query}"
+    )));
+    assert!(!shown(&link(
+        "GitLab",
+        "g",
+        "https://gitlab.com/search?search={query}"
+    )));
+    assert!(
+        !shown(&link("Google", "g", "https://www.google.com/")),
+        "it takes no words"
+    );
 }
 
 #[test]
@@ -167,7 +216,7 @@ fn the_next_tip_follows_the_last_shown_however_it_was_left_out_since() {
     let folder = TempFolder::new("tips-since");
     let core = core_in(&folder);
     set(core, "clipboard.keep_history", true);
-    assert_eq!(titles(core, 8).last().unwrap(), "Open by number");
+    assert_eq!(titles(core, 9).last().unwrap(), "Open by number");
 
     set(core, "clipboard.keep_history", false);
 
@@ -195,7 +244,7 @@ fn without_a_data_directory_every_default_holds() {
 
     let mut expected = all();
     expected.retain(|title| *title != "What you copied earlier");
-    assert_eq!(titles(core, 12), expected);
+    assert_eq!(titles(core, 13), expected);
     free(core);
 }
 

@@ -20,6 +20,7 @@ public sealed class TipPictureTests
         Assert.Equal(Sign.Equals, TipPicture.Pose(TipSign.EqualsSign).Sign);
         Assert.Equal(Sign.Clock, TipPicture.Pose(TipSign.Clock).Sign);
         Assert.Equal(Sign.Eye, TipPicture.Pose(TipSign.Eye).Sign);
+        Assert.Equal(Sign.Keyword, TipPicture.Pose(TipSign.Keyword).Sign);
     }
 
     [Fact]

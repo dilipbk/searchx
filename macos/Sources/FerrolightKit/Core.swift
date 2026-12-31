@@ -468,6 +468,9 @@ public struct SearchResult: Sendable, Hashable {
     /// field, its Keyword and a space ("g "), in place of opening it; nil for
     /// everything else.
     public let fill: String?
+    /// A Quicklink's address as the settings have it, without any words, which
+    /// names it there; nil for everything else.
+    public let savedAddress: String?
     /// A clipboard entry's id, time, source app, content and whether it is
     /// pinned; nil for every other Result, and for a clipboard notice.
     public let clipboard: ClipboardDetails?
@@ -498,7 +501,7 @@ public struct SearchResult: Sendable, Hashable {
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
         note: String? = nil, lead: String? = nil, words: String? = nil, fill: String? = nil,
-        clipboard: ClipboardDetails? = nil, isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
+        savedAddress: String? = nil, clipboard: ClipboardDetails? = nil, isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
     ) {
         self.name = name
         self.locator = locator
@@ -509,6 +512,7 @@ public struct SearchResult: Sendable, Hashable {
         self.lead = lead
         self.words = words
         self.fill = fill
+        self.savedAddress = savedAddress
         self.clipboard = clipboard
         self.isForgettable = isForgettable
         self.isChoosable = isChoosable
@@ -584,6 +588,8 @@ public struct Tip: Sendable, Hashable {
         /// A `Tab` key.
         case tab
         case eye
+        /// The Keyword `g`, and a space.
+        case keyword
 
         init?(code: UInt32) {
             switch code {
@@ -600,6 +606,7 @@ public struct Tip: Sendable, Hashable {
             case UInt32(FERROLIGHT_TIP_SIGN_STAR): self = .star
             case UInt32(FERROLIGHT_TIP_SIGN_TAB): self = .tab
             case UInt32(FERROLIGHT_TIP_SIGN_EYE): self = .eye
+            case UInt32(FERROLIGHT_TIP_SIGN_KEYWORD): self = .keyword
             default: return nil
             }
         }
@@ -625,7 +632,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 26
+    public static let expectedABIVersion: UInt32 = 27
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -722,6 +729,7 @@ public final class Core: @unchecked Sendable {
             let lead = Self.string(result.lead, result.lead_len)
             let words = Self.string(result.words, result.words_len)
             let fill = Self.string(result.fill, result.fill_len)
+            let savedAddress = Self.string(result.saved_address, result.saved_address_len)
             results.append(
                 SearchResult(
                     name: Self.string(result.name, result.name_len),
@@ -733,6 +741,7 @@ public final class Core: @unchecked Sendable {
                     lead: lead.isEmpty ? nil : lead,
                     words: words.isEmpty ? nil : words,
                     fill: fill.isEmpty ? nil : fill,
+                    savedAddress: savedAddress.isEmpty ? nil : savedAddress,
                     clipboard: kind == .clipboard ? Self.clipboardDetails(result) : nil,
                     isForgettable: result.forgettable,
                     isChoosable: result.choosable,

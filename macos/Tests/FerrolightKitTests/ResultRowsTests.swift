@@ -156,8 +156,8 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(made[0].title.text, "Google  rust")
         XCTAssertEqual(made[0].subtitle, "google.com")
         XCTAssertEqual(made[0].icon, .symbol(IconProvider.webSearchSymbolName))
-        XCTAssertEqual(ResultRows.keyHint(for: google), "↵ Open")
-        XCTAssertEqual(ResultRows.keyHint(for: waiting), "↵ Use")
+        XCTAssertEqual(ResultRows.keyHint(for: google), "↵ Open · ⌘K Actions")
+        XCTAssertEqual(ResultRows.keyHint(for: waiting), "↵ Use · ⌘K Actions")
     }
 
     func testEveryScopeTheCoreOffersHasASymbolOfItsOwnThatThisMacHas() throws {

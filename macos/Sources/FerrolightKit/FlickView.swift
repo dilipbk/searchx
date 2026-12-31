@@ -30,6 +30,7 @@ struct FlickPose: Equatable {
         case .clipboard: self.init(face: .awake, arm: .raised, sign: .clipboard)
         case .tab: self.init(face: .awake, arm: .raised, sign: .tab)
         case .eye: self.init(face: .awake, arm: .raised, sign: .eye)
+        case .keyword: self.init(face: .awake, arm: .raised, sign: .keyword)
         }
     }
 

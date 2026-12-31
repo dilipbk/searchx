@@ -27,6 +27,9 @@ public enum TipSign : uint
     /// <summary>A Tab key.</summary>
     Tab = Native.FERROLIGHT_TIP_SIGN_TAB,
     Eye = Native.FERROLIGHT_TIP_SIGN_EYE,
+
+    /// <summary>The Keyword "g", and a space.</summary>
+    Keyword = Native.FERROLIGHT_TIP_SIGN_KEYWORD,
 }
 
 /// <summary>

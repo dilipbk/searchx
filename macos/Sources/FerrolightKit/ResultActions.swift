@@ -9,7 +9,8 @@ public enum ResultAction: Hashable, Sendable {
     case choose
     /// Shows an app, file or folder selected in a Finder window.
     case revealInFinder
-    /// Copies an app's, file's or folder's full path.
+    /// Copies an app's, file's or folder's full path, or the address a
+    /// Quicklink opens, with the words typed for it.
     case copyPath
     /// Copies an app's, file's or folder's name.
     case copyName
@@ -23,6 +24,8 @@ public enum ResultAction: Hashable, Sendable {
     case togglePin
     /// Deletes a clipboard entry.
     case delete
+    /// Shows a Quicklink in Settings, to change it.
+    case editInSettings
     /// Shows the Preview beside the Results, or hides it.
     case togglePreview
 
@@ -30,8 +33,9 @@ public enum ResultAction: Hashable, Sendable {
     /// also revealing it, copying its path or name, and showing or hiding the
     /// Preview; for a file or folder, opening it with another app too; for a
     /// clipboard entry, pasting formatted text with its formatting, copying a
-    /// colour each way it is written, pinning, deleting and the Preview. Every
-    /// other Result lists only what Return does, and a notice that cannot be
+    /// colour each way it is written, pinning, deleting and the Preview; for a
+    /// Quicklink, editing it, and copying its address unless that waits for
+    /// words. Every other Result lists only what Return does, and a notice that cannot be
     /// chosen lists nothing.
     public static func actions(for result: SearchResult) -> [ResultAction] {
         guard result.isChoosable else { return [] }
@@ -48,7 +52,9 @@ public enum ResultAction: Hashable, Sendable {
             }
             actions += [.togglePin, .delete, .togglePreview]
             return actions
-        case .settingsPage, .command, .answer, .suggestion, .webSearch, .scope, .quicklink:
+        case .quicklink:
+            return result.fill == nil ? [.choose, .copyPath, .editInSettings] : [.choose, .editInSettings]
+        case .settingsPage, .command, .answer, .suggestion, .webSearch, .scope:
             return [.choose]
         }
     }
@@ -59,13 +65,14 @@ public enum ResultAction: Hashable, Sendable {
         switch self {
         case .choose: return Self.chooseTitle(for: result)
         case .revealInFinder: return "Reveal in Finder"
-        case .copyPath: return "Copy Path"
+        case .copyPath: return result.kind == .quicklink ? "Copy Address" : "Copy Path"
         case .copyName: return "Copy Name"
         case .openWith: return "Open With…"
         case .pasteWithFormatting: return "Paste with Formatting"
         case .copyAs(let notation): return "Copy as \(notation.label)"
         case .togglePin: return result.clipboard?.isPinned == true ? "Unpin" : "Pin"
         case .delete: return "Delete"
+        case .editInSettings: return "Edit in Settings"
         case .togglePreview: return showsPreview ? "Hide Preview" : "Show Preview"
         }
     }
@@ -102,15 +109,16 @@ public enum ResultAction: Hashable, Sendable {
         }
     }
 
-    /// The keys that do it at once, shown beside it; nil for Open With and for
-    /// copying a colour another way, which are reached from the list.
+    /// The keys that do it at once, shown beside it; nil for Open With, for
+    /// copying a colour another way and for editing a Quicklink, which are
+    /// reached from the list.
     public var shortcut: String? {
         switch self {
         case .choose: return "↩"
         case .revealInFinder: return "⌘↩"
         case .copyPath: return "⌥⌘C"
         case .copyName: return "⇧⌘C"
-        case .openWith, .copyAs: return nil
+        case .openWith, .copyAs, .editInSettings: return nil
         case .pasteWithFormatting: return "⌥↩"
         case .togglePin: return "⌘P"
         case .delete: return "⌘⌫"
@@ -129,6 +137,7 @@ public enum ResultAction: Hashable, Sendable {
         case .pasteWithFormatting: return "doc.richtext"
         case .togglePin: return "pin"
         case .delete: return "trash"
+        case .editInSettings: return "pencil"
         case .togglePreview: return "sidebar.right"
         }
     }
