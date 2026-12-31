@@ -307,7 +307,7 @@ fn the_scope_lists_the_quicklinks_and_an_empty_one_says_how_to_add_one() {
     assert_eq!(notice.kind, KIND_QUICKLINK);
     assert!(!notice.choosable);
     assert_eq!(notice.name, "No Quicklinks yet");
-    assert!(notice.note.contains("Settings"), "{}", notice.note);
+    assert!(notice.note.contains("settings.toml"), "{}", notice.note);
     assert_eq!((notice.locator.as_str(), notice.fill.as_str()), ("", ""));
     assert!(search(none.core, "/ql goo").rows.is_empty());
 }
@@ -321,6 +321,26 @@ fn a_keyword_that_is_also_a_scopes_name_comes_before_the_scope() {
     assert_eq!(found.selected, 0);
     let found = search(held.core, "doc");
     assert_eq!(found.rows[0].kind, KIND_SCOPE, "until it is whole");
+}
+
+#[test]
+fn only_a_pick_comes_between_the_field_and_a_quicklink_first_for_its_keyword() {
+    let page = "[[web.quicklinks]]\nname = \"Handbook\"\nkeyword = \"docs\"\naddress = \"https://docs.example/\"\n";
+    let held = held(Some(page));
+    replace_apps(held.core, &["Docs", "Word"]);
+    // A past Query that would be suggested.
+    assert!(record(held.core, "docs for work", KIND_APP, "Word"));
+    let rows = search(held.core, "docs").rows;
+    assert_eq!(names(&rows)[..2], ["Handbook", "docs for work"]);
+    assert!(record(held.core, "docs", KIND_APP, "Docs"));
+    let found = search(held.core, "docs");
+    assert_eq!(
+        names(&found.rows)[..3],
+        ["Docs", "Handbook", "docs for work"]
+    );
+    assert_eq!(found.rows[2].kind, KIND_SUGGESTION);
+    assert_eq!(found.selected, 0);
+    assert!(found.rows.iter().all(|row| row.kind != KIND_SCOPE));
 }
 
 /// Everything in the data folder's files, for looking for words in it.
@@ -358,6 +378,30 @@ fn the_words_are_never_kept_and_the_quicklink_is() {
     let kept = kept(&held.folder);
     assert!(kept.contains(GOOGLE), "its Frecency is kept");
     assert!(!kept.contains("secretword"), "{kept}");
+}
+
+#[test]
+fn words_that_give_the_address_of_another_quicklink_are_not_kept_either() {
+    let settings = format!(
+        "[[web.quicklinks]]\nname = \"Saved\"\naddress = \"https://www.google.com/search?q=secretword\"\n\n[[web.quicklinks]]\nname = \"Google\"\nkeyword = \"g\"\naddress = \"{GOOGLE}\"\n"
+    );
+    let held = held(Some(&settings));
+    let google = search(held.core, "g secretword").rows[0].clone();
+    assert_eq!(google.name, "Google");
+    assert!(record(
+        held.core,
+        "g secretword",
+        KIND_QUICKLINK,
+        &google.locator
+    ));
+    assert_eq!(names(&search(held.core, "").rows), ["Google"]);
+    // Found by its name, the other is learned as ever.
+    assert!(record(held.core, "sav", KIND_QUICKLINK, &google.locator));
+    let kept: String = ["queries.txt", "learned.txt"]
+        .map(|name| fs::read_to_string(held.folder.at(name)).unwrap_or_default())
+        .concat();
+    assert!(!kept.contains("g secretword"), "{kept}");
+    assert!(kept.contains("sav"), "{kept}");
 }
 
 #[test]

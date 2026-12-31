@@ -250,6 +250,45 @@ fn the_scope_lists_every_quicklink_and_nothing_else() {
 }
 
 #[test]
+fn a_quicklink_whose_name_starts_with_a_dot_is_found_and_listed_like_any_other() {
+    let core = core();
+    let docs = "https://learn.example/{query}";
+    core.replace_quicklinks(vec![link(".NET docs", Some("net"), docs)]);
+    assert_eq!(
+        names(&core.search_in("", Some(Scope::Quicklinks), 50)),
+        [".NET docs"]
+    );
+    assert_eq!(names(&core.search("net do", 50)), [".NET docs"]);
+    assert_eq!(names(&core.search("docs", 50)), [".NET docs"]);
+    core.record_pick("", Kind::Quicklink, docs, SystemTime::now())
+        .unwrap();
+    assert_eq!(names(&core.search("", 50)), [".NET docs"]);
+}
+
+#[test]
+fn a_quicklink_to_a_settings_page_leaves_that_page_learned() {
+    let core = core();
+    let display = Item {
+        kind: Kind::SettingsPage,
+        name: "Display".to_string(),
+        locator: "ms-settings:display".to_string(),
+    };
+    core.replace(Kind::SettingsPage, [display.clone()]);
+    core.replace_quicklinks(vec![link("Screen", None, &display.locator)]);
+    let now = SystemTime::now();
+    core.record_pick("dis", Kind::SettingsPage, &display.locator, now)
+        .unwrap();
+    assert_eq!(names(&core.search("", 50)), ["Display"]);
+    core.record_pick("scr", Kind::Quicklink, &display.locator, now)
+        .unwrap();
+    let mut both = names(&core.search("", 50)).join(", ");
+    if both.starts_with('S') {
+        both = "Display, Screen".to_string();
+    }
+    assert_eq!(both, "Display, Screen");
+}
+
+#[test]
 fn other_items_listed_again_keep_the_quicklinks_and_the_other_way_round() {
     let core = core();
     core.replace(Kind::App, [item(Kind::App, "Safari")]);

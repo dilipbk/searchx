@@ -164,7 +164,7 @@ public static class ResultActions
         Kind.Suggestion => "Use suggestion",
         Kind.WebSearch => "Search the web",
         Kind.Scope => "Search in it",
-        Kind.Quicklink when result.Fill.Length > 0 => "Use Quicklink",
+        Kind.Quicklink when result.Fill.Length > 0 => "Use quicklink",
         _ => "Open",
     };
 

@@ -152,6 +152,13 @@ public sealed class ResultActionsTests
     }
 
     [Fact]
+    public void A_quicklink_that_waits_for_its_words_is_used_not_opened()
+    {
+        var waits = new Result("Google", "https://www.google.com/search?q={query}", Kind.Quicklink, Tier.None, Fill: "g ");
+        Assert.Equal("Use quicklink", ResultAction.Choose.Title(waits));
+    }
+
+    [Fact]
     public void An_app_a_file_and_a_folder_list_showing_or_hiding_the_preview_last()
     {
         var file = File(@"C:\Users\me\setup.exe");

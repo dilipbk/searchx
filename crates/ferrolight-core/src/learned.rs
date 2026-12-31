@@ -370,7 +370,7 @@ impl Memory {
     fn look_for_items(&mut self, index: &Index) {
         // Built only if an app has to be looked for: apps are listed again now
         // and then, and every app remembered is looked for then.
-        let mut apps: Option<HashMap<&str, u32>> = None;
+        let mut apps: Option<HashMap<(Kind, &str), u32>> = None;
         for item in &mut self.items {
             item.found = match item.kind {
                 // Settings pages, Commands and Quicklinks are kept among the apps.
@@ -386,17 +386,18 @@ impl Memory {
                                     .app_locators
                                     .iter()
                                     .enumerate()
-                                    .map(|(entry, locator)| (locator.as_str(), entry as u32))
+                                    .map(|(entry, locator)| {
+                                        let kind = index.app_kind(entry);
+                                        ((kind, locator.as_str()), entry as u32)
+                                    })
                                     .collect()
                             });
-                            match apps.get(item.locator.as_str()) {
-                                Some(&entry) if index.app_kind(entry as usize) == item.kind => {
-                                    Found::App {
-                                        epoch: index.apps_epoch,
-                                        entry,
-                                    }
-                                }
-                                _ => Found::MissingApp {
+                            match apps.get(&(item.kind, item.locator.as_str())) {
+                                Some(&entry) => Found::App {
+                                    epoch: index.apps_epoch,
+                                    entry,
+                                },
+                                None => Found::MissingApp {
                                     changes: index.apps_changes,
                                 },
                             }

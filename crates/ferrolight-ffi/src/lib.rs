@@ -1202,12 +1202,9 @@ fn offered_rows(
 ) -> Offered {
     let slash = query.trim_start().starts_with('/');
     let (mut found, _, _) = ordinary_rows(core, query, limit, false);
-    let meant = |row: &Row| row.kind == KIND_ANSWER || row.by_keyword;
-    let scopes = if !slash && found.first().is_some_and(meant) {
-        &[]
-    } else {
-        scopes
-    };
+    let answered = found.first().is_some_and(|row| row.kind == KIND_ANSWER);
+    let meant = answered || found.iter().any(|row| row.by_keyword);
+    let scopes = if !slash && meant { &[] } else { scopes };
     let mut rows: Vec<Row> = scopes
         .iter()
         .take(limit)
@@ -1302,24 +1299,22 @@ fn completion(typed: &str, found: &[SearchResult]) -> String {
 }
 
 /// `rows` with up to [`SUGGESTIONS`] past Queries that start with `query`
-/// after the first of them, all within `limit`.
+/// after the first of them, or after a Quicklink that only Picks come before,
+/// all within `limit`.
 fn with_suggestions(
     core: &FerrolightCore,
     query: &str,
     mut rows: Vec<Row>,
     limit: usize,
 ) -> Vec<Row> {
-    let room = if rows.is_empty() {
-        limit
-    } else {
-        limit.saturating_sub(1)
-    };
+    let by_keyword = rows.iter().position(|row| row.by_keyword);
+    let at = by_keyword.map_or(rows.len().min(1), |place| place + 1);
+    let room = limit.saturating_sub(at);
     let suggestions = core.core.suggestions(query, room.min(SUGGESTIONS));
     if suggestions.is_empty() {
         return rows;
     }
     rows.truncate(limit - suggestions.len());
-    let at = rows.len().min(1);
     rows.splice(at..at, suggestions.into_iter().map(suggestion_row));
     rows
 }

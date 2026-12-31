@@ -1,7 +1,11 @@
 //! Quicklinks: what one may be, the six that come with Ferrolight, and
 //! reading and writing them in the settings file (ADR 0019).
 
-use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike};
+use ferrolight_core::same_keyword;
+use toml_edit::visit_mut::{visit_table_mut, VisitMut};
+use toml_edit::{
+    Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, RawString, Table, TableLike,
+};
 
 use crate::keys::{line_in, put};
 use crate::{line_of, SetError};
@@ -18,6 +22,9 @@ const REFUSED: &[&str] = &[
     "shell",
     "ms-msdt",
     "search-ms",
+    "search",
+    // Can stand before any other address, as in url:file:///x.
+    "url",
 ];
 
 /// A named address that a person opens by its name or its Keyword.
@@ -151,10 +158,9 @@ fn check<'a>(
     {
         return Err("the keyword must be one word that starts with a letter".to_string());
     }
-    let lower = keyword.to_lowercase();
     let taken = others.into_iter().find(|other| {
         let theirs = other.keyword.as_ref();
-        theirs.is_some_and(|theirs| theirs.to_lowercase() == lower)
+        theirs.is_some_and(|theirs| same_keyword(theirs, keyword))
     });
     match taken {
         Some(other) => Err(format!(
@@ -191,6 +197,10 @@ fn check_address(address: &str) -> Result<(), String> {
         ));
     }
     if let Some(part) = site_part(scheme, rest) {
+        // It ends the name of the site in a browser, but not on macOS.
+        if rest.contains('\\') {
+            return Err("the address cannot have \\ in it; write it as %5C".to_string());
+        }
         if part.contains(WORDS) {
             return Err(format!("{WORDS} cannot be in the name of the site"));
         }
@@ -332,6 +342,8 @@ pub(crate) fn write(
     let Some(item) = web.get_mut("quicklinks") else {
         return Ok(());
     };
+    // The comments above a table that goes, and its place in the file.
+    let mut above = None;
     match (place, link) {
         (Some(place), Some(link)) => {
             let table: Option<&mut dyn TableLike> = match item {
@@ -347,8 +359,18 @@ pub(crate) fn write(
         }
         (Some(place), None) => {
             if let Some(array) = item.as_array_mut() {
-                array.remove(place);
+                let gone = array.remove(place);
+                let comments = around(gone.decor());
+                match array.get_mut(place) {
+                    _ if !comments.contains('#') => {}
+                    Some(next) => put_above(next.decor_mut(), &comments),
+                    None => array.set_trailing(comments + text_of(Some(array.trailing()))),
+                }
             } else if let Some(tables) = item.as_array_of_tables_mut() {
+                above = tables.get(place).map(|table| {
+                    let comments = text_of(table.decor().prefix()).to_string();
+                    (table.position(), comments)
+                });
                 tables.remove(place);
                 // With no list at all the ones that come with Ferrolight are back.
                 if tables.is_empty() {
@@ -357,9 +379,7 @@ pub(crate) fn write(
             }
         }
         (None, Some(link)) => {
-            if in_tables && item.as_array().is_some_and(Array::is_empty) {
-                *item = list(&[link], in_tables);
-            } else if let Some(tables) = item.as_array_of_tables_mut() {
+            if let Some(tables) = item.as_array_of_tables_mut() {
                 let mut table = Table::new();
                 fill(&mut table, &link);
                 tables.push(table);
@@ -371,7 +391,60 @@ pub(crate) fn write(
         }
         (None, None) => {}
     }
+    if let Some((at, comments)) = above.filter(|(_, comments)| comments.contains('#')) {
+        put_above_next(document, at, &comments);
+    }
     Ok(())
+}
+
+/// What is written as `raw`, empty if there is nothing.
+fn text_of(raw: Option<&RawString>) -> &str {
+    raw.and_then(RawString::as_str).unwrap_or_default()
+}
+
+/// The space and comments around a value.
+fn around(decor: &Decor) -> String {
+    [text_of(decor.prefix()), text_of(decor.suffix())].concat()
+}
+
+/// Puts `comments` before what stands above what `decor` is of.
+fn put_above(decor: &mut Decor, comments: &str) {
+    let above = [comments, text_of(decor.prefix())].concat();
+    decor.set_prefix(above);
+}
+
+/// Puts `comments` above the first table after the place `at` in `document`,
+/// or at its end if there is none.
+fn put_above_next(document: &mut DocumentMut, at: Option<isize>, comments: &str) {
+    let mut next = None;
+    EachTable(|table: &mut Table| {
+        let later = table.position().filter(|_| table.position() > at);
+        next = next.into_iter().chain(later).min();
+    })
+    .visit_document_mut(document);
+    if next.is_none() {
+        let end = [comments, text_of(Some(document.trailing()))].concat();
+        document.set_trailing(end);
+        return;
+    }
+    EachTable(|table: &mut Table| {
+        if table.position() == next {
+            put_above(table.decor_mut(), comments);
+        }
+    })
+    .visit_document_mut(document);
+}
+
+/// Calls what it holds with every table that has a line of its own.
+struct EachTable<F>(F);
+
+impl<F: FnMut(&mut Table)> VisitMut for EachTable<F> {
+    fn visit_table_mut(&mut self, table: &mut Table) {
+        if !table.is_implicit() && !table.is_dotted() {
+            (self.0)(table);
+        }
+        visit_table_mut(self, table);
+    }
 }
 
 /// `links` as the value of `quicklinks`: each under its own `[[...]]` line if

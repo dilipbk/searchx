@@ -357,12 +357,11 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * finds stays below it, and no Correction is looked for.
  *
  * Searching the web. When a Query with something typed and no Scope finds no
- * app, file, folder, settings page, Command or Quicklink and has no answer, the last
- * Result, after any Suggestions, is one of Kind FERROLIGHT_KIND_WEB_SEARCH
+ * app, file, folder, settings page, Command or Quicklink and has no answer, the
+ * last Result, after any Suggestions, is one of Kind FERROLIGHT_KIND_WEB_SEARCH
  * that offers to search the web for it with the search engine chosen in the
- * settings (web.search_engine, Google until another is chosen). It counts
- * toward `limit`.
- * A Scope asks only for what is on this device, so it never offers one.
+ * settings (web.search_engine, Google until another is chosen). It counts toward
+ * `limit`. A Scope asks only for what is on this device, so it never offers one.
  *
  * Completion. ferrolight_results_completion gives the text that would finish
  * the Query as the first Result's name, when that Result is an app, file,
@@ -374,14 +373,14 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * match and was picked for nothing, the core may search for a spelling of it
  * with one word changed by an edit or two, taken from the names of apps,
  * settings pages, Commands, Quicklinks (their Keywords too) and Items opened
- * before, and from past Queries;
- * within a Scope, from its own Items, and never in a Scope of files or folders
- * or the clipboard. When that spelling finds an app, settings page, Command,
- * Quicklink or Item opened before that matches well, its Results are returned in place of
- * the Query's, and ferrolight_results_correction gives the spelling, for the
- * interface to show above them ("Showing results for calculator"); the search
- * field keeps what was typed. Choosing one of them is recorded with
- * ferrolight_core_record_pick and the typed Query as usual.
+ * before, and from past Queries; within a Scope, from its own Items, and never
+ * in a Scope of files or folders or the clipboard. When that spelling finds an
+ * app, settings page, Command, Quicklink or Item opened before that matches
+ * well, its Results are returned in place of the Query's, and
+ * ferrolight_results_correction gives the spelling, for the interface to show
+ * above them ("Showing results for calculator"); the search field keeps what was
+ * typed. Choosing one of them is recorded with ferrolight_core_record_pick and
+ * the typed Query as usual.
  *
  * Scopes. A Query that starts, after any spaces, with `/`, letters and a space
  * is narrowed to a Scope; the words after that space filter within it. Nobody
@@ -396,25 +395,24 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * `/` and letters that fit as above, or that only appear in order in a name,
  * which is a guess and stays an offer after a space too; and for a single word
  * without `/`, of three letters or more, that fits as above (`cli`), unless it
- * has an answer or is the whole Keyword of a Quicklink that takes no words. ferrolight_results_selected says which Result to select then.
- * When nothing fits, the Query is an ordinary one, so a path such as
- * `/usr/local` is searched as typed; no alias is a folder at the root of a Mac
- * or Linux disk.
+ * has an answer or is the whole Keyword of a Quicklink that takes no words.
+ * ferrolight_results_selected says which Result to select then. When nothing
+ * fits, the Query is an ordinary one, so a path such as `/usr/local` is searched
+ * as typed; no alias is a folder at the root of a Mac or Linux disk.
  *
  * The Scopes, by name, then aliases: `app` (`apps`) for apps; `file` (`files`)
  * for files and never folders; `folder` (`folders`, `dir`) for folders; `doc`
  * (`docs`, `documents`), `image` (`images`, `photos`, `pictures`), `video`
  * (`videos`, `movies`) and `audio` (`music`) for files of that type, told by
  * their extension in any case (the lists are in
- * crates/ferrolight-core/src/names.rs); `settings` (`prefs`) for settings
- * pages; `quicklink` (`quicklinks`, `ql`) for Quicklinks, which says how to add
- * one while there are none; and `clipboard` (`clip`, `cb`) for the clipboard
- * history. Within any
- * but the clipboard, Results are ranked as without a Scope, among the Items
- * of the Scope alone, with no answers; with nothing after the Scope, its Items
- * are listed: the ones opened most first, then apps, settings pages and
- * Quicklinks alphabetically, files and folders the most recently changed first. No Scope
- * lists Commands.
+ * crates/ferrolight-core/src/names.rs); `settings` (`prefs`) for settings pages;
+ * `quicklink` (`quicklinks`, `ql`) for Quicklinks, which says how to add one
+ * while there are none; and `clipboard` (`clip`, `cb`) for the clipboard
+ * history. Within any but the clipboard, Results are ranked as without a Scope,
+ * among the Items of the Scope alone, with no answers; with nothing after the
+ * Scope, its Items are listed: the ones opened most first, then apps, settings
+ * pages and Quicklinks alphabetically, files and folders the most recently
+ * changed first. No Scope lists Commands.
  *
  * The clipboard Scope returns the clipboard entries whose text, file paths or
  * source app's name hold every filtering word (ignoring case and accents)
@@ -490,35 +488,36 @@ void ferrolight_results_free(FerrolightResults *results);
 /*
  * Records that the app, file, folder, settings page, Command or Quicklink of
  * Kind code `kind` (FERROLIGHT_KIND_APP, _FILE, _FOLDER, _SETTINGS, _COMMAND or
- * _QUICKLINK) at the locator of `locator_len` bytes at `locator`, as a Result gave it, was chosen
- * now for the Query of `query_len` bytes at `query`: call it when the person
- * opens a Result, with the Query they had typed. It counts toward the Item's
- * Frecency, and is a Pick for the Query unless the Query is empty or blank;
- * the Query is recorded in the Query History too. The Query is folded as for
- * a search, so the Pick counts for it however it is written. For a Quicklink
- * opened with words, only its Frecency grows: neither the words nor the Query
- * they are in is kept anywhere. Call it too when one that waits for its words is
- * chosen. Returns true once
- * recorded and saved; false, recording nothing, if `core` is null, the Kind
- * code is not one of those six, the locator is empty, or no Quicklink gives
- * that locator for that Query; false too if what is
- * learned could not be saved, though it is still used until the core is freed.
+ * _QUICKLINK) at the locator of `locator_len` bytes at `locator`, as a Result
+ * gave it, was chosen now for the Query of `query_len` bytes at `query`: call it
+ * when the person opens a Result, with the Query they had typed. It counts
+ * toward the Item's Frecency, and is a Pick for the Query unless the Query is
+ * empty or blank; the Query is recorded in the Query History too. The Query is
+ * folded as for a search, so the Pick counts for it however it is written. For a
+ * Quicklink opened with words, only its Frecency grows: neither the words nor
+ * the Query they are in is kept anywhere. Call it too when one that waits for
+ * its words is chosen. Returns true once recorded and saved; false, recording
+ * nothing, if `core` is null, the Kind code is not one of those six, the locator
+ * is empty, or no Quicklink gives that locator for that Query; false too if what
+ * is learned could not be saved, though it is still used until the core is
+ * freed.
  */
 bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
 
 /*
- * Forgets what put the Result of Kind code `kind` at `locator` where it is
- * among the Results for the Query of `query_len` bytes at `query`: call it for
- * a Result whose `forgettable` is true, with the Query it was found for. For an
- * app, file, folder, settings page, Command or Quicklink and a Query, it forgets the Item's Pick
- * for that Query, so it goes back to where it matches; the Frecency the Pick
- * added stays. With nothing typed (an empty or blank Query, or a Scope with
- * nothing after it), it forgets everything learned about the Item, its
- * Frecency and every Pick of it, so it is no longer listed first then. For a Suggestion (FERROLIGHT_KIND_SUGGESTION), it
- * forgets the past Query at `locator` from the Query History. Returns true
- * once forgotten and saved; false if there was nothing to forget, `core` is
- * null, the Kind code is none of those, or the change could not be saved (it
- * still holds until the core is freed).
+ * Forgets what put the Result of Kind code `kind` at `locator` where it is among
+ * the Results for the Query of `query_len` bytes at `query`: call it for a
+ * Result whose `forgettable` is true, with the Query it was found for. For an
+ * app, file, folder, settings page, Command or Quicklink and a Query, it forgets
+ * the Item's Pick for that Query, so it goes back to where it matches; the
+ * Frecency the Pick added stays. With nothing typed (an empty or blank Query, or
+ * a Scope with nothing after it), it forgets everything learned about the Item,
+ * its Frecency and every Pick of it, so it is no longer listed first then. For a
+ * Suggestion (FERROLIGHT_KIND_SUGGESTION), it forgets the past Query at
+ * `locator` from the Query History. Returns true once forgotten and saved; false
+ * if there was nothing to forget, `core` is null, the Kind code is none of
+ * those, or the change could not be saved (it still holds until the core is
+ * freed).
  */
 bool ferrolight_core_forget(FerrolightCore *core, const uint8_t *query, size_t query_len, uint32_t kind, const uint8_t *locator, size_t locator_len);
 
@@ -1509,7 +1508,8 @@ uint32_t ferrolight_core_set_setting_text(FerrolightCore *core, const uint8_t *k
 uint32_t ferrolight_core_set_setting_list(FerrolightCore *core, const uint8_t *key, size_t key_len, const FerrolightText *items, size_t count);
 
 /*
- * Changes Quicklink `index`, as last read from the settings, to the one at
+ * Changes Quicklink `index`, as last read from the settings (read them again
+ * after a change to any setting, which reads the file again), to the one at
  * `link`, or adds it at the end when `index` is how many there are, and saves
  * it as the calls above save a setting; the first change to a file that lists
  * none writes them all. Returns a FERROLIGHT_SET_SETTING_ code:
@@ -1517,8 +1517,9 @@ uint32_t ferrolight_core_set_setting_list(FerrolightCore *core, const uint8_t *k
  * when the Keyword is taken or not one word starting with a letter, when the
  * address has `{query}` in it and there is no Keyword, when the address may not
  * be opened (it must start with a scheme such as https: or an app's own, and
- * never file:, javascript:, vbscript:, data:, shell:, ms-msdt: or search-ms:,
- * and `{query}` cannot be in the name of the site), and when that Quicklink was
+ * never file:, javascript:, vbscript:, data:, shell:, ms-msdt:, search-ms:,
+ * search: or url:, a web address has no backslash, and `{query}` cannot be in
+ * the name of the site), and when that Quicklink was
  * changed in the file meanwhile. FERROLIGHT_SET_SETTING_FAILED too if `link` is
  * null.
  */

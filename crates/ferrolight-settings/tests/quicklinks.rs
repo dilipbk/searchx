@@ -146,6 +146,10 @@ fn files_scripts_and_what_runs_programs_are_refused() {
         "shell:startup",
         "ms-msdt:/id PCWDiagnostic",
         "search-ms:query=x",
+        // The same search of a folder on the network as search-ms:.
+        "search:query=x&crumb=location:\\\\server\\share",
+        // Can stand before any other address.
+        "URL:file:///C:/Windows/System32/calc.exe",
         // No scheme at all.
         "",
         "example.com",
@@ -161,6 +165,9 @@ fn files_scripts_and_what_runs_programs_are_refused() {
         "https://",
         "https:///path",
         "https:example.com",
+        // One site to a browser and another to macOS.
+        "https://google.com\\@evil.example/",
+        "https://example.com/a\\b",
         // White space and line ends.
         "https://example.com/a b",
         "https://example.com/\na",
@@ -223,6 +230,21 @@ fn a_keyword_that_is_taken_is_refused_and_says_by_what() {
     };
     assert!(reason.contains("Google"), "{reason}");
     assert_eq!(folder.settings_text(), before, "nothing was written");
+    // What the search takes for the same letter is the same Keyword.
+    for (n, (keyword, same)) in [("é", "E"), ("Й", "и"), ("ｇ", "g")]
+        .into_iter()
+        .enumerate()
+    {
+        let address = "https://a.example/{query}";
+        let text = format!("[[web.quicklinks]]\nname = \"Mine\"\nkeyword = \"{keyword}\"\naddress = \"{address}\"\n");
+        let folder = TempFolder::with_settings(&format!("same-{n}"), &text);
+        let mut file = SettingsFile::load(folder.path());
+        let refused = file.set_quicklink(1, link("Other", Some(same), address));
+        assert!(
+            matches!(refused, Err(SetError::Invalid(_))),
+            "{keyword} {same}"
+        );
+    }
     // A Quicklink may keep its own.
     file.set_quicklink(
         0,
@@ -309,6 +331,63 @@ fn removing_every_quicklink_leaves_none_and_not_the_six_again() {
         SettingsFile::load(folder.path()).settings().quicklinks,
         [notes]
     );
+}
+
+#[test]
+fn comments_beside_a_quicklink_stay_when_it_goes() {
+    // What a new file says about Quicklinks stands above the first of them.
+    let new = TempFolder::new("comments");
+    let mut file = SettingsFile::load(new.path());
+    let comments = |text: &str| -> Vec<String> {
+        let lines = text.lines().filter(|line| line.starts_with('#'));
+        lines.map(str::to_string).collect()
+    };
+    let before = comments(&new.settings_text());
+    while !file.settings().quicklinks.is_empty() {
+        file.remove_quicklink(0).unwrap();
+        assert_eq!(comments(&new.settings_text()), before);
+    }
+    file.set_quicklink(0, link("Notes", None, "obsidian://open"))
+        .unwrap();
+    assert_eq!(comments(&new.settings_text()), before);
+
+    let table = |name: &str| {
+        format!("[[web.quicklinks]]\nname = \"{name}\"\naddress = \"https://{name}.example/\"\n")
+    };
+    let (one, two) = (table("one"), table("two"));
+    let text = format!("# Mine\n{one}\n# Work\n{two}\n# The end\n");
+    for (removed, left) in [
+        (0, format!("# Mine\n\n# Work\n{two}\n# The end\n")),
+        (1, format!("# Mine\n{one}\n# Work\n\n# The end\n")),
+    ] {
+        let folder = TempFolder::with_settings("comment", &text);
+        let mut file = SettingsFile::load(folder.path());
+        file.remove_quicklink(removed).unwrap();
+        assert_eq!(folder.settings_text(), left);
+    }
+
+    for (text, at) in [
+        ("[web]\n# Mine\nquicklinks = [] # none for now\n", 0),
+        (
+            "[web]\nquicklinks = [\n  # Mine\n  { name = \"One\", address = \"https://one.example/\" }, # none for now\n  { name = \"Two\", address = \"https://two.example/\" },\n]\n",
+            2,
+        ),
+    ] {
+        let folder = TempFolder::with_settings("comment", text);
+        let mut file = SettingsFile::load(folder.path());
+        file.set_quicklink(at, link("Notes", None, "obsidian://open"))
+            .unwrap();
+        while !file.settings().quicklinks.is_empty() {
+            for comment in ["# Mine", "# none for now"] {
+                let text = folder.settings_text();
+                assert!(text.contains(comment), "{comment} is kept in\n{text}");
+            }
+            file.remove_quicklink(0).unwrap();
+        }
+        let text = folder.settings_text();
+        assert!(text.contains("# Mine") && text.contains("# none for now"), "{text}");
+        assert!(SettingsFile::load(folder.path()).problems().is_empty());
+    }
 }
 
 #[test]

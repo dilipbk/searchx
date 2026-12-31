@@ -794,11 +794,12 @@ impl Core {
     /// place, with the Correction (ADR 0009).
     ///
     /// Solid is a Result that matches better than Loose, was picked for this
-    /// very Query or is first for its Keyword. A Correction changes the one word of the Query that begins
-    /// no word of the names of the apps, settings pages and Commands, of the
-    /// Items opened before, or of past Queries, by at most one edit for a word
-    /// of 4 to 7 characters and two for 8 or more. It is used only if its
-    /// Results hold an app, settings page or Command, or an Item opened before,
+    /// very Query or is first for its Keyword. A Correction changes the one
+    /// word of the Query that begins no word of the names of the apps, settings
+    /// pages, Commands and Quicklinks (their Keywords too), of the Items opened
+    /// before, or of past Queries, by at most one edit for a word of 4 to 7
+    /// characters and two for 8 or more. It is used only if its Results hold
+    /// an app, settings page, Command or Quicklink, or an Item opened before,
     /// that matches better than Loose. Within a Scope only its own Items
     /// supply spellings, and a Scope of files or folders is never corrected.
     pub fn search_correcting(&self, query: &str, scope: Option<Scope>, limit: usize) -> Corrected {
@@ -1148,7 +1149,9 @@ impl Index {
         self.first_quicklink = self.apps.len();
         self.keywords = Names::default();
         for link in &quicklinks {
-            self.apps.push(&link.name, AFTER_APPS_KEY, QUICKLINK);
+            let entry = self.apps.push(&link.name, AFTER_APPS_KEY, QUICKLINK);
+            // A dot hides a file, not an address saved as ".NET docs".
+            self.apps.flags[entry as usize] &= !HIDDEN;
             self.app_locators.push(link.locator.clone());
             let keyword = link.keyword.as_deref().unwrap_or_default();
             self.keywords.push(keyword, AFTER_APPS_KEY, QUICKLINK);
@@ -1500,6 +1503,12 @@ pub fn split_keyword(typed: &str) -> (&str, &str) {
     let typed = typed.trim();
     let (word, words) = typed.split_once(char::is_whitespace).unwrap_or((typed, ""));
     (word, words.trim_start())
+}
+
+/// Whether `one` and `other` are the same Keyword to a search, which ignores
+/// case and accents.
+pub fn same_keyword(one: &str, other: &str) -> bool {
+    fold::fold_query(one) == fold::fold_query(other)
 }
 
 /// The text that would finish `typed` as `name` (Completion): the rest of
