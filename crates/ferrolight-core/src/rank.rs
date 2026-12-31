@@ -21,10 +21,10 @@
 //! # Why every Item that belongs is found
 //!
 //! Each scan keeps only the best `limit` candidates in the usual order: one of
-//! the apps, one of the settings pages and Commands, and one of the files and
-//! folders. Learning moves remembered Items ahead within their Tier, or to the
+//! the apps, one of the settings pages and Commands, one of the Quicklinks,
+//! which rank as those do, and one of the files and folders. Learning moves remembered Items ahead within their Tier, or to the
 //! top, and never behind an Item that is not remembered; the band, the Kind
-//! order and Affinity only ever compare across these three. So among Items
+//! order and Affinity only ever compare across these. So among Items
 //! not remembered, each keeps its usual order, and any of them in the best
 //! `limit` overall is in its own scan's best `limit`. Every remembered Item
 //! that matches is offered besides, whatever its place in its scan.
@@ -244,6 +244,7 @@ fn explain(ranked: Vec<Ranked>, files_first: bool) -> Vec<(Candidate, Why)> {
                 picked,
                 opened_before: ranked.learning.is_some(),
                 order,
+                by_keyword: false,
             };
             (ranked.candidate, why)
         })

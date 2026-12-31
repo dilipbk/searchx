@@ -25,8 +25,8 @@
 //! ranking 1`, then a line per remembered Item, then a line per Pick, then a
 //! last line `end`. Fields are separated by tabs:
 //!
-//! - `item`, the Item's Kind (`app`, `file` or `folder`), its Frecency, its
-//!   locator;
+//! - `item`, the Item's Kind (`app`, `file`, `folder`, `settings`, `command` or
+//!   `quicklink`), its Frecency, its locator;
 //! - `pick`, the number of the Item it picks (its line among the Item lines,
 //!   counting from 0), when it was last chosen in seconds since 1970, its
 //!   weight, the folded Query.
@@ -52,7 +52,7 @@ use crate::stored::{
     escape, finite, half_lives, unescape, used, worth, write_beside, FORGOTTEN_BELOW,
 };
 use crate::top::Candidate;
-use crate::{tier_of, Index, Kind, Tier};
+use crate::{Index, Kind, Tier};
 
 /// The file's name in the data directory.
 const FILE_NAME: &str = "learned.txt";
@@ -323,7 +323,7 @@ impl Memory {
             // An Item picked for this very Query is offered even when its name
             // no longer matches it, as when the Query was a typo it was found
             // for by a Correction (ADR 0009); it ranks as Loose, first by its Pick.
-            let tier = match tier_of(names, entry, query) {
+            let tier = match index.tier_of(remembered.kind, names, entry, query) {
                 Some(tier) => tier,
                 None if exact[item].is_some() => Tier::Loose,
                 None => continue,
@@ -373,32 +373,36 @@ impl Memory {
         let mut apps: Option<HashMap<&str, u32>> = None;
         for item in &mut self.items {
             item.found = match item.kind {
-                // Settings pages and Commands are kept among the apps.
-                Kind::App | Kind::SettingsPage | Kind::Command => match item.found {
-                    Found::App { epoch, .. } if epoch == index.apps_epoch => item.found,
-                    Found::MissingApp { changes } if changes == index.apps_changes => item.found,
-                    _ => {
-                        let apps = apps.get_or_insert_with(|| {
-                            index
-                                .app_locators
-                                .iter()
-                                .enumerate()
-                                .map(|(entry, locator)| (locator.as_str(), entry as u32))
-                                .collect()
-                        });
-                        match apps.get(item.locator.as_str()) {
-                            Some(&entry) if index.app_kind(entry as usize) == item.kind => {
-                                Found::App {
-                                    epoch: index.apps_epoch,
-                                    entry,
+                // Settings pages, Commands and Quicklinks are kept among the apps.
+                Kind::App | Kind::SettingsPage | Kind::Command | Kind::Quicklink => {
+                    match item.found {
+                        Found::App { epoch, .. } if epoch == index.apps_epoch => item.found,
+                        Found::MissingApp { changes } if changes == index.apps_changes => {
+                            item.found
+                        }
+                        _ => {
+                            let apps = apps.get_or_insert_with(|| {
+                                index
+                                    .app_locators
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(entry, locator)| (locator.as_str(), entry as u32))
+                                    .collect()
+                            });
+                            match apps.get(item.locator.as_str()) {
+                                Some(&entry) if index.app_kind(entry as usize) == item.kind => {
+                                    Found::App {
+                                        epoch: index.apps_epoch,
+                                        entry,
+                                    }
                                 }
+                                _ => Found::MissingApp {
+                                    changes: index.apps_changes,
+                                },
                             }
-                            _ => Found::MissingApp {
-                                changes: index.apps_changes,
-                            },
                         }
                     }
-                },
+                }
                 Kind::File | Kind::Folder => {
                     let files = &index.files;
                     match item.found {
@@ -532,6 +536,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Folder => "folder",
         Kind::SettingsPage => "settings",
         Kind::Command => "command",
+        Kind::Quicklink => "quicklink",
     }
 }
 
@@ -542,6 +547,7 @@ fn kind_named(name: &str) -> Option<Kind> {
         "folder" => Some(Kind::Folder),
         "settings" => Some(Kind::SettingsPage),
         "command" => Some(Kind::Command),
+        "quicklink" => Some(Kind::Quicklink),
         _ => None,
     }
 }

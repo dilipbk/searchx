@@ -87,6 +87,8 @@ fn a_file_is_found_by_its_name_with_its_full_path_as_locator() {
             locator: locator(&at(&["Documents", "report.pdf"])),
             tier: Some(Tier::NamePrefix),
             why: Why::default(),
+            keyword: None,
+            words: None,
         }]
     );
 }
@@ -105,6 +107,8 @@ fn a_folder_is_found_by_its_name_with_kind_folder() {
             locator: locator(&at(&["Projects", "ferrolight"])),
             tier: Some(Tier::ExactName),
             why: Why::default(),
+            keyword: None,
+            words: None,
         }]
     );
 }
