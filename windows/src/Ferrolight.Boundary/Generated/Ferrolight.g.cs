@@ -83,6 +83,12 @@ public unsafe partial struct FerrolightResult
     [NativeTypeName("size_t")]
     public nuint fill_len;
 
+    [NativeTypeName("const uint8_t *")]
+    public byte* saved_address;
+
+    [NativeTypeName("size_t")]
+    public nuint saved_address_len;
+
     [NativeTypeName("int64_t")]
     public long entry_id;
 

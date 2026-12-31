@@ -175,7 +175,7 @@ public final class SearchPanel: NSPanel {
     static let redoAction = Selector(("redo:"))
 
     /// The standard text action a key equivalent stands for in the search
-    /// field: Command-A selects all, Command-C copies, Command-X cuts,
+    /// field, and in a field of Settings: Command-A selects all, Command-C copies, Command-X cuts,
     /// Command-V pastes, Command-Z undoes and Shift-Command-Z redoes. Nil for
     /// any other key.
     static func textAction(for event: NSEvent) -> Selector? {
@@ -370,10 +370,7 @@ public final class SearchPanel: NSPanel {
         guard let editor = firstResponder as? NSTextView, editor.isFieldEditor else {
             return false
         }
-        var performed = editor.tryToPerform(action, with: self)
-        if !performed {
-            performed = undoOrRedo(action, in: editor)
-        }
+        let performed = Self.perform(action, in: editor)
         // Undoing changes the field's text without telling the field's
         // delegate, so the model is given the text the field now holds.
         if performed, model.fieldText != editor.string {
@@ -382,14 +379,20 @@ public final class SearchPanel: NSPanel {
         return performed
     }
 
+    /// Does what `textAction` gave for a key in `editor`, a field's; false if
+    /// nothing took it.
+    static func perform(_ action: Selector, in editor: NSTextView) -> Bool {
+        editor.tryToPerform(action, with: editor.window) || undoOrRedo(action, in: editor)
+    }
+
     /// Undoes or redoes in `editor` through its undo manager, for when nothing
     /// along the responder chain took undo: or redo:; false for any other action.
-    private func undoOrRedo(_ action: Selector, in editor: NSTextView) -> Bool {
+    private static func undoOrRedo(_ action: Selector, in editor: NSTextView) -> Bool {
         guard let undoManager = editor.undoManager else { return false }
         switch action {
-        case Self.undoAction:
+        case undoAction:
             if undoManager.canUndo { undoManager.undo() }
-        case Self.redoAction:
+        case redoAction:
             if undoManager.canRedo { undoManager.redo() }
         default:
             return false

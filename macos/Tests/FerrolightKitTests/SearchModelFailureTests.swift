@@ -171,4 +171,21 @@ final class SearchModelFailureTests: XCTestCase {
 
         XCTAssertEqual(said, [gone, .gone("Couldn't show Safari in Finder")])
     }
+
+    func testAQuicklinkNoAppOpensSaysSoWithoutItsWords() {
+        let link = SearchResult(
+            name: "Vault", locator: "ferrolight-test-no-app://search?q=secret", kind: .quicklink,
+            tier: nil)
+        var said: [ActionFailure] = []
+
+        AppController.open(link) { said.append($0) }
+
+        XCTAssertEqual(
+            said,
+            [
+                ActionFailure(
+                    what: "Couldn't open Vault",
+                    why: "No app on this Mac opens ferrolight-test-no-app: addresses")
+            ])
+    }
 }

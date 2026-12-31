@@ -118,7 +118,7 @@ final class KeyboardTests: XCTestCase {
     // MARK: Settings
 
     func testEverySettingIsReachedOnce() throws {
-        for (page, count) in [(SettingsPage.general, 4), (.files, 4), (.clipboard, 3), (.web, 2)] {
+        for (page, count) in [(SettingsPage.general, 4), (.files, 4), (.clipboard, 3), (.web, 15)] {
             showSettings(page, try settings())
             XCTAssertEqual(stops(), count, page.title)
             window.orderOut(nil)
@@ -157,6 +157,80 @@ final class KeyboardTests: XCTestCase {
         tab()
         space()
         XCTAssertEqual(model.settings.indexedFolders, ["/Volumes/Archive"])
+    }
+
+    func testAQuicklinkIsAddedChangedAndRemovedFromTheKeyboard() throws {
+        let model = try settings()
+        let before = model.settings.quicklinks
+        showSettings(.web, model)
+        func go(_ tabs: Int) {
+            window.makeFirstResponder(nil)
+            tab(tabs)
+            space()
+            wait(0.3)
+        }
+
+        // Past the search engine, and the two buttons of each Quicklink.
+        go(2 + 2 * before.count)
+        try enter("Notes")
+        tab()
+        try enter("n")
+        tab()
+        try enter("https://notes.example/?q={query}")
+        press(kVK_Return, "\r")
+        var notes = Quicklink(name: "Notes", keyword: "n", address: "https://notes.example/?q={query}")
+        XCTAssertEqual(model.settings.quicklinks, before + [notes])
+        XCTAssertNil(model.quicklinkEdit)
+
+        go(2 + 2 * before.count)
+        XCTAssertTrue(try key("a", .command), "Command-A selects the name")
+        try enter("My notes")
+        press(kVK_Return, "\r")
+        notes.name = "My notes"
+        XCTAssertEqual(model.settings.quicklinks, before + [notes])
+
+        go(2 + 2 * before.count)
+        try enter("Other")
+        press(kVK_Escape, "\u{1B}")
+        XCTAssertNil(model.quicklinkEdit)
+        XCTAssertEqual(model.settings.quicklinks, before + [notes])
+
+        go(3 + 2 * before.count)
+        XCTAssertEqual(model.settings.quicklinks, before)
+    }
+
+    /// Types `text` in the field that has the keyboard.
+    private func enter(_ text: String, line: UInt = #line) throws {
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, line: line)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        wait(0.1)
+    }
+
+    /// Whether the window takes `characters` with `modifiers` as a shortcut.
+    private func key(_ characters: String, _ modifiers: NSEvent.ModifierFlags) throws -> Bool {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0)
+        return window.performKeyEquivalent(with: try XCTUnwrap(event))
+    }
+
+    func testAQuicklinkFarDownALongListIsBroughtIntoViewToBeChanged() throws {
+        let model = try settings()
+        for index in 0..<40 {
+            model.addQuicklink()
+            model.quicklinkEdit?.link = Quicklink(
+                name: "Site \(index)", keyword: "", address: "https://\(index).example/")
+            model.saveQuicklink()
+        }
+        let settingsWindow = SettingsWindow(model: model)
+        settingsWindow.show(.web)
+        model.editQuicklink(at: "https://39.example/")
+        wait(1)
+        window = try XCTUnwrap(settingsWindow.tabs.view.window as? ControlsWindow)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, "Site 39")
+        XCTAssertFalse(editor.visibleRect.isEmpty)
     }
 
     func testHoldingSpacePressesOnce() throws {

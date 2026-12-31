@@ -54,8 +54,6 @@ private struct TabStop<Outline: InsettableShape>: ViewModifier {
     let step: ((Int) -> Void)?
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.appearsActive) private var appearsActive
-    @ObservedObject private var keyboard = KeyboardFocus.shared
 
     func body(content: Content) -> some View {
         content
@@ -63,7 +61,6 @@ private struct TabStop<Outline: InsettableShape>: ViewModifier {
             .focusable(false)
             .focusable(isEnabled, interactions: .edit)
             .focused($isFocused)
-            .focusEffectDisabled()
             // Once however long it is held: the next press could be on the row
             // or page that took this one's place.
             .onKeyPress(.space, phases: [.down, .repeat]) { key in
@@ -76,6 +73,22 @@ private struct TabStop<Outline: InsettableShape>: ViewModifier {
                 step(key.key == .upArrow || key.key == .leftArrow ? -1 : 1)
                 return .handled
             }
+            .modifier(FocusRing(outline: outline, gap: gap, isFocused: isFocused))
+    }
+}
+
+/// The ring in Heat around a control that has the keyboard, in place of the system's.
+private struct FocusRing<Outline: InsettableShape>: ViewModifier {
+    let outline: Outline
+    /// How far outside the control the ring is drawn.
+    let gap: CGFloat
+    let isFocused: Bool
+    @Environment(\.appearsActive) private var appearsActive
+    @ObservedObject private var keyboard = KeyboardFocus.shared
+
+    func body(content: Content) -> some View {
+        content
+            .focusEffectDisabled()
             .overlay {
                 if isFocused, appearsActive, keyboard.isShown {
                     outline
@@ -154,6 +167,29 @@ struct KeyToggle: View {
         // In a grouped form the title is a text of its own beside the switch.
         .accessibilityLabel(title)
         .tabStop { set(!isOn) }
+    }
+}
+
+/// A text field in the content of a page, which macOS makes a stop for Tab itself.
+struct KeyField: View {
+    let title: String
+    let prompt: String
+    @Binding var text: String
+    /// Whether it has the keyboard once it appears.
+    var startsFocused = false
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(title, text: $text, prompt: Text(prompt))
+            .focused($isFocused)
+            .modifier(
+                FocusRing(
+                    outline: RoundedRectangle(cornerRadius: 8, style: .continuous), gap: 4,
+                    isFocused: isFocused))
+            .onAppear {
+                // Later, as a tab just shown is about to clear its focus.
+                if startsFocused { Task { isFocused = true } }
+            }
     }
 }
 

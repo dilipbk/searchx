@@ -12,15 +12,20 @@ public final class SettingsModel: ObservableObject {
     public struct Store {
         public var read: () -> AppSettings?
         public var write: (_ key: String, _ value: SettingValue) -> SettingChange
+        /// Changes the Quicklink at `address`, or adds one for no address;
+        /// removes it for no link.
+        public var changeQuicklink: (_ address: String?, _ link: Quicklink?) -> SettingChange
         public var reset: () -> Bool
 
         public init(
             read: @escaping () -> AppSettings?,
             write: @escaping (_ key: String, _ value: SettingValue) -> SettingChange,
+            changeQuicklink: @escaping (_ address: String?, _ link: Quicklink?) -> SettingChange,
             reset: @escaping () -> Bool
         ) {
             self.read = read
             self.write = write
+            self.changeQuicklink = changeQuicklink
             self.reset = reset
         }
 
@@ -36,6 +41,7 @@ public final class SettingsModel: ObservableObject {
                     case .list(let list): return core.setSetting(key, to: list)
                     }
                 },
+                changeQuicklink: { core.changeQuicklink(at: $0, to: $1) },
                 reset: { core.resetSettings() })
         }
     }
@@ -48,6 +54,13 @@ public final class SettingsModel: ObservableObject {
         public let text: String
     }
 
+    /// A Quicklink as a person is typing it, before it is saved.
+    public struct QuicklinkEdit: Equatable, Sendable {
+        /// The address the settings have it at; nil for one being added.
+        public let savedAddress: String?
+        public var link: Quicklink
+    }
+
     @Published public private(set) var settings: AppSettings
     /// Why the last change was not made; nil once one is.
     @Published public private(set) var notice: Notice?
@@ -56,6 +69,9 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var recordingHotKey: String?
     /// Whether the next keys pressed in the window become a hotkey.
     public var isRecordingHotKey: Bool { recordingHotKey != nil }
+
+    /// The Quicklink being added or changed; nil while none is.
+    @Published public var quicklinkEdit: QuicklinkEdit?
 
     /// Runs after each change is saved, for the app to apply it.
     public var onChange: () -> Void = {}
@@ -87,9 +103,13 @@ public final class SettingsModel: ObservableObject {
         Array(Set([1, 7, 30, 90, 365, settings.clipboardKeepDays])).sorted()
     }
 
-    /// Reads the settings again, as after the file was edited elsewhere.
+    /// Reads the settings again, as after the file was edited elsewhere. The
+    /// Quicklink being changed is left if it is no longer there.
     public func refresh() {
         if let read = store.read() { settings = read }
+        if let address = quicklinkEdit?.savedAddress, quicklink(at: address) == nil {
+            quicklinkEdit = nil
+        }
     }
 
     /// Makes the keys `text` names, as the settings file writes them, such as
@@ -145,6 +165,47 @@ public final class SettingsModel: ObservableObject {
         guard list.indices.contains(index) else { return }
         list.remove(at: index)
         set(key, .list(list))
+    }
+
+    /// Starts adding a Quicklink, which `saveQuicklink` saves.
+    public func addQuicklink() {
+        notice = nil
+        quicklinkEdit = QuicklinkEdit(
+            savedAddress: nil, link: Quicklink(name: "", keyword: "", address: ""))
+    }
+
+    /// Starts changing the Quicklink at `address`, which `saveQuicklink` saves;
+    /// nothing while there is none, or the file cannot be changed.
+    public func editQuicklink(at address: String) {
+        guard !settings.isDamaged, let link = quicklink(at: address) else { return }
+        notice = nil
+        quicklinkEdit = QuicklinkEdit(savedAddress: address, link: link)
+    }
+
+    /// Saves the Quicklink being added or changed; one the core refuses is
+    /// explained and stays as it was typed.
+    public func saveQuicklink() {
+        guard let edit = quicklinkEdit,
+            isSaved(store.changeQuicklink(edit.savedAddress, edit.link), for: SettingKey.quicklinks)
+        else { return }
+        quicklinkEdit = nil
+        onChange()
+    }
+
+    /// Stops adding or changing a Quicklink, keeping the list as it is.
+    public func cancelQuicklink() {
+        guard quicklinkEdit != nil else { return }
+        notice = nil
+        quicklinkEdit = nil
+    }
+
+    /// Removes the Quicklink at `address`.
+    public func removeQuicklink(at address: String) {
+        if isSaved(store.changeQuicklink(address, nil), for: SettingKey.quicklinks) { onChange() }
+    }
+
+    private func quicklink(at address: String) -> Quicklink? {
+        settings.quicklinks.first { $0.address == address }
     }
 
     /// Starts taking the next keys pressed as the hotkey whose setting is `key`.
@@ -215,10 +276,14 @@ public final class SettingsModel: ObservableObject {
         if write(key, value) { onChange() }
     }
 
-    /// Asks the store to change `key`, then reads the settings back; true if
-    /// it was saved, and otherwise the core's reason is the notice.
+    /// Asks the store to change `key`; true if it was saved.
     private func write(_ key: String, _ value: SettingValue) -> Bool {
-        let change = store.write(key, value)
+        isSaved(store.write(key, value), for: key)
+    }
+
+    /// Reads the settings back after the `change` asked for `key`; true if it
+    /// was saved, and otherwise the core's reason is the notice.
+    private func isSaved(_ change: SettingChange, for key: String) -> Bool {
         refresh()
         guard change == .saved else {
             notice = Notice(

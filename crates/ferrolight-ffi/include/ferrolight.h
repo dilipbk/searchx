@@ -213,6 +213,13 @@ typedef struct FerrolightResult {
     const uint8_t *fill;
     size_t fill_len;
     /*
+     * A Quicklink's address as the settings have it, without any words, which
+     * names it there (see ferrolight_core_change_quicklink); empty for every
+     * other Result.
+     */
+    const uint8_t *saved_address;
+    size_t saved_address_len;
+    /*
      * A clipboard entry's id, which the clipboard calls take; 0 for a notice
      * and for every Result that is not a clipboard entry.
      */
@@ -296,7 +303,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 26. Check it before making any other call. */
+/* The version of this boundary: 27. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */

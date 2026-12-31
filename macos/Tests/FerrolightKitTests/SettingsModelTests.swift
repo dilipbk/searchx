@@ -183,6 +183,64 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(changes, 4)
     }
 
+    func testAQuicklinkIsAddedChangedAndRemoved() throws {
+        let model = try model()
+        let before = model.settings.quicklinks
+        var notes = Quicklink(name: "Notes", keyword: "n", address: "https://notes.example/")
+
+        model.addQuicklink()
+        model.quicklinkEdit?.link = notes
+        model.saveQuicklink()
+        XCTAssertNil(model.quicklinkEdit)
+        XCTAssertEqual(model.settings.quicklinks, before + [notes])
+
+        model.editQuicklink(at: notes.address)
+        XCTAssertEqual(model.quicklinkEdit?.link, notes)
+        notes.address = "https://notes.example/today"
+        model.quicklinkEdit?.link = notes
+        model.saveQuicklink()
+        XCTAssertNil(model.quicklinkEdit)
+        XCTAssertEqual(model.settings.quicklinks, before + [notes])
+
+        model.removeQuicklink(at: notes.address)
+        XCTAssertEqual(model.settings.quicklinks, before)
+        XCTAssertEqual(changes, 3)
+    }
+
+    func testAQuicklinkRefusedStaysAsItWasTypedWithTheReason() throws {
+        let model = try model()
+        let before = model.settings.quicklinks
+        let typed = Quicklink(name: "Notes", keyword: "g", address: "https://notes.example/")
+
+        model.addQuicklink()
+        model.quicklinkEdit?.link = typed
+        model.saveQuicklink()
+
+        XCTAssertEqual(model.quicklinkEdit?.link, typed)
+        XCTAssertEqual(
+            model.notice,
+            SettingsModel.Notice(
+                key: SettingKey.quicklinks, text: "the keyword g is already used by Google"))
+        XCTAssertEqual(changes, 0)
+
+        model.cancelQuicklink()
+        XCTAssertNil(model.quicklinkEdit)
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(model.settings.quicklinks, before)
+    }
+
+    func testAQuicklinkNoLongerInTheFileIsNotChanged() throws {
+        let model = try model()
+        model.editQuicklink(at: "https://not.there/")
+        XCTAssertNil(model.quicklinkEdit)
+
+        model.editQuicklink(at: try XCTUnwrap(model.settings.quicklinks.first).address)
+        XCTAssertNotNil(model.quicklinkEdit)
+        try edit("[web]\nquicklinks = []\n")
+        model.refresh()
+        XCTAssertNil(model.quicklinkEdit)
+    }
+
     func testANoticeIsClearedByTheNextChangeSaved() throws {
         let model = try model()
         model.startRecordingHotKey()

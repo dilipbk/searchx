@@ -13,6 +13,7 @@ public enum SettingKey {
     public static let clipboardKeepDays = "clipboard.keep_days"
     public static let clipboardHotkey = "clipboard.hotkey"
     public static let searchEngine = "web.search_engine"
+    public static let quicklinks = "web.quicklinks"
     public static let downloadExchangeRates = "privacy.download_exchange_rates"
 }
 

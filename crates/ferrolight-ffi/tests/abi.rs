@@ -146,7 +146,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 26);
+    assert_eq!(ferrolight_abi_version(), 27);
 }
 
 #[test]
@@ -1100,6 +1100,8 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "size_t words_len;",
             "const uint8_t *fill;",
             "size_t fill_len;",
+            "const uint8_t *saved_address;",
+            "size_t saved_address_len;",
             "int64_t entry_id;",
             "int64_t copied_at_ms;",
             "const uint8_t *source_app;",

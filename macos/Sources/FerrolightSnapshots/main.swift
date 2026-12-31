@@ -264,6 +264,10 @@ let states: [SnapshotState] = [
         "failed-copy", "120 + 15%", 0, .files, returnPresses: 1,
         failure: ActionFailure(
             what: "Couldn't copy 138", why: "The clipboard did not take it. Try again")),
+    SnapshotState(
+        "failed-quicklink", "g rust tauri", 0, .apps, returnPresses: 1,
+        failure: ActionFailure(
+            what: "Couldn't open Google", why: "No app on this Mac opens https: addresses")),
     // A typo the core corrected: the Results of "safari" under the line naming
     // it, the field keeping "safrai"; and the second Result selected, the line
     // never.
@@ -293,6 +297,7 @@ let states: [SnapshotState] = [
     SnapshotState(
         "actions-clipboard-rich-text", "/clipboard ", 3, .clipboard, actionList: .actions(down: 0)),
     SnapshotState("actions-command", "restart", 0, .commands, actionList: .actions(down: 0)),
+    SnapshotState("actions-quicklink", "g rust tauri", 0, .apps, actionList: .actions(down: 0)),
     // The Preview: Quick Look's picture of an image, the first lines of a text,
     // a folder's icon, the icon of a file not downloaded, and a Command's
     // symbol; the list Command-K opens beside it, and Open With's; under a
@@ -342,6 +347,9 @@ let states: [SnapshotState] = [
         "preview-copied-files", "/clipboard ", 0, .clipboardPreview,
         preview: PreviewStep(selecting: "Notes.md", shows: .text)),
     SnapshotState("preview-command", "restart", 0, .preview, preview: PreviewStep(shows: .icon)),
+    SnapshotState(
+        "preview-quicklink", "maps coffee near Durbar Marg, Kathmandu", 0, .preview,
+        preview: PreviewStep(shows: .icon)),
     SnapshotState(
         "preview-actions", "trip", 0, .preview, actionList: .actions(down: 5),
         preview: PreviewStep(selecting: "Trip photo.png", shows: .picture)),
@@ -1283,6 +1291,18 @@ let settingsStates: [SettingsState] = [
     SettingsState(name: "clipboard-hotkey-refused", pages: [.clipboard]) { model in
         model.startRecordingHotKey(SettingKey.clipboardHotkey)
         model.recordHotKey(keyCode: 49, modifiers: [.option])  // Option-Space, the hotkey
+    },
+    SettingsState(name: "quicklink-adding", pages: [.web]) { model in
+        model.addQuicklink()
+    },
+    SettingsState(name: "quicklink-changing", pages: [.web]) { model in
+        model.editQuicklink(at: "https://github.com/search?q={query}")
+    },
+    SettingsState(name: "quicklink-refused", pages: [.web]) { model in
+        model.addQuicklink()
+        model.quicklinkEdit?.link = Quicklink(
+            name: "Goodreads", keyword: "g", address: "https://www.goodreads.com/search?q={query}")
+        model.saveQuicklink()
     },
     SettingsState(
         name: "problems",

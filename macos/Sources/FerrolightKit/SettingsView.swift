@@ -65,6 +65,15 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
+        ScrollViewReader { scroll in
+            form.onChange(of: model.quicklinkEdit?.savedAddress, initial: true) { _, address in
+                // One chosen from the Results can be far down a long list.
+                if address != nil { scroll.scrollTo(Self.quicklinkFormID) }
+            }
+        }
+    }
+
+    private var form: some View {
         Form {
             if model.settings.isDamaged {
                 damagedBanner
@@ -184,6 +193,7 @@ public struct SettingsView: View {
             .accessibilityLabel("Search engine")
             notice(SettingKey.searchEngine)
         }
+        quicklinks
         Section {
             KeyToggle(
                 title: "Download exchange rates once a day",
@@ -192,6 +202,87 @@ public struct SettingsView: View {
                 isOn: model.settings.downloadsExchangeRates, set: model.setDownloadsExchangeRates)
             notice(SettingKey.downloadExchangeRates)
         }
+    }
+
+    private var quicklinks: some View {
+        Section("Quicklinks") {
+            if model.settings.quicklinks.isEmpty {
+                Text("There are no Quicklinks.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(model.settings.quicklinks.enumerated()), id: \.offset) { _, link in
+                if model.quicklinkEdit?.savedAddress == link.address {
+                    quicklinkForm
+                } else {
+                    quicklinkRow(link)
+                        // What is being typed is saved or cancelled first.
+                        .disabled(model.quicklinkEdit != nil)
+                }
+            }
+            if let edit = model.quicklinkEdit, edit.savedAddress == nil {
+                quicklinkForm
+            } else {
+                KeyButton("Add Quicklink…") { model.addQuicklink() }
+                    .disabled(model.quicklinkEdit != nil)
+            }
+            if model.quicklinkEdit == nil { notice(SettingKey.quicklinks) }
+        }
+    }
+
+    private func quicklinkRow(_ link: Quicklink) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "globe")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(link.name)
+                    .lineLimit(1)
+                Text([link.keyword, link.address].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            iconButton("pencil", "Edit \(link.name)") { model.editQuicklink(at: link.address) }
+            iconButton("minus.circle", "Remove \(link.name)") {
+                model.removeQuicklink(at: link.address)
+            }
+        }
+    }
+
+    /// The Quicklink being added or changed, as it is typed.
+    @ViewBuilder private var quicklinkForm: some View {
+        KeyField(title: "Name", prompt: "Wikipedia", text: typed(\.name), startsFocused: true)
+            .onSubmit { model.saveQuicklink() }
+            .id(Self.quicklinkFormID)
+        KeyField(title: "Keyword", prompt: "w", text: typed(\.keyword))
+            .onSubmit { model.saveQuicklink() }
+        KeyField(
+            title: "Address", prompt: "https://en.wikipedia.org/w/index.php?search={query}",
+            text: typed(\.address)
+        )
+        .onSubmit { model.saveQuicklink() }
+        Text("In the address, {query} stands for the words you type after the keyword.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        notice(SettingKey.quicklinks)
+        HStack {
+            Spacer()
+            KeyButton("Cancel") { model.cancelQuicklink() }
+                .keyboardShortcut(.cancelAction)
+            KeyButton("Save") { model.saveQuicklink() }
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private static let quicklinkFormID = "quicklink"
+
+    /// One part of the Quicklink being added or changed.
+    private func typed(_ part: WritableKeyPath<Quicklink, String>) -> Binding<String> {
+        Binding(
+            get: { model.quicklinkEdit?.link[keyPath: part] ?? "" },
+            set: { model.quicklinkEdit?.link[keyPath: part] = $0 })
     }
 
     private var settingsFile: some View {
@@ -302,15 +393,9 @@ public struct SettingsView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 8)
-                    Button {
+                    iconButton("minus.circle", "Remove \(folder)") {
                         model.removeFolder(at: index, from: key)
-                    } label: {
-                        Image(systemName: "minus.circle")
                     }
-                    .buttonStyle(.borderless)
-                    .help("Remove \(folder)")
-                    .accessibilityLabel("Remove \(folder)")
-                    .tabStop { model.removeFolder(at: index, from: key) }
                 }
             }
             KeyButton("Add Folder…") {
@@ -318,6 +403,19 @@ public struct SettingsView: View {
             }
             notice(key)
         }
+    }
+
+    /// A button in a row of a list, drawn as a symbol; `title` says what it does.
+    private func iconButton(
+        _ symbol: String, _ title: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+        }
+        .buttonStyle(.borderless)
+        .help(title)
+        .accessibilityLabel(title)
+        .tabStop(press: action)
     }
 
     /// What is wrong with the settings file, in a section of its own.
