@@ -8,7 +8,7 @@ import XCTest
 final class CoreTests: XCTestCase {
     func testLinkedCoreReportsTheExpectedABIVersion() {
         XCTAssertEqual(Core.abiVersion, Core.expectedABIVersion)
-        XCTAssertEqual(Core.abiVersion, 25)
+        XCTAssertEqual(Core.abiVersion, 26)
     }
 
     func testAppsGivenToTheCoreComeBackAsResultsWithNameLocatorKindAndTier() throws {
@@ -727,6 +727,26 @@ extension CoreTests {
         XCTAssertFalse(core.recordPick(query: "rust tauri", result: web))
         XCTAssertFalse(core.search("disp", limit: 50).contains { $0.kind == .webSearch })
         XCTAssertFalse(core.search("/settings rust", limit: 50).contains { $0.kind == .webSearch })
+    }
+
+    func testAQuicklinkComesBackWithItsWordsOrWithWhatToPutInTheField() throws {
+        let core = try XCTUnwrap(Core())
+
+        let search = try XCTUnwrap(core.search("g rust tauri", limit: 50).first)
+        XCTAssertEqual(
+            search,
+            SearchResult(
+                name: "Google", locator: "https://www.google.com/search?q=rust%20tauri",
+                kind: .quicklink, tier: nil, note: "google.com", words: "rust tauri"))
+        XCTAssertTrue(core.recordPick(query: "g rust tauri", result: search))
+
+        let waiting = try XCTUnwrap(core.search("google", limit: 50).first)
+        XCTAssertEqual(waiting.kind, .quicklink)
+        XCTAssertEqual(waiting.fill, "g ")
+        XCTAssertEqual(waiting.note, "g · google.com")
+        XCTAssertNil(waiting.words)
+        XCTAssertTrue(waiting.kind.isItem)
+        XCTAssertEqual(Kind.quicklink.label, "Quicklink")
     }
 
     func testScopesThatFitEquallyAreOffered() throws {

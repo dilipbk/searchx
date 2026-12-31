@@ -58,6 +58,16 @@ search_engine = "google"
 # is one of only two times Ferrolight connects to the internet; the other is
 # Check for updates, and only when you choose it.
 download_exchange_rates = true
+
+# Quicklinks open a site or an app by a keyword: with these, "g rust" searches
+# Google for rust. Six come with Ferrolight: g, ddg, yt, w, gh and maps. To
+# change them, write your own list at the end of this file, which then is the
+# whole list. {{query}} is what you type after the keyword.
+#
+# [[web.quicklinks]]
+# name = "Google"
+# keyword = "g"
+# address = "https://www.google.com/search?q={{query}}"
 "#
     )
 }

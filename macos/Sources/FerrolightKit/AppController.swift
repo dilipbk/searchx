@@ -1164,8 +1164,9 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     /// Opens a Result: an app is launched, a file opens in its default app, a
-    /// folder opens in Finder, a settings page in System Settings and a web
-    /// search in the default browser. `failed` is told of a path that is no longer
+    /// folder opens in Finder, a settings page in System Settings, a web
+    /// search in the default browser, and a Quicklink there or in the app its
+    /// address belongs to. `failed` is told of a path that is no longer
     /// there; what macOS cannot open once it took it, macOS says itself. An answer, a clipboard entry or a Command is never opened: the
     /// search model copies, pastes or runs it instead.
     static func open(_ result: SearchResult, failed: @MainActor (ActionFailure) -> Void) {
@@ -1179,6 +1180,15 @@ public final class AppController: NSObject, NSMenuDelegate {
             return
         }
         guard result.kind.isItem, result.kind != .command else { return }
+        if result.kind == .quicklink {
+            guard let url = URL(string: result.locator), NSWorkspace.shared.open(url) else {
+                // Named, not by its address: the words typed for it are kept nowhere (ADR 0019).
+                NSLog("Ferrolight could not open the Quicklink %@", result.name)
+                failed(.notOpened("Couldn't open \(result.name)"))
+                return
+            }
+            return
+        }
         if result.kind == .settingsPage {
             guard let url = URL(string: result.locator), NSWorkspace.shared.open(url) else {
                 NSLog("Ferrolight could not open the settings page %@", result.locator)
@@ -1204,7 +1214,8 @@ public final class AppController: NSObject, NSMenuDelegate {
             // A folder's default app is Finder.
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
-        case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch, .scope:
+        case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch, .scope,
+            .quicklink:
             break
         }
     }

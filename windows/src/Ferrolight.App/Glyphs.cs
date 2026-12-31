@@ -21,7 +21,7 @@ internal static class Glyphs
         Kind.Settings => "",
         Kind.Suggestion => "",
         Kind.Command => "",
-        Kind.WebSearch => "",
+        Kind.WebSearch or Kind.Quicklink => "",
         _ => "",
     };
 

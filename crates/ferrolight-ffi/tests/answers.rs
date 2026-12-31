@@ -100,30 +100,10 @@ fn search_limited(core: *const FerrolightCore, query: &str, limit: usize) -> Vec
     let shown = (0..count)
         .map(|index| {
             let mut result = FerrolightResult {
-                name: ptr::null(),
-                name_len: 0,
-                locator: ptr::null(),
-                locator_len: 0,
                 kind: u32::MAX - 1,
                 tier: u32::MAX - 1,
-                copied: ptr::null(),
-                copied_len: 0,
-                note: ptr::null(),
-                note_len: 0,
-                lead: ptr::null(),
-                lead_len: 0,
-                entry_id: 0,
-                copied_at_ms: 0,
-                source_app: ptr::null(),
-                source_app_len: 0,
-                content_kind: 0,
-                entry_type: 0,
-                colour: 0,
-                has_picture: false,
-                pinned: false,
-                forgettable: false,
-                choosable: false,
                 may_show_in_field: true,
+                ..Default::default()
             };
             // SAFETY: `results` is alive and `result` is a valid place to write one.
             assert!(unsafe { ferrolight_results_get(results, index, &mut result) });

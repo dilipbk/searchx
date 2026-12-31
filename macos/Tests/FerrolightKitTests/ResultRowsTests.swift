@@ -142,13 +142,31 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(made[1].subtitle, "Google")
     }
 
+    func testAQuicklinkShowsItsWordsAfterItsNameItsSiteUnderItAndAGlobe() throws {
+        let google = SearchResult(
+            name: "Google", locator: "https://www.google.com/search?q=rust", kind: .quicklink,
+            tier: nil, note: "google.com", words: "rust")
+        let waiting = SearchResult(
+            name: "Google", locator: "https://www.google.com/search?q={query}", kind: .quicklink,
+            tier: nil, note: "g · google.com", fill: "g ")
+
+        let made = rows([google])
+
+        XCTAssertEqual(made[0].title, .words("Google", "rust"))
+        XCTAssertEqual(made[0].title.text, "Google  rust")
+        XCTAssertEqual(made[0].subtitle, "google.com")
+        XCTAssertEqual(made[0].icon, .symbol(IconProvider.webSearchSymbolName))
+        XCTAssertEqual(ResultRows.keyHint(for: google), "↵ Open")
+        XCTAssertEqual(ResultRows.keyHint(for: waiting), "↵ Use")
+    }
+
     func testEveryScopeTheCoreOffersHasASymbolOfItsOwnThatThisMacHas() throws {
         let core = try XCTUnwrap(Core())
         let symbols = core.search("/", limit: 50).filter { $0.kind == .scope }
             .map { ResultRows.scopeSymbol($0.name) }
 
-        XCTAssertEqual(symbols.count, 9)
-        XCTAssertEqual(Set(symbols).count, 9)
+        XCTAssertEqual(symbols.count, 10)
+        XCTAssertEqual(Set(symbols).count, 10)
         XCTAssertFalse(symbols.contains(ResultRows.unknownScopeSymbol))
         for symbol in symbols {
             XCTAssertNotNil(

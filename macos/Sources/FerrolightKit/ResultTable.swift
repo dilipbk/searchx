@@ -563,7 +563,7 @@ final class ResultCellView: NSView {
 
     static func font(of title: ResultRow.Title) -> NSFont {
         switch title {
-        case .plain, .lead: return titleFont
+        case .plain, .lead, .words: return titleFont
         case .answer: return answerFont
         case .question: return questionFont
         case .notice: return noticeFont
@@ -578,6 +578,11 @@ final class ResultCellView: NSView {
             let line = NSMutableAttributedString(
                 attributedString: Self.text(lead + " ", Self.titleFont, quiet, truncation))
             line.append(Self.text(name, Self.leadNameFont, strong, truncation))
+            return line
+        case .words(let name, let words):
+            let line = NSMutableAttributedString(
+                attributedString: Self.text(name + "  ", Self.titleFont, strong, truncation))
+            line.append(Self.text(words, Self.titleFont, quiet, truncation))
             return line
         case .notice(let text):
             // A Notice cannot be chosen, so it reads as secondary (rulebook, section 5).

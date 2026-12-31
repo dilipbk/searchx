@@ -76,6 +76,7 @@ final class ResultActionsTests: XCTestCase {
             result(.suggestion, name: "saf", locator: "saf"),
             result(.scope, name: "Files", locator: "/file "),
             result(.webSearch, name: "rust", locator: "https://www.google.com/search?q=rust"),
+            result(.quicklink, name: "Google", locator: "https://www.google.com/search?q=rust"),
         ]
         for other in others {
             XCTAssertEqual(ResultAction.actions(for: other), [.choose], "\(other.kind)")
@@ -107,6 +108,12 @@ final class ResultActionsTests: XCTestCase {
             (result(.suggestion, name: "saf", locator: "saf"), "Use Suggestion"),
             (result(.scope, name: "Files", locator: "/file "), "Search in It"),
             (result(.webSearch, name: "rust", locator: "https://www.google.com/"), "Search the Web"),
+            (result(.quicklink, name: "Notes", locator: "https://notes.example/"), "Open"),
+            (
+                SearchResult(
+                    name: "Google", locator: "https://www.google.com/search?q={query}",
+                    kind: .quicklink, tier: nil, fill: "g "), "Use Quicklink"
+            ),
         ]
         for (result, title) in worded {
             XCTAssertEqual(ResultAction.choose.title(for: result, showsPreview: false), title, "\(result.kind)")

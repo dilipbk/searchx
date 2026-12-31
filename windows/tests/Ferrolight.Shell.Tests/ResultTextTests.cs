@@ -23,6 +23,16 @@ public class ResultTextTests
     }
 
     [Fact]
+    public void A_quicklink_shows_its_words_after_its_name_and_its_site_under_it()
+    {
+        var google = new Result("Google", "https://www.google.com/search?q=rust%20tauri", Kind.Quicklink, Tier.None, Note: "google.com", Words: "rust tauri");
+
+        Assert.Equal("Google  rust tauri", ResultText.Title(google));
+        Assert.Equal("google.com", ResultText.Subtitle(google));
+        Assert.Equal("Google  rust tauri, google.com, Quicklink, 1 of 3", ResultText.Spoken(google, 0, 3));
+    }
+
+    [Fact]
     public void An_answer_or_a_suggestion_shows_its_note_when_it_has_one()
     {
         var answer = new Result("4", "2+2", Kind.Answer, Tier.None, Note: "Exact");

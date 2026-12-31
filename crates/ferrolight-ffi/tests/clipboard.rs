@@ -107,30 +107,18 @@ fn text(pointer: *const u8, len: usize) -> String {
 /// A Result filled with values no Result has, to be written over.
 fn unwritten_result() -> FerrolightResult {
     FerrolightResult {
-        name: ptr::null(),
-        name_len: 0,
-        locator: ptr::null(),
-        locator_len: 0,
         kind: u32::MAX - 1,
         tier: u32::MAX - 1,
-        copied: ptr::null(),
-        copied_len: 0,
-        note: ptr::null(),
-        note_len: 0,
-        lead: ptr::null(),
-        lead_len: 0,
         entry_id: -7,
         copied_at_ms: -7,
-        source_app: ptr::null(),
-        source_app_len: 0,
         content_kind: u32::MAX - 1,
         entry_type: u32::MAX - 1,
         colour: u32::MAX - 1,
         has_picture: true,
         pinned: true,
         forgettable: true,
-        choosable: false,
         may_show_in_field: true,
+        ..Default::default()
     }
 }
 

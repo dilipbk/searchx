@@ -174,8 +174,9 @@ final class SearchPanelTests: XCTestCase {
 
         model.query = "ap"
 
-        // Not first to the height that says nothing was found, then to the rows.
-        XCTAssertEqual(heights, [SearchView.height(resultCount: 3, showsNoMatches: false)])
+        // Not first to the height that says nothing was found, then to the rows:
+        // the three apps, and Google Maps, a Quicklink with "ap" in its name.
+        XCTAssertEqual(heights, [SearchView.height(resultCount: 4, showsNoMatches: false)])
     }
 
     func testTakesNoRowForAnInstantAnswerDrawnInTheField() throws {

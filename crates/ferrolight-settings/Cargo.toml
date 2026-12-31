@@ -9,4 +9,5 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ferrolight-core = { path = "../ferrolight-core" }
 toml_edit = { version = "0.25.21", default-features = false, features = ["parse", "display"] }

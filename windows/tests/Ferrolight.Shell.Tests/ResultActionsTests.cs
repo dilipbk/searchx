@@ -143,11 +143,19 @@ public sealed class ResultActionsTests
     [InlineData(Kind.Suggestion, "Use suggestion")]
     [InlineData(Kind.Scope, "Search in it")]
     [InlineData(Kind.WebSearch, "Search the web")]
+    [InlineData(Kind.Quicklink, "Open")]
     public void Everything_else_lists_only_what_enter_does(Kind kind, string title)
     {
         var result = new Result("x", "x", kind, Tier.None, Copied: "1");
         Assert.Equal([ResultAction.Choose], ResultActions.For(result, null, null));
         Assert.Equal(title, ResultAction.Choose.Title(result));
+    }
+
+    [Fact]
+    public void A_quicklink_that_waits_for_its_words_is_used_not_opened()
+    {
+        var waits = new Result("Google", "https://www.google.com/search?q={query}", Kind.Quicklink, Tier.None, Fill: "g ");
+        Assert.Equal("Use quicklink", ResultAction.Choose.Title(waits));
     }
 
     [Fact]

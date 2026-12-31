@@ -14,7 +14,7 @@ use ferrolight_core::FileType;
 pub(crate) enum Scope {
     /// The clipboard history: its entries instead of apps, files and folders.
     Clipboard,
-    /// Apps, settings pages, files or folders, or files of one type.
+    /// Apps, settings pages, Quicklinks, files or folders, or files of one type.
     Items(ferrolight_core::Scope),
 }
 
@@ -95,6 +95,12 @@ pub(crate) const SCOPES: &[Named<Scope>] = &[
         name: "settings",
         aliases: &["prefs"],
         label: "Settings pages",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::Quicklinks),
+        name: "quicklink",
+        aliases: &["quicklinks", "ql"],
+        label: "Quicklinks",
     },
     Named {
         scope: Scope::Clipboard,
@@ -388,6 +394,8 @@ mod tests {
         assert_eq!(choose("/v "), items(Items::FileType(FileType::Video), ""));
         assert_eq!(choose("/au "), items(Items::FileType(FileType::Audio), ""));
         assert_eq!(choose("/se wifi"), items(Items::SettingsPages, "wifi"));
+        assert_eq!(choose("/ql g"), items(Items::Quicklinks, "g"));
+        assert_eq!(choose("/q "), items(Items::Quicklinks, ""));
         assert_eq!(
             choose("/c invoice"),
             Chosen::One {
@@ -438,6 +446,6 @@ mod tests {
         ] {
             assert_eq!(choose(query), Chosen::None, "{query:?}");
         }
-        assert!(SCOPES.len() >= 9);
+        assert!(SCOPES.len() >= 10);
     }
 }

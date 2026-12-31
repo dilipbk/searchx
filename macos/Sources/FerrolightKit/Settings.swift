@@ -37,6 +37,22 @@ public struct SettingsProblem: Equatable, Sendable {
     }
 }
 
+/// A Quicklink of the settings (ADR 0019).
+public struct Quicklink: Equatable, Sendable {
+    /// The name shown and searched for, such as "Google".
+    public var name: String
+    /// The one word that finds it at once, such as "g"; empty for none.
+    public var keyword: String
+    /// What it opens, with `{query}` where the words typed for it go.
+    public var address: String
+
+    public init(name: String, keyword: String, address: String) {
+        self.name = name
+        self.keyword = keyword
+        self.address = address
+    }
+}
+
 /// The settings as the core read them at one moment. The core applies the
 /// folders, the clipboard's days, the search engine and the exchange rates
 /// itself; the app applies the hotkeys, the theme, starting at login and
@@ -58,6 +74,9 @@ public struct AppSettings: Equatable, Sendable {
     public var clipboardHotkey: String
     /// The search engine's key, such as "duckduckgo".
     public var searchEngine: String
+    /// Those the file lists, in its order, or the ones that come with Ferrolight
+    /// while it lists none.
+    public var quicklinks: [Quicklink] = []
     public var downloadsExchangeRates: Bool
     /// What in the file could not be used, in the order of its lines.
     public var problems: [SettingsProblem]
@@ -188,6 +207,15 @@ extension Core {
                 message: Self.string(problem.message, problem.message_len),
                 line: problem.line == 0 ? nil : Int(problem.line))
         }
+        let quicklinks = (0..<ferrolight_settings_quicklink_count(settings)).compactMap {
+            index -> Quicklink? in
+            var link = FerrolightQuicklink()
+            guard ferrolight_settings_quicklink(settings, index, &link) else { return nil }
+            return Quicklink(
+                name: Self.string(link.name, link.name_len),
+                keyword: Self.string(link.keyword, link.keyword_len),
+                address: Self.string(link.address, link.address_len))
+        }
         var pathLength = 0
         let path = Self.string(ferrolight_settings_path(settings, &pathLength), pathLength)
         var refusalLength = 0
@@ -206,6 +234,7 @@ extension Core {
             clipboardKeepDays: number(SettingKey.clipboardKeepDays) ?? 30,
             clipboardHotkey: text(SettingKey.clipboardHotkey),
             searchEngine: text(SettingKey.searchEngine),
+            quicklinks: quicklinks,
             downloadsExchangeRates: bool(SettingKey.downloadExchangeRates) ?? true,
             problems: problems,
             isDamaged: ferrolight_settings_damaged(settings),
@@ -258,6 +287,26 @@ extension Core {
         let code = Self.withTexts(value) { texts, count in
             key.withUTF8 {
                 ferrolight_core_set_setting_list(handle, $0.baseAddress, $0.count, texts, count)
+            }
+        }
+        return SettingChange(code: code)
+    }
+
+    /// Changes the Quicklink of the settings that opens `address` to `link`, or
+    /// removes it for nil; with no `address`, adds `link`. Saves the list; when
+    /// it is refused, the settings' `refusal` says why. Writes one small file.
+    @discardableResult
+    public func changeQuicklink(at address: String?, to link: Quicklink?) -> SettingChange {
+        let parts = [address ?? "", link?.name ?? "", link?.keyword ?? "", link?.address ?? ""]
+        let code = Self.withTexts(parts) { texts, _ -> UInt32 in
+            guard let texts else { return UInt32(FERROLIGHT_SET_SETTING_FAILED) }
+            let given = FerrolightQuicklink(
+                name: texts[1].text, name_len: texts[1].len,
+                keyword: texts[2].text, keyword_len: texts[2].len,
+                address: texts[3].text, address_len: texts[3].len)
+            return withUnsafePointer(to: given) {
+                ferrolight_core_change_quicklink(
+                    handle, texts[0].text, texts[0].len, link == nil ? nil : $0)
             }
         }
         return SettingChange(code: code)

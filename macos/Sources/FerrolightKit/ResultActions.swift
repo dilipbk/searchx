@@ -48,7 +48,7 @@ public enum ResultAction: Hashable, Sendable {
             }
             actions += [.togglePin, .delete, .togglePreview]
             return actions
-        case .settingsPage, .command, .answer, .suggestion, .webSearch, .scope:
+        case .settingsPage, .command, .answer, .suggestion, .webSearch, .scope, .quicklink:
             return [.choose]
         }
     }
@@ -82,6 +82,8 @@ public enum ResultAction: Hashable, Sendable {
         case .suggestion: return "Use"
         case .webSearch: return "Search"
         case .scope: return "Search in it"
+        // It waits for its words: its Keyword is put in the field, as a Suggestion is.
+        case .quicklink: return result.fill == nil ? "Open" : "Use"
         }
     }
 
@@ -96,6 +98,7 @@ public enum ResultAction: Hashable, Sendable {
         case .suggestion: return "Use Suggestion"
         case .webSearch: return "Search the Web"
         case .scope: return "Search in It"
+        case .quicklink: return result.fill == nil ? "Open" : "Use Quicklink"
         }
     }
 

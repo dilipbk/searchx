@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use ferrolight_settings::{
-    decline_move_offer, finish_setup, move_offer_due, setup_due, Problem, SearchEngine, SetError,
-    Settings as Values, SettingsFile, Value, KEYS,
+    decline_move_offer, finish_setup, move_offer_due, setup_due, Problem, Quicklink, SearchEngine,
+    SetError, Settings as Values, SettingsFile, Value, KEYS,
 };
 
 /// What `ferrolight_core_set_setting_*` returns: the setting is changed and saved.
@@ -80,11 +80,23 @@ impl Settings {
 
     /// Changes the setting `key` to `value`, returning a `SET_SETTING_` code.
     pub(crate) fn set(&self, key: &str, value: Value) -> u32 {
+        self.change(|file| file.set(key, value))
+    }
+
+    /// Changes, adds or removes a Quicklink, as
+    /// [`SettingsFile::change_quicklink`] does, returning a `SET_SETTING_` code.
+    pub(crate) fn change_quicklink(&self, address: Option<&str>, link: Option<Quicklink>) -> u32 {
+        self.change(|file| file.change_quicklink(address, link))
+    }
+
+    /// Makes `change` to the file, keeping why it was refused if it was, and
+    /// returns a `SET_SETTING_` code.
+    fn change(&self, change: impl FnOnce(&mut SettingsFile) -> Result<(), SetError>) -> u32 {
         let mut file = lock(&self.file);
         let Some(file) = file.as_mut() else {
             return SET_SETTING_FAILED;
         };
-        let result = file.set(key, value);
+        let result = change(file);
         *lock(&self.refusal) = result.as_ref().err().map(SetError::to_string);
         match result {
             Ok(()) => SET_SETTING_SAVED,
@@ -176,6 +188,7 @@ impl Settings {
 #[derive(Debug)]
 pub(crate) struct Snapshot {
     values: Vec<(&'static str, Value)>,
+    pub quicklinks: Vec<Quicklink>,
     pub problems: Vec<Problem>,
     pub damaged: bool,
     pub path: String,
@@ -191,6 +204,7 @@ impl Snapshot {
                 .iter()
                 .filter_map(|key| Some((*key, settings.get(key)?)))
                 .collect(),
+            quicklinks: settings.quicklinks.clone(),
             problems: file.problems().to_vec(),
             damaged: file.is_damaged(),
             path: file.path().to_string_lossy().into_owned(),

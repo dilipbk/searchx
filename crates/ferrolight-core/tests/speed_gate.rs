@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use ferrolight_core::{Core, Corrected, FileType, Item, Kind, Scope};
+use ferrolight_core::{Core, Corrected, FileType, Item, Kind, Quicklink, Scope};
 
 const FILES: usize = 1_000_000;
 const FOLDERS: usize = 100_000;
@@ -547,6 +547,45 @@ const REAL_QUERIES: [(&str, &str); 5] = [
     ("typo, unknown", "mircosof"),
 ];
 
+/// The Queries timed with the Quicklinks besides [`QUERIES`].
+const QUICKLINK_QUERIES: [(&str, &str); 4] = [
+    ("Keyword", "g"),
+    ("Keyword, words", "g quarterly report"),
+    ("Quicklink's name", "goo"),
+    ("typo, Quicklink", "wikipdia"),
+];
+
+/// The Quicklinks that come with Ferrolight (ADR 0019).
+fn quicklinks() -> Vec<Quicklink> {
+    [
+        ("Google", "g", "https://www.google.com/search?q={query}"),
+        ("DuckDuckGo", "ddg", "https://duckduckgo.com/?q={query}"),
+        (
+            "YouTube",
+            "yt",
+            "https://www.youtube.com/results?search_query={query}",
+        ),
+        (
+            "Wikipedia",
+            "w",
+            "https://en.wikipedia.org/w/index.php?search={query}",
+        ),
+        ("GitHub", "gh", "https://github.com/search?q={query}"),
+        (
+            "Google Maps",
+            "maps",
+            "https://www.google.com/maps/search/?api=1&query={query}",
+        ),
+    ]
+    .map(|(name, keyword, address)| Quicklink {
+        name: name.to_string(),
+        keyword: Some(keyword.to_string()),
+        locator: address.to_string(),
+        takes_words: true,
+    })
+    .into()
+}
+
 /// Learns about [`LEARNED`] Items: apps found by the app words, and files
 /// among `files`, each picked for the first letters of its name. Returns how
 /// many apps and files.
@@ -631,17 +670,17 @@ fn fingerprint(corrected: &Corrected) -> u64 {
             .strip_prefix(&home)
             .unwrap_or(&result.locator)
             .replace('\\', "/");
-        text += &format!(
-            "{:?} {locator} {:?} {:?}\n",
-            result.kind, result.tier, result.why
-        );
+        // Said only of a Quicklink, which the gate has none of, so what was
+        // recorded before there were any still tells whether Results changed.
+        let why = format!("{:?}", result.why).replace(", by_keyword: false", "");
+        text += &format!("{:?} {locator} {:?} {why}\n", result.kind, result.tier);
     }
     fnv1a(&text)
 }
 
 /// The fingerprint of each table's Results, one per Query, as the gate found
 /// them when it was last changed. Run the gate to print the ones it finds.
-const RESULTS: [(&str, &[u64]); 6] = [
+const RESULTS: [(&str, &[u64]); 7] = [
     (
         "Query",
         &[
@@ -706,6 +745,29 @@ const RESULTS: [(&str, &[u64]); 6] = [
             0x0B037C2E1FBF62DC,
             0x33546AD8481114A3,
             0xD2E9BD4BFD3715CC,
+        ],
+    ),
+    (
+        "Quicklinks",
+        &[
+            0xDC2BB4FFAA3F6E12,
+            0x317DC87AACE62D44,
+            0x58AA0AFE0193067A,
+            0x58AA0AFE0193067A,
+            0xBB839F480FDB151C,
+            0xFE559C1688715B63,
+            0x541D698CB4420CDD,
+            0xAEED12521E06BDAF,
+            0x704192B1799DDF7E,
+            0x33546AD8481114A3,
+            0x33546AD8481114A3,
+            0x0B037C2E1FBF62DC,
+            0x33546AD8481114A3,
+            0xD2E9BD4BFD3715CC,
+            0x8C075A6A5273FEB5,
+            0x3C9A3158DBB5B2E1,
+            0x65E23A027C67E9F5,
+            0x7F0197F12426FF63,
         ],
     ),
     (
@@ -933,6 +995,19 @@ fn a_query_over_one_million_file_names_is_answered_in_under_ten_milliseconds() {
         time_queries(&core, "after churn")
             .into_iter()
             .map(|q| format!("after churn: {q}")),
+    );
+    // Last, as the tables above were recorded without them.
+    core.replace_quicklinks(quicklinks());
+    let queries: Vec<Timed> = QUERIES
+        .iter()
+        .chain(&QUICKLINK_QUERIES)
+        .map(|&(label, query)| (label, query, None))
+        .collect();
+    let slow_quicklinks = time_table(&core, "Quicklinks", "with Quicklinks", &queries);
+    slow.extend(
+        slow_quicklinks
+            .into_iter()
+            .map(|q| format!("with Quicklinks: {q}")),
     );
     let started = Instant::now();
     let frequent = core.search("", LIMIT).len();

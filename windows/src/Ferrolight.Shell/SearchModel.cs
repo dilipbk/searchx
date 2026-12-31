@@ -460,7 +460,12 @@ public sealed class SearchModel(
                 Copied?.Invoke(result.Copied);
                 dismiss();
                 break;
-            case Kind.App or Kind.File or Kind.Folder or Kind.Settings:
+            case Kind.Quicklink when result.Fill.Length > 0:
+                // It waits for its words: its Keyword is put in the field, and the panel stays.
+                ReportUnless(core.RecordPick(Query, result));
+                Edit(result.Fill);
+                break;
+            case Kind.App or Kind.File or Kind.Folder or Kind.Settings or Kind.Quicklink:
                 if (Does(result, () => open(result)))
                 {
                     ReportUnless(core.RecordPick(Query, result));

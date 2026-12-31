@@ -3,12 +3,14 @@
 
 use toml_edit::{Array, Document, DocumentMut, Item, Table, TableLike};
 
-use crate::{hotkey, line_of, Problem, SetError, Settings, Value};
+use crate::{hotkey, line_of, quicklinks, Problem, SetError, Settings, Value};
 
 /// The hotkey that shows and hides Ferrolight.
 const HOTKEY: &str = "general.hotkey";
 /// The hotkey that shows the clipboard history.
 const CLIPBOARD_HOTKEY: &str = "clipboard.hotkey";
+/// The Quicklinks, which [`quicklinks`] reads and writes: no [`Value`] holds one.
+const QUICKLINKS: &str = "web.quicklinks";
 
 /// The dotted key of every setting, in the order the settings file lists them.
 pub const KEYS: &[&str] = &[
@@ -200,6 +202,19 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
         for (name, item) in table.iter() {
             let key = format!("{table_name}.{name}");
             let line = line_in(text, table, name).or(line);
+            if key == QUICKLINKS {
+                match quicklinks::read(text, item) {
+                    Some(listed) => {
+                        for (line, message) in listed.wrong {
+                            report(line, &key, message);
+                        }
+                        let usable = listed.usable.into_iter();
+                        settings.quicklinks = usable.map(|(_, link)| link).collect();
+                    }
+                    None => report(line, &key, quicklinks::must_be()),
+                }
+                continue;
+            }
             let Some(shape) = shape(&key) else {
                 report(
                     line,
@@ -246,7 +261,7 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
 }
 
 /// The line that `name` in `table` starts on: its key's, or else its value's.
-fn line_in(text: &str, table: &dyn TableLike, name: &str) -> Option<usize> {
+pub(crate) fn line_in(text: &str, table: &dyn TableLike, name: &str) -> Option<usize> {
     let (key, item) = table.get_key_value(name)?;
     key.span()
         .or_else(|| item.span())
@@ -305,7 +320,7 @@ pub(crate) fn write(document: &mut DocumentMut, key: &str, value: &Value) {
     let Some(table) = root.get_mut(table_name).and_then(Item::as_table_like_mut) else {
         return;
     };
-    let mut new = match value {
+    let new = match value {
         Value::Bool(on) => toml_edit::Value::from(*on),
         Value::Number(number) => toml_edit::Value::from(i64::from(*number)),
         Value::Text(text) => toml_edit::Value::from(text.as_str()),
@@ -313,6 +328,12 @@ pub(crate) fn write(document: &mut DocumentMut, key: &str, value: &Value) {
             toml_edit::Value::Array(items.iter().map(String::as_str).collect::<Array>())
         }
     };
+    put(table, name, new);
+}
+
+/// Sets `name` in `table` to `new`, keeping the spaces and comment around the
+/// value it replaces.
+pub(crate) fn put(table: &mut dyn TableLike, name: &str, mut new: toml_edit::Value) {
     match table.get_mut(name) {
         Some(item) => {
             if let Some(old) = item.as_value() {

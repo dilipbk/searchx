@@ -161,6 +161,29 @@ public sealed class SearchModelTests : IDisposable
     }
 
     [Fact]
+    public void A_quicklink_opens_its_address_with_the_words_typed_for_it()
+    {
+        _model.Edit("g rust tauri");
+        _model.OpenSelection();
+
+        Assert.Equal("https://www.google.com/search?q=rust%20tauri", Assert.Single(_opened).Locator);
+        Assert.Equal(1, _dismissed);
+    }
+
+    [Fact]
+    public void A_quicklink_chosen_before_its_words_puts_its_keyword_in_the_field_and_the_panel_stays()
+    {
+        _model.Edit("google");
+        Assert.Equal(Kind.Quicklink, _model.Selected?.Kind);
+
+        _model.OpenSelection();
+
+        Assert.Equal("g ", _model.FieldText);
+        Assert.Empty(_opened);
+        Assert.Equal(0, _dismissed);
+    }
+
+    [Fact]
     public void A_past_query_offered_as_a_suggestion_is_put_in_the_field()
     {
         // Choosing an app teaches the core the Query, which it then offers as a Suggestion.

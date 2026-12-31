@@ -1038,12 +1038,12 @@ extension SearchModelTests {
         model.edit(fieldText: "/")
 
         XCTAssertEqual(
-            model.results.prefix(9).map(\.name),
+            model.results.prefix(10).map(\.name),
             [
                 "Apps", "Files", "Folders", "Documents", "Images", "Videos", "Audio",
-                "Settings pages", "Clipboard history",
+                "Settings pages", "Quicklinks", "Clipboard history",
             ])
-        XCTAssertTrue(model.results.prefix(9).allSatisfy { $0.kind == .scope })
+        XCTAssertTrue(model.results.prefix(10).allSatisfy { $0.kind == .scope })
         XCTAssertEqual(model.selectedResult?.locator, "/app ")
     }
 
@@ -1349,6 +1349,32 @@ extension SearchModelTests {
         model.showCalculationHistory()
         model.panelShowing(at: hidden.addingTimeInterval(3600))
         XCTAssertEqual(model.query, "=")
+    }
+}
+
+// Quicklinks, found by their Keyword (ADR 0019).
+extension SearchModelTests {
+    func testReturnOnAQuicklinkOpensItsAddressWithTheWordsTypedForIt() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "g rust tauri"
+
+        model.openSelection()
+
+        XCTAssertEqual(opened.map(\.kind), [.quicklink])
+        XCTAssertEqual(opened.map(\.locator), ["https://www.google.com/search?q=rust%20tauri"])
+        XCTAssertEqual(dismissals, 1)
+    }
+
+    func testAQuicklinkChosenBeforeItsWordsPutsItsKeywordInTheFieldAndThePanelStays() throws {
+        let model = try makeModel(apps: ["Safari"])
+        model.query = "google"
+        XCTAssertEqual(model.selectedResult?.kind, .quicklink)
+
+        model.openSelection()
+
+        XCTAssertEqual(model.query, "g ")
+        XCTAssertEqual(opened, [])
+        XCTAssertEqual(dismissals, 0)
     }
 }
 

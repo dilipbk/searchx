@@ -16,6 +16,9 @@ struct ResultRow: Equatable {
         /// 15% =" then "138") or the web search ("Search the web for" then
         /// the Query).
         case lead(String, String)
+        /// A Quicklink's name, then the words typed for it, quiet ("Google" then
+        /// "rust tauri").
+        case words(String, String)
         /// The question a Command asks before it runs, or what could not be done
         /// with the Result, in place of its name.
         case question(String)
@@ -28,6 +31,7 @@ struct ResultRow: Equatable {
             case .plain(let text), .answer(let text), .question(let text), .notice(let text):
                 return text
             case .lead(let lead, let name): return lead + " " + name
+            case .words(let name, let words): return name + "  " + words
             }
         }
     }
@@ -113,6 +117,7 @@ enum ResultRows {
         case "Videos": return "film"
         case "Audio": return "music.note"
         case "Settings pages": return "gearshape"
+        case "Quicklinks": return IconProvider.webSearchSymbolName
         case "Clipboard history": return "doc.on.doc"
         default: return unknownScopeSymbol
         }
@@ -200,6 +205,7 @@ enum ResultRows {
         if let question { return .question(question) }
         if !result.isChoosable { return .notice(result.name) }
         if let lead = result.lead { return .lead(lead, result.name) }
+        if let words = result.words { return .words(result.name, words) }
         return result.kind == .answer ? .answer(result.name) : .plain(result.name)
     }
 
@@ -211,7 +217,7 @@ enum ResultRows {
             return .clipboard(
                 result.clipboard, fallback: clipboardSymbol(result.clipboard?.type))
         case .suggestion: return .suggestionSymbol
-        case .webSearch: return .symbol(IconProvider.webSearchSymbolName)
+        case .webSearch, .quicklink: return .symbol(IconProvider.webSearchSymbolName)
         case .scope: return .symbol(scopeSymbol(result.name))
         case .command:
             if let command = SystemCommand(result) { return .symbol(command.symbol) }

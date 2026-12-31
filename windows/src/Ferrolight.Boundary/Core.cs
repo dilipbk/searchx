@@ -23,6 +23,8 @@ public enum Kind : uint
     WebSearch = Native.FERROLIGHT_KIND_WEB_SEARCH,
     /// <summary>A Scope offered for what is typed: its locator is the Query that narrows to it. Not an Item, so nothing is learned from it.</summary>
     Scope = Native.FERROLIGHT_KIND_SCOPE,
+    /// <summary>A Quicklink of the settings: a named address, opened in the default browser or in the app it belongs to.</summary>
+    Quicklink = Native.FERROLIGHT_KIND_QUICKLINK,
 }
 
 /// <summary>How a Query matched a Result's name: a FERROLIGHT_TIER_ code.</summary>
@@ -62,10 +64,16 @@ public readonly record struct Item(string Name, string Locator);
 /// A clipboard entry's <see cref="Name"/> is its preview and its <see cref="Entry"/>
 /// says which entry it is; <see cref="Entry"/> is null for every other Result and
 /// for a clipboard notice, such as "Clipboard history is off".
+/// A Quicklink's <see cref="Words"/> are the ones typed for it, shown after its
+/// name and never logged, and its <see cref="Locator"/> is the address with them
+/// filled in. While it waits for them, <see cref="Fill"/> is what choosing it puts
+/// in the field in place of the Query ("g "), and nothing is opened. Both are
+/// empty for every other Result.
 /// </summary>
 public sealed record Result(
     string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "",
-    bool IsChoosable = true, bool MayShowInField = false, ClipboardEntry? Entry = null)
+    bool IsChoosable = true, bool MayShowInField = false, ClipboardEntry? Entry = null,
+    string Words = "", string Fill = "")
 {
     /// <summary>
     /// Whether this is the same Result as <paramref name="other"/>, wherever either
@@ -163,7 +171,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 25;
+    public const uint ExpectedAbiVersion = 26;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -308,7 +316,9 @@ public sealed unsafe partial class Core : IDisposable
                             result.pinned,
                             (EntryType)result.entry_type,
                             result.colour,
-                            result.has_picture)));
+                            result.has_picture),
+                    Utf8.Read(result.words, result.words_len),
+                    Utf8.Read(result.fill, result.fill_len)));
             }
             nuint completionLength;
             var completion = Native.ferrolight_results_completion(results, &completionLength);
@@ -330,7 +340,7 @@ public sealed unsafe partial class Core : IDisposable
 
     /// <summary>
     /// Tells the core <paramref name="result"/> was chosen for <paramref name="query"/>, so it
-    /// learns from it. The core takes apps, files, folders, settings pages and
+    /// learns from it. The core takes apps, files, folders, settings pages, Quicklinks and
     /// Commands, and refuses anything else, returning false. It also returns false
     /// when what it learned could not be saved in the data folder; it is still
     /// used until the core is freed.

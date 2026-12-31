@@ -154,6 +154,10 @@ internal static partial class Snapshots
         // A Query that finds nothing on this PC: the offer to search the web, with the engine chosen in settings.
         ("web-search", model => model.Edit("rust tauri")),
         ("web-search-long", model => model.Edit("how to undo a git rebase after pushing to a shared branch")),
+        // Quicklinks (ADR 0019): one with the words after its Keyword, one found by its name and waiting for its words, and their Scope.
+        ("quicklink", model => model.Edit("g rust tauri")),
+        ("quicklink-waiting", model => model.Edit("goo")),
+        ("scope-quicklinks", model => model.Edit("/ql ")),
     ];
 
     /// <summary>The apps the pictures' Open with lists for every file, the first the default.</summary>
@@ -437,6 +441,12 @@ internal static partial class Snapshots
         ["web-search-duckduckgo"] = ((_, model) => model.Results is [{ Kind: Kind.WebSearch, Note: "DuckDuckGo" } row]
                 && row.Locator.StartsWith("https://duckduckgo.com/?q=", StringComparison.Ordinal),
             "with DuckDuckGo chosen in the settings, the web search row names it and searches there"),
+        ["quicklink"] = ((_, model) => model.Results.FirstOrDefault() is { Kind: Kind.Quicklink, Name: "Google", Words: "rust tauri", Note: "google.com" },
+            "\"g rust tauri\" lists Google first, with the words, and its site under them"),
+        ["quicklink-waiting"] = ((_, model) => model.Results.Any(r => r is { Kind: Kind.Quicklink, Name: "Google", Fill: "g ", Note: "g \u00B7 google.com" }),
+            "\"goo\" lists Google waiting for its words, with its Keyword and site under it"),
+        ["scope-quicklinks"] = ((_, model) => model.Results.Count == 6 && model.Results.All(r => r.Kind == Kind.Quicklink),
+            "the Quicklinks Scope lists the six that come with Ferrolight"),
     };
 
     /// <summary>

@@ -15,6 +15,7 @@
 mod hotkey;
 mod keys;
 mod move_offer;
+mod quicklinks;
 mod setup;
 mod template;
 
@@ -28,6 +29,7 @@ use toml_edit::{Document, DocumentMut};
 
 pub use crate::keys::KEYS;
 pub use crate::move_offer::{decline_move_offer, move_offer_due};
+pub use crate::quicklinks::Quicklink;
 pub use crate::setup::{finish_setup, setup_due};
 
 /// The settings file's name in the data folder.
@@ -69,6 +71,10 @@ pub struct Settings {
     pub clipboard_hotkey: String,
     /// `web.search_engine`: the search engine the "search the web for" row uses.
     pub search_engine: SearchEngine,
+    /// `web.quicklinks`: the Quicklinks, in the file's order; the ones that
+    /// come with Ferrolight while the file lists none.
+    /// [`SettingsFile::change_quicklink`] changes them, not `set`.
+    pub quicklinks: Vec<Quicklink>,
     /// `privacy.download_exchange_rates`: whether public exchange rates are
     /// downloaded once a day, the only time Ferrolight connects to the internet
     /// without being asked to.
@@ -90,6 +96,7 @@ impl Default for Settings {
             clipboard_keep_days: 30,
             clipboard_hotkey: String::new(),
             search_engine: SearchEngine::Google,
+            quicklinks: quicklinks::built_in(),
             download_exchange_rates: true,
         }
     }
@@ -400,6 +407,42 @@ impl SettingsFile {
     /// in a text editor since are kept.
     pub fn set(&mut self, key: &str, value: Value) -> Result<(), SetError> {
         let value = keys::check(key, value)?;
+        self.change(|document, settings| {
+            if let Some(reason) = keys::clash(key, &value, settings) {
+                return Err(SetError::Invalid(reason));
+            }
+            keys::write(document, key, &value);
+            Ok(())
+        })
+    }
+
+    /// Changes the Quicklink that opens `address`, one of
+    /// [`Settings::quicklinks`], to `link`, or removes it if that is `None`;
+    /// without an `address`, adds `link`. Only its lines in the file change;
+    /// the first change to a file listing none writes them all. The file is
+    /// read again first, so it is the one with that address then.
+    pub fn change_quicklink(
+        &mut self,
+        address: Option<&str>,
+        link: Option<Quicklink>,
+    ) -> Result<(), SetError> {
+        self.change(|document, settings| {
+            let current = &settings.quicklinks;
+            let at = address.map(|address| current.iter().position(|link| link.address == address));
+            if at == Some(None) || (at.is_none() && link.is_none()) {
+                let reason = "that Quicklink is not in the settings file any more";
+                return Err(SetError::Invalid(reason.to_string()));
+            }
+            quicklinks::write(document, current, at.flatten(), link)
+        })
+    }
+
+    /// Reads the file again, makes `edit` in it, given the settings it has
+    /// now, and writes it; nothing is written if `edit` refuses.
+    fn change(
+        &mut self,
+        edit: impl FnOnce(&mut DocumentMut, &Settings) -> Result<(), SetError>,
+    ) -> Result<(), SetError> {
         let text = match fs::read_to_string(&self.path) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => template::template(),
@@ -414,10 +457,7 @@ impl SettingsFile {
             return Err(SetError::Damaged);
         };
         self.read(&text);
-        if let Some(reason) = keys::clash(key, &value, &self.settings) {
-            return Err(SetError::Invalid(reason));
-        }
-        keys::write(&mut document, key, &value);
+        edit(&mut document, &self.settings)?;
         let text = document.to_string();
         self.write(&text)?;
         self.read(&text);

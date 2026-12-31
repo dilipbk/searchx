@@ -9,6 +9,7 @@
 //! or removed in place: its old text is left behind as garbage until the owner
 //! compacts the store, so entry numbers stay stable in between.
 
+use crate::files::FILE_KEY;
 use crate::fold;
 use crate::query::LOOSE_GAP;
 
@@ -31,8 +32,8 @@ pub(crate) fn is_item(flags: u8) -> bool {
 
 /// The bits of an entry's flags that hold its class: in the file index, the
 /// type of file its name says it is, worked out from the name's extension
-/// whenever the name is written; among the apps, whether it is an app or a
-/// settings page or a Command, fixed when it is added.
+/// whenever the name is written; among the apps, whether it is an app, a
+/// settings page, a Command or a Quicklink, fixed when it is added.
 pub(crate) const CLASS: u8 = 0b111 << 5;
 /// A file or folder whose name says nothing of its type.
 pub(crate) const OTHER: u8 = 0;
@@ -46,6 +47,12 @@ pub(crate) const SETTINGS_PAGE: u8 = 5 << 5;
 pub(crate) const APP: u8 = 6 << 5;
 /// A Command, among the apps.
 pub(crate) const COMMAND: u8 = 7 << 5;
+/// A Quicklink, among the apps. All eight classes are taken, so it shares one
+/// with the videos, which are only among the files: each store has a [`Filter`]
+/// of its own, and nothing compares a class of one with a class of the other.
+///
+/// [`Filter`]: crate::Filter
+pub(crate) const QUICKLINK: u8 = VIDEO;
 
 /// The extensions, in lower case, that make a file a video, an image, a sound
 /// or a document. Ambiguous ones are left out: `.ts` is as often TypeScript as
@@ -194,9 +201,8 @@ impl Names {
         self.prefixes[index] = fold::prefix_key(folded_text);
         self.pairs[index] = fold::pair_mask(folded_text);
         self.folded_len[index] = fold::offset(folded_text.len());
-        // The class of an app, a settings page or a Command is fixed; a file's
-        // follows its name.
-        if self.flags[index] & CLASS < SETTINGS_PAGE {
+        // The class of what is among the apps is fixed; a file's follows its name.
+        if self.keys[index] & FILE_KEY != 0 {
             self.flags[index] = (self.flags[index] & !CLASS) | class_of(folded_text);
         }
         if folded_text == name.as_bytes() {

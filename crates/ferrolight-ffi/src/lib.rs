@@ -20,6 +20,7 @@ mod code;
 mod folders;
 mod history;
 mod preview;
+mod quicklinks;
 mod scope;
 mod settings;
 mod tips;
@@ -38,7 +39,7 @@ use ferrolight_clipboard::{
     Refusal, SourceApp,
 };
 use ferrolight_core::{Core, Corrected, IndexState, Item, Kind, Picked, SearchResult, Tier};
-use ferrolight_settings::Value;
+use ferrolight_settings::{Quicklink, Value};
 use ferrolight_updates::LATEST_RELEASE_URL;
 use zeroize::Zeroize;
 
@@ -53,7 +54,7 @@ use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 25;
+pub const ABI_VERSION: u32 = 26;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -76,6 +77,8 @@ const KIND_COMMAND: u32 = 7;
 const KIND_WEB_SEARCH: u32 = 8;
 /// The Kind code of a Scope offered to be entered.
 const KIND_SCOPE: u32 = 9;
+/// The Kind code of a Quicklink.
+const KIND_QUICKLINK: u32 = 10;
 
 /// The most past Queries offered as Suggestions, after the top Result.
 const SUGGESTIONS: usize = 2;
@@ -183,6 +186,14 @@ struct Row {
     /// An Instant Answer that may be drawn in the search field after the Query
     /// instead of as a row; false for every other Result.
     may_show_in_field: bool,
+    /// The words typed for a Quicklink, shown after its name; empty for every
+    /// other Result.
+    words: String,
+    /// What choosing it puts in the search field in place of the Query, while a
+    /// Quicklink waits for its words; empty when it is opened.
+    fill: String,
+    /// A Quicklink that is first for its Keyword, which no Scope is offered above.
+    by_keyword: bool,
 }
 
 impl From<AnswerRow> for Row {
@@ -375,7 +386,7 @@ pub struct FerrolightItem {
 
 /// One Result read back from the core. The text stays valid until its Results are freed.
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct FerrolightResult {
     pub name: *const u8,
     pub name_len: usize,
@@ -396,6 +407,14 @@ pub struct FerrolightResult {
     /// calculation, its Query and an equals sign; empty otherwise.
     pub lead: *const u8,
     pub lead_len: usize,
+    /// The words typed for a Quicklink, to show after its name in a quieter
+    /// style; empty otherwise.
+    pub words: *const u8,
+    pub words_len: usize,
+    /// What to put in the search field in place of the Query when it is chosen,
+    /// for a Quicklink that waits for its words; empty otherwise.
+    pub fill: *const u8,
+    pub fill_len: usize,
     /// A clipboard entry's id, which the clipboard calls take; 0 for a notice
     /// and for every Result that is not a clipboard entry.
     pub entry_id: i64,
@@ -463,6 +482,23 @@ pub struct FerrolightSettingsProblem {
     pub message_len: usize,
     /// The line it is on, counting from 1; 0 when not known.
     pub line: u32,
+}
+
+/// A Quicklink of the settings: what [`ferrolight_settings_quicklink`] gives,
+/// its text valid until its settings are freed, and what
+/// [`ferrolight_core_change_quicklink`] takes.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightQuicklink {
+    /// The name shown and searched for.
+    pub name: *const u8,
+    pub name_len: usize,
+    /// The one word that finds it at once; empty for none.
+    pub keyword: *const u8,
+    pub keyword_len: usize,
+    /// What it opens, with `{query}` where the words go.
+    pub address: *const u8,
+    pub address_len: usize,
 }
 
 /// Something copied: what the app hands to [`ferrolight_core_record_clipboard`],
@@ -543,7 +579,7 @@ fn kind_from_code(code: u32) -> Option<Kind> {
 }
 
 /// The Kind of an Item that can be chosen: an app, a file, a folder, a
-/// settings page or a Command.
+/// settings page, a Command or a Quicklink.
 fn chosen_kind_from_code(code: u32) -> Option<Kind> {
     match code {
         0 => Some(Kind::App),
@@ -551,6 +587,7 @@ fn chosen_kind_from_code(code: u32) -> Option<Kind> {
         2 => Some(Kind::Folder),
         KIND_SETTINGS => Some(Kind::SettingsPage),
         KIND_COMMAND => Some(Kind::Command),
+        KIND_QUICKLINK => Some(Kind::Quicklink),
         _ => None,
     }
 }
@@ -562,6 +599,7 @@ fn kind_code(kind: Kind) -> u32 {
         Kind::Folder => 2,
         Kind::SettingsPage => KIND_SETTINGS,
         Kind::Command => KIND_COMMAND,
+        Kind::Quicklink => KIND_QUICKLINK,
     }
 }
 
@@ -728,14 +766,16 @@ pub extern "C" fn ferrolight_abi_version() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
     guard(ptr::null_mut(), || {
-        Box::into_raw(Box::new(FerrolightCore {
+        let core = FerrolightCore {
             core: Core::new(),
             answers: Answers::default(),
             clipboard: Clipboard::default(),
             settings: Settings::default(),
             folders: Folders::default(),
             tips: Tips::default(),
-        }))
+        };
+        apply_quicklinks(&core, &core.settings.values());
+        Box::into_raw(Box::new(core))
     })
 }
 
@@ -1093,7 +1133,14 @@ pub unsafe extern "C" fn ferrolight_core_search(
             } => {
                 let found = core.core.search_correcting(words, Some(items), limit);
                 let completion = completion(words, &found.results);
-                let rows = found.results.into_iter().map(item_row).collect();
+                let mut rows: Vec<Row> = found.results.into_iter().map(item_row).collect();
+                if items == ferrolight_core::Scope::Quicklinks
+                    && rows.is_empty()
+                    && words.trim().is_empty()
+                    && limit > 0
+                {
+                    rows.push(no_quicklinks_row());
+                }
                 (
                     with_suggestions(core, &query, rows, limit),
                     completion,
@@ -1144,8 +1191,8 @@ struct Offered {
 /// The first real match is selected, so Return on "photos" opens the app of
 /// that name; a Scope is selected when nothing solid matches (a loose match
 /// never picked does not count), or after a `/`, which only a Scope is typed
-/// with. A plain word with an answer, such as a currency, offers no Scope: the
-/// answer stays first.
+/// with. A plain word with an answer, such as a currency, or that is the whole
+/// Keyword of a Quicklink offers no Scope: that stays first.
 fn offered_rows(
     core: &FerrolightCore,
     query: &str,
@@ -1155,8 +1202,9 @@ fn offered_rows(
 ) -> Offered {
     let slash = query.trim_start().starts_with('/');
     let (mut found, _, _) = ordinary_rows(core, query, limit, false);
-    let answered = !slash && found.first().is_some_and(|row| row.kind == KIND_ANSWER);
-    let scopes = if answered { &[] } else { scopes };
+    let answered = found.first().is_some_and(|row| row.kind == KIND_ANSWER);
+    let meant = answered || found.iter().any(|row| row.by_keyword);
+    let scopes = if !slash && meant { &[] } else { scopes };
     let mut rows: Vec<Row> = scopes
         .iter()
         .take(limit)
@@ -1251,29 +1299,34 @@ fn completion(typed: &str, found: &[SearchResult]) -> String {
 }
 
 /// `rows` with up to [`SUGGESTIONS`] past Queries that start with `query`
-/// after the first of them, all within `limit`.
+/// after the first of them, or after a Quicklink that only Picks come before,
+/// all within `limit`.
 fn with_suggestions(
     core: &FerrolightCore,
     query: &str,
     mut rows: Vec<Row>,
     limit: usize,
 ) -> Vec<Row> {
-    let room = if rows.is_empty() {
-        limit
-    } else {
-        limit.saturating_sub(1)
-    };
+    let by_keyword = rows.iter().position(|row| row.by_keyword);
+    let at = by_keyword.map_or(rows.len().min(1), |place| place + 1);
+    let room = limit.saturating_sub(at);
     let suggestions = core.core.suggestions(query, room.min(SUGGESTIONS));
     if suggestions.is_empty() {
         return rows;
     }
     rows.truncate(limit - suggestions.len());
-    let at = rows.len().min(1);
     rows.splice(at..at, suggestions.into_iter().map(suggestion_row));
     rows
 }
 
 fn item_row(result: SearchResult) -> Row {
+    let text = match result.kind {
+        Kind::Quicklink => quicklinks::row_text(&result),
+        _ => quicklinks::RowText {
+            address: result.locator,
+            ..Default::default()
+        },
+    };
     Row {
         kind: kind_code(result.kind),
         tier: result.tier.map_or(TIER_NONE, tier_code),
@@ -1282,7 +1335,24 @@ fn item_row(result: SearchResult) -> Row {
         forgettable: result.why.picked == Some(Picked::ThisQuery)
             || (result.tier.is_none() && result.why.opened_before),
         name: result.name,
-        locator: result.locator,
+        locator: text.address,
+        note: text.note,
+        words: text.words,
+        fill: text.fill,
+        by_keyword: result.why.by_keyword,
+        ..Row::default()
+    }
+}
+
+/// What the Scope of the Quicklinks lists while there are none: a notice of
+/// how to add one.
+fn no_quicklinks_row() -> Row {
+    Row {
+        name: quicklinks::NONE_YET.to_string(),
+        note: quicklinks::HOW_TO_ADD_ONE.to_string(),
+        kind: KIND_QUICKLINK,
+        tier: TIER_NONE,
+        notice: true,
         ..Row::default()
     }
 }
@@ -1380,6 +1450,10 @@ pub unsafe extern "C" fn ferrolight_results_get(
             note_len: row.note.len(),
             lead: row.lead.as_ptr(),
             lead_len: row.lead.len(),
+            words: row.words.as_ptr(),
+            words_len: row.words.len(),
+            fill: row.fill.as_ptr(),
+            fill_len: row.fill.len(),
             entry_id: row.entry_id,
             copied_at_ms: row.copied_at_ms,
             source_app: row.source_app.as_ptr(),
@@ -1559,11 +1633,19 @@ pub unsafe extern "C" fn ferrolight_core_set_data_directory(
 
 /// Applies the settings the core uses itself, other than those it reads each
 /// time it needs them (the search engine, and whether exchange rates are due):
-/// how long clipboard entries are kept, and which folders are indexed.
+/// how long clipboard entries are kept, the Quicklinks, and which folders are
+/// indexed.
 fn apply_settings(core: &FerrolightCore) {
     let values = core.settings.values();
     core.clipboard.set_retention(values.clipboard_keep_days);
+    apply_quicklinks(core, &values);
     core.folders.follow(&core.core, &values);
+}
+
+/// Hands the Quicklinks of the settings to the core, to be found.
+fn apply_quicklinks(core: &FerrolightCore, values: &ferrolight_settings::Settings) {
+    core.core
+        .replace_quicklinks(quicklinks::for_core(&values.quicklinks));
 }
 
 /// The settings as they are now, read from the settings file in the data
@@ -1905,6 +1987,115 @@ pub unsafe extern "C" fn ferrolight_settings_refusal(
         };
         // SAFETY: by this function's contract, `len` is null or valid for writing.
         unsafe { give(refusal, len) }
+    })
+}
+
+/// How many Quicklinks the settings have; 0 if `settings` is null.
+///
+/// # Safety
+///
+/// `settings` is null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_quicklink_count(
+    settings: *const FerrolightSettings,
+) -> usize {
+    guard(0, || {
+        // SAFETY: by this function's contract, `settings` is null or live.
+        unsafe { settings.as_ref() }.map_or(0, |settings| settings.snapshot.quicklinks.len())
+    })
+}
+
+/// Writes Quicklink `index` to `out` and returns true, its text valid until
+/// `settings` is freed; returns false, writing nothing, if `settings` or `out`
+/// is null or there is no such Quicklink.
+///
+/// # Safety
+///
+/// `settings` is null or live. `out` is null or valid for writing one Quicklink.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_quicklink(
+    settings: *const FerrolightSettings,
+    index: usize,
+    out: *mut FerrolightQuicklink,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `settings` is null or live.
+        let Some(settings) = (unsafe { settings.as_ref() }) else {
+            return false;
+        };
+        let Some(link) = settings.snapshot.quicklinks.get(index) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        let keyword = link.keyword.as_deref().unwrap_or_default();
+        let link = FerrolightQuicklink {
+            name: start_or_null(link.name.as_bytes()),
+            name_len: link.name.len(),
+            keyword: start_or_null(keyword.as_bytes()),
+            keyword_len: keyword.len(),
+            address: start_or_null(link.address.as_bytes()),
+            address_len: link.address.len(),
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one Quicklink.
+        unsafe { out.write(link) };
+        true
+    })
+}
+
+/// The Quicklink `link` holds the text of; none if that is not UTF-8.
+///
+/// # Safety
+///
+/// Each non-null pointer of `link` is valid for reads of its length.
+unsafe fn quicklink(link: &FerrolightQuicklink) -> Option<Quicklink> {
+    // SAFETY: by this function's contract.
+    unsafe {
+        Some(Quicklink {
+            name: path_text(link.name, link.name_len)?,
+            keyword: Some(path_text(link.keyword, link.keyword_len)?),
+            address: path_text(link.address, link.address_len)?,
+        })
+    }
+}
+
+/// Changes the Quicklink whose address is the `address_len` bytes at `address`
+/// to the one at `link`, removes it if `link` is null, or adds `link` if there is
+/// no address, saving it, and returns a `FERROLIGHT_SET_SETTING_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `address` is null or
+/// valid for reads of `address_len` bytes. `link` is null or valid for reads, and
+/// each of its non-null pointers is valid for reads of its length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_change_quicklink(
+    core: *mut FerrolightCore,
+    address: *const u8,
+    address_len: usize,
+    link: *const FerrolightQuicklink,
+) -> u32 {
+    guard(SET_SETTING_FAILED, || {
+        // SAFETY: by this function's contract, `core` is null or live and not
+        // being freed; its settings synchronise every other call.
+        let Some(core) = (unsafe { core.as_ref() }) else {
+            return SET_SETTING_FAILED;
+        };
+        // SAFETY: by this function's contract, `address` is null or valid for
+        // reads of its length, and `link` null or valid for reads.
+        let (address, link) = unsafe { (path_text(address, address_len), link.as_ref()) };
+        // SAFETY: by this function's contract, so is each of its pointers.
+        let given = link.map(|link| unsafe { quicklink(link) });
+        let (Some(address), None | Some(Some(_))) = (address, &given) else {
+            core.settings.refuse("the text is not UTF-8");
+            return SET_SETTING_INVALID;
+        };
+        let address = Some(address.as_str()).filter(|address| !address.is_empty());
+        let code = core.settings.change_quicklink(address, given.flatten());
+        apply_settings(core);
+        code
     })
 }
 
@@ -2735,7 +2926,8 @@ pub unsafe extern "C" fn ferrolight_core_clear_calculations(core: *mut Ferroligh
 /// `kind` at the locator of
 /// `locator_len` bytes at `locator` was chosen for the Query of `query_len`
 /// bytes at `query`, now: a Pick, and a use toward its Frecency. True once
-/// recorded and saved.
+/// recorded and saved. For a Quicklink opened with words, only the use is
+/// recorded: the words are kept nowhere.
 ///
 /// # Safety
 ///
@@ -2768,9 +2960,22 @@ pub unsafe extern "C" fn ferrolight_core_record_pick(
         // SAFETY: `core` is not null and, by this function's contract, a live Core
         // that is not being freed; the Core synchronises every other call itself.
         let core = unsafe { &*core };
-        core.core
-            .record_pick(&query, kind, &locator, SystemTime::now())
-            .is_ok()
+        let now = SystemTime::now();
+        if kind != Kind::Quicklink {
+            return core.core.record_pick(&query, kind, &locator, now).is_ok();
+        }
+        let links = core.settings.values().quicklinks;
+        let typed = match scope::choose(&query) {
+            Chosen::One { words, .. } => words,
+            _ => &query,
+        };
+        let (query, address) = match quicklinks::opened(&links, typed, &locator) {
+            Some(quicklinks::Opened::WithoutWords(address)) => (query.as_str(), address),
+            // The words are kept nowhere, so only the use is recorded.
+            Some(quicklinks::Opened::WithWords(address)) => ("", address),
+            None => return false,
+        };
+        core.core.record_pick(query, kind, address, now).is_ok()
     })
 }
 
