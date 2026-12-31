@@ -127,8 +127,8 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    /// <summary>What has the keyboard in the window, as Narrator names it; for the checks.</summary>
-    internal string KeyboardIn => FocusManager.GetFocusedElement(Root.XamlRoot) is FrameworkElement focused
+    /// <summary>What has the keyboard in the window, as Narrator names it, "nothing" also before it is first drawn; for the checks.</summary>
+    internal string KeyboardIn => Root.XamlRoot is { } drawn && FocusManager.GetFocusedElement(drawn) is FrameworkElement focused
         ? AutomationProperties.GetName(focused) is { Length: > 0 } name ? name : (focused as ContentControl)?.Content as string ?? focused.GetType().Name
         : "nothing";
 
