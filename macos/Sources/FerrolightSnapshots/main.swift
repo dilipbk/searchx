@@ -274,6 +274,11 @@ let states: [SnapshotState] = [
     SnapshotState(
         "web-search-long", "how to undo a git rebase after pushing to a shared branch", 0,
         .apps),
+    // Quicklinks: one with the words after its Keyword, its site under it; one
+    // found by its name, waiting for its words; and their Scope.
+    SnapshotState("quicklink", "g rust tauri", 0, .apps),
+    SnapshotState("quicklink-waiting", "goo", 0, .apps),
+    SnapshotState("scope-quicklinks", "/ql ", 0, .apps),
     // Command held: the first nine rows show Command-1 to Command-9, Commands
     // among the apps; and the rows under an answer drawn in the field.
     SnapshotState("row-shortcuts", "s", 0, .commands, holdsCommand: true),
