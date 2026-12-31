@@ -186,7 +186,8 @@ final class ResultTableTests: XCTestCase {
         update(panel)
         let table = try table(in: panel)
         let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
-        clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 39).maxY + SearchView.listPadding - clip.bounds.height))
+        let last = table.numberOfRows - 1
+        clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: last).maxY + SearchView.listPadding - clip.bounds.height))
         XCTAssertEqual(try pastTheEnd(table), 0, accuracy: 0.5)
 
         model.query = "app 1"
