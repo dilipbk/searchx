@@ -199,6 +199,50 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(model.settings.quicklinks, before)
     }
 
+    func testAnItemIsChangedAndRemovedFromTheKeyboard() throws {
+        let model = try settings(
+            """
+            [[items]]
+            name = "Safari"
+            kind = "app"
+            item = "/Applications/Safari.app"
+            keyword = "s"
+
+            """)
+        XCTAssertEqual(model.settings.items.count, 1)
+        showSettings(.general, model)
+        XCTAssertEqual(stops(), 6, "its two buttons, and the four settings")
+        func go(_ tabs: Int) {
+            window.makeFirstResponder(nil)
+            tab(tabs)
+            space()
+            wait(0.3)
+        }
+
+        // Past the hotkey, the theme and the switch.
+        go(4)
+        XCTAssertTrue(try key("a", .command), "Command-A selects the keyword")
+        try enter("sf")
+        tab()
+        space()
+        XCTAssertEqual(model.recordingHotKey, SettingKey.items)
+        model.recordHotKey(keyCode: UInt16(kVK_ANSI_S), modifiers: [.option, .shift])
+        wait(0.1)
+        window.makeFirstResponder(nil)
+        // The settings' three, the field, the keys, Remove, Cancel and Save.
+        go(8)
+        XCTAssertNil(model.itemEdit)
+        XCTAssertEqual(model.settings.items.first?.keyword, "sf")
+        XCTAssertEqual(model.settings.items.first?.hotkey, "Option+Shift+S")
+
+        go(4)
+        press(kVK_Escape, "\u{1B}")
+        XCTAssertNil(model.itemEdit)
+
+        go(5)
+        XCTAssertEqual(model.settings.items, [])
+    }
+
     /// Types `text` in the field that has the keyboard.
     private func enter(_ text: String, line: UInt = #line) throws {
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView, line: line)

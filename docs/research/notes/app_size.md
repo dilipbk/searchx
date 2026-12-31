@@ -11,7 +11,7 @@ Built whole by the Release workflow's dry run ([52289061602](https://github.com/
 | | 1.7.0 | Now | Saving | Limit in CI |
 |---|---|---|---|---|
 | macOS, download | 8.8 MB | **6.4 MB** | −27% | 6.7 MB |
-| macOS, installed | 21.0 MB | **12.5 MB** | −40% | 13 MB |
+| macOS, installed | 21.0 MB | **12.5 MB** | −40% | 13 MB (13.2 MB since [#266](https://github.com/dilipbk/searchx/issues/266), which took it from 12.96 to 13.06 MB) |
 | Windows x64, download, `.7z` | 70.3 MB (zip) | **17.9 MB** | −74% | 19.5 MB |
 | Windows x64, download, zip | 70.3 MB | **30.2 MB** | −57% | 32 MB |
 | Windows x64, installed | 199.7 MB | **78.5 MB** | −61% | 82 MB |

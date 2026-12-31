@@ -52,7 +52,8 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 /// the sample apps and files after a few of them were chosen (see
 /// `learnedChoices`), so the core has learned from them; or the sample apps
 /// and the Commands the app hands the core; or the sample apps, the Commands and
-/// a few files that hold something, with the Preview on.
+/// a few files that hold something, with the Preview on; or the sample apps, the
+/// Commands and settings pages, some with a Keyword or a hotkey (see `sampleKeys`).
 enum Sample {
     case apps
     case files
@@ -66,6 +67,7 @@ enum Sample {
     case preview
     /// The Preview's sample, after its files were opened with nothing typed.
     case previewOpened
+    case keys
 }
 
 /// What the Preview is drawn showing: the name of the Result selected first, if
@@ -141,13 +143,16 @@ struct SnapshotState {
     let failure: ActionFailure?
     /// Whether the selected clipboard entry is deleted, which the field then offers to undo.
     let deletes: Bool
+    /// The hotkey of an Item pressed in any app, once what is typed is; nil for none.
+    let hotkey: String?
 
     init(
         _ name: String, _ query: String, _ downPresses: Int, _ sample: Sample,
         returnPresses: Int = 0, holdsCommand: Bool = false, actionList: ActionListStep? = nil,
         editing: FieldEditing = .caretAtEnd, preview: PreviewStep? = nil, tip: TipStep = TipStep(),
-        failure: ActionFailure? = nil, deletes: Bool = false
+        failure: ActionFailure? = nil, deletes: Bool = false, hotkey: String? = nil
     ) {
+        self.hotkey = hotkey
         self.deletes = deletes
         self.failure = failure
         self.tip = tip
@@ -297,7 +302,14 @@ let states: [SnapshotState] = [
     SnapshotState(
         "actions-clipboard-rich-text", "/clipboard ", 3, .clipboard, actionList: .actions(down: 0)),
     SnapshotState("actions-command", "restart", 0, .commands, actionList: .actions(down: 0)),
+    SnapshotState("actions-settings-page", "sound", 0, .keys, actionList: .actions(down: 1)),
     SnapshotState("actions-quicklink", "g rust tauri", 0, .apps, actionList: .actions(down: 0)),
+    // Keywords and hotkeys (ADR 0020): an app found by its Keyword; rows of each
+    // Kind that say theirs; an Item that is gone; and a Command that asks first.
+    SnapshotState("keyword", "vs", 0, .keys),
+    SnapshotState("keyword-rows", "s", 0, .keys),
+    SnapshotState("hotkey-not-found", "", 0, .keys, hotkey: "Option+Shift+P"),
+    SnapshotState("hotkey-command-asking", "", 0, .keys, hotkey: "Option+Shift+R"),
     // The Preview: Quick Look's picture of an image, the first lines of a text,
     // a folder's icon, the icon of a file not downloaded, and a Command's
     // symbol; the list Command-K opens beside it, and Open With's; under a
@@ -384,6 +396,9 @@ let states: [SnapshotState] = [
     SnapshotState(
         "tip-keyword", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
         tip: TipStep(sign: .keyword)),
+    SnapshotState(
+        "tip-hotkey", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .hotkey)),
     SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -767,6 +782,51 @@ func commandsCore() throws -> Core {
     return core
 }
 
+/// The Items the samples give a Keyword, a hotkey or both; Photoshop is not on
+/// this Mac.
+let sampleKeys = [
+    ItemKeys(
+        kind: .app, name: "Visual Studio Code",
+        locator: "/Applications/Visual Studio Code.app", keyword: "vs", hotkey: ""),
+    ItemKeys(
+        kind: .app, name: "Safari", locator: "/Applications/Safari.app", keyword: "",
+        hotkey: "Option+Command+S"),
+    ItemKeys(
+        kind: .command, name: "Sleep", locator: "sleep", keyword: "zz", hotkey: "Control+Option+Z"),
+    ItemKeys(
+        kind: .settingsPage, name: "Sound", locator: "x-apple.systempreferences:Sound",
+        keyword: "snd", hotkey: ""),
+    ItemKeys(
+        kind: .app, name: "Photoshop", locator: "/Applications/Photoshop.app", keyword: "ps",
+        hotkey: "Option+Shift+P"),
+    ItemKeys(
+        kind: .command, name: "Restart", locator: "restart", keyword: "", hotkey: "Option+Shift+R"),
+]
+
+/// Gives `core`, whose settings are kept already, the sample apps, the Commands,
+/// a settings page and `sampleKeys`.
+@MainActor
+func giveSampleKeys(to core: Core) throws {
+    core.replaceItems(
+        kind: .settingsPage,
+        items: [Item(name: "Sound", locator: "x-apple.systempreferences:Sound")])
+    for item in sampleKeys where core.changeItem(item) != .saved {
+        throw SnapshotError.render("the core refused the keys of \(item.name)")
+    }
+}
+
+/// A core holding the sample apps and the Commands, with `sampleKeys` in its
+/// settings, kept in `data`.
+@MainActor
+func keysCore(data: String) throws -> Core {
+    let core = try commandsCore()
+    guard core.setDataDirectory(data) else {
+        throw SnapshotError.render("the core refused the data directory \(data)")
+    }
+    try giveSampleKeys(to: core)
+    return core
+}
+
 /// Writes the sample files into `home`, the made-up home folder, and returns a
 /// core holding the sample apps and indexing that folder, once its index is
 /// watching, with the saved exchange rates and a few recorded calculations kept
@@ -878,6 +938,7 @@ struct SampleCores {
     let commands: Core
     let preview: Core
     let previewOpened: Core
+    let keys: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
@@ -892,6 +953,7 @@ struct SampleCores {
         case .commands: return commands
         case .preview: return preview
         case .previewOpened: return previewOpened
+        case .keys: return keys
         }
     }
 }
@@ -921,6 +983,12 @@ func model(for state: SnapshotState, cores: SampleCores) throws -> SearchModel {
         model.select(at: index)
     }
     for _ in 0..<state.returnPresses { model.openSelection() }
+    if let hotkey = state.hotkey {
+        guard let result = cores.core(for: state.sample).pressed(hotkey) else {
+            throw SnapshotError.render("nothing has the hotkey \(hotkey)")
+        }
+        model.press(result)
+    }
     if state.deletes, !model.deleteSelection() || model.deletedToUndo == 0 {
         throw SnapshotError.render("no clipboard entry was deleted")
     }
@@ -1150,7 +1218,8 @@ func run() throws {
             data: scratch.appendingPathComponent("data-clipboard-preview", isDirectory: true).path),
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
         preview: previewCore(home: previewHome),
-        previewOpened: previewOpenedCore(home: previewOpenedHome))
+        previewOpened: previewOpenedCore(home: previewOpenedHome),
+        keys: keysCore(data: scratch.appendingPathComponent("data-keys", isDirectory: true).path))
 
     // The stand-in for clear glass is of a Mac that lets the wallpaper
     // through, whatever the runner's own Reduce Transparency says.
@@ -1255,6 +1324,8 @@ struct SettingsState {
     var file: String? = nil
     /// The tabs the state shows on; every tab unless it is one tab's own.
     var pages = SettingsPage.allCases
+    /// Whether `sampleKeys` are in the settings.
+    var hasKeys = false
     var act: @MainActor (SettingsModel) -> Void = { _ in }
 }
 
@@ -1262,6 +1333,10 @@ struct SettingsState {
 /// temporary folder the screenshots use.
 let shownSettingsPath =
     "/Users/you/Library/Application Support/io.github.dilipbk.ferrolight/settings.toml"
+
+/// An Item with no Keyword or hotkey yet, as the panel hands it to Settings.
+let sampleItem = ItemKeys(
+    kind: .app, name: "Notes", locator: "/Applications/Notes.app", keyword: "", hotkey: "")
 
 let settingsStates: [SettingsState] = [
     SettingsState(name: "defaults"),
@@ -1307,6 +1382,40 @@ let settingsStates: [SettingsState] = [
             name: "Goodreads", keyword: "g", address: "https://www.goodreads.com/search?q={query}")
         model.saveQuicklink()
     },
+    // Items with a Keyword, a hotkey, both, one that is gone, and one whose keys
+    // another app has; then one given its first, one whose keys type something,
+    // one refused, and one recording its keys.
+    SettingsState(name: "items", pages: [.general], hasKeys: true) { model in
+        model.hotKeyStatuses = ["Option+Command+S": .takenByAnotherApp]
+    },
+    SettingsState(name: "item-adding", pages: [.general]) { model in
+        model.editItem(sampleItem)
+    },
+    SettingsState(name: "item-changing", pages: [.general], hasKeys: true) { model in
+        model.editItem(sampleKeys[4])
+    },
+    SettingsState(name: "item-refused", pages: [.general], hasKeys: true) { model in
+        model.editItem(sampleItem)
+        model.itemEdit?.keyword = "vs"
+        model.saveItem()
+    },
+    SettingsState(name: "item-recording", pages: [.general]) { model in
+        model.editItem(sampleItem)
+        model.startRecordingHotKey(SettingKey.items)
+    },
+    SettingsState(name: "quicklink-hotkey", pages: [.web]) { model in
+        guard var google = model.settings.quicklinks.first else { return }
+        google.hotkey = "Option+G"
+        model.editQuicklink(at: google.address)
+        model.quicklinkEdit?.link = google
+        model.saveQuicklink()
+        model.hotKeyStatuses = ["Option+G": .takenByAnotherApp]
+    },
+    SettingsState(name: "quicklink-hotkey-changing", pages: [.web]) { model in
+        guard let google = model.settings.quicklinks.first else { return }
+        model.editQuicklink(at: google.address)
+        model.quicklinkEdit?.link.hotkey = "Option+G"
+    },
     SettingsState(
         name: "problems",
         file: "[general]\ntheme = \"purple\"\n\n[web]\nsearch_engine = \"altavista\"\n"),
@@ -1323,9 +1432,11 @@ func settingsModel(for state: SettingsState, scratch: URL) throws -> SettingsMod
         try text.write(
             to: data.appendingPathComponent("settings.toml"), atomically: true, encoding: .utf8)
     }
-    guard let core = Core(), core.setDataDirectory(data.path) else {
+    let core = try commandsCore()
+    guard core.setDataDirectory(data.path) else {
         throw SnapshotError.render("the core refused \(data.path)")
     }
+    if state.hasKeys { try giveSampleKeys(to: core) }
     var store = SettingsModel.Store.core(core)
     let read = store.read
     store.read = {

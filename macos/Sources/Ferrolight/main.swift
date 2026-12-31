@@ -105,6 +105,16 @@ func selfCheck() -> Int32 {
     // A runner may refuse a global hotkey, so this is reported, not checked.
     let status = controller.registerHotKey()
     print("hotkey \(controller.hotKeyCombination.symbols): \(status)")
+    // Some releases of macOS 15 refused hotkeys of Option alone, or Shift and
+    // Option, with a letter (ADR 0020), so whether this one does is reported too.
+    for keys in ["Option+P", "Option+Shift+P", "Option+Q", "Option+Shift+1", "Control+Option+P"] {
+        guard let combination = HotKeyCombination(keys) else {
+            return fail("\(keys) should be a hotkey")
+        }
+        let hotKey = HotKey(combination, id: 99) {}
+        print("hotkey \(combination.symbols): \(hotKey.register())")
+        hotKey.unregister()
+    }
 
     print("self-check ok")
     return 0
@@ -418,7 +428,7 @@ func checkActions(_ controller: AppController, on path: String) -> String? {
             + "\(String(describing: model.actionList))"
     }
     let expected: [ResultAction] = [
-        .choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview,
+        .choose, .revealInFinder, .copyPath, .copyName, .openWith, .setKeys, .togglePreview,
     ]
     guard list.actions == expected else {
         return "Command-K on \(path) should list \(expected): \(list.actions)"

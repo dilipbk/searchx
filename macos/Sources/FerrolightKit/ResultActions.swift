@@ -24,6 +24,8 @@ public enum ResultAction: Hashable, Sendable {
     case togglePin
     /// Deletes a clipboard entry.
     case delete
+    /// Shows an Item in Settings, to give it a Keyword or a hotkey (ADR 0020).
+    case setKeys
     /// Shows a Quicklink in Settings, to change it.
     case editInSettings
     /// Shows the Preview beside the Results, or hides it.
@@ -35,15 +37,18 @@ public enum ResultAction: Hashable, Sendable {
     /// clipboard entry, pasting formatted text with its formatting, copying a
     /// colour each way it is written, pinning, deleting and the Preview; for a
     /// Quicklink, editing it, and copying its address unless that waits for
-    /// words. Every other Result lists only what Return does, and a notice that cannot be
+    /// words. Every Item but a clipboard entry can be given a Keyword or a hotkey.
+    /// Every other Result lists only what Return does, and a notice that cannot be
     /// chosen lists nothing.
     public static func actions(for result: SearchResult) -> [ResultAction] {
         guard result.isChoosable else { return [] }
         switch result.kind {
         case .app:
-            return [.choose, .revealInFinder, .copyPath, .copyName, .togglePreview]
+            return [.choose, .revealInFinder, .copyPath, .copyName, .setKeys, .togglePreview]
         case .file, .folder:
-            return [.choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview]
+            return [
+                .choose, .revealInFinder, .copyPath, .copyName, .openWith, .setKeys, .togglePreview,
+            ]
         case .clipboard:
             var actions: [ResultAction] = [.choose]
             if result.clipboard?.content == .richText { actions.append(.pasteWithFormatting) }
@@ -53,8 +58,11 @@ public enum ResultAction: Hashable, Sendable {
             actions += [.togglePin, .delete, .togglePreview]
             return actions
         case .quicklink:
-            return result.fill == nil ? [.choose, .copyPath, .editInSettings] : [.choose, .editInSettings]
-        case .settingsPage, .command, .answer, .suggestion, .webSearch, .scope:
+            return result.fill == nil
+                ? [.choose, .copyPath, .setKeys, .editInSettings]
+                : [.choose, .setKeys, .editInSettings]
+        case .settingsPage, .command: return [.choose, .setKeys]
+        case .answer, .suggestion, .webSearch, .scope:
             return [.choose]
         }
     }
@@ -72,6 +80,7 @@ public enum ResultAction: Hashable, Sendable {
         case .copyAs(let notation): return "Copy as \(notation.label)"
         case .togglePin: return result.clipboard?.isPinned == true ? "Unpin" : "Pin"
         case .delete: return "Delete"
+        case .setKeys: return "Set Keyword or Hotkey…"
         case .editInSettings: return "Edit in Settings"
         case .togglePreview: return showsPreview ? "Hide Preview" : "Show Preview"
         }
@@ -110,7 +119,7 @@ public enum ResultAction: Hashable, Sendable {
     }
 
     /// The keys that do it at once, shown beside it; nil for Open With, for
-    /// copying a colour another way and for editing a Quicklink, which are
+    /// copying a colour another way and for what is changed in Settings, which are
     /// reached from the list.
     public var shortcut: String? {
         switch self {
@@ -118,7 +127,7 @@ public enum ResultAction: Hashable, Sendable {
         case .revealInFinder: return "⌘↩"
         case .copyPath: return "⌥⌘C"
         case .copyName: return "⇧⌘C"
-        case .openWith, .copyAs, .editInSettings: return nil
+        case .openWith, .copyAs, .setKeys, .editInSettings: return nil
         case .pasteWithFormatting: return "⌥↩"
         case .togglePin: return "⌘P"
         case .delete: return "⌘⌫"
@@ -137,6 +146,7 @@ public enum ResultAction: Hashable, Sendable {
         case .pasteWithFormatting: return "doc.richtext"
         case .togglePin: return "pin"
         case .delete: return "trash"
+        case .setKeys: return "keyboard"
         case .editInSettings: return "pencil"
         case .togglePreview: return "sidebar.right"
         }

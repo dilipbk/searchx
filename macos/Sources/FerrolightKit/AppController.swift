@@ -64,6 +64,10 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// The hotkey that shows the clipboard history, while the settings name one.
     private var clipboardHotKey: HotKey?
     private var clipboardHotKeyStatus: HotKeyStatus?
+    /// The hotkeys of the Quicklinks and the other Items (ADR 0020), and what
+    /// registering each answered, by its keys as the settings write them.
+    private var itemHotKeys: [HotKey] = []
+    private var itemHotKeyStatuses: [String: HotKeyStatus] = [:]
     /// Tells the core the region again whenever the person changes it.
     private var regionObserver: NSObjectProtocol?
     private var statusItem: NSStatusItem?
@@ -143,7 +147,8 @@ public final class AppController: NSObject, NSMenuDelegate {
             },
             reveal: { AppController.reveal($0, failed: failed) },
             appsToOpen: AppController.appsToOpen,
-            openWith: { AppController.open($0, with: $1, failed: failed) })
+            openWith: { AppController.open($0, with: $1, failed: failed) },
+            hideIfInFront: { AppController.hideIfInFront($0) })
         told.model = model
         paster.onFailed = failed
         self.model = model
@@ -165,6 +170,8 @@ public final class AppController: NSObject, NSMenuDelegate {
         model.onFailure = { [weak self] in self?.showFailure() }
         model.onCopied = { [weak self] in self?.say(CopiedLine.words(for: $0)) }
         model.onEditQuicklink = { [weak self] in self?.editQuicklink(at: $0) }
+        model.onSetKeys = { [weak self] in self?.setKeys(of: $0) }
+        model.onShow = { [weak panel] in panel?.show(selectingQuery: false) }
         model.onDeleted = { [weak self] in self?.announce("Deleted. Command-Z to undo") }
         panel.onWillShow = { [weak self] in
             self?.copiedLine.hide()
@@ -260,6 +267,37 @@ public final class AppController: NSObject, NSMenuDelegate {
         updateClipboardHotKeyMenuItem()
         setupWindow?.model.clipboardHotKeyApplied(clipboardHotKeyStatus)
         return clipboardHotKeyStatus
+    }
+
+    /// Registers the hotkeys `settings` give Quicklinks and other Items, in place of
+    /// those registered before. One that another app holds stays in the settings,
+    /// which say so, and is tried again here, as at the next start.
+    private func registerItemHotKeys(_ settings: AppSettings) {
+        itemHotKeys.forEach { $0.unregister() }
+        itemHotKeys = []
+        itemHotKeyStatuses = [:]
+        // 1 and 2 are the hotkey's and the clipboard history's.
+        for (index, keys) in settings.itemHotKeys.enumerated() {
+            guard let combination = HotKeyCombination(keys) else { continue }
+            let hotKey = HotKey(combination, id: UInt32(3 + index)) { [weak self] in
+                MainActor.assumeIsolated { self?.itemHotKeyPressed(keys) }
+            }
+            itemHotKeyStatuses[keys] = hotKey.register()
+            itemHotKeys.append(hotKey)
+        }
+        settingsWindow?.model.hotKeyStatuses = itemHotKeyStatuses
+    }
+
+    /// Does what the core says the hotkey `keys` of an Item or a Quicklink does.
+    private func itemHotKeyPressed(_ keys: String) {
+        guard let result = core.pressed(keys) else { return }
+        model.press(result)
+        // The field has the keyboard, so nothing else reads out what is shown.
+        if let asks = SearchView.question(for: result, confirming: model.confirming) {
+            announce("\(asks.question). \(asks.hint)")
+        } else if !result.isChoosable {
+            announce([result.name, result.note].compactMap { $0 }.joined(separator: ". "))
+        }
     }
 
     private func updateClipboardHotKeyMenuItem() {
@@ -443,14 +481,17 @@ public final class AppController: NSObject, NSMenuDelegate {
         let atLaunch = appliedSettings == nil
         let changes = settings.changes(since: appliedSettings)
         appliedSettings = settings
-        // Its keys may be the hotkey's now, which is registered first.
+        // Their keys may be those of a hotkey that is registered before them now.
         if changes.contains(.clipboardHotkey) { clipboardHotKey?.unregister() }
+        if changes.contains(.itemHotKeys) { itemHotKeys.forEach { $0.unregister() } }
         for change in changes {
             switch change {
             case .hotkey:
                 applyHotKey(settings.hotkey)
             case .clipboardHotkey:
                 applyClipboardHotKey(settings.clipboardHotkey)
+            case .itemHotKeys:
+                registerItemHotKeys(settings)
             case .theme:
                 NSApp.appearance = settings.theme.appearance
             case .startAtLogin:
@@ -485,6 +526,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             settings.onRecordingHotKey = { [weak self] recording in
                 self?.hotKeyRecording(recording)
             }
+            settings.hotKeyStatuses = itemHotKeyStatuses
             settingsWindow = SettingsWindow(model: settings)
         }
         settingsWindow?.show(page)
@@ -496,15 +538,26 @@ public final class AppController: NSObject, NSMenuDelegate {
         settingsWindow?.model.editQuicklink(at: address)
     }
 
+    /// Shows `result`, an Item, in Settings, to give it a Keyword or a hotkey.
+    private func setKeys(of result: SearchResult) {
+        openSettings(at: .general)
+        settingsWindow?.model.editItem(
+            ItemKeys(
+                kind: result.kind, name: result.name, locator: result.locator, keyword: "",
+                hotkey: ""))
+    }
+
     /// Stops the hotkeys from taking the keys pressed while a new one is
     /// recorded, and registers them again when recording stops.
     private func hotKeyRecording(_ recording: Bool) {
         if recording {
             hotKey?.unregister()
             clipboardHotKey?.unregister()
+            itemHotKeys.forEach { $0.unregister() }
         } else {
             registerHotKey(hotKeyCombination)
             registerClipboardHotKey(clipboardHotKey?.combination)
+            if let appliedSettings { registerItemHotKeys(appliedSettings) }
         }
     }
 
@@ -1236,6 +1289,21 @@ public final class AppController: NSObject, NSMenuDelegate {
             .quicklink:
             break
         }
+    }
+
+    /// Hides `result` if it is the app in front, as its own menu's Hide does; false
+    /// if it is not.
+    static func hideIfInFront(_ result: SearchResult) -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication, let place = app.bundleURL,
+            isSamePlace(place, URL(fileURLWithPath: result.locator))
+        else { return false }
+        return app.hide()
+    }
+
+    /// Whether two paths lead to one app: /Applications/Safari.app is a link to
+    /// where macOS runs Safari from.
+    nonisolated static func isSamePlace(_ first: URL, _ second: URL) -> Bool {
+        first.resolvingSymlinksInPath().path == second.resolvingSymlinksInPath().path
     }
 
     /// Shows an app, file or folder selected in a Finder window. `failed` is told

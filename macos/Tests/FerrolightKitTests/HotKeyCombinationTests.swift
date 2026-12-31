@@ -65,6 +65,43 @@ final class HotKeyCombinationTests: XCTestCase {
             "Clipboard hotkey: ⇧⌘K")
     }
 
+    @MainActor
+    func testKeysThatTypeACharacterOnTheKeyboardAreWarnedAbout() throws {
+        func typed(_ keys: String, _ layout: String) throws -> String? {
+            let filter = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(layout)"]
+            let found = TISCreateInputSourceList(filter as CFDictionary, true).takeRetainedValue()
+            let keyboard = try XCTUnwrap((found as? [TISInputSource])?.first, layout)
+            return try XCTUnwrap(HotKeyCombination(keys), keys).typedCharacter(on: keyboard)
+        }
+
+        XCTAssertEqual(try typed("Option+Shift+P", "US"), "∏")
+        XCTAssertEqual(try typed("Option+L", "German"), "@")
+        XCTAssertEqual(try typed("Shift+A", "US"), "A")
+        XCTAssertEqual(try typed("Option+Space", "US"), "\u{A0}")
+        for keys in ["Control+Option+P", "Option+Command+P", "F5", "Shift+F5"] {
+            XCTAssertNil(try typed(keys, "US"), keys)
+        }
+        let keys = try XCTUnwrap(HotKeyCombination("Option+Shift+P"))
+        XCTAssertEqual(
+            keys.warning(typing: "∏"),
+            "⌥⇧P types ∏ on this keyboard. As a hotkey, it stops typing that in every app.")
+        XCTAssertEqual(
+            HotKeyCombination.optionSpace.warning(typing: "\u{A0}"),
+            "⌥Space types a non-breaking space on this keyboard. As a hotkey, it stops typing that in every app."
+        )
+    }
+
+    func testAnAppReachedThroughALinkIsTheSameApp() throws {
+        let folder = try TempFolder("hotkey-same-app")
+        let app = try folder.file("Real/Notes.app/Contents/Info.plist")
+        let real = URL(fileURLWithPath: app).deletingLastPathComponent().deletingLastPathComponent()
+        let link = URL(fileURLWithPath: folder.at("Notes.app"))
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+
+        XCTAssertTrue(AppController.isSamePlace(link, real))
+        XCTAssertFalse(AppController.isSamePlace(link, URL(fileURLWithPath: folder.path)))
+    }
+
     func testEachOfTwoHotkeysRunsOnlyItsOwnAction() throws {
         var pressed: [String] = []
         let modifiers = "Control+Option+Shift+Command"
@@ -100,5 +137,51 @@ final class HotKeyCombinationTests: XCTestCase {
         }
 
         XCTAssertEqual(pressed, ["first", "second"])
+    }
+
+    /// Has another process hold ⌃⌥⇧⌘F17 with the options in `held`, then runs `body`.
+    private func whileAnotherAppHolds(_ held: Int, _ body: () throws -> Void) throws {
+        let folder = try TempFolder("hotkey-held")
+        let script = folder.at("hold.swift")
+        try """
+            import Carbon.HIToolbox
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(kVK_F17), UInt32(controlKey | optionKey | shiftKey | cmdKey),
+                EventHotKeyID(signature: 0x54455354, id: 1), GetApplicationEventTarget(),
+                OptionBits(\(held)), &ref)
+            print(status)
+            fflush(stdout)
+            _ = readLine()
+            """.write(toFile: script, atomically: true, encoding: .utf8)
+        let other = Process()
+        let (keyboard, screen) = (Pipe(), Pipe())
+        other.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
+        other.arguments = [script]
+        other.standardInput = keyboard
+        other.standardOutput = screen
+        try other.run()
+        defer {
+            try? keyboard.fileHandleForWriting.close()
+            other.waitUntilExit()
+        }
+        XCTAssertEqual(
+            String(decoding: screen.fileHandleForReading.availableData, as: UTF8.self), "0\n")
+        try body()
+    }
+
+    /// macOS does not say so of keys an app shares, as most do: both get them.
+    func testKeysAnotherAppHasAloneAreSaidToBeUsedByIt() throws {
+        let keys = try XCTUnwrap(HotKeyCombination("Control+Option+Shift+Command+F17"))
+        let hotKey = HotKey(keys, id: 9) {}
+        defer { hotKey.unregister() }
+
+        try whileAnotherAppHolds(kEventHotKeyExclusive) {
+            XCTAssertEqual(hotKey.register(), .takenByAnotherApp)
+        }
+        XCTAssertEqual(hotKey.register(), .registered, "once the other app is gone")
+        try whileAnotherAppHolds(kEventHotKeyNoOptions) {
+            XCTAssertEqual(hotKey.register(), .registered)
+        }
     }
 }

@@ -86,9 +86,10 @@ struct ResultRow: Equatable {
     let keyHint: String?
 
     /// What VoiceOver reads for the row: its title, the line under it and its
-    /// Kind, said once where the line under the title is the Kind.
+    /// Kind, said once where the line under the title ends with the Kind.
     var accessibilityLabel: String {
-        [title.text, subtitle == kindLabel ? nil : subtitle, kindLabel].compactMap { $0 }.joined(separator: ", ")
+        let saysKind = subtitle.map { $0 == kindLabel || $0.hasSuffix(" · " + kindLabel) } ?? false
+        return [title.text, subtitle, saysKind ? nil : kindLabel].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -210,6 +211,8 @@ enum ResultRows {
     }
 
     static func icon(of result: SearchResult) -> ResultRow.Icon {
+        // A notice that names an Item that is gone, which has no icon any more.
+        if result.kind.isItem, !result.isChoosable { return .symbol(failureSymbol) }
         switch result.kind {
         case .answer: return .answerSymbol
         case .clipboard:

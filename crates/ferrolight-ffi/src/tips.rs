@@ -28,8 +28,8 @@ pub(crate) const SIGN_KEYWORD: u32 = 13;
 pub(crate) const SIGN_HOTKEY: u32 = 14;
 
 /// Whether the interface's list of actions can give an Item a Keyword or a
-/// hotkey yet: on macOS with #266, on Windows with #267, which draw the sign too.
-const ITEMS_CAN_BE_GIVEN_KEYS: bool = false;
+/// hotkey yet: on macOS, and on Windows with #267.
+const ITEMS_CAN_BE_GIVEN_KEYS: bool = MAC;
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -251,11 +251,12 @@ mod tests {
             ..Values::default()
         };
         let tips = Tips::default();
-        let shown: Vec<u32> = (0..22).map(|_| tips.next(&settings).sign).collect();
-        assert_eq!(shown.len(), 22);
-        for off in [SIGN_COIN, SIGN_CLIPBOARD, SIGN_KEYWORD, SIGN_HOTKEY] {
+        let count = if MAC { 12 } else { 11 };
+        let shown: Vec<u32> = (0..2 * count).map(|_| tips.next(&settings).sign).collect();
+        for off in [SIGN_COIN, SIGN_CLIPBOARD, SIGN_KEYWORD] {
             assert!(!shown.contains(&off));
         }
-        assert_eq!(shown[..11], shown[11..]);
+        assert_eq!(shown.contains(&SIGN_HOTKEY), MAC);
+        assert_eq!(shown[..count], shown[count..]);
     }
 }

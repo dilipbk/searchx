@@ -54,6 +54,36 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(row.accessibilityLabel, "Safari, App")
     }
 
+    func testAnItemSaysItsKeywordBeforeWhereItIs() throws {
+        func result(_ kind: Kind, _ name: String, _ locator: String) -> SearchResult {
+            SearchResult(name: name, locator: locator, kind: kind, tier: .exactName, keyword: "ps")
+        }
+        let made = rows([
+            result(.app, "Photoshop", "/Applications/Adobe/Photoshop.app"),
+            result(.file, "Plan.md", home + "/Documents/Plan.md"),
+            result(.settingsPage, "Printers", "x-apple.systempreferences:Printers"),
+            result(.command, "Sleep", "sleep"),
+        ])
+
+        XCTAssertEqual(
+            made.map(\.subtitle),
+            ["ps · Adobe", "ps · ~/Documents", "ps · Settings", "ps · Command"])
+        XCTAssertEqual(made[0].accessibilityLabel, "Photoshop, ps · Adobe, App")
+        XCTAssertEqual(made[3].accessibilityLabel, "Sleep, ps · Command", "its Kind once")
+    }
+
+    func testANoticeOfAnItemThatIsGoneSaysWhyBesideAWarning() throws {
+        let gone = SearchResult(
+            name: "Photoshop was not found", locator: "", kind: .app, tier: nil,
+            note: "It was moved or removed, or its drive is not connected", isChoosable: false)
+        let row = try XCTUnwrap(rows([gone]).first)
+
+        XCTAssertEqual(row.title, .notice("Photoshop was not found"))
+        XCTAssertEqual(row.subtitle, gone.note)
+        XCTAssertEqual(row.icon, .symbol(ResultRows.failureSymbol))
+        XCTAssertNil(row.keyHint)
+    }
+
     func testAFileKeepsBothEndsOfItsNameAndSaysWhichFolderItIsIn() throws {
         let row = try XCTUnwrap(rows([file("/Users/ana/Documents/Taxes/2025 return.pdf")]).first)
 
@@ -314,8 +344,8 @@ final class ResultRowsTests: XCTestCase {
         XCTAssertEqual(hint(file("/Users/ana/a.txt")), "↵ Open · ⌘K Actions")
         XCTAssertEqual(hint(folder), "↵ Open · ⌘K Actions")
         XCTAssertEqual(hint(text, query: "/clipboard "), "↵ Paste · ⌘K Actions")
-        XCTAssertEqual(hint(page), "↵ Open")
-        XCTAssertEqual(hint(lock), "↵ Run")
+        XCTAssertEqual(hint(page), "↵ Open · ⌘K Actions")
+        XCTAssertEqual(hint(lock), "↵ Run · ⌘K Actions")
         XCTAssertEqual(hint(past), "↵ Use")
         XCTAssertEqual(hint(web), "↵ Search")
     }

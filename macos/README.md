@@ -102,11 +102,21 @@ lists them all. They are the `[[web.quicklinks]]` entries in `settings.toml`, ea
 with a `name`, a `keyword` and an `address`, where `{query}` stands for the words.
 Nothing leaves the Mac until you choose the row, and the words are not remembered.
 
-Any app, file, folder, settings page or Command can have a Keyword of its own too
-(ADR 0020): typing all of it puts that Item first. For now they are given by hand,
-as `[[items]]` entries in `settings.toml`; the file has an example. The hotkeys
-such an entry or a Quicklink can have there are read and checked, but nothing
-registers them yet ([#266](https://github.com/dilipbk/searchx/issues/266)).
+Any app, file, folder, settings page or Command can have a Keyword of its own too,
+and a hotkey (ADR 0020). Command-K on it, then Set Keyword or Hotkey…, opens
+Settings with it ready to change; for a Quicklink, on the Quicklink's own form.
+Typing all of a Keyword puts its Item first, and its row says it: "ps ·
+Applications". A hotkey works in every app and does what Return does. It hides the
+app that is already in front, shows the panel with `g ` in the field for a
+Quicklink that waits for words, and shows the question of a Command that asks
+first, which only Return then runs. When the Item is gone, the panel says so.
+General in Settings lists them all, with "Not found" for one that is gone and
+"⌥⇧P is used by another app" for keys that did not register. Those are tried again
+when Ferrolight next starts. macOS tells only of an app that has the keys for
+itself alone: it says nothing of keys another app shares, as most do, nor of its
+own shortcuts, such as Command-Space. Keys that type a character on the keyboard in use,
+as Option and a letter do, can be chosen, and Settings names the character they
+stop typing. They are the `[[items]]` entries in `settings.toml`.
 
 Command-1 to Command-9 open the first nine rows, as a click does. Hold Command
 alone to see each row's number at its right.
@@ -117,7 +127,9 @@ Reveal in Finder (Command-Return), Copy Path (Option-Command-C), Copy Name
 (Shift-Command-C) and Show Preview or Hide Preview (Command-Y); for a file or folder also Open With…, which lists the apps
 macOS offers for it, the default first, to open it with one. A clipboard entry
 lists Paste, Paste with Formatting for formatted text, Pin or Unpin
-(Command-P) and Delete (Command-Delete); anything else lists what Return does.
+(Command-P) and Delete (Command-Delete); an app, a file, a folder, a settings
+page, a Command and a Quicklink list Set Keyword or Hotkey…; anything else lists
+what Return does.
 The arrows, Return and a click work in the list; Esc goes back from the apps to
 the list, and from the list to the rows, as Command-K again or typing does.
 Revealing, copying and opening with another app count as choosing the thing,

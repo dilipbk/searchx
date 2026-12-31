@@ -396,6 +396,9 @@ def sign_parts():
                 f("eyeIris", circle(22, 22, 5.5), "heat")],
         "keyword": [f("keywordText", text("g", 24, 15, 27, "middle"), EMBER),
                     s("keywordSpace", "M25 25 v5 h11 v-5", NEAR_BLACK, 2.5, 0.5)],
+        "hotkey": [Part("hotkeyHeld", rounded_rect(5, 14, 15, 16, 4), stroke=NEAR_BLACK, width=2.5, opacity=0.5),
+                   Part("hotkeyKey", rounded_rect(24, 14, 15, 16, 4), stroke=NEAR_BLACK, width=2.5),
+                   f("hotkeyText", text("P", 11.5, 31.5, 26.2, "middle"), EMBER)],
     }
     for parts in signs.values():
         for part in parts:

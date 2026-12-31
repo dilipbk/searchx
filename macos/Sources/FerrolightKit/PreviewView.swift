@@ -40,9 +40,10 @@ struct PreviewView: View {
         return PreviewLoader.first(for: result)
     }
 
-    /// Whether `result` has details to read: an app, file or folder.
-    static func isFile(_ result: SearchResult) -> Bool {
-        [.app, .file, .folder].contains(result.kind)
+    /// Whether `result` has details to read: an app, file or folder, and not a
+    /// notice that names one that is gone.
+    nonisolated static func isFile(_ result: SearchResult) -> Bool {
+        [.app, .file, .folder].contains(result.kind) && result.isChoosable
     }
 
     /// Its name, in the words of its row.

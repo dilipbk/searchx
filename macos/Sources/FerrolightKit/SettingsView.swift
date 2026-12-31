@@ -66,17 +66,24 @@ public struct SettingsView: View {
 
     public var body: some View {
         ScrollViewReader { scroll in
-            form.onChange(of: quicklinkFormShown, initial: true) { _, shown in
+            form.onChange(of: editShown, initial: true) { _, shown in
                 guard shown != nil else { return }
                 // Down to its buttons, once it is laid out: the list can be longer than the window.
-                Task { scroll.scrollTo(Self.quicklinkButtonsID) }
+                Task { scroll.scrollTo(Self.editButtonsID) }
             }
         }
     }
 
-    /// Which Quicklink the form is of, and why it was refused; nil while there is no form.
-    private var quicklinkFormShown: [String?]? {
-        model.quicklinkEdit.map { [$0.savedAddress, model.notice?.text] }
+    /// Which Quicklink or Item the form on this tab is of, its hotkey, which can add
+    /// a warning, and why it was refused; nil while there is no form.
+    private var editShown: [String?]? {
+        switch page {
+        case .web:
+            return model.quicklinkEdit.map { [$0.savedAddress, $0.link.hotkey, model.notice?.text] }
+        case .general:
+            return model.itemEdit.map { [$0.locator, $0.hotkey, model.notice?.text] }
+        case .files, .clipboard: return nil
+        }
     }
 
     private var form: some View {
@@ -137,6 +144,115 @@ public struct SettingsView: View {
                 set: model.setStartsAtLogin)
             notice(SettingKey.startAtLogin)
         }
+        items
+    }
+
+    /// The Items with a Keyword or a hotkey (ADR 0020). One is added from the
+    /// panel, where it is found.
+    private var items: some View {
+        Section("Keywords and hotkeys") {
+            let edit = model.itemEdit
+            let isListed = model.settings.items.contains { item in
+                edit.map { item.isSame(as: $0) } ?? false
+            }
+            if model.settings.items.isEmpty, edit == nil {
+                Text(
+                    "Find an app, a file or anything else in Ferrolight, press ⌘K and choose Set Keyword or Hotkey… Then a short word finds it at once, or keys open it from any app."
+                )
+                .foregroundStyle(.secondary)
+            }
+            ForEach(Array(model.settings.items.enumerated()), id: \.offset) { _, item in
+                if let edit, item.isSame(as: edit) {
+                    itemForm(edit)
+                } else {
+                    itemRow(item)
+                        // What is being typed is saved or cancelled first.
+                        .disabled(edit != nil)
+                }
+            }
+            if let edit, !isListed { itemForm(edit) }
+            if edit == nil { notice(SettingKey.items) }
+        }
+    }
+
+    private func itemRow(_ item: ItemKeys) -> some View {
+        listRow(
+            symbol: Self.symbol(of: item), name: item.name,
+            details: [item.keyword, Self.symbols(of: item.hotkey)],
+            problems: [item.isGone ? "Not found" : nil, model.hotKeyProblem(item.hotkey)],
+            edit: { model.editItem(item) }, remove: { model.removeItem(item) })
+    }
+
+    /// The Item being given a Keyword or a hotkey, as they are typed.
+    @ViewBuilder private func itemForm(_ item: ItemKeys) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: Self.symbol(of: item))
+                .foregroundStyle(.secondary)
+                .frame(width: Self.listSymbolWidth)
+                .accessibilityHidden(true)
+            Text(item.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        KeyField(
+            title: "Keyword", prompt: "A short word, such as ps",
+            text: Binding(
+                get: { model.itemEdit?.keyword ?? "" }, set: { model.itemEdit?.keyword = $0 }),
+            startsFocused: true
+        )
+        .onSubmit { model.saveItem() }
+        formHotKey(SettingKey.items)
+        notice(SettingKey.items)
+        formButtons(cancel: model.cancelItem, save: model.saveItem)
+    }
+
+    /// The hotkey of the form whose list is the setting `key`, and what the keys
+    /// type until they are one.
+    @ViewBuilder private func formHotKey(_ key: String) -> some View {
+        LabeledContent {
+            HotKeyRecorder(model: model, key: key, name: "Hotkey")
+        } label: {
+            Text("Hotkey")
+            Text("Works in any app.")
+        }
+        if let combination = HotKeyCombination(model.hotKey(key)),
+            let character = combination.typedCharacter()
+        {
+            caution(combination.warning(typing: character))
+        }
+    }
+
+    private func formButtons(
+        cancel: @escaping () -> Void, save: @escaping () -> Void
+    ) -> some View {
+        HStack {
+            Spacer()
+            KeyButton("Cancel", action: cancel)
+                .keyboardShortcut(.cancelAction)
+            KeyButton("Save", action: save)
+                .keyboardShortcut(.defaultAction)
+        }
+        .id(Self.editButtonsID)
+    }
+
+    private static let editButtonsID = "edit buttons"
+    /// The room of each symbol in a list, whatever its own width, so that the names line up.
+    private static let listSymbolWidth: CGFloat = 16
+
+    /// The symbol beside an Item listed: a Command's own, and otherwise its Kind's.
+    static func symbol(of item: ItemKeys) -> String {
+        switch item.kind {
+        case .app: return ResultRows.scopeSymbol("Apps")
+        case .folder: return ResultRows.scopeSymbol("Folders")
+        case .settingsPage: return ResultRows.scopeSymbol("Settings pages")
+        case .command: return SystemCommand(rawValue: item.locator)?.symbol ?? "terminal"
+        default: return ResultRows.scopeSymbol("Files")
+        }
+    }
+
+    /// The keys `hotkey` as menus write them, such as "⌥⇧P"; empty for none.
+    static func symbols(of hotkey: String) -> String {
+        HotKeyCombination(hotkey)?.symbols ?? hotkey
     }
 
     @ViewBuilder private var files: some View {
@@ -236,25 +352,51 @@ public struct SettingsView: View {
     }
 
     private func quicklinkRow(_ link: Quicklink) -> some View {
+        listRow(
+            symbol: "globe", name: link.name,
+            details: [link.keyword, Self.symbols(of: link.hotkey), link.address],
+            problems: [model.hotKeyProblem(link.hotkey)],
+            edit: { model.editQuicklink(at: link.address) },
+            remove: { model.removeQuicklink(at: link.address) })
+    }
+
+    /// A row of a list whose entries are changed on a form: its name over its
+    /// `details`, and under them why it does not work, if it does not.
+    private func listRow(
+        symbol: String, name: String, details: [String], problems: [String?],
+        edit: @escaping () -> Void, remove: @escaping () -> Void
+    ) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "globe")
+            Image(systemName: symbol)
                 .foregroundStyle(.secondary)
+                .frame(width: Self.listSymbolWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(link.name)
+                Text(name)
                     .lineLimit(1)
-                Text([link.keyword, link.address].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(details.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                ForEach(problems.compactMap { $0 }, id: \.self) { caution($0) }
             }
             Spacer(minLength: 8)
-            iconButton("pencil", "Edit \(link.name)") { model.editQuicklink(at: link.address) }
-            iconButton("minus.circle", "Remove \(link.name)") {
-                model.removeQuicklink(at: link.address)
-            }
+            iconButton("pencil", "Edit \(name)", action: edit)
+            iconButton("minus.circle", "Remove \(name)", action: remove)
         }
+    }
+
+    /// Something to know that stops nothing, beside a warning.
+    private func caution(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.yellow)
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The Quicklink being added or changed, as it is typed.
@@ -271,18 +413,10 @@ public struct SettingsView: View {
         Text("In the address, {query} stands for the words you type after the keyword.")
             .font(.callout)
             .foregroundStyle(.secondary)
+        formHotKey(SettingKey.quicklinks)
         notice(SettingKey.quicklinks)
-        HStack {
-            Spacer()
-            KeyButton("Cancel") { model.cancelQuicklink() }
-                .keyboardShortcut(.cancelAction)
-            KeyButton("Save") { model.saveQuicklink() }
-                .keyboardShortcut(.defaultAction)
-        }
-        .id(Self.quicklinkButtonsID)
+        formButtons(cancel: model.cancelQuicklink, save: model.saveQuicklink)
     }
-
-    private static let quicklinkButtonsID = "quicklink buttons"
 
     /// One part of the Quicklink being added or changed.
     private func typed(_ part: WritableKeyPath<Quicklink, String>) -> Binding<String> {
@@ -442,18 +576,16 @@ public struct SettingsView: View {
 }
 
 /// The button that shows a hotkey and records another: pressed, the next keys
-/// pressed become it. The clipboard history's, which there need not be, can
-/// also be removed.
+/// pressed become it. Every other than the one that shows Ferrolight, which there
+/// need not be, can also be removed.
 struct HotKeyRecorder: View {
     @ObservedObject var model: SettingsModel
-    /// The dotted key of the hotkey's setting.
+    /// The dotted key of the hotkey's setting, or of the list whose form it is on.
     let key: String
     /// What VoiceOver calls it.
     let name: String
 
-    private var keys: String {
-        key == SettingKey.clipboardHotkey ? model.settings.clipboardHotkey : model.settings.hotkey
-    }
+    private var keys: String { model.hotKey(key) }
     private var isRecording: Bool { model.recordingHotKey == key }
 
     private var title: String {
@@ -479,8 +611,8 @@ struct HotKeyRecorder: View {
                     ? "Recording the \(name.lowercased())"
                     : keys.isEmpty ? "\(name), none chosen" : "\(name) \(keys)")
             .accessibilityHint("Press, then press the new keys. Escape cancels.")
-            if key == SettingKey.clipboardHotkey, !keys.isEmpty, !isRecording {
-                KeyButton("Remove") { model.setClipboardHotKey("") }
+            if key != SettingKey.hotkey, !keys.isEmpty, !isRecording {
+                KeyButton("Remove") { model.removeHotKey(key) }
                     .accessibilityLabel("Remove the \(name.lowercased())")
             }
         }
