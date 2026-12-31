@@ -97,8 +97,25 @@ public struct SearchView: View {
     /// entry, the app it was copied from and how long before `now` ("Mail · 5
     /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; for
     /// the web search, its search engine; for a Quicklink, its site; "Command" for a Scope offered; nil for
-    /// an app and a Command.
+    /// an app and a Command. An Item's Keyword comes before it ("ps ·
+    /// Applications", ADR 0020), and then an app says its folder's name, and a
+    /// settings page and a Command what they are.
     static func subtitle(for result: SearchResult, home: String, now: Date = Date()) -> String? {
+        guard let keyword = result.keyword else { return place(of: result, home: home, now: now) }
+        let after: String?
+        switch result.kind {
+        case .app:
+            let folder = (result.locator as NSString).deletingLastPathComponent
+            after = (folder as NSString).lastPathComponent
+        case .settingsPage, .command: after = result.kind.label
+        default: after = place(of: result, home: home, now: now)
+        }
+        return [keyword, after ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private static func place(of result: SearchResult, home: String, now: Date) -> String? {
+        // A notice that names an Item says why it is not there.
+        if result.kind.isItem, !result.isChoosable { return result.note }
         switch result.kind {
         case .app, .settingsPage, .command: return nil
         case .answer, .suggestion, .webSearch, .quicklink: return result.note

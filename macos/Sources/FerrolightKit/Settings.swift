@@ -14,6 +14,7 @@ public enum SettingKey {
     public static let clipboardHotkey = "clipboard.hotkey"
     public static let searchEngine = "web.search_engine"
     public static let quicklinks = "web.quicklinks"
+    public static let items = "items"
     public static let downloadExchangeRates = "privacy.download_exchange_rates"
 }
 
@@ -83,6 +84,11 @@ public struct ItemKeys: Equatable, Sendable {
         self.hotkey = hotkey
         self.isGone = isGone
     }
+
+    /// Whether it is about the same Item as `other`, whatever keys each has.
+    func isSame(as other: ItemKeys) -> Bool {
+        kind == other.kind && locator == other.locator
+    }
 }
 
 /// The settings as the core read them at one moment. The core applies the
@@ -122,6 +128,12 @@ public struct AppSettings: Equatable, Sendable {
     /// act on; nil once a change is saved, and after a reload or a reset.
     public var refusal: String?
 
+    /// The hotkeys of the Quicklinks and the other Items, no two the same, as the
+    /// file writes them (ADR 0020).
+    var itemHotKeys: [String] {
+        (quicklinks.map(\.hotkey) + items.map(\.hotkey)).filter { !$0.isEmpty }
+    }
+
     /// Every setting's default, as a new file gives them; for tests.
     static let defaults = AppSettings(
         hotkey: "Option+Space", theme: .system, startsAtLogin: false, indexedFolders: ["~"],
@@ -136,6 +148,8 @@ public struct AppSettings: Equatable, Sendable {
         case hotkey
         /// Register the clipboard history's hotkey again, or none.
         case clipboardHotkey
+        /// Register the hotkeys of the Quicklinks and the other Items again.
+        case itemHotKeys
         /// Show Ferrolight light, dark or as macOS is set.
         case theme
         /// Start Ferrolight when the person logs in, or stop doing so.
@@ -150,11 +164,14 @@ public struct AppSettings: Equatable, Sendable {
     /// `before`; with no settings before, at launch, everything it applies.
     public func changes(since before: AppSettings?) -> [Change] {
         guard let before else {
-            return [.hotkey, .clipboardHotkey, .theme, .startAtLogin, .clipboardHistory]
+            return [
+                .hotkey, .clipboardHotkey, .itemHotKeys, .theme, .startAtLogin, .clipboardHistory,
+            ]
         }
         var changes: [Change] = []
         if hotkey != before.hotkey { changes.append(.hotkey) }
         if clipboardHotkey != before.clipboardHotkey { changes.append(.clipboardHotkey) }
+        if itemHotKeys != before.itemHotKeys { changes.append(.itemHotKeys) }
         if theme != before.theme { changes.append(.theme) }
         if startsAtLogin != before.startsAtLogin { changes.append(.startAtLogin) }
         if keepsClipboardHistory != before.keepsClipboardHistory {

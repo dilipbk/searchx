@@ -29,7 +29,10 @@ final class ResultActionsTests: XCTestCase {
         for kind in [Kind.file, .folder] {
             XCTAssertEqual(
                 ResultAction.actions(for: result(kind)),
-                [.choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview],
+                [
+                    .choose, .revealInFinder, .copyPath, .copyName, .openWith, .setKeys,
+                    .togglePreview,
+                ],
                 "\(kind)")
         }
     }
@@ -39,7 +42,20 @@ final class ResultActionsTests: XCTestCase {
 
         XCTAssertEqual(
             ResultAction.actions(for: safari),
-            [.choose, .revealInFinder, .copyPath, .copyName, .togglePreview])
+            [.choose, .revealInFinder, .copyPath, .copyName, .setKeys, .togglePreview])
+    }
+
+    func testASettingsPageAndACommandCanBeGivenAKeywordOrAHotkey() {
+        let sound = result(
+            .settingsPage, name: "Sound", locator: "x-apple.systempreferences:Sound")
+        let restart = result(.command, name: "Restart", locator: "restart")
+
+        XCTAssertEqual(ResultAction.actions(for: sound), [.choose, .setKeys])
+        XCTAssertEqual(ResultAction.actions(for: restart), [.choose, .setKeys])
+        XCTAssertEqual(
+            ResultAction.setKeys.title(for: restart, showsPreview: false),
+            "Set Keyword or Hotkey…")
+        XCTAssertNil(ResultAction.setKeys.shortcut)
     }
 
     func testAClipboardEntryCanBePastedPinnedAndDeletedAndRichTextPastedWithItsFormatting() {
@@ -70,8 +86,6 @@ final class ResultActionsTests: XCTestCase {
 
     func testEveryOtherResultListsOnlyWhatReturnDoes() {
         let others = [
-            result(.settingsPage, name: "Displays", locator: "x-apple.systempreferences:Displays"),
-            result(.command, name: "Restart", locator: "restart"),
             result(.answer, name: "138", locator: "120 + 15%", copied: "138"),
             result(.suggestion, name: "saf", locator: "saf"),
             result(.scope, name: "Files", locator: "/file "),
@@ -88,8 +102,8 @@ final class ResultActionsTests: XCTestCase {
             name: "Google", locator: "https://www.google.com/search?q={query}", kind: .quicklink,
             tier: nil, fill: "g ")
 
-        XCTAssertEqual(ResultAction.actions(for: ready), [.choose, .copyPath, .editInSettings])
-        XCTAssertEqual(ResultAction.actions(for: waiting), [.choose, .editInSettings])
+        XCTAssertEqual(ResultAction.actions(for: ready), [.choose, .copyPath, .setKeys, .editInSettings])
+        XCTAssertEqual(ResultAction.actions(for: waiting), [.choose, .setKeys, .editInSettings])
         XCTAssertEqual(ResultAction.copyPath.title(for: ready, showsPreview: false), "Copy Address")
         XCTAssertEqual(
             ResultAction.editInSettings.title(for: ready, showsPreview: false), "Edit in Settings")
@@ -104,6 +118,8 @@ final class ResultActionsTests: XCTestCase {
 
         XCTAssertEqual(ResultAction.actions(for: noCalculations), [])
         XCTAssertEqual(ResultAction.actions(for: historyOff), [])
+        let gone = result(.app, name: "Photoshop was not found", locator: "", isChoosable: false)
+        XCTAssertEqual(ResultAction.actions(for: gone), [])
     }
 
     func testWhatReturnDoesIsWordedForEachKind() {

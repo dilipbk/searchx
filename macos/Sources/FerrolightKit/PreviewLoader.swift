@@ -221,7 +221,7 @@ public final class PreviewLoader: ObservableObject {
         if isColour { return }
         if let entry = result.clipboard {
             tasks.append(Task { [weak self] in await self?.read(entry, load: load) })
-        } else if [.app, .file, .folder].contains(result.kind) {
+        } else if PreviewView.isFile(result) {
             tasks.append(Task { [weak self] in await self?.read(result.locator, load: load) })
         }
     }
@@ -234,7 +234,7 @@ public final class PreviewLoader: ObservableObject {
             if case .colour(let colour) = entry.type { return .colour(colour) }
             return entry.content == .image ? .icon : .nothingYet
         }
-        return [.app, .file, .folder].contains(result.kind) ? .nothingYet : .icon
+        return PreviewView.isFile(result) ? .nothingYet : .icon
     }
 
     /// Scrolls the text shown by a page, down or up; false when none is

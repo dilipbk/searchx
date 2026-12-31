@@ -60,7 +60,7 @@ public enum FlickDrawing {
 
     /// What Flick holds up for a Tip.
     public enum Sign: String, CaseIterable {
-        case slash, equals, percent, coin, clock, initials, menu, number, clipboard, star, tab, eye, keyword
+        case slash, equals, percent, coin, clock, initials, menu, number, clipboard, star, tab, eye, keyword, hotkey
     }
 
     /// The parts of one pose, back to front.
@@ -98,6 +98,7 @@ public enum FlickDrawing {
         case .tab: [tabText]
         case .eye: [eyeShape, eyeIris]
         case .keyword: [keywordText, keywordSpace]
+        case .hotkey: [hotkeyHeld, hotkeyKey, hotkeyText]
         }
     }
 
@@ -202,4 +203,7 @@ public enum FlickDrawing {
     static let eyeIris = Part(name: "eyeIris", paint: .heat, opacity: 1, segments: [.m(168.5, 96), .c(168.5, 99.038, 166.038, 101.5, 163, 101.5), .c(159.962, 101.5, 157.5, 99.038, 157.5, 96), .c(157.5, 92.962, 159.962, 90.5, 163, 90.5), .c(166.038, 90.5, 168.5, 92.962, 168.5, 96), .z])
     static let keywordText = Part(name: "keywordText", paint: .fill(0xD9481F), opacity: 1, segments: [.m(155.742, 106.18), .c(159.434, 106.18, 162.082, 104.445, 162.082, 100.895), .l(162.082, 87.898), .l(158.625, 87.898), .l(158.625, 90.102), .l(158.473, 90.102), .c(157.992, 89.059, 156.914, 87.734, 154.711, 87.734), .c(151.805, 87.734, 149.367, 89.996, 149.367, 94.426), .c(149.367, 98.762, 151.746, 100.812, 154.699, 100.812), .c(156.82, 100.812, 157.852, 99.734, 158.332, 98.68), .l(158.602, 98.68), .l(158.602, 101.094), .c(158.602, 102.816, 157.512, 103.625, 155.719, 103.625), .c(154.008, 103.625, 153.199, 102.863, 152.871, 102.125), .l(149.848, 102.969), .c(150.422, 104.844, 152.461, 106.18, 155.742, 106.18), .z, .m(155.801, 98.141), .c(153.973, 98.141, 152.977, 96.688, 152.977, 94.402), .c(152.977, 92.152, 153.949, 90.547, 155.801, 90.547), .c(157.605, 90.547, 158.613, 92.082, 158.613, 94.402), .c(158.613, 96.746, 157.594, 98.141, 155.801, 98.141), .z])
     static let keywordSpace = Part(name: "keywordSpace", paint: .stroke(0x121012, width: 2.5), opacity: 0.5, segments: [.m(166, 99), .l(166, 104), .l(177, 104), .l(177, 99)])
+    static let hotkeyHeld = Part(name: "hotkeyHeld", paint: .stroke(0x121012, width: 2.5), opacity: 0.5, segments: [.m(150, 88), .l(157, 88), .c(159.209, 88, 161, 89.791, 161, 92), .l(161, 100), .c(161, 102.209, 159.209, 104, 157, 104), .l(150, 104), .c(147.791, 104, 146, 102.209, 146, 100), .l(146, 92), .c(146, 89.791, 147.791, 88, 150, 88), .z])
+    static let hotkeyKey = Part(name: "hotkeyKey", paint: .stroke(0x121012, width: 2.5), opacity: 1, segments: [.m(169, 88), .l(176, 88), .c(178.209, 88, 180, 89.791, 180, 92), .l(180, 100), .c(180, 102.209, 178.209, 104, 176, 104), .l(169, 104), .c(166.791, 104, 165, 102.209, 165, 100), .l(165, 92), .c(165, 89.791, 166.791, 88, 169, 88), .z])
+    static let hotkeyText = Part(name: "hotkeyText", paint: .fill(0xD9481F), opacity: 1, segments: [.m(169.532, 100.2), .l(171.245, 100.2), .l(171.245, 97.465), .l(172.755, 97.465), .c(174.682, 97.465, 175.788, 96.314, 175.788, 94.658), .c(175.788, 93.013, 174.698, 91.833, 172.795, 91.833), .l(169.532, 91.833), .z, .m(171.245, 96.084), .l(171.245, 93.248), .l(172.475, 93.248), .c(173.525, 93.248, 174.019, 93.815, 174.019, 94.658), .c(174.019, 95.5, 173.525, 96.084, 172.48, 96.084), .z])
 }

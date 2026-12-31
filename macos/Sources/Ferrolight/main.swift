@@ -428,7 +428,7 @@ func checkActions(_ controller: AppController, on path: String) -> String? {
             + "\(String(describing: model.actionList))"
     }
     let expected: [ResultAction] = [
-        .choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview,
+        .choose, .revealInFinder, .copyPath, .copyName, .openWith, .setKeys, .togglePreview,
     ]
     guard list.actions == expected else {
         return "Command-K on \(path) should list \(expected): \(list.actions)"

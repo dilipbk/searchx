@@ -96,6 +96,20 @@ public final class SearchModel: ObservableObject {
     /// before the panel is hidden (rulebook, E11).
     public var onCopied: (String) -> Void = { _ in }
 
+    /// Called with an Item to give a Keyword or a hotkey in the settings, just after
+    /// the panel is hidden.
+    public var onSetKeys: (SearchResult) -> Void = { _ in }
+
+    /// Called when a hotkey pressed in any app has something to show in the panel.
+    public var onShow: () -> Void = {}
+
+    /// What an Item's hotkey shows in place of the Query's Results, until something
+    /// is typed or the panel is shown anew: a Command asking before it runs, an Item
+    /// that could not be opened, or a notice that names one that is gone.
+    private var shownByHotKey: SearchResult?
+    /// The Result a hotkey opened last, which a failure told later is about.
+    private var openedByHotKey: SearchResult?
+
     /// Called with the address of a Quicklink as the settings have it, to change
     /// it there, just after the panel is hidden.
     public var onEditQuicklink: (String) -> Void = { _ in }
@@ -234,21 +248,24 @@ public final class SearchModel: ObservableObject {
     private let reveal: (SearchResult) -> Void
     private let appsToOpen: (SearchResult) -> [OpenWithApp]
     private let openWith: (SearchResult, OpenWithApp) -> Void
+    private let hideIfInFront: (SearchResult) -> Bool
 
     /// A model asking `core` for Results, calling `open` with an app, file,
     /// folder, settings page or web search chosen, `copy` with the text of an
     /// answer chosen or a path or name to copy, `paste` with a clipboard entry
     /// chosen, `run` with a Command chosen, `reveal` with an app, file or
     /// folder to show in Finder, `appsToOpen` for the apps macOS offers to
-    /// open a file or folder with, and `openWith` with one to open and the app
-    /// chosen for it.
+    /// open a file or folder with, `openWith` with one to open and the app
+    /// chosen for it, and `hideIfInFront` with an app whose hotkey was pressed,
+    /// which it hides if that is the app in front, saying whether it was.
     public init(
         core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
         paste: @escaping (ClipboardPaste) -> Void = { _ in },
         run: @escaping (SystemCommand) -> Void = { _ in },
         reveal: @escaping (SearchResult) -> Void = { _ in },
         appsToOpen: @escaping (SearchResult) -> [OpenWithApp] = { _ in [] },
-        openWith: @escaping (SearchResult, OpenWithApp) -> Void = { _, _ in }
+        openWith: @escaping (SearchResult, OpenWithApp) -> Void = { _, _ in },
+        hideIfInFront: @escaping (SearchResult) -> Bool = { _ in false }
     ) {
         self.core = core
         showsPreview = core.showsPreview
@@ -259,6 +276,7 @@ public final class SearchModel: ObservableObject {
         self.reveal = reveal
         self.appsToOpen = appsToOpen
         self.openWith = openWith
+        self.hideIfInFront = hideIfInFront
     }
 
     /// What was asked to be done with the Result last chosen failed. Said at
@@ -267,7 +285,13 @@ public final class SearchModel: ObservableObject {
     /// once that Result is no longer the selected one, nor when `locator` is
     /// given and is not its.
     public func fail(_ failure: ActionFailure, at locator: String? = nil) {
-        guard let chosen, locator == nil || locator == chosen.locator else { return }
+        guard let about = chosen ?? openedByHotKey, locator == nil || locator == about.locator
+        else { return }
+        if chosen == nil {
+            // Its row is not among the Results: it was opened from another app.
+            showAlone(about)
+            chosen = about
+        }
         self.failure = failure
         onFailure()
     }
@@ -275,6 +299,7 @@ public final class SearchModel: ObservableObject {
     /// Does `action` with `result`; false if it failed at once.
     private func does(_ result: SearchResult, _ action: () -> Void) -> Bool {
         chosen = result
+        openedByHotKey = nil
         failure = nil
         action()
         return failure == nil
@@ -526,6 +551,55 @@ public final class SearchModel: ObservableObject {
         }
     }
 
+    /// The hotkey of the Item or Quicklink `result` was pressed in any app, and
+    /// the core gave it (`Core.pressed`): does what Return does, counting it as a
+    /// use but learning no Pick, as nothing was typed (ADR 0020). An app in front is
+    /// hidden instead. A Quicklink that waits for its words is shown in the panel
+    /// with its Keyword in the field, and so are a Command that asks first, asking,
+    /// which only Return then runs, and a notice that names an Item that is gone.
+    public func press(_ result: SearchResult) {
+        forgetFailure()
+        openedByHotKey = nil
+        let command = SystemCommand(result)
+        if !result.isChoosable || command?.confirmation != nil {
+            showAlone(result)
+            if command != nil, result.isChoosable { confirming = result }
+            onShow()
+            return
+        }
+        if let fill = result.fill {
+            core.recordPick(query: "", result: result)
+            hiddenAt = nil
+            query = fill
+            onShow()
+            return
+        }
+        if result.kind == .app, hideIfInFront(result) {
+            onDismiss()
+            return
+        }
+        openedByHotKey = result
+        if let command {
+            core.recordPick(query: "", result: result)
+            onDismiss()
+            run(command)
+            return
+        }
+        open(result)
+        guard failure == nil else { return }
+        core.recordPick(query: "", result: result)
+        onDismiss()
+    }
+
+    /// Shows `result` alone in place of the Results, with nothing in the field.
+    private func showAlone(_ result: SearchResult) {
+        hiddenAt = nil
+        query = ""
+        shownByHotKey = result
+        results = lookUp()
+        selectedIndex = 0
+    }
+
     /// Shift-Command-Delete: forgets what was learned that put the selected
     /// Result where it is, and asks the core again. For a Query, that is its
     /// Pick for the Query, and the Result stays selected wherever it now ranks;
@@ -633,7 +707,7 @@ public final class SearchModel: ObservableObject {
     /// Esc: while the list Command-K opened shows the apps Open With offers,
     /// goes back to what can be done, Open With selected; while it shows that,
     /// closes it. While a Command is asking before it runs, stops it asking and
-    /// keeps the panel. While the Query is narrowed to a Scope, goes back to what
+    /// keeps the panel, unless its hotkey showed the panel. While the Query is narrowed to a Scope, goes back to what
     /// was typed to enter it. Otherwise asks to be dismissed without opening
     /// anything.
     public func cancel() {
@@ -645,6 +719,11 @@ public final class SearchModel: ObservableObject {
             } else {
                 actionList = nil
             }
+            return
+        }
+        // Shown over another app, which it goes back to.
+        if shownByHotKey != nil {
+            onDismiss()
             return
         }
         if confirming != nil {
@@ -697,6 +776,8 @@ public final class SearchModel: ObservableObject {
         // Typing stops a Command asking, even if it stays selected, and goes
         // back to the Results.
         confirming = nil
+        shownByHotKey = nil
+        openedByHotKey = nil
         forgetFailure()
         forgetDeleted()
         actionList = nil
@@ -713,6 +794,13 @@ public final class SearchModel: ObservableObject {
     /// Asks the core for the Query's Results, keeping its Completion,
     /// Correction and Scope, and returns the Results.
     private func lookUp() -> [SearchResult] {
+        if let shownByHotKey {
+            completion = ""
+            correction = ""
+            scope = nil
+            selectedByCore = 0
+            return [shownByHotKey]
+        }
         let found = core.lookUp(query, limit: Self.resultLimit)
         completion = found.completion
         correction = found.correction
@@ -848,11 +936,15 @@ public final class SearchModel: ObservableObject {
             togglePinOfSelection()
         case .delete:
             deleteSelection()
-        case .editInSettings:
+        case .setKeys, .editInSettings:
             actionList = nil
-            guard let address = result.savedAddress else { return }
             onDismiss()
-            onEditQuicklink(address)
+            if let address = result.savedAddress {
+                // Its Keyword and its hotkey are on its own form.
+                onEditQuicklink(address)
+            } else {
+                onSetKeys(result)
+            }
         case .togglePreview:
             togglePreview()
         }

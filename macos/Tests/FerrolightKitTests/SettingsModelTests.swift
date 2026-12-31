@@ -241,6 +241,88 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(model.quicklinkEdit)
     }
 
+    private let safari = ItemKeys(
+        kind: .app, name: "Safari", locator: "/Applications/Safari.app", keyword: "", hotkey: "")
+
+    func testAnItemIsGivenAKeywordAndAHotkeyWhichAreChangedAndRemoved() throws {
+        let model = try model()
+
+        model.editItem(safari)
+        model.itemEdit?.keyword = "sf"
+        model.startRecordingHotKey(SettingKey.items)
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_ANSI_S), modifiers: [.option, .shift]))
+        XCTAssertEqual(model.hotKey(SettingKey.items), "Option+Shift+S")
+        XCTAssertFalse(model.isRecordingHotKey)
+        XCTAssertEqual(model.settings.items, [], "not before it is saved")
+        model.saveItem()
+
+        var saved = safari
+        saved.keyword = "sf"
+        saved.hotkey = "Option+Shift+S"
+        XCTAssertNil(model.itemEdit)
+        XCTAssertEqual(model.settings.items, [saved])
+
+        model.editItem(safari)
+        XCTAssertEqual(model.itemEdit, saved, "what it has already")
+        model.removeHotKey(SettingKey.items)
+        model.saveItem()
+        saved.hotkey = ""
+        XCTAssertEqual(model.settings.items, [saved])
+
+        model.removeItem(saved)
+        XCTAssertEqual(model.settings.items, [])
+        XCTAssertEqual(changes, 3)
+    }
+
+    func testAnItemRefusedStaysAsItWasTypedWithTheReason() throws {
+        let model = try model()
+        for (keyword, hotkey, reason) in [
+            ("g", "", "the keyword g is already used by Google"),
+            ("", "Option+Space", "Option+Space already shows Ferrolight"),
+        ] {
+            model.editItem(safari)
+            model.itemEdit?.keyword = keyword
+            model.itemEdit?.hotkey = hotkey
+            model.saveItem()
+
+            XCTAssertEqual(model.itemEdit?.keyword, keyword)
+            XCTAssertEqual(model.itemEdit?.hotkey, hotkey)
+            XCTAssertEqual(model.notice?.key, SettingKey.items)
+            XCTAssertEqual(model.notice?.text.hasPrefix(reason), true, "\(model.notice!)")
+        }
+        XCTAssertEqual(changes, 0)
+
+        model.startRecordingHotKey(SettingKey.items)
+        model.cancelItem()
+        XCTAssertNil(model.itemEdit)
+        XCTAssertNil(model.notice)
+        XCTAssertFalse(model.isRecordingHotKey)
+        XCTAssertEqual(model.settings.items, [])
+    }
+
+    func testAQuicklinksHotkeyIsRecordedOnItsForm() throws {
+        let model = try model()
+        let google = try XCTUnwrap(model.settings.quicklinks.first)
+
+        model.editQuicklink(at: google.address)
+        model.startRecordingHotKey(SettingKey.quicklinks)
+        XCTAssertTrue(model.recordHotKey(keyCode: UInt16(kVK_ANSI_G), modifiers: [.option]))
+        model.saveQuicklink()
+
+        XCTAssertEqual(model.settings.quicklinks.first?.hotkey, "Option+G")
+        XCTAssertEqual(changes, 1)
+    }
+
+    func testAHotkeyThatDoesNotWorkSaysWhyAndOneNotRegisteredYetNothing() throws {
+        let model = try model()
+        model.hotKeyStatuses = ["Option+Shift+S": .takenByAnotherApp, "Option+M": .registered]
+
+        XCTAssertEqual(model.hotKeyProblem("Option+Shift+S"), "⌥⇧S is used by another app")
+        XCTAssertNil(model.hotKeyProblem("Option+M"))
+        XCTAssertNil(model.hotKeyProblem("Option+N"))
+        XCTAssertNil(model.hotKeyProblem(""))
+    }
+
     func testANoticeIsClearedByTheNextChangeSaved() throws {
         let model = try model()
         model.startRecordingHotKey()

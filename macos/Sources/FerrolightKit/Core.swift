@@ -596,6 +596,8 @@ public struct Tip: Sendable, Hashable {
         case eye
         /// The Keyword `g`, and a space.
         case keyword
+        /// Two keys pressed together.
+        case hotkey
 
         init?(code: UInt32) {
             switch code {
@@ -613,6 +615,7 @@ public struct Tip: Sendable, Hashable {
             case UInt32(FERROLIGHT_TIP_SIGN_TAB): self = .tab
             case UInt32(FERROLIGHT_TIP_SIGN_EYE): self = .eye
             case UInt32(FERROLIGHT_TIP_SIGN_KEYWORD): self = .keyword
+            case UInt32(FERROLIGHT_TIP_SIGN_HOTKEY): self = .hotkey
             default: return nil
             }
         }

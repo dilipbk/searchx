@@ -321,7 +321,7 @@ final class SettingsChangeTests: XCTestCase {
     func testAtLaunchEverySettingTheAppAppliesIsApplied() {
         XCTAssertEqual(
             settings().changes(since: nil),
-            [.hotkey, .clipboardHotkey, .theme, .startAtLogin, .clipboardHistory])
+            [.hotkey, .clipboardHotkey, .itemHotKeys, .theme, .startAtLogin, .clipboardHistory])
     }
 
     func testNothingChangedIsNothingToDo() {
@@ -338,6 +338,29 @@ final class SettingsChangeTests: XCTestCase {
         XCTAssertEqual(
             settings { $0.keepsClipboardHistory = true }.changes(since: before),
             [.clipboardHistory])
+    }
+
+    func testTheHotkeysOfItemsAndQuicklinksAreRegisteredAgainOnlyWhenOneOfThemChanges() {
+        let mail = ItemKeys(
+            kind: .app, name: "Mail", locator: "/Applications/Mail.app", keyword: "m",
+            hotkey: "Option+M")
+        let before = settings { $0.items = [mail] }
+        XCTAssertEqual(before.itemHotKeys, ["Option+M"])
+        XCTAssertEqual(before.changes(since: settings()), [.itemHotKeys])
+
+        XCTAssertEqual(settings { $0.items = [mail]; $0.items[0].keyword = "" }.changes(since: before), [])
+        XCTAssertEqual(
+            settings { $0.items = [mail]; $0.items[0].hotkey = "" }.changes(since: before),
+            [.itemHotKeys])
+        let google = settings {
+            $0.items = [mail]
+            $0.quicklinks = [
+                Quicklink(
+                    name: "Google", keyword: "g", address: "https://google.com/", hotkey: "Option+G")
+            ]
+        }
+        XCTAssertEqual(google.itemHotKeys, ["Option+G", "Option+M"])
+        XCTAssertEqual(google.changes(since: before), [.itemHotKeys])
     }
 
     func testTurningTheExchangeRatesOnChecksThemAndTurningThemOffDoesNot() {

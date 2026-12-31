@@ -15,17 +15,21 @@ public final class SettingsModel: ObservableObject {
         /// Changes the Quicklink at `address`, or adds one for no address;
         /// removes it for no link.
         public var changeQuicklink: (_ address: String?, _ link: Quicklink?) -> SettingChange
+        /// Gives an Item its Keyword and hotkey; takes it off the list with neither.
+        public var changeItem: (_ item: ItemKeys) -> SettingChange
         public var reset: () -> Bool
 
         public init(
             read: @escaping () -> AppSettings?,
             write: @escaping (_ key: String, _ value: SettingValue) -> SettingChange,
             changeQuicklink: @escaping (_ address: String?, _ link: Quicklink?) -> SettingChange,
+            changeItem: @escaping (_ item: ItemKeys) -> SettingChange,
             reset: @escaping () -> Bool
         ) {
             self.read = read
             self.write = write
             self.changeQuicklink = changeQuicklink
+            self.changeItem = changeItem
             self.reset = reset
         }
 
@@ -42,6 +46,7 @@ public final class SettingsModel: ObservableObject {
                     }
                 },
                 changeQuicklink: { core.changeQuicklink(at: $0, to: $1) },
+                changeItem: { core.changeItem($0) },
                 reset: { core.resetSettings() })
         }
     }
@@ -72,6 +77,11 @@ public final class SettingsModel: ObservableObject {
 
     /// The Quicklink being added or changed; nil while none is.
     @Published public var quicklinkEdit: QuicklinkEdit?
+    /// The Item being given a Keyword or a hotkey, as it is typed; nil while none is.
+    @Published public var itemEdit: ItemKeys?
+    /// What registering each hotkey of an Item or a Quicklink answered, by its keys
+    /// as the file writes them; the app says.
+    @Published public var hotKeyStatuses: [String: HotKeyStatus] = [:]
 
     /// Runs after each change is saved, for the app to apply it.
     public var onChange: () -> Void = {}
@@ -185,6 +195,7 @@ public final class SettingsModel: ObservableObject {
     /// Saves the Quicklink being added or changed; one the core refuses is
     /// explained and stays as it was typed.
     public func saveQuicklink() {
+        cancelRecordingHotKey()
         guard let edit = quicklinkEdit,
             isSaved(store.changeQuicklink(edit.savedAddress, edit.link), for: SettingKey.quicklinks)
         else { return }
@@ -195,6 +206,7 @@ public final class SettingsModel: ObservableObject {
     /// Stops adding or changing a Quicklink, keeping the list as it is.
     public func cancelQuicklink() {
         guard quicklinkEdit != nil else { return }
+        cancelRecordingHotKey()
         notice = nil
         quicklinkEdit = nil
     }
@@ -202,6 +214,69 @@ public final class SettingsModel: ObservableObject {
     /// Removes the Quicklink at `address`.
     public func removeQuicklink(at address: String) {
         if isSaved(store.changeQuicklink(address, nil), for: SettingKey.quicklinks) { onChange() }
+    }
+
+    /// Starts giving `item` a Keyword or a hotkey, from those it has in the
+    /// settings if any, which `saveItem` saves; nothing while the file cannot be
+    /// changed.
+    public func editItem(_ item: ItemKeys) {
+        guard !settings.isDamaged else { return }
+        cancelRecordingHotKey()
+        notice = nil
+        itemEdit = settings.items.first { $0.isSame(as: item) } ?? item
+    }
+
+    /// Saves the Item being changed; what the core refuses is explained and
+    /// stays as it was typed.
+    public func saveItem() {
+        cancelRecordingHotKey()
+        guard let edit = itemEdit, isSaved(store.changeItem(edit), for: SettingKey.items)
+        else { return }
+        itemEdit = nil
+        onChange()
+    }
+
+    /// Stops changing an Item, keeping what it has.
+    public func cancelItem() {
+        guard itemEdit != nil else { return }
+        cancelRecordingHotKey()
+        notice = nil
+        itemEdit = nil
+    }
+
+    /// Takes the Keyword and the hotkey from `item`.
+    public func removeItem(_ item: ItemKeys) {
+        var item = item
+        item.keyword = ""
+        item.hotkey = ""
+        if isSaved(store.changeItem(item), for: SettingKey.items) { onChange() }
+    }
+
+    /// Why the keys `hotkey` of an Item or a Quicklink do not work; nil while they
+    /// do, and before they are registered.
+    func hotKeyProblem(_ hotkey: String) -> String? {
+        guard let combination = HotKeyCombination(hotkey) else { return nil }
+        return hotKeyStatuses[hotkey]?.problem(with: combination)
+    }
+
+    /// The hotkey of the setting `key`, or of the form it is on while it is typed.
+    func hotKey(_ key: String) -> String {
+        switch key {
+        case SettingKey.clipboardHotkey: return settings.clipboardHotkey
+        case SettingKey.quicklinks: return quicklinkEdit?.link.hotkey ?? ""
+        case SettingKey.items: return itemEdit?.hotkey ?? ""
+        default: return settings.hotkey
+        }
+    }
+
+    /// Removes the hotkey of the setting `key`, or of the form it is on.
+    func removeHotKey(_ key: String) {
+        switch key {
+        case SettingKey.clipboardHotkey: setClipboardHotKey("")
+        case SettingKey.quicklinks: quicklinkEdit?.link.hotkey = ""
+        case SettingKey.items: itemEdit?.hotkey = ""
+        default: break
+        }
     }
 
     private func quicklink(at address: String) -> Quicklink? {
@@ -226,7 +301,8 @@ public final class SettingsModel: ObservableObject {
 
     /// Takes the key `keyCode` pressed with `modifiers` held as the hotkey
     /// being recorded: Escape alone stops recording, and keys the core
-    /// refuses are explained while recording goes on. False, doing nothing,
+    /// refuses are explained while recording goes on, except on a form, which
+    /// saves them with the rest. False, doing nothing,
     /// while not recording, so the key goes where it would have.
     @discardableResult
     public func recordHotKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
@@ -238,6 +314,16 @@ public final class SettingsModel: ObservableObject {
             return true
         }
         let text = HotKeyCombination.settingText(keyCode: keyCode, modifiers: modifiers)
+        if key == SettingKey.quicklinks || key == SettingKey.items {
+            if key == SettingKey.items {
+                itemEdit?.hotkey = text
+            } else {
+                quicklinkEdit?.link.hotkey = text
+            }
+            notice = nil
+            cancelRecordingHotKey()
+            return true
+        }
         guard write(key, .text(text)) else { return true }
         // Recording stops before the change is applied, so the new hotkey is
         // the one registered.

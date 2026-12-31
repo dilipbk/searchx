@@ -112,6 +112,7 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
     public func windowWillClose(_ notification: Notification) {
         model.cancelRecordingHotKey()
         model.cancelQuicklink()
+        model.cancelItem()
     }
 
     /// Asks for a folder in a sheet over the window.

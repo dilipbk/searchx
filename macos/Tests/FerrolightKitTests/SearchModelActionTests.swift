@@ -72,7 +72,10 @@ final class SearchModelActionTests: XCTestCase {
         XCTAssertEqual(list.result.locator, report)
         XCTAssertEqual(
             list.actions,
-            [.choose, .revealInFinder, .copyPath, .copyName, .openWith, .togglePreview])
+            [
+                .choose, .revealInFinder, .copyPath, .copyName, .openWith, .setKeys,
+                .togglePreview,
+            ])
         XCTAssertFalse(list.isOpenWith)
         XCTAssertEqual(list.selectedIndex, 0)
         XCTAssertEqual(list.count, 6)
@@ -222,7 +225,7 @@ final class SearchModelActionTests: XCTestCase {
 
         XCTAssertEqual(
             model.actionList?.actions,
-            [.choose, .revealInFinder, .copyPath, .copyName, .togglePreview])
+            [.choose, .revealInFinder, .copyPath, .copyName, .setKeys, .togglePreview])
     }
 
     func testTypingClosesTheList() throws {
@@ -256,7 +259,7 @@ final class SearchModelActionTests: XCTestCase {
             core: core, open: { _ in }, copy: { _ in }, run: { ran.append($0) })
         model.query = "restart"
         model.toggleActions()
-        XCTAssertEqual(model.actionList?.actions, [.choose])
+        XCTAssertEqual(model.actionList?.actions, [.choose, .setKeys])
 
         model.openSelection()
 
@@ -329,6 +332,24 @@ extension SearchModelActionTests {
 
         let google = "https://www.google.com/search?q={query}"
         XCTAssertEqual(edited, [google, google])
+        XCTAssertEqual(dismissals, 2)
+        XCTAssertEqual(opened, [])
+    }
+
+    func testSetKeywordOrHotkeyAsksForTheItemAndForAQuicklinkOnItsOwnForm() throws {
+        let model = try makeModel()
+        var edited: [String] = []
+        var asked: [SearchResult] = []
+        model.onEditQuicklink = { edited.append($0) }
+        model.onSetKeys = { asked.append($0) }
+
+        for query in ["saf", "google"] {
+            model.query = query
+            XCTAssertTrue(model.perform(.setKeys))
+        }
+
+        XCTAssertEqual(asked.map(\.locator), ["/Applications/Safari.app"])
+        XCTAssertEqual(edited, ["https://www.google.com/search?q={query}"])
         XCTAssertEqual(dismissals, 2)
         XCTAssertEqual(opened, [])
     }

@@ -65,6 +65,43 @@ final class HotKeyCombinationTests: XCTestCase {
             "Clipboard hotkey: ⇧⌘K")
     }
 
+    @MainActor
+    func testKeysThatTypeACharacterOnTheKeyboardAreWarnedAbout() throws {
+        func typed(_ keys: String, _ layout: String) throws -> String? {
+            let filter = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(layout)"]
+            let found = TISCreateInputSourceList(filter as CFDictionary, true).takeRetainedValue()
+            let keyboard = try XCTUnwrap((found as? [TISInputSource])?.first, layout)
+            return try XCTUnwrap(HotKeyCombination(keys), keys).typedCharacter(on: keyboard)
+        }
+
+        XCTAssertEqual(try typed("Option+Shift+P", "US"), "∏")
+        XCTAssertEqual(try typed("Option+L", "German"), "@")
+        XCTAssertEqual(try typed("Shift+A", "US"), "A")
+        XCTAssertEqual(try typed("Option+Space", "US"), "\u{A0}")
+        for keys in ["Control+Option+P", "Option+Command+P", "F5", "Shift+F5"] {
+            XCTAssertNil(try typed(keys, "US"), keys)
+        }
+        let keys = try XCTUnwrap(HotKeyCombination("Option+Shift+P"))
+        XCTAssertEqual(
+            keys.warning(typing: "∏"),
+            "⌥⇧P types ∏ on this keyboard. As a hotkey it no longer does, in any app.")
+        XCTAssertEqual(
+            HotKeyCombination.optionSpace.warning(typing: "\u{A0}"),
+            "⌥Space types a non-breaking space on this keyboard. As a hotkey it no longer does, in any app."
+        )
+    }
+
+    func testAnAppReachedThroughALinkIsTheSameApp() throws {
+        let folder = try TempFolder("hotkey-same-app")
+        let app = try folder.file("Real/Notes.app/Contents/Info.plist")
+        let real = URL(fileURLWithPath: app).deletingLastPathComponent().deletingLastPathComponent()
+        let link = URL(fileURLWithPath: folder.at("Notes.app"))
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+
+        XCTAssertTrue(AppController.isSamePlace(link, real))
+        XCTAssertFalse(AppController.isSamePlace(link, URL(fileURLWithPath: folder.path)))
+    }
+
     func testEachOfTwoHotkeysRunsOnlyItsOwnAction() throws {
         var pressed: [String] = []
         let modifiers = "Control+Option+Shift+Command"

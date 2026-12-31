@@ -109,6 +109,49 @@ extension HotKeyCombination {
     }
 }
 
+extension HotKeyCombination {
+    /// What the keys type in any app on `keyboard`, the one in use unless given,
+    /// such as "∏" for Option+Shift+P on a US keyboard, as registering them stops
+    /// that; nil for keys that type nothing. A key that waits for the next one, as
+    /// Option+E does, types its accent.
+    @MainActor
+    func typedCharacter(
+        on keyboard: TISInputSource? = TISCopyCurrentKeyboardLayoutInputSource()?
+            .takeRetainedValue()
+    ) -> String? {
+        guard modifiers & UInt32(cmdKey | controlKey) == 0, let keyboard,
+            let property = TISGetInputSourceProperty(keyboard, kTISPropertyUnicodeKeyLayoutData)
+        else { return nil }
+        let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+        var deadKeys: UInt32 = 0
+        var length = 0
+        var typed = [UniChar](repeating: 0, count: 8)
+        let status = data.withUnsafeBytes { bytes -> OSStatus in
+            guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else {
+                return OSStatus(paramErr)
+            }
+            return UCKeyTranslate(
+                layout, UInt16(keyCode), UInt16(kUCKeyActionDown), (modifiers >> 8) & 0xFF,
+                UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeys,
+                typed.count, &length, &typed)
+        }
+        let text = String(utf16CodeUnits: typed, count: length)
+        // A function key types a control character, which no app shows.
+        guard status == OSStatus(noErr), let first = text.unicodeScalars.first,
+            !CharacterSet.controlCharacters.contains(first)
+        else { return nil }
+        return text
+    }
+
+    /// What a person is told before the keys become a hotkey that opens
+    /// something, when they type `character` until then.
+    func warning(typing character: String) -> String {
+        let named =
+            character == " " ? "a space" : character == "\u{A0}" ? "a non-breaking space" : character
+        return "\(symbols) types \(named) on this keyboard. As a hotkey it no longer does, in any app."
+    }
+}
+
 /// What happened when the hotkey was registered.
 public enum HotKeyStatus: Equatable, Sendable {
     case registered
@@ -116,6 +159,11 @@ public enum HotKeyStatus: Equatable, Sendable {
     case takenByAnotherApp
     /// Registration failed for another reason, with the system's error code.
     case failed(OSStatus)
+
+    /// Why `combination` does not work, in Settings; nil while it does.
+    func problem(with combination: HotKeyCombination) -> String? {
+        self == .registered ? nil : menuTitle(for: combination)
+    }
 
     /// One line for the menu-bar menu about `combination`, the hotkey `name` calls it.
     public func menuTitle(for combination: HotKeyCombination, name: String = "Hotkey") -> String {

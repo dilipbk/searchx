@@ -33,7 +33,7 @@ public static class FlickDrawing
     public enum Arm { Rest, Raised }
 
     /// <summary>What Flick holds up for a Tip.</summary>
-    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye, Keyword }
+    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye, Keyword, Hotkey }
 
     /// <summary>The parts of one pose, back to front.</summary>
     public static IReadOnlyList<Part> Parts(Face face, Arm arm, Sign? sign)
@@ -73,6 +73,7 @@ public static class FlickDrawing
         Sign.Tab => [TabText],
         Sign.Eye => [EyeShape, EyeIris],
         Sign.Keyword => [KeywordText, KeywordSpace],
+        Sign.Hotkey => [HotkeyHeld, HotkeyKey, HotkeyText],
         _ => throw new ArgumentOutOfRangeException(nameof(sign)),
     };
 
@@ -219,4 +220,10 @@ public static class FlickDrawing
         "F1 M155.742 106.18 C159.434 106.18 162.082 104.445 162.082 100.895 L162.082 87.898 L158.625 87.898 L158.625 90.102 L158.473 90.102 C157.992 89.059 156.914 87.734 154.711 87.734 C151.805 87.734 149.367 89.996 149.367 94.426 C149.367 98.762 151.746 100.812 154.699 100.812 C156.82 100.812 157.852 99.734 158.332 98.68 L158.602 98.68 L158.602 101.094 C158.602 102.816 157.512 103.625 155.719 103.625 C154.008 103.625 153.199 102.863 152.871 102.125 L149.848 102.969 C150.422 104.844 152.461 106.18 155.742 106.18 Z M155.801 98.141 C153.973 98.141 152.977 96.688 152.977 94.402 C152.977 92.152 153.949 90.547 155.801 90.547 C157.605 90.547 158.613 92.082 158.613 94.402 C158.613 96.746 157.594 98.141 155.801 98.141 Z");
     public static readonly Part KeywordSpace = new("keywordSpace", PaintKind.Stroke, 0, 0x121012, 2.5, 0.5,
         "F1 M166 99 L166 104 L177 104 L177 99");
+    public static readonly Part HotkeyHeld = new("hotkeyHeld", PaintKind.Stroke, 0, 0x121012, 2.5, 0.5,
+        "F1 M150 88 L157 88 C159.209 88 161 89.791 161 92 L161 100 C161 102.209 159.209 104 157 104 L150 104 C147.791 104 146 102.209 146 100 L146 92 C146 89.791 147.791 88 150 88 Z");
+    public static readonly Part HotkeyKey = new("hotkeyKey", PaintKind.Stroke, 0, 0x121012, 2.5, 1,
+        "F1 M169 88 L176 88 C178.209 88 180 89.791 180 92 L180 100 C180 102.209 178.209 104 176 104 L169 104 C166.791 104 165 102.209 165 100 L165 92 C165 89.791 166.791 88 169 88 Z");
+    public static readonly Part HotkeyText = new("hotkeyText", PaintKind.Fill, 0xD9481F, 0, 0, 1,
+        "F1 M169.532 100.2 L171.245 100.2 L171.245 97.465 L172.755 97.465 C174.682 97.465 175.788 96.314 175.788 94.658 C175.788 93.013 174.698 91.833 172.795 91.833 L169.532 91.833 Z M171.245 96.084 L171.245 93.248 L172.475 93.248 C173.525 93.248 174.019 93.815 174.019 94.658 C174.019 95.5 173.525 96.084 172.48 96.084 Z");
 }
