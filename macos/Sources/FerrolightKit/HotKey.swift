@@ -237,8 +237,18 @@ public final class HotKey {
 
         // "FRLT": tells this app's hotkeys apart from any other's.
         let hotKeyID = EventHotKeyID(signature: 0x4652_4C54, id: id)
-        let status = RegisterEventHotKey(
-            keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+        // macOS says that another app has the keys only when it has them alone and
+        // they are asked for alone. They are then shared, as most apps share theirs.
+        var status = RegisterEventHotKey(
+            keyCode, modifiers, hotKeyID, GetApplicationEventTarget(),
+            OptionBits(kEventHotKeyExclusive), &hotKeyRef)
+        if status == OSStatus(noErr) {
+            if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+            hotKeyRef = nil
+            status = RegisterEventHotKey(
+                keyCode, modifiers, hotKeyID, GetApplicationEventTarget(),
+                OptionBits(kEventHotKeyNoOptions), &hotKeyRef)
+        }
         switch status {
         case OSStatus(noErr):
             return .registered

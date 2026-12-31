@@ -170,30 +170,18 @@ final class HotKeyCombinationTests: XCTestCase {
         try body()
     }
 
-    func testKeysAnotherAppHoldsAreSaidToBeUsedByIt() throws {
+    /// macOS does not say so of keys an app shares, as most do: both get them.
+    func testKeysAnotherAppHasAloneAreSaidToBeUsedByIt() throws {
         let keys = try XCTUnwrap(HotKeyCombination("Control+Option+Shift+Command+F17"))
-        for held in [kEventHotKeyNoOptions, kEventHotKeyExclusive] {
-            try whileAnotherAppHolds(held) {
-                for asked in [kEventHotKeyNoOptions, kEventHotKeyExclusive] {
-                    var ref: EventHotKeyRef?
-                    let status = RegisterEventHotKey(
-                        keys.keyCode, keys.modifiers, EventHotKeyID(signature: 0x54455354, id: 9),
-                        GetApplicationEventTarget(), OptionBits(asked), &ref)
-                    print("hotkey held with \(held), asked with \(asked): \(status)")
-                    if let ref { UnregisterEventHotKey(ref) }
-                }
-            }
+        let hotKey = HotKey(keys, id: 9) {}
+        defer { hotKey.unregister() }
+
+        try whileAnotherAppHolds(kEventHotKeyExclusive) {
+            XCTAssertEqual(hotKey.register(), .takenByAnotherApp)
         }
-        for text in ["Command+Space", "Shift+Command+3", "Control+Space"] {
-            let system = try XCTUnwrap(HotKeyCombination(text))
-            for asked in [kEventHotKeyNoOptions, kEventHotKeyExclusive] {
-                var ref: EventHotKeyRef?
-                let status = RegisterEventHotKey(
-                    system.keyCode, system.modifiers, EventHotKeyID(signature: 0x54455354, id: 9),
-                    GetApplicationEventTarget(), OptionBits(asked), &ref)
-                print("hotkey of macOS \(text), asked with \(asked): \(status)")
-                if let ref { UnregisterEventHotKey(ref) }
-            }
+        XCTAssertEqual(hotKey.register(), .registered, "once the other app is gone")
+        try whileAnotherAppHolds(kEventHotKeyNoOptions) {
+            XCTAssertEqual(hotKey.register(), .registered)
         }
     }
 }

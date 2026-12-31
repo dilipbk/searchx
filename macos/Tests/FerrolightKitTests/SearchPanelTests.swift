@@ -700,8 +700,8 @@ extension SearchPanelTests {
         let commandK = try key(kVK_ANSI_K, "k", .command)
 
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
-        XCTAssertEqual(model.actionList?.actions.count, 5)
-        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 5))
+        XCTAssertEqual(model.actionList?.actions.count, 6)
+        XCTAssertEqual(panel.frame.height, SearchView.height(actionEntries: 6))
         XCTAssertGreaterThan(panel.frame.height, withResults)
         XCTAssertTrue(panel.performKeyEquivalent(with: commandK))
 

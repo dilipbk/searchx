@@ -78,7 +78,7 @@ final class SearchModelActionTests: XCTestCase {
             ])
         XCTAssertFalse(list.isOpenWith)
         XCTAssertEqual(list.selectedIndex, 0)
-        XCTAssertEqual(list.count, 6)
+        XCTAssertEqual(list.count, 7)
     }
 
     func testCommandKAgainClosesTheListAndLeavesTheResultsAsTheyWere() throws {
@@ -116,7 +116,7 @@ final class SearchModelActionTests: XCTestCase {
         XCTAssertEqual(model.actionList?.selectedIndex, 1)
         XCTAssertEqual(model.selectedIndex, 0)
         for _ in 0..<10 { model.selectNext() }
-        XCTAssertEqual(model.actionList?.selectedIndex, 4)
+        XCTAssertEqual(model.actionList?.selectedIndex, 5)
         for _ in 0..<10 { model.selectPrevious() }
         XCTAssertEqual(model.actionList?.selectedIndex, 0)
     }
