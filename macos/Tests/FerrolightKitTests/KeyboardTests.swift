@@ -216,6 +216,11 @@ final class KeyboardTests: XCTestCase {
         try enter("12 Example Street")
         press(kVK_Return, "\r")
         XCTAssertNotNil(model.snippetEdit, "Return starts a new line in the text")
+        let text = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertFalse(
+            text.isAutomaticQuoteSubstitutionEnabled || text.isAutomaticDashSubstitutionEnabled
+                || text.isAutomaticTextReplacementEnabled
+                || text.isAutomaticSpellingCorrectionEnabled, "it stays as it is typed")
         try enter("Kathmandu")
         XCTAssertTrue(try key("a", .command), "Command-A selects the text")
         XCTAssertEqual((window.firstResponder as? NSTextView)?.selectedRange().length, 27)

@@ -83,8 +83,8 @@ pub struct Settings {
     /// come with Ferrolight while the file lists none.
     /// [`SettingsFile::change_quicklink`] changes them, not `set`.
     pub quicklinks: Vec<Quicklink>,
-    /// `items`: the Items other than Quicklinks with a Keyword or a hotkey, in
-    /// the file's order. [`SettingsFile::change_item`] changes them, not `set`.
+    /// `items`: the Items other than Quicklinks and Snippets with a Keyword or
+    /// a hotkey, in the file's order. [`SettingsFile::change_item`] changes them, not `set`.
     pub items: Vec<ItemKeys>,
     /// `snippets`: the Snippets, in the file's order.
     /// [`SettingsFile::change_snippet`] changes them, not `set`.

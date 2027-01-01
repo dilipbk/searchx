@@ -193,7 +193,7 @@ public sealed partial class SettingsWindow : Window
         reset.Click += (_, _) =>
         {
             if (ConfirmBox.Ask(Ui.Handle(this), "Reset every setting to its default?",
-                    "The settings file is replaced by one with every setting at its default, without your Snippets. The old one is kept beside it as settings.toml.old.", "&Reset"))
+                    "Your Quicklinks, Snippets, keywords and hotkeys go too. The settings file as it is now is kept beside it as settings.toml.old.", "&Reset"))
             {
                 _model.Reset();
             }
@@ -227,7 +227,7 @@ public sealed partial class SettingsWindow : Window
                         Children = { _clipboardHotkey.View, Ui.Words("Shows the clipboard history at once, from any app.", secondary: true, size: 12) },
                     })),
                 Section("Snippets",
-                    Ui.Words("Text you paste by its name, its keyword or its hotkey. settings.toml keeps it as it is, so don't put passwords here.", secondary: true, size: 12),
+                    Ui.Words("Text you paste by its name, its keyword or its hotkey.", secondary: true, size: 12),
                     _snippets.View),
                 Section("Web search",
                     Row("Search engine", _engine)),

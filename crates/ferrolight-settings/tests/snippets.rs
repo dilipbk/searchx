@@ -304,6 +304,9 @@ fn placeholders_are_filled_in_once_and_everything_else_stays_as_written() {
         "1 Jan 2027, 15:05 (2027-01-01): {date} ü{date} ü"
     );
     assert_eq!(filled("\\{date} {{date}}"), "{date} {1 Jan 2027}");
+    // A `\` before a placeholder that is filled in is written twice.
+    assert_eq!(filled(r"D:\Logs\\{isodate}"), r"D:\Logs\2027-01-01");
+    assert_eq!(filled(r"\\\{date} \\\\{date}"), r"\{date} \\1 Jan 2027");
     for same in [
         "{cursor} {Date} { date } {}",
         "\\{cursor} \\ \\\\",
@@ -326,4 +329,26 @@ fn placeholders_are_filled_in_once_and_everything_else_stays_as_written() {
         (true, "15:05 {clipboard}".to_string())
     );
     assert_eq!(asks("\\{clipboard}"), (false, "{clipboard}".to_string()));
+}
+
+#[test]
+fn what_is_written_in_place_of_the_list_is_never_lost_to_a_change() {
+    for written in [
+        "[snippets]\nname = \"Address\"\ntext = \"12 Example Street\"\n",
+        "[snippets.address]\ntext = \"12 Example Street\"\n",
+        "snippets = \"12 Example Street\"\n",
+    ] {
+        let (folder, mut file) = load(written);
+        assert_eq!(problems(&file).len(), 1, "{written}");
+
+        let refused = reason(file.change_snippet(None, Some(snippet("New", "x", "", ""))));
+
+        assert_eq!(
+            refused,
+            "what the file has at snippets must be Snippets, each under a line [[snippets]] with \
+             a name and a text"
+        );
+        let kept = fs::read_to_string(folder.path().join("settings.toml")).unwrap();
+        assert_eq!(kept, written);
+    }
 }

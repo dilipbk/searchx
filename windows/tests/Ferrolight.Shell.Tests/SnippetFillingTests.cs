@@ -37,5 +37,6 @@ public sealed class SnippetFillingTests
     {
         Assert.Equal(new Filling("1 Jan 2027", "3:05 PM", "2027-01-01", "copied"),
             SnippetFilling.At(Now, Writing("d MMMM yyyy", time: "h:mm tt"), "copied"));
+        Assert.Equal("3:05 PM", SnippetFilling.At(Now, Writing("d MMMM yyyy", time: "h:mm\u202Ftt")).Time);
     }
 }

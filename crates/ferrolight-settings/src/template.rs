@@ -90,7 +90,8 @@ download_exchange_rates = true
 #
 # A Snippet is a text you paste by its name, its keyword or its hotkey. This file
 # is not encrypted, so do not keep passwords in it. {{date}}, {{time}}, {{isodate}}
-# and {{clipboard}} are filled in when it is pasted; \{{date}} stays as {{date}}.
+# and {{clipboard}} are filled in when it is pasted; \{{date}} stays as {{date}},
+# and \\{{date}} is one \ and the date.
 #
 # [[snippets]]
 # name = "Address"

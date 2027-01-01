@@ -22,8 +22,8 @@ version="$1" out="$2" app="${3:-$root/macos/build/Ferrolight.app}"
 # The most the zip and the unzipped app may take, in bytes, a little over what
 # they take now (docs/research/notes/app_size.md). Raise one only for something
 # worth its size, and say so in the pull request.
-zip_limit=6700000
-app_limit=13200000
+zip_limit=6800000
+app_limit=13400000
 
 symbols="$root/macos/build/Ferrolight.app.dSYM"
 for made in "$app" "$symbols"; do

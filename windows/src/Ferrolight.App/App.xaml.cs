@@ -701,18 +701,12 @@ public partial class App : Application
             ShowSettings();
             _settingsModel?.EditSnippet(name, atKeyword);
         },
-        SaveAsSnippet = entry =>
+        SaveAsSnippet = text =>
         {
-            if (_core!.ClipboardEntry(entry.Id) is not { } copied)
-            {
-                Log.Error("the clipboard entry chosen could not be saved as a Snippet: it is gone, or could not be read.");
-                Notify(NotSavedTitle, EntryGone);
-                return;
-            }
             ShowSettings();
-            _settingsModel?.AddSnippet(copied.Text);
+            _settingsModel?.AddSnippet(text);
         },
-        PasteSnippet = text => Paste(ClipboardWriting.ForSnippet(text), dib: null, "a Snippet"),
+        PasteSnippet = text => Paste(ClipboardWriting.ForSnippet(text), dib: null, "a Snippet") == CopyOutcome.Copied,
         ClipboardText = () => Clipboard.ReadText(_messages!.Handle),
         SetKeys = item =>
         {

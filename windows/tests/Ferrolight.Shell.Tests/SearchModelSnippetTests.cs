@@ -45,7 +45,7 @@ public sealed class SearchModelSnippetTests : IDisposable
                     return _clipboard;
                 },
                 EditSnippet = (name, atKeyword) => _events.Add($"edit {name}{(atKeyword ? " keyword" : "")}"),
-                SaveAsSnippet = entry => _events.Add($"save {entry.Id}"),
+                SaveAsSnippet = text => _events.Add($"save {text}"),
                 Now = () => new DateTimeOffset(2027, 1, 1, 15, 5, 0, TimeSpan.Zero),
                 Culture = () => CultureInfo.InvariantCulture,
             });
@@ -108,12 +108,18 @@ public sealed class SearchModelSnippetTests : IDisposable
     }
 
     [Fact]
-    public void One_that_could_not_be_put_on_the_clipboard_is_not_learned()
+    public void One_that_could_not_be_put_on_the_clipboard_says_so_in_the_panel_and_is_not_learned()
     {
         _takes = false;
         _model.Edit("address");
         _model.OpenSelection();
-        Assert.Equal(["dismiss", "paste 12 Example Street\nKathmandu"], _events);
+        Assert.Equal(["dismiss", "paste 12 Example Street\nKathmandu", "failed"], _events);
+        Assert.Equal(ActionFailure.NotPasted, _model.Failure);
+
+        _model.Press(_core.Pressed("F9")!);
+        Assert.Equal("failed", _events[^1]);
+        Assert.Equal(ActionFailure.NotPasted, _model.Failure);
+        Assert.Equal("Address", Assert.Single(_model.Results).Name);
 
         Choose(ResultAction.CopyText);
         Assert.Equal("Couldn't copy Address", _model.Failure?.What);
@@ -193,11 +199,25 @@ public sealed class SearchModelSnippetTests : IDisposable
     public void A_copied_text_is_saved_as_a_snippet_from_its_list()
     {
         Assert.Equal(OpenClipboardOutcome.Opened, _core.OpenClipboard(_data.Path, new byte[Boundary.Core.ClipboardKeyLength]));
-        _core.RecordClipboard(new Copied(ContentKind.Text) { Text = "#F5A524", CopiedAt = DateTimeOffset.UtcNow }, out var id);
+        _core.RecordClipboard(new Copied(ContentKind.Text) { Text = "#F5A524", CopiedAt = DateTimeOffset.UtcNow }, out _);
         _model.Edit("/clipboard ");
 
         Choose(ResultAction.SaveAsSnippet);
 
-        Assert.Equal(["dismiss", $"save {id}"], _events);
+        Assert.Equal(["dismiss", "save #F5A524"], _events);
+    }
+
+    [Fact]
+    public void A_copied_text_deleted_since_it_was_listed_says_so_on_its_row()
+    {
+        Assert.Equal(OpenClipboardOutcome.Opened, _core.OpenClipboard(_data.Path, new byte[Boundary.Core.ClipboardKeyLength]));
+        _core.RecordClipboard(new Copied(ContentKind.Text) { Text = "copied", CopiedAt = DateTimeOffset.UtcNow }, out var id);
+        _model.Edit("/clipboard ");
+        Assert.True(_core.DeleteClipboardEntry(id));
+
+        Choose(ResultAction.SaveAsSnippet);
+
+        Assert.Equal(["failed"], _events);
+        Assert.Equal(ActionFailure.EntryNotSaved, _model.Failure);
     }
 }

@@ -28,7 +28,17 @@ pub(crate) fn each<'a>(
     text: &str,
     item: &'a Item,
 ) -> Option<Vec<(Option<usize>, Option<&'a dyn TableLike>)>> {
-    let line = |span: Option<std::ops::Range<usize>>| span.map(|span| line_of(text, span.start));
+    // Counted on from the entry before, as a list can be long.
+    let (mut from, mut passed) = (0, 0);
+    let mut line = |span: Option<std::ops::Range<usize>>| {
+        let start = span?.start.min(text.len());
+        if start < from {
+            (from, passed) = (0, 0);
+        }
+        passed += line_of(&text[from..], start - from) - 1;
+        from = start;
+        Some(passed + 1)
+    };
     Some(match item {
         Item::ArrayOfTables(tables) => tables
             .iter()

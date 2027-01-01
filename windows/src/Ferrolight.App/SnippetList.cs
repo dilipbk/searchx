@@ -33,7 +33,7 @@ internal sealed class SnippetList : FormList
             SettingsWindow.Row("Text", new StackPanel
             {
                 Spacing = 4,
-                Children = { _text, Ui.Words("{date}, {time}, {isodate} and {clipboard} are filled in when you paste it.", secondary: true, size: 12) },
+                Children = { _text, Ui.Words("{date}, {time}, {isodate} and {clipboard} are filled in when you paste it. settings.toml keeps the text as it is, so don't put passwords here.", secondary: true, size: 12) },
             }),
             SettingsWindow.Row("Keyword", _keyword));
         // Its row names what the text is in, not the field itself.

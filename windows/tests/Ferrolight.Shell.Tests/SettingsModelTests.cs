@@ -340,14 +340,33 @@ public sealed class SettingsModelTests : IDisposable
     }
 
     [Fact]
-    public void A_snippet_made_from_a_copied_text_starts_with_it()
+    public void A_form_being_filled_in_is_kept_when_the_panel_asks_for_another()
     {
         _model.EditQuicklink(Google);
+        _model.AddSnippet("copied");
 
+        Assert.Equal(new SettingsNotice(SettingKeys.Quicklinks, "save or cancel this one first"), _model.Notice);
+        Assert.Null(_model.SnippetEdit);
+        _model.CancelQuicklink();
+
+        _model.AddSnippet("copied");
+        var open = _model.SnippetEdit;
+        _model.AddSnippet("another");
+        _model.EditQuicklink(Google);
+        _model.EditItem(new ItemKeys(Kind.App, "Notes", "/Notes.app", "", ""));
+
+        Assert.Equal(new SettingsNotice(SettingKeys.Snippets, "save or cancel this one first"), _model.Notice);
+        Assert.Same(open, _model.SnippetEdit);
+        Assert.Null(_model.QuicklinkEdit);
+        Assert.Null(_model.ItemEdit);
+    }
+
+    [Fact]
+    public void A_snippet_made_from_a_copied_text_starts_with_it()
+    {
         _model.AddSnippet("copied");
 
         Assert.Equal(new SnippetEdit(null, new Snippet("", "copied")), _model.SnippetEdit);
-        Assert.Null(_model.QuicklinkEdit);
         _model.CancelSnippet();
         Assert.False(_model.HasForm);
         Assert.Empty(_model.Settings.Snippets);

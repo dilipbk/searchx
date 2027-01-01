@@ -338,9 +338,7 @@ public struct SettingsView: View {
             if edit == nil { notice(SettingKey.snippets) }
         } header: {
             Text("Snippets")
-            Text(
-                "Text you paste by its name, its keyword or its hotkey. settings.toml keeps it as it is, so don't put passwords here."
-            )
+            Text("Text you paste by its name, its keyword or its hotkey.")
         }
     }
 
@@ -382,9 +380,11 @@ public struct SettingsView: View {
         )
         .onSubmit { model.saveSnippet() }
         KeyTextArea(title: "Text", text: typed(\Snippet.text), isFocused: $isWritingText)
-        Text("{date}, {time}, {isodate} and {clipboard} are filled in when you paste it.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
+        Text(
+            "{date}, {time}, {isodate} and {clipboard} are filled in when you paste it. settings.toml keeps the text as it is, so don't put passwords here."
+        )
+        .font(.callout)
+        .foregroundStyle(.secondary)
         KeyField(
             title: "Keyword", prompt: "A short word, such as addr", text: typed(\Snippet.keyword),
             startsFocused: startsAtKeyword

@@ -233,6 +233,16 @@ final class SnippetTests: XCTestCase {
         XCTAssertFalse(isLearned("addr"))
     }
 
+    func testOneRemovedSinceItWasListedSaysSo() {
+        model.query = "addr"
+        XCTAssertEqual(core.changeSnippet(named: "Address", to: nil), .saved)
+
+        XCTAssertTrue(model.perform(.copyText))
+
+        XCTAssertEqual(asked, [])
+        XCTAssertEqual(model.failure?.what, "Couldn't find Address")
+    }
+
     // MARK: Command-K
 
     func testCommandKCopiesItAndChangesItInSettings() {
@@ -319,6 +329,33 @@ final class SnippetTests: XCTestCase {
 
         settings.editSnippet(named: "Not there")
         XCTAssertNil(settings.snippetEdit)
+    }
+
+    func testASnippetBeingTypedIsKeptWhenThePanelAsksForAnother() throws {
+        let settings = try XCTUnwrap(SettingsModel(core: core, home: "/Users/ana"))
+        settings.addSnippet()
+        settings.snippetEdit?.snippet.text = "A long reply"
+
+        settings.addSnippet(text: "copied")
+        settings.editSnippet(named: "Address")
+
+        XCTAssertEqual(settings.snippetEdit?.snippet.text, "A long reply")
+        XCTAssertEqual(settings.notice?.text, "Save or cancel this one first.")
+        settings.cancelSnippet()
+        XCTAssertNil(settings.notice)
+    }
+
+    func testResettingEndsTheOfferToUndo() throws {
+        for name in ["Address", "Quote"] {
+            XCTAssertEqual(core.changeSnippet(named: name, to: nil), .saved)
+        }
+        let settings = try XCTUnwrap(SettingsModel(core: core, home: "/Users/ana"))
+        settings.removeSnippet(named: "Log entry")
+        XCTAssertNotNil(settings.removedSnippet)
+
+        settings.reset()
+
+        XCTAssertNil(settings.removedSnippet)
     }
 
     func testOneRemovedIsPutBackByUndoUntilTheListChangesAgain() throws {

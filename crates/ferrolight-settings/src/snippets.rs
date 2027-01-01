@@ -49,7 +49,8 @@ pub struct Filling<'a> {
 impl Snippet {
     /// Its text with each placeholder filled in with what `filling` has for it.
     /// What is filled in is not looked at again, a placeholder after a `\`
-    /// loses only that, and every other brace stays as written.
+    /// loses only that, one after `\\` is filled in after a single `\`, as in a
+    /// path, and every other brace stays as written.
     pub fn filled(&self, filling: &Filling<'_>) -> String {
         let mut filled = String::with_capacity(self.text.len());
         for piece in pieces(&self.text) {
@@ -79,8 +80,8 @@ enum Piece<'a> {
     Placeholder(&'static str),
 }
 
-/// `text` in parts: its placeholders and what is between them, without the `\`
-/// before one that is not to be filled in.
+/// `text` in parts: its placeholders and what is between them. Of the `\`s right
+/// before one, every two are one, and one left over keeps it from being filled in.
 fn pieces(text: &str) -> Vec<Piece<'_>> {
     let mut pieces = Vec::new();
     // Where the text not yet given starts, and where a brace is looked for.
@@ -92,13 +93,14 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             continue;
         };
         let end = brace + placeholder.len();
-        if text[from..brace].ends_with('\\') {
-            pieces.push(Piece::Text(&text[from..brace - 1]));
-            pieces.push(Piece::Text(&text[brace..end]));
+        let before = &text[from..brace];
+        let slashes = before.len() - before.trim_end_matches('\\').len();
+        pieces.push(Piece::Text(&before[..before.len() - slashes.div_ceil(2)]));
+        pieces.push(if slashes.is_multiple_of(2) {
+            Piece::Placeholder(placeholder)
         } else {
-            pieces.push(Piece::Text(&text[from..brace]));
-            pieces.push(Piece::Placeholder(placeholder));
-        }
+            Piece::Text(&text[brace..end])
+        });
         (from, at) = (end, end);
     }
     pieces.push(Piece::Text(&text[from..]));
@@ -245,6 +247,11 @@ pub(crate) fn write(
         .get(SNIPPETS)
         .and_then(|item| read("", item, &mut before));
     if listed.is_none() {
+        // What someone wrote there by hand is not written over.
+        if root.contains_key(SNIPPETS) {
+            let reason = format!("what the file has at {SNIPPETS} {}", must_be());
+            return Err(SetError::Invalid(reason));
+        }
         root.insert(SNIPPETS, Item::ArrayOfTables(ArrayOfTables::new()));
     }
     let places = listed.map_or_else(Vec::new, |listed| listed.usable);

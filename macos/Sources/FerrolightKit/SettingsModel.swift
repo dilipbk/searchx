@@ -286,7 +286,7 @@ public final class SettingsModel: ObservableObject {
     /// Starts adding a Snippet, of a copied `text` if given, which `saveSnippet`
     /// saves; nothing while the file cannot be changed.
     public func addSnippet(text: String = "") {
-        guard !settings.isDamaged else { return }
+        guard !settings.isDamaged, !keepsSnippet() else { return }
         cancelRecordingHotKey()
         notice = nil
         snippetEdit = SnippetEdit(savedName: nil, snippet: Snippet(name: "", text: text))
@@ -295,11 +295,20 @@ public final class SettingsModel: ObservableObject {
     /// Starts changing the Snippet called `name`, which `saveSnippet` saves;
     /// nothing while there is none, or the file cannot be changed.
     public func editSnippet(named name: String, startingAtKeyword: Bool = false) {
-        guard !settings.isDamaged, let snippet = snippet(named: name) else { return }
+        guard !settings.isDamaged, let snippet = snippet(named: name), !keepsSnippet()
+        else { return }
         cancelRecordingHotKey()
         notice = nil
         snippetEdit = SnippetEdit(
             savedName: name, snippet: snippet, startsAtKeyword: startingAtKeyword)
+    }
+
+    /// Whether a Snippet is on the form already, which then says to save or cancel it
+    /// first: another asked for from the panel would lose its text, which can be long.
+    private func keepsSnippet() -> Bool {
+        guard snippetEdit != nil else { return false }
+        notice = Notice(key: SettingKey.snippets, text: "Save or cancel this one first.")
+        return true
     }
 
     /// Saves the Snippet being added or changed; one the core refuses is
@@ -440,6 +449,7 @@ public final class SettingsModel: ObservableObject {
             return
         }
         notice = nil
+        forgetRemovedSnippet()
         refresh()
         onChange()
     }

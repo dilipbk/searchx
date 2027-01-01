@@ -32,7 +32,7 @@ Most snippet apps expand an abbreviation as it is typed in any app. Ferrolight d
 | `{isodate}` | Today as 2027-01-01, for file names and logs |
 | `{clipboard}` | The text on the clipboard |
 
-- Anything else in braces stays as written, so code can be a **Snippet**. `\{date}` pastes `{date}`.
+- Anything else in braces stays as written, so code can be a **Snippet**. `\{date}` pastes `{date}`, and for a path, `\\{isodate}` pastes `\2027-01-01`.
 - What is filled in is not looked at again: copied text with `{date}` in it is pasted as it is.
 - The **Preview** fills in the date and the time, and leaves `{clipboard}` as written, as the clipboard is read only to paste. With no text on the clipboard nothing is pasted, and the **Panel** says "No text on the clipboard".
 - The core finds and fills in the placeholders. Each interface gives it the date and the time as its system writes them, as it alone knows that.

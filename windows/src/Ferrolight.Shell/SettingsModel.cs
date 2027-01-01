@@ -313,6 +313,11 @@ public sealed class SettingsModel
 
     private void StartQuicklink(QuicklinkEdit edit)
     {
+        if (SnippetEdit is not null)
+        {
+            KeepForm();
+            return;
+        }
         CloseForm();
         (QuicklinkEdit, FormHotKey) = (edit, edit.Link.Hotkey);
         Changed?.Invoke();
@@ -324,6 +329,17 @@ public sealed class SettingsModel
         CancelRecordingHotKey();
         Notice = null;
         (QuicklinkEdit, SnippetEdit, ItemEdit, FormHotKey) = (null, null, null, "");
+    }
+
+    /// <summary>
+    /// Says on the form being filled in that it is to be saved or cancelled first, as
+    /// another asked for from the panel would lose what is typed, which can be long.
+    /// </summary>
+    private void KeepForm()
+    {
+        var key = SnippetEdit is not null ? SettingKeys.Snippets : QuicklinkEdit is not null ? SettingKeys.Quicklinks : SettingKeys.Items;
+        Notice = new SettingsNotice(key, "save or cancel this one first");
+        Changed?.Invoke();
     }
 
     /// <summary>Saves the Quicklink being added or changed as <paramref name="typed"/>, with the form's hotkey; one the core refuses is explained and stays as it was typed.</summary>
@@ -393,6 +409,11 @@ public sealed class SettingsModel
 
     private void StartSnippet(SnippetEdit edit)
     {
+        if (HasForm)
+        {
+            KeepForm();
+            return;
+        }
         CloseForm();
         (SnippetEdit, FormHotKey) = (edit, edit.Snippet.Hotkey);
         Changed?.Invoke();
@@ -495,6 +516,11 @@ public sealed class SettingsModel
     {
         if (Settings.Damaged)
         {
+            return;
+        }
+        if (SnippetEdit is not null)
+        {
+            KeepForm();
             return;
         }
         CloseForm();

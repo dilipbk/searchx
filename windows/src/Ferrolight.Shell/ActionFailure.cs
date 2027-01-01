@@ -20,6 +20,12 @@ public sealed record ActionFailure(string What, string Why)
     /// <summary>A Snippet asks for the clipboard's text, and there is none (ADR 0021).</summary>
     public static ActionFailure NoClipboardText { get; } = new("No text on the clipboard", "This Snippet pastes what you copied last. Copy some text first");
 
+    /// <summary>A Snippet could not be put on the clipboard, which it is pasted from.</summary>
+    public static ActionFailure NotPasted { get; } = new("Couldn't paste it", "The clipboard did not take it. Try again");
+
+    /// <summary>The clipboard entry to make a Snippet of is gone, or could not be read.</summary>
+    public static ActionFailure EntryNotSaved { get; } = new("Couldn't save it", "It is no longer in the clipboard history");
+
     /// <summary>The Snippet <paramref name="name"/> was taken out of the settings file since it was listed.</summary>
     public static ActionFailure NoSnippet(string name) => new($"Couldn't find {name}", "It was removed from Settings");
 

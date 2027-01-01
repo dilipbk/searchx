@@ -125,7 +125,8 @@ the app you were in, as it does a clipboard entry, and its hotkey pastes it from
 app without the panel. `/snippet` lists them all and looks through their texts too.
 In the text, `{date}` and `{time}` become today and now as your Mac writes them,
 `{isodate}` today as 2027-01-01, and `{clipboard}` the text you copied last; anything
-else in braces stays as it is, and `\{date}` pastes `{date}`. With no text on the
+else in braces stays as it is, `\{date}` pastes `{date}` and `\\{date}` a `\` and the
+date. With no text on the
 clipboard for `{clipboard}`, nothing is pasted and the panel says so. A Snippet
 pasted stays on the clipboard but out of the clipboard history, and is marked for
 other clipboard managers to skip. They are the `[[snippets]]` entries in
@@ -142,7 +143,7 @@ Reveal in Finder (Command-Return), Copy Path (Option-Command-C), Copy Name
 macOS offers for it, the default first, to open it with one. A clipboard entry
 lists Paste, Paste with Formatting for formatted text, Pin or Unpin
 (Command-P) and Delete (Command-Delete), and a copied text also Save as Snippet…; a
-Snippet lists Paste, Copy and Edit in Settings; an app, a file, a folder, a settings
+Snippet lists Paste, Copy, Edit in Settings and Show Preview or Hide Preview; an app, a file, a folder, a settings
 page, a Command, a Quicklink and a Snippet list Set Keyword or Hotkey…; anything else
 lists what Return does.
 The arrows, Return and a click work in the list; Esc goes back from the apps to
@@ -155,8 +156,8 @@ after a restart (`general.show_preview` in settings.toml). It follows the
 selected row: the first 16 KB of a text, code, Markdown or CSV file, with the
 comments, strings, numbers and keywords of code in colours (ADR 0018); for any
 other file, the still picture Quick Look makes of it, or its icon when there is
-none within two seconds; the icon of an app or a folder; and for anything else
-its symbol. Under it are the name and, for an app, file or folder, its type,
+none within two seconds; the icon of an app or a folder; the whole text of a
+Snippet, with the date and the time filled in; and for anything else its symbol. Under it are the name and, for an app, file or folder, its type,
 size and when it last changed, and for an image its size in pixels. A file not downloaded from a cloud folder shows
 its icon, and is never downloaded for the Preview. While it is on, the panel is
 1,020 points wide instead of 680 (less on a narrow screen), and as tall as eight

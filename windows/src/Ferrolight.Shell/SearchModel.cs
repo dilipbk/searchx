@@ -632,10 +632,12 @@ public sealed class SearchModel(
         }
         // Hidden first, so the app it is pasted into is in front again.
         dismiss();
-        if (Actions.PasteSnippet(text))
+        if (!Actions.PasteSnippet(text))
         {
-            ReportUnless(core.RecordPick(query, snippet));
+            Fail(ActionFailure.NotPasted);
+            return;
         }
+        ReportUnless(core.RecordPick(query, snippet));
     }
 
     /// <summary>Shows <paramref name="result"/> alone in place of the Results, with nothing in the field.</summary>
@@ -1096,8 +1098,16 @@ public sealed class SearchModel(
                 break;
             case ResultAction.SaveAsSnippet when result.Entry is { } saved:
                 ActionList = null;
-                dismiss();
-                Actions.SaveAsSnippet(saved);
+                Does(result, () =>
+                {
+                    if (core.ClipboardEntry(saved.Id) is not { } entry)
+                    {
+                        Fail(ActionFailure.EntryNotSaved);
+                        return;
+                    }
+                    dismiss();
+                    Actions.SaveAsSnippet(entry.Text);
+                });
                 break;
             case ResultAction.SetKeys or ResultAction.EditInSettings:
                 ActionList = null;

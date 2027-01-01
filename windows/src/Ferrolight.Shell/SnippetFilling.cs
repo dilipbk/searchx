@@ -12,10 +12,13 @@ public static partial class SnippetFilling
 {
     /// <summary>What to fill in at <paramref name="now"/>, as <paramref name="culture"/> writes it, with the clipboard's text if it is asked for.</summary>
     public static Filling At(DateTimeOffset now, CultureInfo culture, string? clipboard = null) => new(
-        now.ToString(DatePattern(culture.DateTimeFormat), culture),
-        now.ToString("t", culture),
+        Spaced(now.ToString(DatePattern(culture.DateTimeFormat), culture)),
+        Spaced(now.ToString("t", culture)),
         now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         clipboard);
+
+    /// <summary><paramref name="written"/> with a plain space for the narrow one some languages have before AM and PM, which many apps and forms do not take.</summary>
+    private static string Spaced(string written) => written.Replace('\u202F', ' ');
 
     /// <summary>
     /// The person's own long date with no day of the week, a short month and a day of

@@ -33,12 +33,12 @@ public sealed class SystemActions
     /// <summary>Shows the Snippet of a name in Settings, to change it, once the panel is hidden; true to have the keyboard in its Keyword.</summary>
     public Action<string, bool> EditSnippet { get; set; } = (_, _) => { };
 
-    /// <summary>Starts a Snippet in Settings with the text of a clipboard entry, once the panel is hidden.</summary>
-    public Action<ClipboardEntry> SaveAsSnippet { get; set; } = _ => { };
+    /// <summary>Starts a Snippet in Settings with a text, copied before, once the panel is hidden.</summary>
+    public Action<string> SaveAsSnippet { get; set; } = _ => { };
 
     /// <summary>
     /// Pastes a Snippet's text, filled in, into the app that was in front, once the panel
-    /// is hidden; false if it could not even be put on the clipboard, which it says.
+    /// is hidden; false if it could not even be put on the clipboard.
     /// </summary>
     public Func<string, bool> PasteSnippet { get; set; } = _ => false;
 

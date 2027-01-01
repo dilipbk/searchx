@@ -536,12 +536,7 @@ public final class SearchModel: ObservableObject {
                 paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
             }
         case .snippet:
-            var text: String?
-            guard does(result, { text = filled(result) }), let text else { return }
-            // Gone first, so that it is pasted into the app the person was in.
-            onDismiss()
-            guard does(result, { pasteText(text) }) else { return }
-            core.recordPick(query: query, result: result)
+            _ = does(result) { pasteSnippet(result, query: query) }
         case .quicklink where result.fill != nil:
             // Told first: the Query it was chosen for is replaced. The panel stays.
             core.recordPick(query: query, result: result)
@@ -587,9 +582,20 @@ public final class SearchModel: ObservableObject {
         }
         fail(
             asked == nil
-                ? ActionFailure(what: "Couldn't paste it", why: "It is no longer in Settings")
+                ? ActionFailure(
+                    what: "Couldn't find \(result.name)", why: "It was removed from Settings")
                 : .noClipboardText)
         return nil
+    }
+
+    /// Hides the panel and pastes the Snippet `result`, recording it as chosen for
+    /// `query` unless it could not be.
+    private func pasteSnippet(_ result: SearchResult, query: String) {
+        guard let text = filled(result) else { return }
+        // Gone first, so that it is pasted into the app the person was in.
+        onDismiss()
+        pasteText(text)
+        if failure == nil { core.recordPick(query: query, result: result) }
     }
 
     /// The hotkey of the Item `result` was pressed in any app, and
@@ -622,10 +628,7 @@ public final class SearchModel: ObservableObject {
         }
         openedByHotKey = result
         if result.kind == .snippet {
-            guard let text = filled(result) else { return }
-            onDismiss()
-            pasteText(text)
-            if failure == nil { core.recordPick(query: "", result: result) }
+            pasteSnippet(result, query: "")
             return
         }
         if let command {
