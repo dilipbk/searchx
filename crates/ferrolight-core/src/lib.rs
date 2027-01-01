@@ -45,7 +45,7 @@ use crate::keywords::{Keyworded, Keywords};
 use crate::learned::{AppEntries, Found, Learning, Memory};
 use crate::names::{
     class_of, is_item, Names, APP, AUDIO, CLASS, COMMAND, DEAD, DOCUMENT, FOLDER, HIDDEN, IMAGE,
-    QUICKLINK, ROOT, SETTINGS_PAGE, VIDEO,
+    QUICKLINK, ROOT, SETTINGS_PAGE, SNIPPET, VIDEO,
 };
 use crate::queries::QueryHistory;
 use crate::query::FoldedQuery;
@@ -54,6 +54,7 @@ use crate::top::{Candidate, Top};
 
 pub use crate::code::{code_parts, CodeKind, CodePart};
 pub use crate::disk::is_folder;
+pub use crate::fold::has_words;
 pub use crate::keywords::Keyword;
 pub use crate::preview::{preview, Preview, Shows};
 pub use crate::quicklinks::{same_keyword, split_keyword, Quicklink};
@@ -75,16 +76,20 @@ pub enum Kind {
     /// name or its Keyword. Ranked like a settings page, but first once its
     /// Keyword and its words are typed; learned about like an app.
     Quicklink,
+    /// A text a person saved to paste, known by its name (ADR 0021). Ranked
+    /// like a settings page, and learned about like an app.
+    Snippet,
 }
 
 impl Kind {
-    const ALL: [Kind; 6] = [
+    const ALL: [Kind; 7] = [
         Kind::App,
         Kind::File,
         Kind::Folder,
         Kind::SettingsPage,
         Kind::Command,
         Kind::Quicklink,
+        Kind::Snippet,
     ];
 
     /// The word for this Kind in Ferrolight's own files.
@@ -96,6 +101,7 @@ impl Kind {
             Kind::SettingsPage => "settings",
             Kind::Command => "command",
             Kind::Quicklink => "quicklink",
+            Kind::Snippet => "snippet",
         }
     }
 
@@ -107,7 +113,10 @@ impl Kind {
     /// Whether Items of this Kind are handed to the core as [`Item`]s, rather
     /// than found in the file index or, for Quicklinks, listed in the settings.
     fn is_handed_over(self) -> bool {
-        matches!(self, Kind::App | Kind::SettingsPage | Kind::Command)
+        matches!(
+            self,
+            Kind::App | Kind::SettingsPage | Kind::Command | Kind::Snippet
+        )
     }
 }
 
@@ -139,6 +148,7 @@ pub enum Scope {
     Apps,
     SettingsPages,
     Quicklinks,
+    Snippets,
     /// Files, of any type, and never folders.
     Files,
     Folders,
@@ -164,10 +174,17 @@ impl Filter {
         value: APP,
     };
     /// Settings pages and Commands, and nothing else: the two classes among the
-    /// apps whose first and last bits are set. Quicklinks are matched apart.
+    /// apps whose first and last bits are set. Snippets and Quicklinks are matched
+    /// apart.
     const AFTER_APPS: Filter = Filter {
         mask: SETTINGS_PAGE & COMMAND,
         value: SETTINGS_PAGE & COMMAND,
+    };
+
+    /// Snippets, and nothing else.
+    const SNIPPETS: Filter = Filter {
+        mask: CLASS,
+        value: SNIPPET,
     };
 
     fn admits(self, flags: u8) -> bool {
@@ -199,6 +216,7 @@ fn filters(scope: Option<Scope>) -> (Filter, Filter) {
         Some(Scope::Apps) => (class(APP), Filter::NONE),
         Some(Scope::SettingsPages) => (class(SETTINGS_PAGE), Filter::NONE),
         Some(Scope::Quicklinks) => (class(QUICKLINK), Filter::NONE),
+        Some(Scope::Snippets) => (Filter::SNIPPETS, Filter::NONE),
         Some(Scope::Files) => (
             Filter::NONE,
             Filter {
@@ -494,27 +512,28 @@ impl Core {
     ///
     /// # Panics
     ///
-    /// If the Item is not an app, a settings page or a Command.
+    /// If the Item is not an app, a settings page, a Command or a Snippet.
     pub fn add(&self, item: Item) {
         assert!(
             item.kind.is_handed_over(),
-            "Items added this way are apps, settings pages and Commands"
+            "Items added this way are apps, settings pages, Commands and Snippets"
         );
         self.write().add_app(item);
     }
 
     /// Replaces every Item of `kind` with `items`, as when the installed apps,
-    /// the settings pages or the Commands are listed again. Items of other
+    /// the settings pages or the Commands are listed again, or the Snippets are
+    /// changed in the settings. Items of other
     /// Kinds are kept.
     ///
     /// # Panics
     ///
     /// If an Item in `items` is not of `kind`, or `kind` is not App,
-    /// SettingsPage or Command.
+    /// SettingsPage, Command or Snippet.
     pub fn replace(&self, kind: Kind, items: impl IntoIterator<Item = Item>) {
         assert!(
             kind.is_handed_over(),
-            "only apps, settings pages and Commands are replaced this way"
+            "only apps, settings pages, Commands and Snippets are replaced this way"
         );
         let items: Vec<Item> = items.into_iter().collect();
         for item in &items {
@@ -601,7 +620,7 @@ impl Core {
         let kind = match kind {
             Kind::File => EntryKind::File,
             Kind::Folder => EntryKind::Folder,
-            Kind::App | Kind::SettingsPage | Kind::Command | Kind::Quicklink => {
+            Kind::App | Kind::SettingsPage | Kind::Command | Kind::Quicklink | Kind::Snippet => {
                 panic!("only files and folders are added by path")
             }
         };
@@ -834,6 +853,16 @@ impl Core {
                     &query,
                     limit,
                     apps_filter.and(Filter::AFTER_APPS),
+                    false,
+                ),
+                &index,
+            )
+            .merge(
+                index.scan(
+                    &index.apps,
+                    &query,
+                    limit,
+                    apps_filter.and(Filter::SNIPPETS),
                     false,
                 ),
                 &index,
@@ -1214,9 +1243,14 @@ impl Index {
         let (key, class) = match item.kind {
             Kind::SettingsPage => (AFTER_APPS_KEY, SETTINGS_PAGE),
             Kind::Command => (AFTER_APPS_KEY, COMMAND),
+            Kind::Snippet => (AFTER_APPS_KEY, SNIPPET),
             _ => (APP_KEY, APP),
         };
-        self.apps.push(&item.name, key, class);
+        let entry = self.apps.push(&item.name, key, class);
+        if item.kind == Kind::Snippet {
+            // A dot hides a file, not a text saved as ".NET steps".
+            self.apps.flags[entry as usize] &= !HIDDEN;
+        }
         self.app_locators.push(item.locator);
         self.apps_changes += 1;
     }
@@ -1234,11 +1268,12 @@ impl Index {
     }
 
     /// Lists what is among the apps anew: apps first, then settings pages,
-    /// then Commands, each in the order of `items`, then the `quicklinks`.
+    /// then Commands, then Snippets, each in the order of `items`, then the
+    /// `quicklinks`.
     fn list_apps(&mut self, items: Vec<Item>, quicklinks: Vec<Quicklink>) {
         self.apps = Names::default();
         self.app_locators.clear();
-        for kind in [Kind::App, Kind::SettingsPage, Kind::Command] {
+        for kind in [Kind::App, Kind::SettingsPage, Kind::Command, Kind::Snippet] {
             for item in items.iter().filter(|item| item.kind == kind) {
                 self.add_app(item.clone());
             }
@@ -1278,6 +1313,7 @@ impl Index {
             SETTINGS_PAGE => Kind::SettingsPage,
             COMMAND => Kind::Command,
             QUICKLINK => Kind::Quicklink,
+            SNIPPET => Kind::Snippet,
             _ => Kind::App,
         }
     }

@@ -91,6 +91,13 @@ public unsafe class LayoutTests
     public void Quicklink() => Assert.Equal(64, sizeof(FerrolightQuicklink));
 
     [Fact]
+    public void Snippet()
+    {
+        Assert.Equal(64, sizeof(FerrolightSnippet));
+        Assert.Equal(64, sizeof(FerrolightFilling));
+    }
+
+    [Fact]
     public void ItemKeys()
     {
         Assert.Equal(72, sizeof(FerrolightItemKeys));

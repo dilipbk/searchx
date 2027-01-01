@@ -3,7 +3,8 @@ import Carbon.HIToolbox
 
 /// The window of Setup, Settings or the update check. Command-W closes it, as
 /// the app has no menu bar of its own to do that, and for the same reason it
-/// takes the text shortcuts, such as Command-V. Tab always finds a control.
+/// takes the text shortcuts, such as Command-V. Tab always finds a control, from
+/// a text of many lines too.
 class ControlsWindow: NSWindow {
     /// Whether Escape closes the window, as one that only tells something.
     var closesOnEscape = false
@@ -13,7 +14,34 @@ class ControlsWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, Int(event.keyCode) == kVK_Tab { recalculateKeyViewLoop() }
         KeyboardFocus.shared.saw(event)
-        super.sendEvent(event)
+        if event.type != .keyDown || !leavesTextArea(event) { super.sendEvent(event) }
+    }
+
+    /// Does what Tab and Escape do in every other control from a text of many lines
+    /// too, which would take them to itself. Option-Tab still types a tab there.
+    private func leavesTextArea(_ event: NSEvent) -> Bool {
+        guard let text = firstResponder as? NSTextView, !text.isFieldEditor,
+            !text.hasMarkedText(), !event.modifierFlags.contains(.option)
+        else { return false }
+        switch Int(event.keyCode) {
+        case kVK_Escape: return performKeyEquivalent(with: event)
+        case kVK_Tab where event.modifierFlags.contains(.shift): selectPreviousKeyView(nil)
+        case kVK_Tab: selectNextKeyView(nil)
+        default: return false
+        }
+        return true
+    }
+
+    /// A text of many lines stays as it is typed: macOS would otherwise make curly
+    /// quotes and dashes of those in a command, and replace what is short for more.
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let made = super.makeFirstResponder(responder)
+        if let text = firstResponder as? NSTextView, !text.isFieldEditor {
+            text.isAutomaticQuoteSubstitutionEnabled = false
+            text.isAutomaticDashSubstitutionEnabled = false
+            text.isAutomaticTextReplacementEnabled = false
+        }
+        return made
     }
 
     // Opened, or back at the front: no focus ring until a key moves the focus.
@@ -36,7 +64,7 @@ class ControlsWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if super.performKeyEquivalent(with: event) { return true }
-        if let editor = firstResponder as? NSTextView, editor.isFieldEditor,
+        if let editor = firstResponder as? NSTextView,
             let action = SearchPanel.textAction(for: event)
         {
             return SearchPanel.perform(action, in: editor)

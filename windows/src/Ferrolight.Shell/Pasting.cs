@@ -7,23 +7,29 @@ public readonly record struct KeyStroke(ushort VirtualKey, bool Up);
 public static class PasteKeys
 {
     private const ushort Control = 0x11;
-    private const ushort Alt = 0x12;
     private const ushort V = 0x56;
     /// <summary>A virtual-key code Windows assigns to nothing.</summary>
     private const ushort Unassigned = 0xE8;
 
+    /// <summary>The keys that would make another shortcut of Ctrl+V: the left and the right Shift, Alt and Windows key, each of which is let go on its own.</summary>
+    private static readonly ushort[] Changing = [0xA0, 0xA1, 0xA4, 0xA5, 0x5B, 0x5C];
+
+    /// <summary>Those of the keys that would change Ctrl+V that <paramref name="isHeld"/> says are held.</summary>
+    public static IReadOnlyList<ushort> Held(Func<int, bool> isHeld) => Changing.Where(key => isHeld(key)).ToArray();
+
     /// <summary>
-    /// Ctrl+V, pressed and let go. With Alt still held from Alt+Enter, Alt is let
-    /// go first, or the app would get Ctrl+Alt+V, which is Paste Special in
-    /// Office; and an unassigned key is pressed before, so letting go of Alt
-    /// alone does not open the app's menu bar.
+    /// Ctrl+V, pressed and let go. The keys <paramref name="held"/>, as Alt from
+    /// Alt+Enter or those of a Snippet's hotkey, are let go first, or the app would
+    /// get Ctrl+Alt+V, which is Paste Special in Office, or Windows its own Win+V;
+    /// and an unassigned key is pressed before, so letting go of Alt or the Windows
+    /// key alone does not open the app's menu bar or Start.
     /// </summary>
-    public static IReadOnlyList<KeyStroke> Strokes(bool altHeld)
+    public static IReadOnlyList<KeyStroke> Strokes(IReadOnlyList<ushort> held)
     {
         List<KeyStroke> strokes = [];
-        if (altHeld)
+        if (held.Count > 0)
         {
-            strokes.AddRange([new(Unassigned, false), new(Unassigned, true), new(Alt, true)]);
+            strokes.AddRange([new(Unassigned, false), new(Unassigned, true), .. held.Select(key => new KeyStroke(key, true))]);
         }
         strokes.AddRange([new(Control, false), new(V, false), new(V, true), new(Control, true)]);
         return strokes;

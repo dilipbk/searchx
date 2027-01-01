@@ -536,7 +536,7 @@ final class ResultCellView: NSView {
         let title = titleText(row.title, truncation: row.truncation, strong: strong, quiet: quiet)
         let titleFont = Self.font(of: row.title)
         let titleHeight = Self.boxHeight(titleFont)
-        let subtitle = row.subtitle.map { Self.text($0, Self.subtitleFont, quiet, .middle) }
+        let subtitle = row.subtitle.map { Self.text($0, Self.subtitleFont, quiet, row.subtitleTruncation) }
         let subtitleHeight =
             subtitle == nil ? 0 : Self.subtitleGap + Self.boxHeight(Self.subtitleFont)
         let top = (height - titleHeight - subtitleHeight) / 2

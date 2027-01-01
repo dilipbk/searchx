@@ -27,6 +27,11 @@ public struct ActionFailure: Equatable, Sendable {
         ActionFailure(what: what, why: "No app on this Mac opens \(scheme): addresses")
     }
 
+    /// A Snippet pastes the text on the clipboard, and there is none.
+    static let noClipboardText = ActionFailure(
+        what: "No text on the clipboard",
+        why: "This Snippet pastes what you copied last. Copy some text first")
+
     /// `text` could not be put on the pasteboard.
     static func notCopied(_ text: String) -> ActionFailure {
         ActionFailure(what: "Couldn't copy \(text)", why: "The clipboard did not take it. Try again")

@@ -288,14 +288,10 @@ public partial class App
 
     /// <summary>
     /// A clipboard entry chosen, once the panel is hidden: puts it on the
-    /// clipboard, marked as Ferrolight's own, and pastes it into the window that
-    /// was in front before the panel. Where Windows would drop the keys, as into
-    /// an app run as administrator, or that window is gone, it is only copied,
-    /// and a notification says to paste it.
+    /// clipboard and pastes it.
     /// </summary>
     private void Paste(ClipboardEntry entry, bool keepFormatting)
     {
-        var target = _panel!.ShownOver;
         if (_core!.ClipboardEntry(entry.Id) is not { } copied)
         {
             Log.Error("the clipboard entry chosen could not be pasted: it is gone, or could not be read.");
@@ -312,33 +308,51 @@ public partial class App
         var dib = content.Png is byte[] png && ImageCodec.Decode(png) is { } image
             ? ClipboardImages.DibFromBgra(image.Width, image.Height, image.Bgra)
             : null;
+        var outcome = Paste(content, dib, "a clipboard entry");
+        if (outcome != CopyOutcome.Copied)
+        {
+            Notify(NotCopiedTitle, outcome == CopyOutcome.HeldByAnotherApp ? "Another app is holding the clipboard. Try again." : "Windows did not take it onto the clipboard.");
+        }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="content"/> on the clipboard, marked as Ferrolight's own,
+    /// with <paramref name="dib"/>, an image's bitmap, and pastes it into the window
+    /// that was in front before the panel, or as its hotkey was pressed. Where Windows
+    /// would drop the keys, as into an app run as administrator, or that window is
+    /// gone, it is only copied, and a notification says to paste it. Returns what came of
+    /// putting <paramref name="what"/> on the clipboard, which the caller says if it failed.
+    /// </summary>
+    private CopyOutcome Paste(PasteContent content, byte[]? dib, string what)
+    {
+        var afterHotKey = _pressedOver is not null;
+        var target = _pressedOver ?? _panel!.ShownOver;
         var outcome = ClipboardContent.Write(_messages!.Handle, content, dib);
         if (outcome != CopyOutcome.Copied)
         {
-            var why = outcome == CopyOutcome.HeldByAnotherApp ? "Another app is holding the clipboard. Try again." : "Windows did not take it onto the clipboard.";
-            Log.Error($"a clipboard entry could not be put on the clipboard ({outcome}).");
-            Notify(NotCopiedTitle, why);
-            return;
+            Log.Error($"{what} could not be put on the clipboard ({outcome}).");
+            return outcome;
         }
         if (!ForegroundApp.Exists(target))
         {
             Notify(CopiedTitle, PasteItYourself);
-            return;
+            return outcome;
         }
         if (!ForegroundApp.CanTypeInto(target))
         {
             Notify(CopiedTitle, PasteItYourselfIntoAdministrator);
-            return;
+            return outcome;
         }
         LastPasteNotice = null;
         ForegroundApp.BringToFront(target);
         _ = Task.Run(() =>
         {
-            if (!Paster.PasteInto(target, TimeSpan.FromSeconds(1)))
+            if (!Paster.PasteInto(target, TimeSpan.FromSeconds(1), afterHotKey))
             {
                 _dispatcher?.TryEnqueue(() => Notify(CopiedTitle, PasteItYourself));
             }
         });
+        return outcome;
     }
 
     private void Notify(string title, string text)

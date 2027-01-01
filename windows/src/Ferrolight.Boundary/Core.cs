@@ -25,6 +25,8 @@ public enum Kind : uint
     Scope = Native.FERROLIGHT_KIND_SCOPE,
     /// <summary>A Quicklink of the settings: a named address, opened in the default browser or in the app it belongs to.</summary>
     Quicklink = Native.FERROLIGHT_KIND_QUICKLINK,
+    /// <summary>A Snippet of the settings: a text to paste, its locator its name and its note the start of its text (ADR 0021).</summary>
+    Snippet = Native.FERROLIGHT_KIND_SNIPPET,
 }
 
 /// <summary>How a Query matched a Result's name: a FERROLIGHT_TIER_ code.</summary>
@@ -70,7 +72,7 @@ public readonly record struct Item(string Name, string Locator);
 /// in the field in place of the Query ("g "), and nothing is opened. Its
 /// <see cref="SavedAddress"/> is the address as the settings have it, without any
 /// words, which names it there. All three are empty for every other Result.
-/// An app, file, folder, settings page or Command with a Keyword has it as its
+/// An app, file, folder, settings page, Command or Snippet with a Keyword has it as its
 /// <see cref="Keyword"/>, for the line under its name to start with (ADR 0020);
 /// it is empty for every other Result, as a Quicklink's note has its own.
 /// </summary>
@@ -175,7 +177,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 28;
+    public const uint ExpectedAbiVersion = 29;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -320,8 +322,8 @@ public sealed unsafe partial class Core : IDisposable
     }
 
     /// <summary>
-    /// What to do when <paramref name="hotkey"/>, one the settings give an Item or a
-    /// Quicklink, is pressed in any app: the one Result to choose as if Enter were
+    /// What to do when <paramref name="hotkey"/>, one the settings give an Item, a
+    /// Quicklink or a Snippet, is pressed in any app: the one Result to choose as if Enter were
     /// pressed on it, or a notice that names an Item that is gone, which cannot be
     /// chosen; null when nothing has those keys (ADR 0020). Once it is opened, tell
     /// <see cref="RecordPick"/> with an empty Query, which counts it as a use.
@@ -377,8 +379,8 @@ public sealed unsafe partial class Core : IDisposable
 
     /// <summary>
     /// Tells the core <paramref name="result"/> was chosen for <paramref name="query"/>, so it
-    /// learns from it. The core takes apps, files, folders, settings pages, Quicklinks and
-    /// Commands, and refuses anything else, returning false. It also returns false
+    /// learns from it. The core takes apps, files, folders, settings pages, Quicklinks,
+    /// Snippets and Commands, and refuses anything else, returning false. It also returns false
     /// when what it learned could not be saved in the data folder; it is still
     /// used until the core is freed.
     /// </summary>

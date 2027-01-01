@@ -123,8 +123,8 @@ public struct IconProvider {
                 case .command: return IconProvider.commandSymbol(path)
                 // A web search's or a Quicklink's locator is an address; it takes a globe.
                 case .webSearch, .quicklink: return IconProvider.webSearchSymbol
-                // The rows draw a Scope's symbol themselves and ask for none.
-                case .scope: return NSImage()
+                // The rows draw a Scope's and a Snippet's symbol themselves and ask for none.
+                case .scope, .snippet: return NSImage()
                 case .file: return fileIcon(path)
                 case .app, .folder, .answer, .clipboard: return icon(path)
                 }
@@ -208,7 +208,7 @@ public struct IconProvider {
                 // The same symbols on every machine already.
                 case .command: return IconProvider.commandSymbol(locator)
                 case .webSearch, .quicklink: return IconProvider.webSearchSymbol
-                case .scope: return NSImage()
+                case .scope, .snippet: return NSImage()
                 }
             },
             clipboard: pictures.picture(for:))

@@ -128,6 +128,20 @@ public sealed class ClipboardHistoryTests : IDisposable
     }
 
     [Fact]
+    public void A_snippet_put_to_paste_is_marked_for_every_clipboard_history_to_leave_alone()
+    {
+        OnClipboard(owner =>
+        {
+            Assert.Equal(CopyOutcome.Copied, ClipboardContent.Write(owner, ClipboardWriting.ForSnippet("12 Example Street\nKathmandu"), dib: null));
+
+            var formats = ClipboardContent.FormatNames(owner);
+            Assert.Subset(formats.ToHashSet(), new HashSet<string> { Own, ExcludeFromMonitoring, CanIncludeInHistory, CanUploadToCloud, UnicodeText });
+            Assert.Equal(CopyReading.Own, ClipboardContent.Read(owner)!.Reading);
+            Assert.Equal("12 Example Street\r\nKathmandu", Clipboard.ReadText(owner));
+        });
+    }
+
+    [Fact]
     public void Plain_text_pasted_has_no_formatting_forms()
     {
         OnClipboard(owner =>

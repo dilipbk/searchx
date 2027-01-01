@@ -75,7 +75,7 @@ internal sealed class HotKeyRecorder
     public void Render()
     {
         var keys = _model.HotKeyOf(_key);
-        var isOnForm = _key is SettingKeys.Quicklinks or SettingKeys.Items;
+        var isOnForm = _key is SettingKeys.Quicklinks or SettingKeys.Snippets or SettingKeys.Items;
         var recording = _model.RecordingHotKey == _key;
         var text = recording ? "Type the new hotkey…" : keys.Length > 0 ? keys : "Choose keys…";
         Button.Content = text;

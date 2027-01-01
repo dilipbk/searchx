@@ -163,16 +163,21 @@ public static unsafe class ForegroundApp
 /// <summary>Pastes what is on the clipboard into the app in front, as a person would with Ctrl+V.</summary>
 public static class Paster
 {
-    private const int VkMenu = 0x12;
+    private const int VkControl = 0x11;
+
+    /// <summary>How long the keys of a hotkey are waited for: a person lets go within a moment.</summary>
+    private static readonly TimeSpan LetsGoWithin = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// Waits up to <paramref name="timeout"/> for <paramref name="window"/> to be
     /// in front, then a moment more for it to take the keyboard, and sends
-    /// Ctrl+V, letting go of Alt first if it is still held from Alt+Enter. False,
-    /// sending nothing, if it did not come to the front. Waits, so call it off
-    /// the interface's thread.
+    /// Ctrl+V, letting go of Alt first if it is still held from Alt+Enter. After a
+    /// hotkey (<paramref name="afterHotKey"/>) its modifiers are waited for first, as
+    /// with them let go for the person its key would go on typing into the app; those
+    /// held for longer are let go all the same. False, sending nothing, if the window
+    /// did not come to the front. Waits, so call it off the interface's thread.
     /// </summary>
-    public static bool PasteInto(nint window, TimeSpan timeout)
+    public static bool PasteInto(nint window, TimeSpan timeout, bool afterHotKey = false)
     {
         var until = DateTime.UtcNow + timeout;
         while (ForegroundApp.Window != window)
@@ -184,7 +189,17 @@ public static class Paster
             Thread.Sleep(10);
         }
         Thread.Sleep(50);
-        Keyboard.Send(PasteKeys.Strokes(altHeld: IsHeld(VkMenu)));
+        for (var waits = DateTime.UtcNow + LetsGoWithin;
+            afterHotKey && DateTime.UtcNow < waits && (IsHeld(VkControl) || PasteKeys.Held(IsHeld).Count > 0);)
+        {
+            Thread.Sleep(10);
+        }
+        // Another app came in front while they were waited for.
+        if (afterHotKey && ForegroundApp.Window != window)
+        {
+            return false;
+        }
+        Keyboard.Send(PasteKeys.Strokes(PasteKeys.Held(IsHeld)));
         return true;
     }
 

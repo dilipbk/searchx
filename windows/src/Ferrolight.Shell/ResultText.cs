@@ -5,7 +5,7 @@ namespace Ferrolight.Shell;
 /// <summary>
 /// What a Result says beyond its name, and what Narrator reads out for it. As on
 /// the Mac, the line under the name is the note of an answer, a Suggestion or
-/// the web search (its search engine) or a Quicklink (its site), "Command" for a Scope offered, and the folder a file or folder is in:
+/// the web search (its search engine), a Quicklink (its site) or a Snippet (the start of its text), "Command" for a Scope offered, and the folder a file or folder is in:
 /// inside the user folder from there, as <c>Documents\Taxes</c>, and elsewhere
 /// as its full path (ADR 0010; Windows people do not read the Mac's `~`); for a
 /// clipboard entry, the app it was copied from and how long ago ("Notepad · 5
@@ -29,7 +29,7 @@ public static class ResultText
     {
         _ when NamesGoneItem(result) => result.Note,
         { Kind: Kind.Clipboard, Entry: { } entry } => ClipboardSubtitle(entry, now ?? DateTimeOffset.Now),
-        { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Quicklink or Kind.Clipboard, Note.Length: > 0 } => result.Note,
+        { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Quicklink or Kind.Snippet or Kind.Clipboard, Note.Length: > 0 } => result.Note,
         { Kind: Kind.Scope } => KindLabel.For(Kind.Scope),
         { Kind: Kind.File or Kind.Folder } => ShownFolder(result.Locator, userFolder),
         _ => null,

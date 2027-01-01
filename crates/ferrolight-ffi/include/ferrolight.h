@@ -103,6 +103,12 @@ extern "C" {
  * the Query, the panel stays, and its locator, which still has `{query}` in it,
  * is not opened. One that is not `choosable` is a notice: there are none, and
  * its note says how to add one.
+ *
+ * FERROLIGHT_KIND_SNIPPET marks a Snippet of the settings: a text to paste into
+ * the app the person was in when it is chosen, filled in with
+ * ferrolight_core_fill_snippet. Its locator is its name, and its note the start
+ * of its text on one line, to show after its Keyword. One that is not
+ * `choosable` is a notice, as for a Quicklink.
  */
 #define FERROLIGHT_KIND_APP 0u
 #define FERROLIGHT_KIND_FILE 1u
@@ -115,6 +121,7 @@ extern "C" {
 #define FERROLIGHT_KIND_WEB_SEARCH 8u
 #define FERROLIGHT_KIND_SCOPE 9u
 #define FERROLIGHT_KIND_QUICKLINK 10u
+#define FERROLIGHT_KIND_SNIPPET 11u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
@@ -187,13 +194,14 @@ typedef struct FerrolightResult {
     size_t copied_len;
     /*
      * A short note shown beside an answer, such as the date of the exchange
-     * rates or a time zone; empty for an Item and for an answer without one.
+     * rates or a time zone, or the second line of a Quicklink or a Snippet;
+     * empty for every other Item and for an answer without one.
      */
     const uint8_t *note;
     size_t note_len;
     /*
-     * The Keyword of an app, file, folder, settings page or Command, to start
-     * the line under its name with ("ps"); empty without one, and for every
+     * The Keyword of an app, file, folder, settings page, Command or Snippet, to
+     * start the line under its name with ("ps"); empty without one, and for every
      * other Result: a Quicklink's note has its own.
      */
     const uint8_t *keyword;
@@ -278,7 +286,7 @@ typedef struct FerrolightResult {
      * Whether choosing it does anything: true for every Result but a notice,
      * which is an answer with nothing to copy (what the Query `=` shows while
      * no calculation is kept), a clipboard Result without an entry (such as
-     * "Clipboard history is off"), or a Quicklink Result when there are none.
+     * "Clipboard history is off"), or a Quicklink or Snippet Result when there are none.
      */
     bool choosable;
     /*
@@ -310,7 +318,7 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 28. Check it before making any other call. */
+/* The version of this boundary: 29. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -370,8 +378,12 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * follow ("g rust"), and one without at once ("standup"). What else the Query
  * finds stays below it, and no Correction is looked for.
  *
+ * Snippets (see ferrolight_settings_snippet) are found by their name and by
+ * their Keyword, and rank with settings pages and Commands. Their text is
+ * looked through only within their own Scope, after the names.
+ *
  * Searching the web. When a Query with something typed and no Scope finds no
- * app, file, folder, settings page, Command or Quicklink and has no answer, the
+ * app, file, folder, settings page, Command, Quicklink or Snippet and has no answer, the
  * last Result, after any Suggestions, is one of Kind FERROLIGHT_KIND_WEB_SEARCH
  * that offers to search the web for it with the search engine chosen in the
  * settings (web.search_engine, Google until another is chosen). It counts toward
@@ -379,17 +391,17 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  *
  * Completion. ferrolight_results_completion gives the text that would finish
  * the Query as the first Result's name, when that Result is an app, file,
- * folder, settings page, Command or Quicklink chosen before and its name starts
+ * folder, settings page, Command, Quicklink or Snippet chosen before and its name starts
  * with what was typed (within a Scope, with the words after it); none after a
  * space. While one Scope alone is offered, it is the rest of its name instead.
  *
  * Correction. When a Query with no answer finds nothing better than a loose
  * match and was picked for nothing, the core may search for a spelling of it
  * with one word changed by an edit or two, taken from the names of apps,
- * settings pages, Commands, Quicklinks (their Keywords too) and Items opened
+ * settings pages, Commands, Quicklinks, Snippets (their Keywords too) and Items opened
  * before, and from past Queries; within a Scope, from its own Items, and never
  * in a Scope of files or folders or the clipboard. When that spelling finds an
- * app, settings page, Command, Quicklink or Item opened before that matches
+ * app, settings page, Command, Quicklink, Snippet or Item opened before that matches
  * well, its Results are returned in place of the Query's, and
  * ferrolight_results_correction gives the spelling, for the interface to show
  * above them ("Showing results for calculator"); the search field keeps what was
@@ -420,12 +432,12 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * (`videos`, `movies`) and `audio` (`music`) for files of that type, told by
  * their extension in any case (the lists are in
  * crates/ferrolight-core/src/names.rs); `settings` (`prefs`) for settings pages;
- * `quicklink` (`quicklinks`, `ql`) for Quicklinks, which says how to add one
- * while there are none; and `clipboard` (`clip`, `cb`) for the clipboard
+ * `quicklink` (`quicklinks`, `ql`) for Quicklinks and `snippet` (`snippets`) for
+ * Snippets, which each say how to add one while there are none; and `clipboard` (`clip`, `cb`) for the clipboard
  * history. Within any but the clipboard, Results are ranked as without a Scope,
  * among the Items of the Scope alone, with no answers; with nothing after the
  * Scope, its Items are listed: the ones opened most first, then apps, settings
- * pages and Quicklinks alphabetically, files and folders the most recently
+ * pages, Quicklinks and Snippets alphabetically, files and folders the most recently
  * changed first. No Scope lists Commands.
  *
  * The clipboard Scope returns the clipboard entries whose text, file paths or
@@ -500,9 +512,9 @@ void ferrolight_results_free(FerrolightResults *results);
  */
 
 /*
- * Records that the app, file, folder, settings page, Command or Quicklink of
- * Kind code `kind` (FERROLIGHT_KIND_APP, _FILE, _FOLDER, _SETTINGS, _COMMAND or
- * _QUICKLINK) at the locator of `locator_len` bytes at `locator`, as a Result
+ * Records that the app, file, folder, settings page, Command, Quicklink or
+ * Snippet of Kind code `kind` (FERROLIGHT_KIND_APP, _FILE, _FOLDER, _SETTINGS,
+ * _COMMAND, _QUICKLINK or _SNIPPET) at the locator of `locator_len` bytes at `locator`, as a Result
  * gave it, was chosen now for the Query of `query_len` bytes at `query`: call it
  * when the person opens a Result, with the Query they had typed. It counts
  * toward the Item's Frecency, and is a Pick for the Query unless the Query is
@@ -511,7 +523,7 @@ void ferrolight_results_free(FerrolightResults *results);
  * Quicklink opened with words, only its Frecency grows: neither the words nor
  * the Query they are in is kept anywhere. Call it too when one that waits for
  * its words is chosen. Returns true once recorded and saved; false, recording
- * nothing, if `core` is null, the Kind code is not one of those six, the locator
+ * nothing, if `core` is null, the Kind code is not one of those seven, the locator
  * is empty, or no Quicklink gives that locator for that Query; false too if what
  * is learned could not be saved, though it is still used until the core is
  * freed.
@@ -522,7 +534,7 @@ bool ferrolight_core_record_pick(FerrolightCore *core, const uint8_t *query, siz
  * Forgets what put the Result of Kind code `kind` at `locator` where it is among
  * the Results for the Query of `query_len` bytes at `query`: call it for a
  * Result whose `forgettable` is true, with the Query it was found for. For an
- * app, file, folder, settings page, Command or Quicklink and a Query, it forgets
+ * app, file, folder, settings page, Command, Quicklink or Snippet and a Query, it forgets
  * the Item's Pick for that Query, so it goes back to where it matches; the
  * Frecency the Pick added stays. With nothing typed (an empty or blank Query, or
  * a Scope with nothing after it), it forgets everything learned about the Item,
@@ -951,6 +963,8 @@ bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
 #define FERROLIGHT_TIP_SIGN_KEYWORD 13u
 /* Keys of an Item's own. */
 #define FERROLIGHT_TIP_SIGN_HOTKEY 14u
+/* Lines of text, and a text cursor. */
+#define FERROLIGHT_TIP_SIGN_SNIPPET 15u
 
 /*
  * A Tip, written by ferrolight_core_next_tip. Its text is never freed: it lasts
@@ -1362,10 +1376,12 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *
  * The Quicklinks, web.quicklinks in the file, are not read or changed by key but
  * with ferrolight_settings_quicklink and ferrolight_core_change_quicklink; the
- * Keywords and hotkeys of other Items, items in the file, with
- * ferrolight_settings_item and ferrolight_core_change_item.
+ * Snippets, snippets in the file, with ferrolight_settings_snippet and
+ * ferrolight_core_change_snippet; and the Keywords and hotkeys of other Items,
+ * items in the file, with ferrolight_settings_item and
+ * ferrolight_core_change_item.
  *
- * The core applies the Quicklinks, every Keyword, the search engine (the web search row's note
+ * The core applies the Quicklinks, the Snippets, every Keyword, the search engine (the web search row's note
  * and address),
  * the exchange-rate setting (ferrolight_core_exchange_rates_due is false while
  * it is off), clipboard.keep_days (as ferrolight_core_set_clipboard_retention
@@ -1422,10 +1438,33 @@ typedef struct FerrolightQuicklink {
 } FerrolightQuicklink;
 
 /*
+ * A Snippet of the settings (ADR 0021): what ferrolight_settings_snippet gives,
+ * its text valid until its settings are freed, and what
+ * ferrolight_core_change_snippet takes, copied during the call.
+ */
+typedef struct FerrolightSnippet {
+    /* The name shown and searched for, which no other Snippet has. */
+    const uint8_t *name;
+    size_t name_len;
+    /*
+     * What it pastes: plain text with its placeholders as written, its line ends
+     * each one line feed when given; any line ends when taken.
+     */
+    const uint8_t *text;
+    size_t text_len;
+    /* The one word that finds it at once, such as "addr"; empty for none. */
+    const uint8_t *keyword;
+    size_t keyword_len;
+    /* The keys that paste it into any app, as general.hotkey; empty for none. */
+    const uint8_t *hotkey;
+    size_t hotkey_len;
+} FerrolightSnippet;
+
+/*
  * An app, file, folder, settings page or Command with a Keyword, a hotkey or
  * both (ADR 0020): what ferrolight_settings_item gives, its text valid until its
  * settings are freed, and what ferrolight_core_change_item takes, copied during
- * the call. A Quicklink has its own, above.
+ * the call. A Quicklink and a Snippet have their own, above.
  */
 typedef struct FerrolightItemKeys {
     /* What to call it where it is listed, even when it is gone. */
@@ -1515,7 +1554,19 @@ size_t ferrolight_settings_quicklink_count(const FerrolightSettings *settings);
 bool ferrolight_settings_quicklink(const FerrolightSettings *settings, size_t index, FerrolightQuicklink *out);
 
 /*
- * How many Items other than Quicklinks have a Keyword or a hotkey in the
+ * How many Snippets the settings file lists, 0 if `settings` is null.
+ */
+size_t ferrolight_settings_snippet_count(const FerrolightSettings *settings);
+
+/*
+ * Writes Snippet `index` to `out` and returns true, in the order of their names.
+ * Returns false, writing nothing, if `settings` or `out` is null or there is no
+ * such Snippet. One left out for a mistake is among the problems instead.
+ */
+bool ferrolight_settings_snippet(const FerrolightSettings *settings, size_t index, FerrolightSnippet *out);
+
+/*
+ * How many Items other than Quicklinks and Snippets have a Keyword or a hotkey in the
  * settings file, 0 if `settings` is null.
  */
 size_t ferrolight_settings_item_count(const FerrolightSettings *settings);
@@ -1594,6 +1645,65 @@ uint32_t ferrolight_core_set_setting_list(FerrolightCore *core, const uint8_t *k
 uint32_t ferrolight_core_change_quicklink(FerrolightCore *core, const uint8_t *address, size_t address_len, const FerrolightQuicklink *link);
 
 /*
+ * Changes the Snippet called the `name_len` bytes at `name`, as
+ * ferrolight_settings_snippet gave it, to the one at `snippet`; removes it when
+ * `snippet` is null; and with no name (`name_len` is 0) adds `snippet`. Saves it
+ * as the calls above save a setting, and returns a FERROLIGHT_SET_SETTING_ code:
+ * FERROLIGHT_SET_SETTING_INVALID, with ferrolight_settings_refusal saying why,
+ * when it has no name or another Snippet has it, in any case; when its text is
+ * blank or has more than 10,000 characters; when the Keyword or the hotkey is
+ * taken or cannot be one; when no Snippet in the file is called `name` any more;
+ * and when there is neither a name nor a `snippet`.
+ */
+uint32_t ferrolight_core_change_snippet(FerrolightCore *core, const uint8_t *name, size_t name_len, const FerrolightSnippet *snippet);
+
+/*
+ * What ferrolight_core_fill_snippet fills the placeholders of a Snippet with,
+ * copied during the call.
+ */
+typedef struct FerrolightFilling {
+    /* For `{date}`: today in the system's own format, such as "1 Jan 2027". */
+    const uint8_t *date;
+    size_t date_len;
+    /* For `{time}`: now in the system's own format, such as "15:05". */
+    const uint8_t *time;
+    size_t time_len;
+    /* For `{isodate}`: today as "2027-01-01". */
+    const uint8_t *iso_date;
+    size_t iso_date_len;
+    /* For `{clipboard}`: the text on the clipboard; null leaves it as written. */
+    const uint8_t *clipboard;
+    size_t clipboard_len;
+} FerrolightFilling;
+
+/* A Snippet filled in, owning its text. Opaque. */
+typedef struct FerrolightSnippetText FerrolightSnippetText;
+
+/*
+ * The text of the Snippet called the `name_len` bytes at `name` with its
+ * placeholders filled in, each once: what is filled in is not looked at again.
+ * Every other brace stays as written, and a placeholder after a `\` loses only
+ * that. Ask first with no clipboard text, which is also what a Preview shows, and
+ * read the clipboard only when ferrolight_snippet_text_asks_for_clipboard says
+ * the Snippet needs it. Returns null if there is no such Snippet, or `core` or
+ * `filling` is null; free it with ferrolight_snippet_text_free. Never write the
+ * text to a file or a log.
+ */
+FerrolightSnippetText *ferrolight_core_fill_snippet(const FerrolightCore *core, const uint8_t *name, size_t name_len, const FerrolightFilling *filling);
+
+/*
+ * The text, valid until `filled` is freed, with its length written to `len` if
+ * `len` is not null. Returns null, writing 0, if `filled` is null.
+ */
+const uint8_t *ferrolight_snippet_text(const FerrolightSnippetText *filled, size_t *len);
+
+/* Whether the Snippet has `{clipboard}` in it, filled in or not; false for null. */
+bool ferrolight_snippet_text_asks_for_clipboard(const FerrolightSnippetText *filled);
+
+/* Frees a filled-in Snippet; does nothing for null. */
+void ferrolight_snippet_text_free(FerrolightSnippetText *filled);
+
+/*
  * Gives the Item of the Kind and at the locator in `item` the Keyword and the
  * hotkey in it, in place of any it has; with neither, takes it off the list.
  * Saves it as the calls above save a setting, and returns a
@@ -1601,16 +1711,15 @@ uint32_t ferrolight_core_change_quicklink(FerrolightCore *core, const uint8_t *a
  * ferrolight_settings_refusal saying why, when the Keyword or the hotkey is one
  * that anything in Ferrolight has already, which the reason names, when the
  * Keyword is not one word starting with a letter, when the hotkey cannot be one,
- * when it has no name or locator, or when it is a Quicklink or no Item.
+ * when it has no name or locator, or when it is a Quicklink, a Snippet or no Item.
  */
 uint32_t ferrolight_core_change_item(FerrolightCore *core, const FerrolightItemKeys *item);
 
 /*
  * What to do when the keys written as the `hotkey_len` bytes at `hotkey` are
- * pressed in any app: the hotkey of an Item or a Quicklink, as the settings give
- * it. There is one Result, to be chosen as if Enter were pressed on it: an Item
- * is opened, a Command run or, if it asks first, asked about in the search
- * window, and a `fill` put in the search field. When the Item is gone, the
+ * pressed in any app: the hotkey of an Item, as the settings give it. There is one Result, to be chosen as if Enter were pressed on it: an Item
+ * is opened, a Snippet pasted, a Command run or, if it asks first, asked about in
+ * the search window, and a `fill` put in the search field. When the Item is gone, the
  * Result is a notice that names it (see `choosable`), to be shown in the search
  * window. There are none when nothing has those keys. Once it is opened, record
  * it with ferrolight_core_record_pick and an empty Query: that counts as a use

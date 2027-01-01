@@ -1,7 +1,7 @@
 //! A list of entries in the settings file, each under its own `[[...]]` line or
 //! all in one: reading its entries, and changing one while every other line and
-//! comment stays as it is. Quicklinks and the Items with a Keyword or a hotkey
-//! are kept so.
+//! comment stays as it is. Quicklinks, the Items with a Keyword or a hotkey and
+//! Snippets are kept so.
 
 use toml_edit::visit_mut::{visit_table_mut, VisitMut};
 use toml_edit::{
@@ -28,7 +28,17 @@ pub(crate) fn each<'a>(
     text: &str,
     item: &'a Item,
 ) -> Option<Vec<(Option<usize>, Option<&'a dyn TableLike>)>> {
-    let line = |span: Option<std::ops::Range<usize>>| span.map(|span| line_of(text, span.start));
+    // Counted on from the entry before, as a list can be long.
+    let (mut from, mut passed) = (0, 0);
+    let mut line = |span: Option<std::ops::Range<usize>>| {
+        let start = span?.start.min(text.len());
+        if start < from {
+            (from, passed) = (0, 0);
+        }
+        passed += line_of(&text[from..], start - from) - 1;
+        from = start;
+        Some(passed + 1)
+    };
     Some(match item {
         Item::ArrayOfTables(tables) => tables
             .iter()
@@ -230,7 +240,9 @@ fn fill(table: &mut dyn TableLike, parts: &Parts<'_>) {
             continue;
         };
         let written = table.get(name).and_then(Item::as_str);
-        if written.map(str::trim) != Some(part) {
+        // A Snippet's text is the one part whose spaces count.
+        let same = |written: &str| written == part || (name != "text" && written.trim() == part);
+        if !written.is_some_and(same) {
             put(table, name, part.into());
         }
     }

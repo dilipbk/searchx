@@ -59,10 +59,11 @@ final class ResultActionsTests: XCTestCase {
     }
 
     func testAClipboardEntryCanBePastedPinnedAndDeletedAndRichTextPastedWithItsFormatting() {
-        XCTAssertEqual(ResultAction.actions(for: entry(.text)), [.choose, .togglePin, .delete, .togglePreview])
+        XCTAssertEqual(ResultAction.actions(for: entry(.text)),
+            [.choose, .togglePin, .delete, .saveAsSnippet, .togglePreview])
         XCTAssertEqual(
             ResultAction.actions(for: entry(.richText)),
-            [.choose, .pasteWithFormatting, .togglePin, .delete, .togglePreview])
+            [.choose, .pasteWithFormatting, .togglePin, .delete, .saveAsSnippet, .togglePreview])
         XCTAssertEqual(
             ResultAction.actions(for: entry(.image)),
             [.choose, .togglePin, .delete, .togglePreview])
@@ -74,8 +75,8 @@ final class ResultActionsTests: XCTestCase {
         XCTAssertEqual(
             ResultAction.actions(for: colour),
             [
-                .choose, .copyAs(.hex), .copyAs(.rgb), .copyAs(.hsl), .copyAs(.oklch), .togglePin,
-                .delete, .togglePreview,
+                .choose, .copyAs(.hex), .copyAs(.rgb), .copyAs(.hsl), .copyAs(.oklch),
+                .togglePin, .delete, .saveAsSnippet, .togglePreview,
             ])
         XCTAssertEqual(
             ColourNotation.allCases.map {
@@ -134,6 +135,7 @@ final class ResultActionsTests: XCTestCase {
             (result(.command, name: "Restart", locator: "restart"), "Run"),
             (result(.answer, name: "138", locator: "120 + 15%", copied: "138"), "Copy Answer"),
             (entry(.text), "Paste"),
+            (result(.snippet, name: "Address", locator: "Address"), "Paste"),
             (result(.suggestion, name: "saf", locator: "saf"), "Use Suggestion"),
             (result(.scope, name: "Files", locator: "/file "), "Search in It"),
             (result(.webSearch, name: "rust", locator: "https://www.google.com/"), "Search the Web"),

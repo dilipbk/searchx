@@ -146,7 +146,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 28);
+    assert_eq!(ferrolight_abi_version(), 29);
 }
 
 #[test]
@@ -821,6 +821,14 @@ fn header_declares_every_exported_function_and_code() {
         "size_t ferrolight_settings_quicklink_count(const FerrolightSettings *settings);",
         "bool ferrolight_settings_quicklink(const FerrolightSettings *settings, size_t index, FerrolightQuicklink *out);",
         "uint32_t ferrolight_core_change_quicklink(FerrolightCore *core, const uint8_t *address, size_t address_len, const FerrolightQuicklink *link);",
+        "#define FERROLIGHT_KIND_SNIPPET 11u",
+        "size_t ferrolight_settings_snippet_count(const FerrolightSettings *settings);",
+        "bool ferrolight_settings_snippet(const FerrolightSettings *settings, size_t index, FerrolightSnippet *out);",
+        "uint32_t ferrolight_core_change_snippet(FerrolightCore *core, const uint8_t *name, size_t name_len, const FerrolightSnippet *snippet);",
+        "FerrolightSnippetText *ferrolight_core_fill_snippet(const FerrolightCore *core, const uint8_t *name, size_t name_len, const FerrolightFilling *filling);",
+        "const uint8_t *ferrolight_snippet_text(const FerrolightSnippetText *filled, size_t *len);",
+        "bool ferrolight_snippet_text_asks_for_clipboard(const FerrolightSnippetText *filled);",
+        "void ferrolight_snippet_text_free(FerrolightSnippetText *filled);",
         "size_t ferrolight_settings_item_count(const FerrolightSettings *settings);",
         "bool ferrolight_settings_item(const FerrolightSettings *settings, size_t index, FerrolightItemKeys *out);",
         "uint32_t ferrolight_core_change_item(FerrolightCore *core, const FerrolightItemKeys *item);",
@@ -869,6 +877,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_TIP_SIGN_EYE 12u",
         "#define FERROLIGHT_TIP_SIGN_KEYWORD 13u",
         "#define FERROLIGHT_TIP_SIGN_HOTKEY 14u",
+        "#define FERROLIGHT_TIP_SIGN_SNIPPET 15u",
         "#define FERROLIGHT_PREVIEW_ICON 0u",
         "#define FERROLIGHT_PREVIEW_TEXT 1u",
         "#define FERROLIGHT_PREVIEW_PICTURE 2u",
@@ -997,7 +1006,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 91, "every exported function was checked");
+    assert_eq!(exported, 98, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -1046,6 +1055,38 @@ fn header_declares_the_quicklink_fields_in_the_order_and_sizes_rust_lays_them_ou
             "size_t address_len;",
             "const uint8_t *hotkey;",
             "size_t hotkey_len;",
+        ]
+    );
+}
+
+#[test]
+fn header_declares_the_snippet_fields_in_the_order_and_sizes_rust_lays_them_out() {
+    let header = include_str!("../include/ferrolight.h").replace("\r\n", "\n");
+
+    assert_eq!(
+        header_fields(&header, "FerrolightSnippet"),
+        [
+            "const uint8_t *name;",
+            "size_t name_len;",
+            "const uint8_t *text;",
+            "size_t text_len;",
+            "const uint8_t *keyword;",
+            "size_t keyword_len;",
+            "const uint8_t *hotkey;",
+            "size_t hotkey_len;",
+        ]
+    );
+    assert_eq!(
+        header_fields(&header, "FerrolightFilling"),
+        [
+            "const uint8_t *date;",
+            "size_t date_len;",
+            "const uint8_t *time;",
+            "size_t time_len;",
+            "const uint8_t *iso_date;",
+            "size_t iso_date_len;",
+            "const uint8_t *clipboard;",
+            "size_t clipboard_len;",
         ]
     );
 }

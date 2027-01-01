@@ -26,8 +26,12 @@ public enum ResultAction: Hashable, Sendable {
     case delete
     /// Shows an Item in Settings, to give it a Keyword or a hotkey (ADR 0020).
     case setKeys
-    /// Shows a Quicklink in Settings, to change it.
+    /// Shows a Quicklink or a Snippet in Settings, to change it.
     case editInSettings
+    /// Copies the text of a Snippet, filled in, without pasting it.
+    case copyText
+    /// Makes a Snippet of a copied text, in Settings.
+    case saveAsSnippet
     /// Shows the Preview beside the Results, or hides it.
     case togglePreview
 
@@ -35,9 +39,9 @@ public enum ResultAction: Hashable, Sendable {
     /// also revealing it, copying its path or name, and showing or hiding the
     /// Preview; for a file or folder, opening it with another app too; for a
     /// clipboard entry, pasting formatted text with its formatting, copying a
-    /// colour each way it is written, pinning, deleting and the Preview; for a
-    /// Quicklink, editing it, and copying its address unless that waits for
-    /// words. Every Item but a clipboard entry can be given a Keyword or a hotkey.
+    /// colour each way it is written, pinning, deleting, making a Snippet of a text
+    /// and the Preview; for a Quicklink, editing it, and copying its address unless
+    /// that waits for words; for a Snippet, copying and editing it. Every Item but a clipboard entry can be given a Keyword or a hotkey.
     /// Every other Result lists only what Return does, and a notice that cannot be
     /// chosen lists nothing.
     public static func actions(for result: SearchResult) -> [ResultAction] {
@@ -55,12 +59,17 @@ public enum ResultAction: Hashable, Sendable {
             if case .colour? = result.clipboard?.type {
                 actions += ColourNotation.allCases.map(ResultAction.copyAs)
             }
-            actions += [.togglePin, .delete, .togglePreview]
+            actions += [.togglePin, .delete]
+            if let content = result.clipboard?.content, [.text, .richText].contains(content) {
+                actions.append(.saveAsSnippet)
+            }
+            actions.append(.togglePreview)
             return actions
         case .quicklink:
             return result.fill == nil
                 ? [.choose, .copyPath, .setKeys, .editInSettings]
                 : [.choose, .setKeys, .editInSettings]
+        case .snippet: return [.choose, .copyText, .setKeys, .editInSettings, .togglePreview]
         case .settingsPage, .command: return [.choose, .setKeys]
         case .answer, .suggestion, .webSearch, .scope:
             return [.choose]
@@ -82,6 +91,8 @@ public enum ResultAction: Hashable, Sendable {
         case .delete: return "Delete"
         case .setKeys: return "Set Keyword or Hotkey…"
         case .editInSettings: return "Edit in Settings"
+        case .copyText: return "Copy"
+        case .saveAsSnippet: return "Save as Snippet…"
         case .togglePreview: return showsPreview ? "Hide Preview" : "Show Preview"
         }
     }
@@ -94,7 +105,7 @@ public enum ResultAction: Hashable, Sendable {
         case .app, .file, .folder, .settingsPage: return "Open"
         case .command: return "Run"
         case .answer: return "Copy"
-        case .clipboard: return "Paste"
+        case .clipboard, .snippet: return "Paste"
         case .suggestion: return "Use"
         case .webSearch: return "Search"
         case .scope: return "Search in it"
@@ -110,7 +121,7 @@ public enum ResultAction: Hashable, Sendable {
         case .settingsPage: return "Open in System Settings"
         case .command: return "Run"
         case .answer: return "Copy Answer"
-        case .clipboard: return "Paste"
+        case .clipboard, .snippet: return "Paste"
         case .suggestion: return "Use Suggestion"
         case .webSearch: return "Search the Web"
         case .scope: return "Search in It"
@@ -119,15 +130,15 @@ public enum ResultAction: Hashable, Sendable {
     }
 
     /// The keys that do it at once, shown beside it; nil for Open With, for
-    /// copying a colour another way and for what is changed in Settings, which are
-    /// reached from the list.
+    /// copying a colour another way or a Snippet, and for what is changed in
+    /// Settings, which are reached from the list.
     public var shortcut: String? {
         switch self {
         case .choose: return "↩"
         case .revealInFinder: return "⌘↩"
         case .copyPath: return "⌥⌘C"
         case .copyName: return "⇧⌘C"
-        case .openWith, .copyAs, .setKeys, .editInSettings: return nil
+        case .openWith, .copyAs, .copyText, .setKeys, .editInSettings, .saveAsSnippet: return nil
         case .pasteWithFormatting: return "⌥↩"
         case .togglePin: return "⌘P"
         case .delete: return "⌘⌫"
@@ -140,7 +151,7 @@ public enum ResultAction: Hashable, Sendable {
         switch self {
         case .choose: return "return"
         case .revealInFinder: return "folder"
-        case .copyPath, .copyAs: return "doc.on.doc"
+        case .copyPath, .copyAs, .copyText: return "doc.on.doc"
         case .copyName: return "textformat"
         case .openWith: return "square.grid.2x2"
         case .pasteWithFormatting: return "doc.richtext"
@@ -148,6 +159,7 @@ public enum ResultAction: Hashable, Sendable {
         case .delete: return "trash"
         case .setKeys: return "keyboard"
         case .editInSettings: return "pencil"
+        case .saveAsSnippet: return ResultRows.scopeSymbol("Snippets")
         case .togglePreview: return "sidebar.right"
         }
     }

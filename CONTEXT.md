@@ -19,7 +19,7 @@ A thing Ferrolight can find and act on, such as an app, a file, a folder, a sett
 _Avoid_: Entry, object, hit
 
 **Kind**:
-The category an **Item** belongs to: app, file, folder, settings page, clipboard entry, **Command** or **Quicklink**.
+The category an **Item** belongs to: app, file, folder, settings page, clipboard entry, **Command**, **Quicklink** or **Snippet**.
 _Avoid_: Type, category, class
 
 **Result**:
@@ -61,6 +61,10 @@ _Avoid_: Action, slash command
 **Quicklink**:
 An **Item** that opens an address a person saved, such as a web search or a page; the address may have a place for the words typed after its **Keyword**.
 _Avoid_: Web shortcut, bookmark, bang, custom search
+
+**Snippet**:
+An **Item** that holds a text a person saved, pasted into the app they were in when it is chosen; the text may have places for the date, the time or what is on the clipboard.
+_Avoid_: Text expansion, template, macro, canned text
 
 **Keyword**:
 The short word a person gives an **Item** to stand for it in a **Query**, such as `ps` for Photoshop or `g` for Google; no two **Items** have the same one.

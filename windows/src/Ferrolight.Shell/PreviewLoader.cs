@@ -12,7 +12,7 @@ public enum PreviewContent
     Icon,
     /// <summary>The picture Windows made of the file.</summary>
     Picture,
-    /// <summary>The start of a file, a copied text, whole, or the names of several copied files, scrolled in place.</summary>
+    /// <summary>The start of a file, a copied text or a Snippet, whole, or the names of several copied files, scrolled in place.</summary>
     Text,
     /// <summary>A copied colour, over each way it is written.</summary>
     Colour,
@@ -67,8 +67,9 @@ public interface IPreviewWork
 /// <param name="work">Where the reads, pictures and timers run.</param>
 /// <param name="copied">Reads a clipboard entry, whole, by its id; null if it is gone. May throw.</param>
 /// <param name="image">Makes a picture of a copied image's bytes, fitting a size in pixels; null if it cannot. May throw.</param>
+/// <param name="snippet">The whole text of a Snippet, its date and time filled in, which the core holds; null if it is gone.</param>
 public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (int Width, int Height), BgraImage?> picture, IPreviewWork work,
-    Func<long, Copied?> copied, Func<byte[], (int Width, int Height), BgraImage?> image)
+    Func<long, Copied?> copied, Func<byte[], (int Width, int Height), BgraImage?> image, Func<Result, string?> snippet)
 {
     /// <summary>How long a file's picture place stays empty before its icon shows.</summary>
     public static readonly TimeSpan IconAfter = TimeSpan.FromMilliseconds(100);
@@ -135,6 +136,9 @@ public sealed class PreviewLoader(Func<Result, PreviewRead> read, Func<string, (
                     ShowNothingYet(result, load);
                 }
                 work.ReadCopy(() => ReadCopied(load, entry));
+                break;
+            case Kind.Snippet when result.IsChoosable && snippet(result) is { } text:
+                Set(new PreviewShown(result, PreviewContent.Text, Text: text));
                 break;
             case Kind.App:
                 Set(new PreviewShown(result, PreviewContent.Icon, Details: PreviewText.AppRead));

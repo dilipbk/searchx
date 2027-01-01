@@ -48,6 +48,7 @@ public sealed partial class SettingsWindow : Window
     private readonly ComboBox _keepDays = new() { MinWidth = 180 };
     private readonly ComboBox _engine = new() { MinWidth = 180 };
     private readonly QuicklinkList _quicklinks;
+    private readonly SnippetList _snippets;
     private readonly ItemList _items;
     private readonly CheckBox _rates = new() { Content = "Download exchange rates once a day" };
     private readonly TextBlock _path = Ui.Words("", secondary: true, size: 12);
@@ -68,9 +69,11 @@ public sealed partial class SettingsWindow : Window
         _hotkey = new HotKeyRecorder(model, SettingKeys.Hotkey, "Hotkey");
         _clipboardHotkey = new HotKeyRecorder(model, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
         _quicklinks = new QuicklinkList(model);
+        _snippets = new SnippetList(model);
         _items = new ItemList(model);
         _items.KeepFormTogether(_scroll);
         _quicklinks.KeepFormTogether(_scroll);
+        _snippets.KeepFormTogether(_scroll);
         _openFromBanner.Click += (_, _) => _openFile();
         _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
@@ -84,6 +87,8 @@ public sealed partial class SettingsWindow : Window
             _model.Changed -= Render;
             _model.CancelRecordingHotKey();
             _model.CancelQuicklink();
+            _model.CancelSnippet();
+            _model.ForgetRemovedSnippet();
             _model.CancelItem();
         };
         Render();
@@ -107,6 +112,18 @@ public sealed partial class SettingsWindow : Window
     /// <summary>What the fields of the Quicklink being added or changed hold; null while there is none. For the checks.</summary>
     internal Quicklink? QuicklinkTyped => _quicklinks.Typed;
 
+    /// <summary>Scrolls the start of the Snippets to the window's top, for their pictures.</summary>
+    internal void ShowSnippets() => _snippets.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
+
+    /// <summary>What the fields of the Snippet being added or changed hold; null while there is none. For the checks.</summary>
+    internal Snippet? SnippetTyped => _snippets.Typed;
+
+    /// <summary>Whether all of the Snippet's form is in sight; for the checks.</summary>
+    internal bool SnippetFormInSight => _snippets.IsFormInSight(_scroll);
+
+    /// <summary>The rows of the Snippets; for the checks.</summary>
+    internal IReadOnlyList<ListRow> SnippetRowsShown => _snippets.RowsShown;
+
     /// <summary>Scrolls the start of the Items with a Keyword or a hotkey to the window's top, for their pictures.</summary>
     internal void ShowItems() => _items.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
 
@@ -124,7 +141,7 @@ public sealed partial class SettingsWindow : Window
     {
         get
         {
-            var recorder = _model.ItemEdit is null ? _quicklinks.Recorder : _items.Recorder;
+            var recorder = _model.ItemEdit is not null ? _items.Recorder : _model.SnippetEdit is not null ? _snippets.Recorder : _quicklinks.Recorder;
             return (recorder.Button.Content as string ?? "", string.Join("\n", recorder.Notes.Children.Select(AutomationProperties.GetName)));
         }
     }
@@ -143,7 +160,7 @@ public sealed partial class SettingsWindow : Window
     /// <summary>The notices shown under the settings, in order; for the checks.</summary>
     internal IReadOnlyList<string> NoticesShown =>
         _hotkey.Notes.Children.Concat(_clipboardHotkey.Notes.Children).Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text)
-            .Concat(new[] { _items.ProblemShown, _quicklinks.ProblemShown }.Where(text => text.Length > 0)).ToArray();
+            .Concat(new[] { _items.ProblemShown, _snippets.ProblemShown, _quicklinks.ProblemShown }.Where(text => text.Length > 0)).ToArray();
 
     private StackPanel Build()
     {
@@ -176,7 +193,7 @@ public sealed partial class SettingsWindow : Window
         reset.Click += (_, _) =>
         {
             if (ConfirmBox.Ask(Ui.Handle(this), "Reset every setting to its default?",
-                    "The settings file is replaced by one with every setting at its default. The old one is kept beside it as settings.toml.old.", "&Reset"))
+                    "Your Quicklinks, Snippets, keywords and hotkeys go too. The settings file as it is now is kept beside it as settings.toml.old.", "&Reset"))
             {
                 _model.Reset();
             }
@@ -209,6 +226,9 @@ public sealed partial class SettingsWindow : Window
                         Spacing = 4,
                         Children = { _clipboardHotkey.View, Ui.Words("Shows the clipboard history at once, from any app.", secondary: true, size: 12) },
                     })),
+                Section("Snippets",
+                    Ui.Words("Text you paste by its name, its keyword or its hotkey.", secondary: true, size: 12),
+                    _snippets.View),
                 Section("Web search",
                     Row("Search engine", _engine)),
                 Section("Quicklinks", _quicklinks.View),
@@ -307,6 +327,7 @@ public sealed partial class SettingsWindow : Window
             _hotkey.Render();
             _clipboardHotkey.Render();
             _items.Render();
+            _snippets.Render();
             _quicklinks.Render();
             _theme.SelectedIndex = Math.Max(0, Array.IndexOf(Themes, settings.Theme));
             _startAtLogin.IsChecked = settings.StartAtLogin;
@@ -329,7 +350,7 @@ public sealed partial class SettingsWindow : Window
             _path.Text = settings.FilePath;
 
             _notices.Children.Clear();
-            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey or SettingKeys.Quicklinks or SettingKeys.Items) } other)
+            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey or SettingKeys.Quicklinks or SettingKeys.Snippets or SettingKeys.Items) } other)
             {
                 _notices.Children.Add(Ui.Problem(SettingsModel.Sentence(other.Text)));
             }
@@ -350,6 +371,7 @@ public sealed partial class SettingsWindow : Window
             {
                 SettingKeys.ClipboardHotkey => _clipboardHotkey,
                 SettingKeys.Quicklinks => _quicklinks.Recorder,
+                SettingKeys.Snippets => _snippets.Recorder,
                 SettingKeys.Items => _items.Recorder,
                 _ => _hotkey,
             };

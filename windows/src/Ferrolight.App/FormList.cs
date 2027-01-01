@@ -7,13 +7,13 @@ using Windows.System;
 
 namespace Ferrolight.App;
 
-/// <summary>A row of a <see cref="FormList"/>: its glyph, its name over its details, and under them why it does not work, if it does not.</summary>
-internal sealed record ListRow(string Glyph, string Name, string Details, string Problem);
+/// <summary>A row of a <see cref="FormList"/>: its glyph, its name over its details, and under them why it does not work, if it does not; or what was just removed, which Undo puts back.</summary>
+internal sealed record ListRow(string Glyph, string Name, string Details, string Problem, bool IsRemoved = false);
 
 /// <summary>
 /// A list in the settings window whose entries are changed on a form in the entry's
-/// place, as on the Mac: the Quicklinks (ADR 0019), and the other Items with a
-/// Keyword or a hotkey (ADR 0020). A row for each, with Edit and Remove. Enter saves
+/// place, as on the Mac: the Quicklinks (ADR 0019), the Snippets (ADR 0021),
+/// and the other Items with a Keyword or a hotkey (ADR 0020). A row for each, with Edit and Remove. Enter saves
 /// the form and Esc cancels; what the core refuses is said under its fields, which
 /// keep what was typed. The rows are made again only when one changes, so typing keeps
 /// the keyboard.
@@ -26,7 +26,7 @@ internal abstract class FormList
     private readonly StackPanel _rows = new() { Spacing = 10 };
     private readonly StackPanel _form = new() { Spacing = 10 };
     private readonly TextBlock _refused = Ui.Problem(""), _problem = Ui.Problem("");
-    /// <summary>The Edit button of each row, in order.</summary>
+    /// <summary>The Edit button of each row, in order, or Undo for one removed.</summary>
     private readonly List<Button> _edits = [];
     /// <summary>Whether an input method is composing text, whose Enter and Esc are its own.</summary>
     private bool _composing;
@@ -75,6 +75,10 @@ internal abstract class FormList
 
     protected abstract void Edit(int at);
     protected abstract void Remove(int at);
+    /// <summary>The row that has the keyboard once the form at <paramref name="formAt"/> closes: in its place, unless saving moved it.</summary>
+    protected virtual int RowAfter(int formAt) => formAt;
+    /// <summary>Puts back the one just removed; for a list that offers to.</summary>
+    protected virtual void Undo() { }
     protected abstract void Save();
     protected abstract void Cancel();
 
@@ -131,7 +135,8 @@ internal abstract class FormList
         // The buttons take their own Enter first.
         _form.KeyDown += (_, e) =>
         {
-            if (!_composing && e.Key == VirtualKey.Enter)
+            // In a field of many lines, Enter begins another.
+            if (!_composing && e.Key == VirtualKey.Enter && e.OriginalSource is not TextBox { AcceptsReturn: true })
             {
                 e.Handled = true;
                 Save();
@@ -162,7 +167,7 @@ internal abstract class FormList
     {
         var (rows, edit) = (Rows, Editing);
         // What is being typed, here or on the other list's form, is saved or cancelled first.
-        var enabled = !Model.Settings.Damaged && Model.QuicklinkEdit is null && Model.ItemEdit is null;
+        var enabled = !Model.Settings.Damaged && !Model.HasForm;
         // Only for another entry, or as the core refused it: what is typed since is kept while the file is read again.
         if (edit is not null && !edit.Equals(_drawnEdit))
         {
@@ -185,7 +190,7 @@ internal abstract class FormList
                     GiveKeyboard(First, _form);
                 }
             }
-            else if ((before >= 0 ? before : _keyboardTo ?? (had >= 0 ? had : null)) is int row && enabled)
+            else if ((before >= 0 ? RowAfter(before) : _keyboardTo ?? (had >= 0 ? had : null)) is int row && enabled)
             {
                 // The one just saved or left, or the one after the one removed; with none there, the one before, or what adds one.
                 if ((_edits.ElementAtOrDefault(row) ?? _add ?? _edits.LastOrDefault()) is { } next)
@@ -233,6 +238,10 @@ internal abstract class FormList
 
     private Grid Row(ListRow shown, int at, bool isEnabled)
     {
+        if (shown.IsRemoved)
+        {
+            return RemovedRow(shown, isEnabled);
+        }
         var glyph = Glyph(shown.Glyph);
         var words = new StackPanel { Children = { OneLine(Ui.Words(shown.Name)), OneLine(Ui.Words(shown.Details, secondary: true, size: 12)) } };
         if (shown.Problem.Length > 0)
@@ -250,8 +259,25 @@ internal abstract class FormList
             _keyboardTo = at;
             Remove(at);
         };
+        return Row(glyph, words, edit, remove);
+    }
+
+    /// <summary>What is in the place of the one just removed: that it was, and Undo.</summary>
+    private Grid RemovedRow(ListRow shown, bool isEnabled)
+    {
+        var said = $"Removed \u201C{shown.Name}\u201D";
+        var undo = new Button { Content = "Undo", IsEnabled = isEnabled };
+        // It is given the keyboard, so Narrator says both.
+        AutomationProperties.SetName(undo, $"{said}, Undo");
+        undo.Click += (_, _) => Undo();
+        _edits.Add(undo);
+        return Row(Glyph(shown.Glyph), OneLine(Ui.Words(said, secondary: true)), undo);
+    }
+
+    /// <summary>A row of <paramref name="parts"/>, the second as wide as there is room for.</summary>
+    private static Grid Row(params FrameworkElement[] parts)
+    {
         var row = new Grid { ColumnSpacing = 8 };
-        var parts = new FrameworkElement[] { glyph, words, edit, remove };
         for (var i = 0; i < parts.Length; i++)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });

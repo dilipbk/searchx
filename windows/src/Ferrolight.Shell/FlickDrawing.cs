@@ -33,7 +33,7 @@ public static class FlickDrawing
     public enum Arm { Rest, Raised }
 
     /// <summary>What Flick holds up for a Tip.</summary>
-    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye, Keyword, Hotkey }
+    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye, Keyword, Hotkey, Snippet }
 
     /// <summary>The parts of one pose, back to front.</summary>
     public static IReadOnlyList<Part> Parts(Face face, Arm arm, Sign? sign)
@@ -74,6 +74,7 @@ public static class FlickDrawing
         Sign.Eye => [EyeShape, EyeIris],
         Sign.Keyword => [KeywordText, KeywordSpace],
         Sign.Hotkey => [HotkeyHeld, HotkeyKey, HotkeyText],
+        Sign.Snippet => [SnippetLines, SnippetCursor],
         _ => throw new ArgumentOutOfRangeException(nameof(sign)),
     };
 
@@ -226,4 +227,8 @@ public static class FlickDrawing
         "F1 M169 88 L176 88 C178.209 88 180 89.791 180 92 L180 100 C180 102.209 178.209 104 176 104 L169 104 C166.791 104 165 102.209 165 100 L165 92 C165 89.791 166.791 88 169 88 Z");
     public static readonly Part HotkeyText = new("hotkeyText", PaintKind.Fill, 0xD9481F, 0, 0, 1,
         "F1 M169.532 100.2 L171.245 100.2 L171.245 97.465 L172.755 97.465 C174.682 97.465 175.788 96.314 175.788 94.658 C175.788 93.013 174.698 91.833 172.795 91.833 L169.532 91.833 Z M171.245 96.084 L171.245 93.248 L172.475 93.248 C173.525 93.248 174.019 93.815 174.019 94.658 C174.019 95.5 173.525 96.084 172.48 96.084 Z");
+    public static readonly Part SnippetLines = new("snippetLines", PaintKind.Stroke, 0, 0x121012, 3, 0.5,
+        "F1 M150 86 L176 86 M150 95 L176 95 M150 105 L161 105");
+    public static readonly Part SnippetCursor = new("snippetCursor", PaintKind.Heat, 0, 0, 0, 1,
+        "F1 M168 99 L168 99 C169.105 99 170 99.895 170 101 L170 109 C170 110.105 169.105 111 168 111 L168 111 C166.895 111 166 110.105 166 109 L166 101 C166 99.895 166.895 99 168 99 Z");
 }

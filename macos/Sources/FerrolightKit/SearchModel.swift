@@ -92,8 +92,8 @@ public final class SearchModel: ObservableObject {
     /// already, as before a Command is performed.
     public var onFailure: () -> Void = {}
 
-    /// Called with the text of an answer, a path or a name once it was copied, just
-    /// before the panel is hidden (rulebook, E11).
+    /// Called with the text of an answer, a path or a name, or the name of a Snippet,
+    /// once it was copied, just before the panel is hidden (rulebook, E11).
     public var onCopied: (String) -> Void = { _ in }
 
     /// Called with an Item to give a Keyword or a hotkey in the settings, just after
@@ -113,6 +113,14 @@ public final class SearchModel: ObservableObject {
     /// Called with the address of a Quicklink as the settings have it, to change
     /// it there, just after the panel is hidden.
     public var onEditQuicklink: (String) -> Void = { _ in }
+
+    /// Called with the name of a Snippet to change in the settings, and whether it
+    /// is for its Keyword or hotkey, just after the panel is hidden.
+    public var onEditSnippet: (_ name: String, _ startingAtKeyword: Bool) -> Void = { _, _ in }
+
+    /// Called with a copied text to make a Snippet of in the settings, just after
+    /// the panel is hidden.
+    public var onSaveAsSnippet: (String) -> Void = { _ in }
 
     /// How many clipboard entries deleted can still be put back with Command-Z,
     /// which the field offers while there is one (rulebook, E12): for a few seconds
@@ -244,6 +252,8 @@ public final class SearchModel: ObservableObject {
     private let open: (SearchResult) -> Void
     private let copy: (String) -> Void
     private let paste: (ClipboardPaste) -> Void
+    private let pasteText: (String) -> Void
+    private let clipboardText: () -> String?
     private let run: (SystemCommand) -> Void
     private let reveal: (SearchResult) -> Void
     private let appsToOpen: (SearchResult) -> [OpenWithApp]
@@ -253,7 +263,8 @@ public final class SearchModel: ObservableObject {
     /// A model asking `core` for Results, calling `open` with an app, file,
     /// folder, settings page or web search chosen, `copy` with the text of an
     /// answer chosen or a path or name to copy, `paste` with a clipboard entry
-    /// chosen, `run` with a Command chosen, `reveal` with an app, file or
+    /// chosen, `pasteText` with the text of a Snippet chosen, `clipboardText` for
+    /// the text on the clipboard, only when a Snippet pastes it, `run` with a Command chosen, `reveal` with an app, file or
     /// folder to show in Finder, `appsToOpen` for the apps macOS offers to
     /// open a file or folder with, `openWith` with one to open and the app
     /// chosen for it, and `hideIfInFront` with an app whose hotkey was pressed,
@@ -261,6 +272,8 @@ public final class SearchModel: ObservableObject {
     public init(
         core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
         paste: @escaping (ClipboardPaste) -> Void = { _ in },
+        pasteText: @escaping (String) -> Void = { _ in },
+        clipboardText: @escaping () -> String? = { nil },
         run: @escaping (SystemCommand) -> Void = { _ in },
         reveal: @escaping (SearchResult) -> Void = { _ in },
         appsToOpen: @escaping (SearchResult) -> [OpenWithApp] = { _ in [] },
@@ -272,6 +285,8 @@ public final class SearchModel: ObservableObject {
         self.open = open
         self.copy = copy
         self.paste = paste
+        self.pasteText = pasteText
+        self.clipboardText = clipboardText
         self.run = run
         self.reveal = reveal
         self.appsToOpen = appsToOpen
@@ -496,7 +511,8 @@ public final class SearchModel: ObservableObject {
     /// clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
     /// entry to be pasted there: as plain text, or with its original formatting
-    /// when `keepingFormatting` (Option-Enter). Does nothing when nothing is
+    /// when `keepingFormatting` (Option-Enter). On a Snippet, fills it in, or says
+    /// on its row why that cannot be, and then does the same. Does nothing when nothing is
     /// selected, nor for a notice that cannot be chosen, such as the one `=`
     /// shows while no calculation is kept. What fails at once keeps the panel,
     /// says so on its row (`failure`) and is not recorded. While the list
@@ -519,6 +535,8 @@ public final class SearchModel: ObservableObject {
             _ = does(result) {
                 paste(ClipboardPaste(entryID: entry.entryID, keepsFormatting: keepingFormatting))
             }
+        case .snippet:
+            _ = does(result) { pasteSnippet(result, query: query) }
         case .quicklink where result.fill != nil:
             // Told first: the Query it was chosen for is replaced. The panel stays.
             core.recordPick(query: query, result: result)
@@ -551,12 +569,42 @@ public final class SearchModel: ObservableObject {
         }
     }
 
-    /// The hotkey of the Item or Quicklink `result` was pressed in any app, and
+    /// The text of the Snippet `result` with its placeholders filled in as they are
+    /// now; nil once `failure` says why it cannot be: it asks for the text on the
+    /// clipboard and there is none, or it is no longer in the settings.
+    private func filled(_ result: SearchResult) -> String? {
+        let asked = core.fillSnippet(named: result.locator, with: SnippetFilling())
+        if let asked, !asked.asksForClipboard { return asked.text }
+        // Read only now, as it can hold anything.
+        if asked != nil, let clipboard = clipboardText(), !clipboard.isEmpty {
+            return core.fillSnippet(
+                named: result.locator, with: SnippetFilling(clipboard: clipboard))?.text
+        }
+        fail(
+            asked == nil
+                ? ActionFailure(
+                    what: "Couldn't find \(result.name)", why: "It was removed from Settings")
+                : .noClipboardText)
+        return nil
+    }
+
+    /// Hides the panel and pastes the Snippet `result`, recording it as chosen for
+    /// `query` unless it could not be.
+    private func pasteSnippet(_ result: SearchResult, query: String) {
+        guard let text = filled(result) else { return }
+        // Gone first, so that it is pasted into the app the person was in.
+        onDismiss()
+        pasteText(text)
+        if failure == nil { core.recordPick(query: query, result: result) }
+    }
+
+    /// The hotkey of the Item `result` was pressed in any app, and
     /// the core gave it (`Core.pressed`): does what Return does, counting it as a
     /// use but learning no Pick, as nothing was typed (ADR 0020). An app in front is
     /// hidden instead. A Quicklink that waits for its words is shown in the panel
     /// with its Keyword in the field, and so are a Command that asks first, asking,
     /// which only Return then runs, and a notice that names an Item that is gone.
+    /// A Snippet is pasted without the panel, which shows only what stops it.
     public func press(_ result: SearchResult) {
         forgetFailure()
         openedByHotKey = nil
@@ -579,6 +627,10 @@ public final class SearchModel: ObservableObject {
             return
         }
         openedByHotKey = result
+        if result.kind == .snippet {
+            pasteSnippet(result, query: "")
+            return
+        }
         if let command {
             core.recordPick(query: "", result: result)
             onDismiss()
@@ -932,6 +984,31 @@ public final class SearchModel: ObservableObject {
         case .pasteWithFormatting:
             actionList = nil
             openSelection(keepingFormatting: true)
+        case .copyText:
+            actionList = nil
+            var text: String?
+            guard does(result, { text = filled(result) }), let text,
+                does(result, { copy(text) })
+            else { return }
+            core.recordPick(query: query, result: result)
+            // By name, as its text can be long, and is no one else's to read.
+            onCopied(result.name)
+            onDismiss()
+        case .saveAsSnippet:
+            actionList = nil
+            var text: String?
+            _ = does(result) {
+                switch result.clipboard.flatMap({ core.clipboardEntry($0.entryID) })?.content {
+                case .text(let plain)?, .richText(let plain, _, _)?: text = plain
+                default:
+                    fail(
+                        ActionFailure(
+                            what: "Couldn't save it", why: "It is no longer in the clipboard history"))
+                }
+            }
+            guard let text else { return }
+            onDismiss()
+            onSaveAsSnippet(text)
         case .togglePin:
             togglePinOfSelection()
         case .delete:
@@ -939,7 +1016,9 @@ public final class SearchModel: ObservableObject {
         case .setKeys, .editInSettings:
             actionList = nil
             onDismiss()
-            if let address = result.savedAddress {
+            if result.kind == .snippet {
+                onEditSnippet(result.locator, action == .setKeys)
+            } else if let address = result.savedAddress {
                 // Its Keyword and its hotkey are on its own form.
                 onEditQuicklink(address)
             } else {

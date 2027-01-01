@@ -60,7 +60,7 @@ public enum FlickDrawing {
 
     /// What Flick holds up for a Tip.
     public enum Sign: String, CaseIterable {
-        case slash, equals, percent, coin, clock, initials, menu, number, clipboard, star, tab, eye, keyword, hotkey
+        case slash, equals, percent, coin, clock, initials, menu, number, clipboard, star, tab, eye, keyword, hotkey, snippet
     }
 
     /// The parts of one pose, back to front.
@@ -99,6 +99,7 @@ public enum FlickDrawing {
         case .eye: [eyeShape, eyeIris]
         case .keyword: [keywordText, keywordSpace]
         case .hotkey: [hotkeyHeld, hotkeyKey, hotkeyText]
+        case .snippet: [snippetLines, snippetCursor]
         }
     }
 
@@ -206,4 +207,6 @@ public enum FlickDrawing {
     static let hotkeyHeld = Part(name: "hotkeyHeld", paint: .stroke(0x121012, width: 2.5), opacity: 0.5, segments: [.m(150, 88), .l(157, 88), .c(159.209, 88, 161, 89.791, 161, 92), .l(161, 100), .c(161, 102.209, 159.209, 104, 157, 104), .l(150, 104), .c(147.791, 104, 146, 102.209, 146, 100), .l(146, 92), .c(146, 89.791, 147.791, 88, 150, 88), .z])
     static let hotkeyKey = Part(name: "hotkeyKey", paint: .stroke(0x121012, width: 2.5), opacity: 1, segments: [.m(169, 88), .l(176, 88), .c(178.209, 88, 180, 89.791, 180, 92), .l(180, 100), .c(180, 102.209, 178.209, 104, 176, 104), .l(169, 104), .c(166.791, 104, 165, 102.209, 165, 100), .l(165, 92), .c(165, 89.791, 166.791, 88, 169, 88), .z])
     static let hotkeyText = Part(name: "hotkeyText", paint: .fill(0xD9481F), opacity: 1, segments: [.m(169.532, 100.2), .l(171.245, 100.2), .l(171.245, 97.465), .l(172.755, 97.465), .c(174.682, 97.465, 175.788, 96.314, 175.788, 94.658), .c(175.788, 93.013, 174.698, 91.833, 172.795, 91.833), .l(169.532, 91.833), .z, .m(171.245, 96.084), .l(171.245, 93.248), .l(172.475, 93.248), .c(173.525, 93.248, 174.019, 93.815, 174.019, 94.658), .c(174.019, 95.5, 173.525, 96.084, 172.48, 96.084), .z])
+    static let snippetLines = Part(name: "snippetLines", paint: .stroke(0x121012, width: 3), opacity: 0.5, segments: [.m(150, 86), .l(176, 86), .m(150, 95), .l(176, 95), .m(150, 105), .l(161, 105)])
+    static let snippetCursor = Part(name: "snippetCursor", paint: .heat, opacity: 1, segments: [.m(168, 99), .l(168, 99), .c(169.105, 99, 170, 99.895, 170, 101), .l(170, 109), .c(170, 110.105, 169.105, 111, 168, 111), .l(168, 111), .c(166.895, 111, 166, 110.105, 166, 109), .l(166, 101), .c(166, 99.895, 166.895, 99, 168, 99), .z])
 }

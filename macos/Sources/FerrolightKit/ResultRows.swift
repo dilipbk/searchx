@@ -38,7 +38,7 @@ struct ResultRow: Equatable {
 
     /// Which part of a line too long for the row is left out.
     enum Truncation: Equatable {
-        /// The end: an app's name.
+        /// The end: an app's name, and the start of a Snippet's text.
         case tail
         /// The middle, keeping both ends: a file's name keeps its extension, as
         /// in Finder, and a long answer keeps both its ends.
@@ -84,6 +84,8 @@ struct ResultRow: Equatable {
     /// The Key Hint at the row's right, such as "↵ Open · ⌘K Actions"; only
     /// the Selected Result has one, and the Scope Tab would enter.
     let keyHint: String?
+    /// What is left out of a line under the title that is too long.
+    var subtitleTruncation = Truncation.middle
 
     /// What VoiceOver reads for the row: its title, the line under it and its
     /// Kind, said once where the line under the title ends with the Kind.
@@ -119,6 +121,7 @@ enum ResultRows {
         case "Audio": return "music.note"
         case "Settings pages": return "gearshape"
         case "Quicklinks": return IconProvider.webSearchSymbolName
+        case "Snippets": return "text.insert"
         case "Clipboard history": return "doc.on.doc"
         default: return unknownScopeSymbol
         }
@@ -182,7 +185,8 @@ enum ResultRows {
                 // which says what Return does under its question, nor on a row
                 // that failed, nor while Command is held and the shortcuts show.
                 keyHint: (isSelected || offset == tabEnters) && !showsShortcuts && question == nil
-                    && failed == nil ? keyHint(for: result) : nil)
+                    && failed == nil ? keyHint(for: result) : nil,
+                subtitleTruncation: result.kind == .snippet && failed == nil ? .tail : .middle)
         }
     }
 
@@ -211,16 +215,19 @@ enum ResultRows {
     }
 
     static func icon(of result: SearchResult) -> ResultRow.Icon {
-        // A notice that names an Item that is gone, which has no icon any more.
-        if result.kind.isItem, !result.isChoosable { return .symbol(failureSymbol) }
         switch result.kind {
+        // Also of the notice that there are none yet.
+        case .quicklink: return .symbol(IconProvider.webSearchSymbolName)
+        case .snippet: return .symbol(scopeSymbol("Snippets"))
+        // A notice that names an Item that is gone, which has no icon any more.
+        case let kind where kind.isItem && !result.isChoosable: return .symbol(failureSymbol)
         case .answer: return .answerSymbol
         case .clipboard:
             if case .colour(let colour)? = result.clipboard?.type { return .swatch(colour) }
             return .clipboard(
                 result.clipboard, fallback: clipboardSymbol(result.clipboard?.type))
         case .suggestion: return .suggestionSymbol
-        case .webSearch, .quicklink: return .symbol(IconProvider.webSearchSymbolName)
+        case .webSearch: return .symbol(IconProvider.webSearchSymbolName)
         case .scope: return .symbol(scopeSymbol(result.name))
         case .command:
             if let command = SystemCommand(result) { return .symbol(command.symbol) }

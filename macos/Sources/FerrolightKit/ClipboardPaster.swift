@@ -1,8 +1,8 @@
 import AppKit
 import ApplicationServices
 
-/// Pastes a clipboard entry into the app in front: puts it back on the general
-/// pasteboard, then presses Command-V for the person.
+/// Pastes a clipboard entry or a Snippet into the app in front: puts it on the
+/// general pasteboard, then presses Command-V for the person.
 ///
 /// The search panel never makes Ferrolight the active app, so once it hides,
 /// the app the person was in has the keyboard again and takes the paste.
@@ -46,11 +46,20 @@ public final class ClipboardPaster {
                 ActionFailure(what: "Couldn't paste it", why: "It is no longer in the clipboard history"))
             return
         }
+        paste(Self.items(for: entry.content, keepingFormatting: request.keepsFormatting))
+    }
+
+    /// Puts `text`, a Snippet filled in, on the pasteboard, and pastes it if
+    /// Ferrolight may press keys.
+    public func paste(text: String) {
+        paste(Self.items(forSnippet: text))
+    }
+
+    private func paste(_ items: [NSPasteboardItem]) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        let items = Self.items(for: entry.content, keepingFormatting: request.keepsFormatting)
         guard pasteboard.writeObjects(items) else {
-            NSLog("Ferrolight could not put clipboard entry %@ on the pasteboard", "\(entry.id)")
+            NSLog("Ferrolight could not put what it was to paste on the pasteboard")
             onFailed(
                 ActionFailure(what: "Couldn't paste it", why: "The clipboard did not take it. Try again"))
             return
@@ -87,6 +96,16 @@ public final class ClipboardPaster {
         up?.flags = .maskCommand
         down?.post(tap: .cgSessionEventTap)
         up?.post(tap: .cgSessionEventTap)
+    }
+
+    /// The pasteboard item the text of a Snippet is written as. It stays out of
+    /// Ferrolight's own history, and is marked for others to skip (ADR 0021).
+    static func items(forSnippet text: String) -> [NSPasteboardItem] {
+        let items = items(for: .text(text), keepingFormatting: false)
+        for mark in PasteboardTypes.transientMarks {
+            items.first?.setData(Data(), forType: NSPasteboard.PasteboardType(mark))
+        }
+        return items
     }
 
     /// The pasteboard items `content` is written as: text, rich text and the

@@ -167,6 +167,16 @@ func checkSettings(_ controller: AppController) -> String? {
         return "Control-Option-K should be the hotkey: \(window.settings.hotkey)"
     }
     print("settings window: K alone refused (\(refused)); ⌃⌥K recorded")
+
+    // A Snippet made there, filled in with what this Mac writes for the date.
+    window.addSnippet(text: "{date}, {time}, {isodate}")
+    window.snippetEdit?.snippet.name = "Now"
+    window.saveSnippet()
+    let filling = SnippetFilling()
+    guard window.notice == nil, let filled = core.fillSnippet(named: "Now", with: filling),
+        filled.text == "\(filling.date), \(filling.time), \(filling.isoDate)"
+    else { return "a Snippet should be saved and filled in: \(window.settings.snippets)" }
+    print("snippet: saved and filled in as \(filled.text)")
     return nil
 }
 

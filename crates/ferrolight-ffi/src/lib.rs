@@ -24,6 +24,7 @@ mod preview;
 mod quicklinks;
 mod scope;
 mod settings;
+mod snippets;
 mod tips;
 mod updates;
 mod web;
@@ -40,7 +41,7 @@ use ferrolight_clipboard::{
     Refusal, SourceApp,
 };
 use ferrolight_core::{Core, Corrected, IndexState, Item, Kind, Picked, SearchResult, Tier};
-use ferrolight_settings::{ItemKeys, Quicklink, Value};
+use ferrolight_settings::{Filling, ItemKeys, Quicklink, Snippet, Value};
 use ferrolight_updates::LATEST_RELEASE_URL;
 use zeroize::Zeroize;
 
@@ -51,11 +52,12 @@ use crate::folders::Folders;
 pub use crate::preview::FerrolightPreview;
 use crate::scope::{Chosen, Scope};
 use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALID};
+pub use crate::snippets::FerrolightSnippetText;
 use crate::tips::Tips;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 28;
+pub const ABI_VERSION: u32 = 29;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -80,6 +82,8 @@ const KIND_WEB_SEARCH: u32 = 8;
 const KIND_SCOPE: u32 = 9;
 /// The Kind code of a Quicklink.
 const KIND_QUICKLINK: u32 = 10;
+/// The Kind code of a Snippet.
+const KIND_SNIPPET: u32 = 11;
 
 /// The most past Queries offered as Suggestions, after the top Result.
 const SUGGESTIONS: usize = 2;
@@ -409,8 +413,8 @@ pub struct FerrolightResult {
     /// rates; empty for an Item and for an answer without one.
     pub note: *const u8,
     pub note_len: usize,
-    /// The Keyword of an app, file, folder, settings page or Command, to start
-    /// the line under its name with; empty without one, and for every other
+    /// The Keyword of an app, file, folder, settings page, Command or Snippet, to
+    /// start the line under its name with; empty without one, and for every other
     /// Result (a Quicklink's note has its own).
     pub keyword: *const u8,
     pub keyword_len: usize,
@@ -519,7 +523,44 @@ pub struct FerrolightQuicklink {
     pub hotkey_len: usize,
 }
 
-/// An Item other than a Quicklink with a Keyword, a hotkey or both: what
+/// A Snippet of the settings: what [`ferrolight_settings_snippet`] gives, its
+/// text valid until its settings are freed, and what
+/// [`ferrolight_core_change_snippet`] takes.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightSnippet {
+    /// The name shown and searched for, which no other Snippet has.
+    pub name: *const u8,
+    pub name_len: usize,
+    /// What it pastes, with its placeholders as written.
+    pub text: *const u8,
+    pub text_len: usize,
+    /// The one word that finds it at once; empty for none.
+    pub keyword: *const u8,
+    pub keyword_len: usize,
+    /// The keys that paste it into any app; empty for none.
+    pub hotkey: *const u8,
+    pub hotkey_len: usize,
+}
+
+/// What [`ferrolight_core_fill_snippet`] fills a Snippet's placeholders with.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightFilling {
+    /// Today and now, as this computer writes them.
+    pub date: *const u8,
+    pub date_len: usize,
+    pub time: *const u8,
+    pub time_len: usize,
+    /// Today as `2027-01-01`.
+    pub iso_date: *const u8,
+    pub iso_date_len: usize,
+    /// The text on the clipboard; null leaves `{clipboard}` as written.
+    pub clipboard: *const u8,
+    pub clipboard_len: usize,
+}
+
+/// An Item other than a Quicklink or a Snippet with a Keyword, a hotkey or both: what
 /// [`ferrolight_settings_item`] gives, its text valid until its settings are
 /// freed, and what [`ferrolight_core_change_item`] takes.
 #[repr(C)]
@@ -621,7 +662,7 @@ fn kind_from_code(code: u32) -> Option<Kind> {
 }
 
 /// The Kind of an Item that can be chosen: an app, a file, a folder, a
-/// settings page, a Command or a Quicklink.
+/// settings page, a Command, a Quicklink or a Snippet.
 fn chosen_kind_from_code(code: u32) -> Option<Kind> {
     match code {
         0 => Some(Kind::App),
@@ -630,6 +671,7 @@ fn chosen_kind_from_code(code: u32) -> Option<Kind> {
         KIND_SETTINGS => Some(Kind::SettingsPage),
         KIND_COMMAND => Some(Kind::Command),
         KIND_QUICKLINK => Some(Kind::Quicklink),
+        KIND_SNIPPET => Some(Kind::Snippet),
         _ => None,
     }
 }
@@ -642,6 +684,7 @@ fn kind_code(kind: Kind) -> u32 {
         Kind::SettingsPage => KIND_SETTINGS,
         Kind::Command => KIND_COMMAND,
         Kind::Quicklink => KIND_QUICKLINK,
+        Kind::Snippet => KIND_SNIPPET,
     }
 }
 
@@ -1156,7 +1199,7 @@ pub unsafe extern "C" fn ferrolight_core_search(
         let chosen = scope::choose(&query);
         let scope = named_scope(&query, &chosen);
         let mut selected = 0;
-        let (rows, completion, correction) = match chosen {
+        let (mut rows, completion, correction) = match chosen {
             Chosen::One {
                 scope: Scope::Clipboard,
                 words,
@@ -1173,15 +1216,16 @@ pub unsafe extern "C" fn ferrolight_core_search(
                 scope: Scope::Items(items),
                 words,
             } => {
-                let found = core.core.search_correcting(words, Some(items), limit);
+                let found = match items {
+                    ferrolight_core::Scope::Snippets => core
+                        .settings
+                        .with_snippets(|all| snippets::search(&core.core, all, words, limit)),
+                    _ => core.core.search_correcting(words, Some(items), limit),
+                };
                 let completion = completion(words, &found.results);
                 let mut rows: Vec<Row> = found.results.into_iter().map(item_row).collect();
-                if items == ferrolight_core::Scope::Quicklinks
-                    && rows.is_empty()
-                    && words.trim().is_empty()
-                    && limit > 0
-                {
-                    rows.push(no_quicklinks_row());
+                if rows.is_empty() && words.trim().is_empty() && limit > 0 {
+                    rows.extend(none_yet_row(items));
                 }
                 (
                     with_suggestions(core, &query, rows, limit),
@@ -1208,6 +1252,7 @@ pub unsafe extern "C" fn ferrolight_core_search(
                 (rows, completion, correction)
             }
         };
+        say_texts(core, &mut rows);
         Box::into_raw(Box::new(FerrolightResults {
             rows,
             completion,
@@ -1391,17 +1436,37 @@ fn item_row(result: SearchResult) -> Row {
     }
 }
 
-/// What the Scope of the Quicklinks lists while there are none: a notice of
-/// how to add one.
-fn no_quicklinks_row() -> Row {
-    Row {
-        name: quicklinks::NONE_YET.to_string(),
+/// Gives each Snippet among `rows` the start of its text as its note.
+fn say_texts(core: &FerrolightCore, rows: &mut [Row]) {
+    let is_snippet = |row: &&mut Row| row.kind == KIND_SNIPPET && !row.notice;
+    let mut found = rows.iter_mut().filter(is_snippet).peekable();
+    if found.peek().is_none() {
+        return;
+    }
+    core.settings.with_snippets(|snippets| {
+        for row in found {
+            let snippet = snippets.iter().find(|snippet| snippet.name == row.locator);
+            row.note = snippet.map_or_else(String::new, |snippet| snippets::note(&snippet.text));
+        }
+    });
+}
+
+/// What the Scope of the Quicklinks or the Snippets lists while there are none:
+/// a notice of how to add one. Nothing for every other Scope.
+fn none_yet_row(scope: ferrolight_core::Scope) -> Option<Row> {
+    let (name, kind) = match scope {
+        ferrolight_core::Scope::Quicklinks => (quicklinks::NONE_YET, KIND_QUICKLINK),
+        ferrolight_core::Scope::Snippets => (snippets::NONE_YET, KIND_SNIPPET),
+        _ => return None,
+    };
+    Some(Row {
+        name: name.to_string(),
         note: quicklinks::HOW_TO_ADD_ONE.to_string(),
-        kind: KIND_QUICKLINK,
+        kind,
         tier: TIER_NONE,
         notice: true,
         ..Row::default()
-    }
+    })
 }
 
 /// The row that offers to search the web for the Query: the Query, led by
@@ -1684,9 +1749,8 @@ pub unsafe extern "C" fn ferrolight_core_set_data_directory(
 
 /// Applies the settings the core uses itself, other than those it reads each
 /// time it needs them (the search engine, and whether exchange rates are due):
-/// how long clipboard entries are kept, the Quicklinks and the other Keywords,
-/// and which folders are
-/// indexed.
+/// how long clipboard entries are kept, the Quicklinks, the Snippets and the
+/// other Keywords, and which folders are indexed.
 fn apply_settings(core: &FerrolightCore) {
     let values = core.settings.values();
     core.clipboard.set_retention(values.clipboard_keep_days);
@@ -1694,11 +1758,18 @@ fn apply_settings(core: &FerrolightCore) {
     core.folders.follow(&core.core, &values);
 }
 
-/// Hands the Quicklinks and the Keywords of the settings to the core, to be found.
+/// Hands the Quicklinks, the Snippets and the Keywords of the settings to the
+/// core, to be found.
 fn apply_keywords(core: &FerrolightCore, values: &ferrolight_settings::Settings) {
-    core.core.set_keywords(items::for_core(&values.items));
+    let items = values.items.iter().cloned();
+    let items: Vec<_> = items
+        .chain(snippets::with_keywords(&values.snippets))
+        .collect();
+    core.core.set_keywords(items::for_core(&items));
     core.core
         .replace_quicklinks(quicklinks::for_core(&values.quicklinks));
+    core.core
+        .replace(Kind::Snippet, snippets::for_core(&values.snippets));
 }
 
 /// The settings as they are now, read from the settings file in the data
@@ -2121,7 +2192,224 @@ unsafe fn quicklink(link: &FerrolightQuicklink) -> Option<Quicklink> {
     }
 }
 
-/// How many Items other than Quicklinks the settings give a Keyword or a
+/// How many Snippets the settings have; 0 if `settings` is null.
+///
+/// # Safety
+///
+/// `settings` is null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_snippet_count(
+    settings: *const FerrolightSettings,
+) -> usize {
+    guard(0, || {
+        // SAFETY: by this function's contract, `settings` is null or live.
+        unsafe { settings.as_ref() }.map_or(0, |settings| settings.snapshot.snippets.len())
+    })
+}
+
+/// Writes Snippet `index`, in the order of their names, to `out` and returns
+/// true, its text valid until `settings` is freed; returns false, writing
+/// nothing, if `settings` or `out` is null or there is no such Snippet.
+///
+/// # Safety
+///
+/// `settings` is null or live. `out` is null or valid for writing one Snippet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_settings_snippet(
+    settings: *const FerrolightSettings,
+    index: usize,
+    out: *mut FerrolightSnippet,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `settings` is null or live.
+        let Some(settings) = (unsafe { settings.as_ref() }) else {
+            return false;
+        };
+        let Some(snippet) = settings.snapshot.snippets.get(index) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        let keyword = snippet.keyword.as_deref().unwrap_or_default();
+        let hotkey = snippet.hotkey.as_deref().unwrap_or_default();
+        let snippet = FerrolightSnippet {
+            name: start_or_null(snippet.name.as_bytes()),
+            name_len: snippet.name.len(),
+            text: start_or_null(snippet.text.as_bytes()),
+            text_len: snippet.text.len(),
+            keyword: start_or_null(keyword.as_bytes()),
+            keyword_len: keyword.len(),
+            hotkey: start_or_null(hotkey.as_bytes()),
+            hotkey_len: hotkey.len(),
+        };
+        // SAFETY: `out` is not null and, by this function's contract, valid for
+        // writing one Snippet.
+        unsafe { out.write(snippet) };
+        true
+    })
+}
+
+/// The Snippet `snippet` holds the text of; none if that is not UTF-8.
+///
+/// # Safety
+///
+/// Each non-null pointer of `snippet` is valid for reads of its length.
+unsafe fn snippet(snippet: &FerrolightSnippet) -> Option<Snippet> {
+    // SAFETY: by this function's contract.
+    unsafe {
+        Some(Snippet {
+            name: path_text(snippet.name, snippet.name_len)?,
+            text: path_text(snippet.text, snippet.text_len)?,
+            keyword: Some(path_text(snippet.keyword, snippet.keyword_len)?),
+            hotkey: Some(path_text(snippet.hotkey, snippet.hotkey_len)?),
+        })
+    }
+}
+
+/// Changes the Snippet called the `name_len` bytes at `name` to the one at
+/// `snippet`, removes it if `snippet` is null, or adds `snippet` if there is no
+/// name, saving it, and returns a `FERROLIGHT_SET_SETTING_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `name` is null or
+/// valid for reads of `name_len` bytes. `snippet` is null or valid for reads, and
+/// each of its non-null pointers is valid for reads of its length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_change_snippet(
+    core: *mut FerrolightCore,
+    name: *const u8,
+    name_len: usize,
+    snippet: *const FerrolightSnippet,
+) -> u32 {
+    guard(SET_SETTING_FAILED, || {
+        // SAFETY: by this function's contract, `core` is null or live and not
+        // being freed; its settings synchronise every other call.
+        let Some(core) = (unsafe { core.as_ref() }) else {
+            return SET_SETTING_FAILED;
+        };
+        // SAFETY: by this function's contract, `name` is null or valid for reads
+        // of its length, and `snippet` null or valid for reads.
+        let (name, given) = unsafe { (path_text(name, name_len), snippet.as_ref()) };
+        // SAFETY: by this function's contract, so is each of its pointers.
+        let given = given.map(|given| unsafe { self::snippet(given) });
+        let (Some(name), None | Some(Some(_))) = (name, &given) else {
+            core.settings.refuse("the text is not UTF-8");
+            return SET_SETTING_INVALID;
+        };
+        let name = Some(name.as_str()).filter(|name| !name.is_empty());
+        let code = core.settings.change_snippet(name, given.flatten());
+        apply_settings(core);
+        code
+    })
+}
+
+/// The Snippet called the `name_len` bytes at `name` with its placeholders
+/// filled in from `filling`, which the caller frees with
+/// [`ferrolight_snippet_text_free`]. Null if there is no such Snippet, or `core`
+/// or `filling` is null.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `name` is null or
+/// valid for reads of `name_len` bytes. `filling` is null or valid for reads, and
+/// each of its non-null pointers is valid for reads of its length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_fill_snippet(
+    core: *const FerrolightCore,
+    name: *const u8,
+    name_len: usize,
+    filling: *const FerrolightFilling,
+) -> *mut FerrolightSnippetText {
+    guard(ptr::null_mut(), || {
+        // SAFETY: by this function's contract, `core` is null or live and not
+        // being freed, and `filling` null or valid for reads.
+        let (Some(core), Some(given)) = (unsafe { (core.as_ref(), filling.as_ref()) }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: by this function's contract, each pointer is null or valid for
+        // reads of its length.
+        let (name, date, time, iso_date, clipboard) = unsafe {
+            (
+                text(name, name_len),
+                text(given.date, given.date_len),
+                text(given.time, given.time_len),
+                text(given.iso_date, given.iso_date_len),
+                text(given.clipboard, given.clipboard_len),
+            )
+        };
+        let filling = Filling {
+            date: &date,
+            time: &time,
+            iso_date: &iso_date,
+            clipboard: (!given.clipboard.is_null()).then_some(&clipboard),
+        };
+        let filled = core.settings.with_snippets(|snippets| {
+            let snippet = snippets.iter().find(|snippet| snippet.name == name)?;
+            Some(FerrolightSnippetText {
+                text: snippet.filled(&filling),
+                asks_for_clipboard: snippet.asks_for_clipboard(),
+            })
+        });
+        filled.map_or(ptr::null_mut(), |filled| Box::into_raw(Box::new(filled)))
+    })
+}
+
+/// The text of `filled`, valid until it is freed, with its length written to
+/// `len`. Null, with 0 written to `len`, if `filled` is null.
+///
+/// # Safety
+///
+/// `filled` is null or live. `len` is null or valid for writing one length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_snippet_text(
+    filled: *const FerrolightSnippetText,
+    len: *mut usize,
+) -> *const u8 {
+    guard(ptr::null(), || {
+        // SAFETY: by this function's contract, `filled` is null or live.
+        let text = unsafe { filled.as_ref() }.map_or(&[][..], |filled| filled.text.as_bytes());
+        // SAFETY: by this function's contract, `len` is null or valid for writing.
+        unsafe { give(text, len) }
+    })
+}
+
+/// Whether the Snippet of `filled` has `{clipboard}` in it, filled in or not;
+/// false for null.
+///
+/// # Safety
+///
+/// `filled` is null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_snippet_text_asks_for_clipboard(
+    filled: *const FerrolightSnippetText,
+) -> bool {
+    guard(false, || {
+        // SAFETY: by this function's contract, `filled` is null or live.
+        unsafe { filled.as_ref() }.is_some_and(|filled| filled.asks_for_clipboard)
+    })
+}
+
+/// Frees a filled-in Snippet; does nothing for null.
+///
+/// # Safety
+///
+/// `filled` is null or came from [`ferrolight_core_fill_snippet`] and was not
+/// freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_snippet_text_free(filled: *mut FerrolightSnippetText) {
+    guard((), || {
+        if !filled.is_null() {
+            // SAFETY: `filled` came from Box::into_raw in
+            // ferrolight_core_fill_snippet and, by this function's contract, is
+            // freed only once.
+            drop(unsafe { Box::from_raw(filled) });
+        }
+    })
+}
+
+/// How many Items other than Quicklinks and Snippets the settings give a Keyword or a
 /// hotkey; 0 if `settings` is null.
 ///
 /// # Safety
@@ -2234,7 +2522,7 @@ pub unsafe extern "C" fn ferrolight_core_change_item(
 }
 
 /// What pressing the hotkey of `hotkey_len` bytes at `hotkey` does, one of
-/// those the settings give an Item or a Quicklink: one Result, to be chosen as
+/// those the settings give an Item: one Result, to be chosen as
 /// if Enter were pressed on it, or a notice naming an Item that is gone. No
 /// Results when nothing has those keys. Null if `core` is null; otherwise the
 /// caller frees the Results with [`ferrolight_results_free`].
@@ -2284,8 +2572,10 @@ pub unsafe extern "C" fn ferrolight_core_hotkey(
                 },
             }
         });
+        let mut rows: Vec<Row> = row.into_iter().collect();
+        say_texts(core, &mut rows);
         Box::into_raw(Box::new(FerrolightResults {
-            rows: row.into_iter().collect(),
+            rows,
             completion: String::new(),
             correction: String::new(),
             scope: None,
@@ -3155,9 +3445,8 @@ pub unsafe extern "C" fn ferrolight_core_clear_calculations(core: *mut Ferroligh
     })
 }
 
-/// Records that the app, file, folder, settings page or Command of Kind code
-/// `kind` at the locator of
-/// `locator_len` bytes at `locator` was chosen for the Query of `query_len`
+/// Records that the app, file, folder, settings page, Command, Quicklink or
+/// Snippet of Kind code `kind` at the locator of `locator_len` bytes at `locator` was chosen for the Query of `query_len`
 /// bytes at `query`, now: a Pick, and a use toward its Frecency. True once
 /// recorded and saved. For a Quicklink opened with words, only the use is
 /// recorded: the words are kept nowhere.

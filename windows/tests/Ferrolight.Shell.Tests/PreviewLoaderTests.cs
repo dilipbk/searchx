@@ -31,7 +31,8 @@ public sealed class PreviewLoaderTests
         _files[@"C:\me\Trip"] = new Preview(PreviewShows.Icon, "", null, Modified);
         _pictures[@"C:\me\photo.png"] = Photo;
         _pictures[@"C:\me\other.png"] = Photo;
-        _loader = new PreviewLoader(Read, MakePicture, _work, id => _copies.GetValueOrDefault(id), (_, pixels) => { _imagePixels = pixels; return Photo; });
+        _loader = new PreviewLoader(Read, MakePicture, _work, id => _copies.GetValueOrDefault(id), (_, pixels) => { _imagePixels = pixels; return Photo; },
+            snippet => snippet.Name == "Gone" ? null : $"the text of {snippet.Locator}");
         _loader.Changed += () => _changes++;
     }
 
@@ -51,6 +52,21 @@ public sealed class PreviewLoaderTests
     private static Result File(string path) => new(Path.GetFileName(path.Replace('\\', '/')), path, Kind.File, Tier.ExactName);
 
     private static Result Folder(string path) => new(Path.GetFileName(path.Replace('\\', '/')), path, Kind.Folder, Tier.ExactName);
+
+    [Fact]
+    public void A_snippet_shows_its_text_at_once_and_a_notice_or_one_that_is_gone_its_icon()
+    {
+        var snippet = new Result("Address", "Address", Kind.Snippet, Tier.ExactName, Note: "12 Example Street");
+
+        _loader.Show(snippet);
+
+        Assert.Equal((PreviewContent.Text, "the text of Address"), (_loader.Shown!.Content, _loader.Shown.Text));
+        Assert.False(_loader.Shown.IsFixedWidth);
+        _loader.Show(snippet with { Name = "Gone", Locator = "Gone" });
+        Assert.Equal(PreviewContent.Icon, _loader.Shown!.Content);
+        _loader.Show(new Result("No Snippets yet", "", Kind.Snippet, Tier.None, Note: "Add one in Settings", IsChoosable: false));
+        Assert.Equal(PreviewContent.Icon, _loader.Shown!.Content);
+    }
 
     [Fact]
     public void A_file_s_picture_place_is_empty_at_first_then_shows_its_icon_after_a_tenth_of_a_second()
@@ -106,7 +122,7 @@ public sealed class PreviewLoaderTests
     public void The_picture_is_asked_for_at_the_size_given()
     {
         (int, int)? asked = null;
-        var loader = new PreviewLoader(Read, (_, pixels) => { asked = pixels; return Photo; }, _work, _ => null, (_, _) => null) { PicturePixels = (616, 528) };
+        var loader = new PreviewLoader(Read, (_, pixels) => { asked = pixels; return Photo; }, _work, _ => null, (_, _) => null, _ => null) { PicturePixels = (616, 528) };
 
         loader.Show(File(@"C:\me\photo.png"));
         _work.RunAll();

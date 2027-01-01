@@ -25,8 +25,8 @@
 //! ranking 1`, then a line per remembered Item, then a line per Pick, then a
 //! last line `end`. Fields are separated by tabs:
 //!
-//! - `item`, the Item's Kind (`app`, `file`, `folder`, `settings`, `command` or
-//!   `quicklink`), its Frecency, its locator;
+//! - `item`, the Item's Kind (`app`, `file`, `folder`, `settings`, `command`,
+//!   `quicklink` or `snippet`), its Frecency, its locator;
 //! - `pick`, the number of the Item it picks (its line among the Item lines,
 //!   counting from 0), when it was last chosen in seconds since 1970, its
 //!   weight, the folded Query.
@@ -119,8 +119,11 @@ impl Found {
     ) -> Found {
         let files = &index.files;
         match (kind, self) {
-            // Settings pages, Commands and Quicklinks are kept among the apps.
-            (Kind::App | Kind::SettingsPage | Kind::Command | Kind::Quicklink, _) => match self {
+            // These Kinds are all kept among the apps.
+            (
+                Kind::App | Kind::SettingsPage | Kind::Command | Kind::Quicklink | Kind::Snippet,
+                _,
+            ) => match self {
                 Found::App { epoch, .. } if epoch == index.apps_epoch => self,
                 Found::MissingApp { changes } if changes == index.apps_changes => self,
                 _ => match apps.entry(kind, locator, index) {

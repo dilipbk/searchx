@@ -93,7 +93,8 @@ public static unsafe class ClipboardContent
     /// <summary>
     /// Puts <paramref name="content"/> on the clipboard to paste it, in place of
     /// what was there, for <paramref name="owner"/>'s window: marked as
-    /// Ferrolight's own, so it is not recorded again, with each form it has, and
+    /// Ferrolight's own, so it is not recorded again, and as
+    /// <see cref="ClipboardWriting.Marks"/> says; with each form it has, and
     /// <paramref name="dib"/>, the image as a packed DIB, for apps that take no PNG.
     /// </summary>
     public static CopyOutcome Write(nint owner, PasteContent content, byte[]? dib)
@@ -108,7 +109,7 @@ public static unsafe class ClipboardContent
             {
                 return CopyOutcome.NotEmptied;
             }
-            List<(uint Format, byte[] Data)> forms = [(Registered(Own), [0])];
+            List<(uint Format, byte[] Data)> forms = [.. ClipboardWriting.Marks(content).Select(mark => (Registered(mark.Format), mark.Data))];
             if (content.Text is string text)
             {
                 forms.Add((CfUnicodeText, Encoding.Unicode.GetBytes(text + "\0")));

@@ -17,6 +17,9 @@ public final class SettingsModel: ObservableObject {
         public var changeQuicklink: (_ address: String?, _ link: Quicklink?) -> SettingChange
         /// Gives an Item its Keyword and hotkey; takes it off the list with neither.
         public var changeItem: (_ item: ItemKeys) -> SettingChange
+        /// Changes the Snippet called `name`, or adds one for no name; removes it
+        /// for no snippet.
+        public var changeSnippet: (_ name: String?, _ snippet: Snippet?) -> SettingChange
         public var reset: () -> Bool
 
         public init(
@@ -24,12 +27,14 @@ public final class SettingsModel: ObservableObject {
             write: @escaping (_ key: String, _ value: SettingValue) -> SettingChange,
             changeQuicklink: @escaping (_ address: String?, _ link: Quicklink?) -> SettingChange,
             changeItem: @escaping (_ item: ItemKeys) -> SettingChange,
+            changeSnippet: @escaping (_ name: String?, _ snippet: Snippet?) -> SettingChange,
             reset: @escaping () -> Bool
         ) {
             self.read = read
             self.write = write
             self.changeQuicklink = changeQuicklink
             self.changeItem = changeItem
+            self.changeSnippet = changeSnippet
             self.reset = reset
         }
 
@@ -47,6 +52,7 @@ public final class SettingsModel: ObservableObject {
                 },
                 changeQuicklink: { core.changeQuicklink(at: $0, to: $1) },
                 changeItem: { core.changeItem($0) },
+                changeSnippet: { core.changeSnippet(named: $0, to: $1) },
                 reset: { core.resetSettings() })
         }
     }
@@ -66,6 +72,22 @@ public final class SettingsModel: ObservableObject {
         public var link: Quicklink
     }
 
+    /// A Snippet as a person is typing it, before it is saved.
+    public struct SnippetEdit: Equatable, Sendable {
+        /// The name the settings have it by; nil for one being added.
+        public let savedName: String?
+        public var snippet: Snippet
+        /// Whether the keyboard starts on its Keyword instead of its name.
+        var startsAtKeyword = false
+    }
+
+    /// A Snippet that was removed, which Undo puts back.
+    public struct RemovedSnippet: Equatable, Sendable {
+        public let snippet: Snippet
+        /// Where it was in the list.
+        let index: Int
+    }
+
     @Published public private(set) var settings: AppSettings
     /// Why the last change was not made; nil once one is.
     @Published public private(set) var notice: Notice?
@@ -79,7 +101,12 @@ public final class SettingsModel: ObservableObject {
     @Published public var quicklinkEdit: QuicklinkEdit?
     /// The Item being given a Keyword or a hotkey, as it is typed; nil while none is.
     @Published public var itemEdit: ItemKeys?
-    /// What registering each hotkey of an Item or a Quicklink answered, by its keys
+    /// The Snippet being added or changed; nil while none is.
+    @Published public var snippetEdit: SnippetEdit?
+    /// The Snippet removed last, offered back in its place until the list changes
+    /// again or the window closes.
+    @Published public private(set) var removedSnippet: RemovedSnippet?
+    /// What registering each hotkey of an Item, a Quicklink or a Snippet answered, by its keys
     /// as the file writes them; the app says.
     @Published public var hotKeyStatuses: [String: HotKeyStatus] = [:]
 
@@ -114,12 +141,16 @@ public final class SettingsModel: ObservableObject {
     }
 
     /// Reads the settings again, as after the file was edited elsewhere. The
-    /// Quicklink being changed is left if it is no longer there.
+    /// Quicklink or Snippet being changed is left if it is no longer there.
     public func refresh() {
-        if let read = store.read() { settings = read }
+        if let read = store.read() {
+            if read.snippets != settings.snippets { removedSnippet = nil }
+            settings = read
+        }
         if let address = quicklinkEdit?.savedAddress, quicklink(at: address) == nil {
             quicklinkEdit = nil
         }
+        if let name = snippetEdit?.savedName, snippet(named: name) == nil { snippetEdit = nil }
     }
 
     /// Makes the keys `text` names, as the settings file writes them, such as
@@ -252,7 +283,80 @@ public final class SettingsModel: ObservableObject {
         if isSaved(store.changeItem(item), for: SettingKey.items) { onChange() }
     }
 
-    /// Why the keys `hotkey` of an Item or a Quicklink do not work; nil while they
+    /// Starts adding a Snippet, of a copied `text` if given, which `saveSnippet`
+    /// saves; nothing while the file cannot be changed.
+    public func addSnippet(text: String = "") {
+        guard !settings.isDamaged, !keepsSnippet() else { return }
+        cancelRecordingHotKey()
+        notice = nil
+        snippetEdit = SnippetEdit(savedName: nil, snippet: Snippet(name: "", text: text))
+    }
+
+    /// Starts changing the Snippet called `name`, which `saveSnippet` saves;
+    /// nothing while there is none, or the file cannot be changed.
+    public func editSnippet(named name: String, startingAtKeyword: Bool = false) {
+        guard !settings.isDamaged, let snippet = snippet(named: name), !keepsSnippet()
+        else { return }
+        cancelRecordingHotKey()
+        notice = nil
+        snippetEdit = SnippetEdit(
+            savedName: name, snippet: snippet, startsAtKeyword: startingAtKeyword)
+    }
+
+    /// Whether a Snippet is on the form already, which then says to save or cancel it
+    /// first: another asked for from the panel would lose its text, which can be long.
+    private func keepsSnippet() -> Bool {
+        guard snippetEdit != nil else { return false }
+        notice = Notice(key: SettingKey.snippets, text: "Save or cancel this one first.")
+        return true
+    }
+
+    /// Saves the Snippet being added or changed; one the core refuses is
+    /// explained and stays as it was typed.
+    public func saveSnippet() {
+        cancelRecordingHotKey()
+        guard let edit = snippetEdit,
+            isSaved(store.changeSnippet(edit.savedName, edit.snippet), for: SettingKey.snippets)
+        else { return }
+        snippetEdit = nil
+        onChange()
+    }
+
+    /// Stops adding or changing a Snippet, keeping the list as it is.
+    public func cancelSnippet() {
+        guard snippetEdit != nil else { return }
+        cancelRecordingHotKey()
+        notice = nil
+        snippetEdit = nil
+    }
+
+    /// Removes the Snippet called `name`, which `undoRemovingSnippet` puts back.
+    public func removeSnippet(named name: String) {
+        guard let index = settings.snippets.firstIndex(where: { $0.name == name }) else { return }
+        let removed = RemovedSnippet(snippet: settings.snippets[index], index: index)
+        guard isSaved(store.changeSnippet(name, nil), for: SettingKey.snippets) else { return }
+        removedSnippet = removed
+        onChange()
+    }
+
+    /// Puts back the Snippet removed last.
+    public func undoRemovingSnippet() {
+        guard let removed = removedSnippet,
+            isSaved(store.changeSnippet(nil, removed.snippet), for: SettingKey.snippets)
+        else { return }
+        onChange()
+    }
+
+    /// Stops offering the Snippet removed last, as when the window closes.
+    public func forgetRemovedSnippet() {
+        removedSnippet = nil
+    }
+
+    private func snippet(named name: String) -> Snippet? {
+        settings.snippets.first { $0.name == name }
+    }
+
+    /// Why the keys `hotkey` of an Item, a Quicklink or a Snippet do not work; nil while they
     /// do, and before they are registered.
     func hotKeyProblem(_ hotkey: String) -> String? {
         guard let combination = HotKeyCombination(hotkey) else { return nil }
@@ -265,18 +369,27 @@ public final class SettingsModel: ObservableObject {
         case SettingKey.clipboardHotkey: return settings.clipboardHotkey
         case SettingKey.quicklinks: return quicklinkEdit?.link.hotkey ?? ""
         case SettingKey.items: return itemEdit?.hotkey ?? ""
+        case SettingKey.snippets: return snippetEdit?.snippet.hotkey ?? ""
         default: return settings.hotkey
         }
     }
 
     /// Removes the hotkey of the setting `key`, or of the form it is on.
     func removeHotKey(_ key: String) {
+        if key == SettingKey.clipboardHotkey { setClipboardHotKey("") }
+        _ = setFormHotKey(key, "")
+    }
+
+    /// Gives the form of the list `key` the hotkey `text`; false if `key` is a
+    /// setting of its own.
+    private func setFormHotKey(_ key: String, _ text: String) -> Bool {
         switch key {
-        case SettingKey.clipboardHotkey: setClipboardHotKey("")
-        case SettingKey.quicklinks: quicklinkEdit?.link.hotkey = ""
-        case SettingKey.items: itemEdit?.hotkey = ""
-        default: break
+        case SettingKey.quicklinks: quicklinkEdit?.link.hotkey = text
+        case SettingKey.items: itemEdit?.hotkey = text
+        case SettingKey.snippets: snippetEdit?.snippet.hotkey = text
+        default: return false
         }
+        return true
     }
 
     private func quicklink(at address: String) -> Quicklink? {
@@ -314,12 +427,7 @@ public final class SettingsModel: ObservableObject {
             return true
         }
         let text = HotKeyCombination.settingText(keyCode: keyCode, modifiers: modifiers)
-        if key == SettingKey.quicklinks || key == SettingKey.items {
-            if key == SettingKey.items {
-                itemEdit?.hotkey = text
-            } else {
-                quicklinkEdit?.link.hotkey = text
-            }
+        if setFormHotKey(key, text) {
             notice = nil
             cancelRecordingHotKey()
             return true
@@ -341,6 +449,7 @@ public final class SettingsModel: ObservableObject {
             return
         }
         notice = nil
+        forgetRemovedSnippet()
         refresh()
         onChange()
     }

@@ -570,6 +570,8 @@ fn the_example_in_a_new_file_works_once_its_comment_marks_are_taken_away() {
     SettingsFile::load(folder.path());
     let text = folder.settings_text();
     let (before, example) = text.split_once("# [[web.quicklinks]]").unwrap();
+    // What comes after it says how to write a Snippet.
+    let (example, _) = example.split_once("\n#\n").unwrap();
     let text = format!(
         "{before}[[web.quicklinks]]{}",
         example.replace("\n# ", "\n")

@@ -88,6 +88,7 @@ fn all() -> Vec<&'static str> {
         "Keys of your own",
         "Open by number",
         "What you copied earlier",
+        "Text you type often",
         COMMANDS,
         "It learns your picks",
         "Tab finishes the word",
@@ -239,7 +240,7 @@ fn the_next_tip_follows_the_last_shown_however_it_was_left_out_since() {
 
     set(core, "clipboard.keep_history", false);
 
-    assert_eq!(next(core).0, COMMANDS);
+    assert_eq!(next(core).0, "Text you type often");
     free(core);
 }
 

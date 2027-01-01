@@ -96,7 +96,8 @@ public static unsafe class Keyboard
             inputs[i].Anonymous.ki = new KEYBDINPUT
             {
                 wVk = (VIRTUAL_KEY)strokes[i].VirtualKey,
-                dwFlags = strokes[i].Up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0,
+                // The right Alt and the Windows keys are extended keys: without that, Windows takes the right Alt for the left.
+                dwFlags = (strokes[i].Up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0) | (strokes[i].VirtualKey is 0xA5 or 0x5B or 0x5C ? KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY : 0),
             };
         }
         Send(inputs);

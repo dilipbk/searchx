@@ -23,6 +23,8 @@ public static class ClipboardFormatNames
     public const string ExcludeFromMonitoring = "ExcludeClipboardContentFromMonitorProcessing";
     /// <summary>Windows' own clipboard history keeps a copy only when this is absent or a DWORD other than 0.</summary>
     public const string CanIncludeInHistory = "CanIncludeInClipboardHistory";
+    /// <summary>Windows sends a copy to the person's other devices only when this is absent or a DWORD other than 0.</summary>
+    public const string CanUploadToCloud = "CanUploadToCloudClipboard";
     /// <summary>The older mark, still set by some password managers, that clipboard viewers should leave a copy alone.</summary>
     public const string ViewerIgnore = "Clipboard Viewer Ignore";
 

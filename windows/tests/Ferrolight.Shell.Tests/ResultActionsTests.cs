@@ -125,12 +125,15 @@ public sealed class ResultActionsTests
         var plain = new Result("note", "", Kind.Clipboard, Tier.None, Entry: new ClipboardEntry(1, DateTimeOffset.Now, "", ContentKind.Text, false));
         var rich = plain with { Entry = new ClipboardEntry(2, DateTimeOffset.Now, "", ContentKind.RichText, true) };
 
-        Assert.Equal([ResultAction.Choose, ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview], ResultActions.For(plain, null, null));
-        Assert.Equal([ResultAction.Choose, ResultAction.PasteWithFormatting, ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview], ResultActions.For(rich, null, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.TogglePin, ResultAction.Delete, ResultAction.SaveAsSnippet, ResultAction.TogglePreview], ResultActions.For(plain, null, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.PasteWithFormatting, ResultAction.TogglePin, ResultAction.Delete, ResultAction.SaveAsSnippet, ResultAction.TogglePreview], ResultActions.For(rich, null, null));
         var colour = plain with { Entry = plain.Entry! with { Type = EntryType.Colour } };
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.CopyAsHex, ResultAction.CopyAsRgb, ResultAction.CopyAsHsl, ResultAction.CopyAsOklch, ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview],
+            [ResultAction.Choose, ResultAction.CopyAsHex, ResultAction.CopyAsRgb, ResultAction.CopyAsHsl, ResultAction.CopyAsOklch, ResultAction.TogglePin, ResultAction.Delete, ResultAction.SaveAsSnippet, ResultAction.TogglePreview],
             ResultActions.For(colour, null, null));
+        var image = plain with { Entry = plain.Entry! with { Content = ContentKind.Image, Type = EntryType.Image } };
+        Assert.Equal([ResultAction.Choose, ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview], ResultActions.For(image, null, null));
+        Assert.Equal(("Save as snippet…", null), (ResultAction.SaveAsSnippet.Title(plain), ResultAction.SaveAsSnippet.Shortcut()));
         Assert.Equal("Copy as OKLCH", ResultAction.CopyAsOklch.Title(colour));
         Assert.Equal("Pin", ResultAction.TogglePin.Title(plain));
         Assert.Equal("Unpin", ResultAction.TogglePin.Title(rich));
@@ -178,6 +181,17 @@ public sealed class ResultActionsTests
         Assert.Equal(["Open", "Copy address", "Set keyword or hotkey…", "Edit in Settings"], actions.Select(action => action.Title(google)));
         Assert.Equal(["Enter", "Ctrl+Shift+C", null, null], actions.Select(action => action.Shortcut()));
         Assert.Equal(google.Locator, ResultActions.PathOf(google, null));
+    }
+
+    [Fact]
+    public void A_snippet_lists_pasting_copying_and_changing_it()
+    {
+        var address = new Result("Address", "Address", Kind.Snippet, Tier.ExactName, Note: "12 Example Street", Keyword: "addr");
+
+        var actions = ResultActions.For(address, null, null);
+
+        Assert.Equal(["Paste", "Copy", "Set keyword or hotkey…", "Edit in Settings", "Show Preview"], actions.Select(action => action.Title(address)));
+        Assert.Equal(["Enter", null, null, null, "Alt+P"], actions.Select(action => action.Shortcut()));
     }
 
     [Fact]

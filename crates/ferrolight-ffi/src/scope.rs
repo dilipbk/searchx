@@ -14,7 +14,8 @@ use ferrolight_core::FileType;
 pub(crate) enum Scope {
     /// The clipboard history: its entries instead of apps, files and folders.
     Clipboard,
-    /// Apps, settings pages, Quicklinks, files or folders, or files of one type.
+    /// Apps, settings pages, Quicklinks, Snippets, files or folders, or files of
+    /// one type.
     Items(ferrolight_core::Scope),
 }
 
@@ -101,6 +102,12 @@ pub(crate) const SCOPES: &[Named<Scope>] = &[
         name: "quicklink",
         aliases: &["quicklinks", "ql"],
         label: "Quicklinks",
+    },
+    Named {
+        scope: Scope::Items(ferrolight_core::Scope::Snippets),
+        name: "snippet",
+        aliases: &["snippets"],
+        label: "Snippets",
     },
     Named {
         scope: Scope::Clipboard,

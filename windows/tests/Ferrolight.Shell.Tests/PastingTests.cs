@@ -8,26 +8,44 @@ namespace Ferrolight.Shell.Tests;
 /// </summary>
 public sealed class PastingTests
 {
-    private const ushort Control = 0x11, Alt = 0x12, V = 0x56, Unassigned = 0xE8;
+    private const ushort Control = 0x11, LeftShift = 0xA0, LeftAlt = 0xA4, RightAlt = 0xA5, LeftWindows = 0x5B, V = 0x56, Unassigned = 0xE8;
 
     [Fact]
     public void Ctrl_V_is_pressed_and_released()
     {
         Assert.Equal(
             [new KeyStroke(Control, false), new KeyStroke(V, false), new KeyStroke(V, true), new KeyStroke(Control, true)],
-            PasteKeys.Strokes(altHeld: false));
+            PasteKeys.Strokes([]));
     }
 
     [Fact]
     public void Alt_still_held_from_Alt_Enter_is_let_go_first_without_opening_a_menu()
     {
         // Ctrl+Alt+V would be Paste Special; a key between Alt's press and release keeps its menu bar shut.
-        var strokes = PasteKeys.Strokes(altHeld: true);
+        var strokes = PasteKeys.Strokes(PasteKeys.Held(key => key == LeftAlt));
 
         Assert.Equal(
-            [new KeyStroke(Unassigned, false), new KeyStroke(Unassigned, true), new KeyStroke(Alt, true),
+            [new KeyStroke(Unassigned, false), new KeyStroke(Unassigned, true), new KeyStroke(LeftAlt, true),
              new KeyStroke(Control, false), new KeyStroke(V, false), new KeyStroke(V, true), new KeyStroke(Control, true)],
             strokes);
+    }
+
+    [Fact]
+    public void The_modifiers_of_a_hotkey_still_held_are_let_go_first_so_the_app_gets_Ctrl_V_alone()
+    {
+        ushort[] held = [Control, LeftShift, RightAlt, LeftWindows];
+
+        var strokes = PasteKeys.Strokes(PasteKeys.Held(key => held.Contains((ushort)key)));
+
+        // As the app has the keys at the moment V goes down.
+        var down = held.ToHashSet();
+        foreach (var stroke in strokes.TakeWhile(stroke => stroke.VirtualKey != V))
+        {
+            _ = stroke.Up ? down.Remove(stroke.VirtualKey) : down.Add(stroke.VirtualKey);
+        }
+        Assert.Equal([Control], down);
+        // Alt or the Windows key let go alone would open a menu or Start.
+        Assert.Equal(new KeyStroke(Unassigned, false), strokes[0]);
     }
 
     [Theory]

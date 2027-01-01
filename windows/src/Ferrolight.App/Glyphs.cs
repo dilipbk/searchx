@@ -22,6 +22,7 @@ internal static class Glyphs
         Kind.Suggestion => "",
         Kind.Command => "",
         Kind.WebSearch or Kind.Quicklink => "",
+        Kind.Snippet => ScopeGlyphs.For("Snippets"),
         _ => "",
     };
 
@@ -51,7 +52,7 @@ internal static class Glyphs
     public static string For(ResultAction action, Result result) => action switch
     {
         ResultAction.RevealInExplorer => "\uE838",
-        ResultAction.CopyPath or ResultAction.CopyAsHex or ResultAction.CopyAsRgb or ResultAction.CopyAsHsl or ResultAction.CopyAsOklch => "\uE8C8",
+        ResultAction.CopyPath or ResultAction.CopyText or ResultAction.CopyAsHex or ResultAction.CopyAsRgb or ResultAction.CopyAsHsl or ResultAction.CopyAsOklch => "\uE8C8",
         ResultAction.CopyName => "\uE8AC",
         ResultAction.OpenWith => "\uE7AC",
         ResultAction.RunAsAdministrator => "\uEA18",
@@ -61,6 +62,7 @@ internal static class Glyphs
         // OpenPane: a pane opening at the side, as the Preview does.
         ResultAction.TogglePreview => "\uE8A0",
         ResultAction.EditInSettings => "\uE70F",
+        ResultAction.SaveAsSnippet => For(Kind.Snippet),
         // KeyboardClassic.
         ResultAction.SetKeys => "\uE765",
         _ => For(result),

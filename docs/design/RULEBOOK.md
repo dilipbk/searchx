@@ -145,7 +145,7 @@ So the single largest cost a launcher can add is not a key; it is an M. One M co
 | O2 | At most 8 rows are visible before the list scrolls (`panel.visibleRows`). A **Query** that finds more shows the best 8 and lets the arrows go on. | screenshots |
 | O3 | An **Instant Answer** is always first when the **Query** is calculable; when it fits, it is drawn in the field itself. | core tests, screenshots |
 | O4 | At most two **Suggestions**, right after the first **Result**. | core tests |
-| O5 | Each row says what it is in its first line (the name) and where it is in its second (the folder, shortened at its middle so its start and end stay; for a **Quicklink**, its site), after its **Keyword** if it has one, which a **Quicklink** leaves out once words are typed. Nothing else is on an unselected row. | screenshots |
+| O5 | Each row says what it is in its first line (the name) and where it is in its second (the folder, shortened at its middle so its start and end stay; for a **Quicklink**, its site; for a **Snippet**, the start of its text, cut at its end), after its **Keyword** if it has one, which a **Quicklink** leaves out once words are typed. Nothing else is on an unselected row. | screenshots |
 | O6 | What is not needed to choose is behind one key: other actions behind ⌘K (Ctrl+K), the **Preview** behind ⌘Y (Alt+P), row numbers while ⌘ (Ctrl) is held. | review |
 | O7 | When nothing local fits, the last row offers the web; nothing is sent until it is chosen. | core tests |
 | O8 | An empty **Scope** or history says how it fills up, in one line ("Press Return on an answer to keep it here"), never only that it is empty. Nothing found is never a dead end: there is always a next step (the web row, a **Correction**, leaving the **Scope**). | screenshots |
@@ -289,6 +289,7 @@ The Design Tokens Community Group format, 2025.10: each token has a `$value` and
 - Beside the **Results**, 340 wide (L3), separated by a hairline. Still: nothing plays in it, and nothing scrolls but a text (ADR 0012, ADR 0016).
 - A picture, the first 16 KB of a text in the platform's monospaced font at secondary size, or the icon at 112 (`panel.previewIcon`); under it the name in body semibold and details in secondary.
 - Of a clipboard entry, all that was copied (ADR 0016): the whole text at secondary size, in the system font, or the monospaced one for code; the image; or a color as a swatch with an edge (`panel.edge`), in the corners of a list item, over HEX, RGB, HSL and OKLCH, each named in secondary with its value monospaced. Under it what it is in body semibold, then where and when it was copied in secondary.
+- Of a **Snippet**, its whole text in the same way, with the date and the time filled in, over its name (ADR 0021).
 - While more of a text is below, it fades out over `panel.previewFade` and "⌥↓ Scroll" ("Alt+↓ Scroll") stands in secondary at the right of what it is. No fade in a contrast theme.
 - The comments, strings, numbers and keywords of code, in a file or copied, in the four colours of `color.code.*` (ADR 0018).
 - With nothing selected, a **Tip** (ADR 0013).

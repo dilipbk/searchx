@@ -4,6 +4,7 @@
 use toml_edit::{Array, Document, DocumentMut, Item, Table, TableLike};
 
 use crate::items::{self, ITEMS};
+use crate::snippets::{self, SNIPPETS};
 use crate::taken::Taken;
 use crate::{hotkey, line_of, quicklinks, Problem, SetError, Settings, Value};
 
@@ -187,11 +188,15 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
     };
     let root = document.as_table();
     // Read after the two hotkeys, wherever they are in the file.
-    let (mut listed_quicklinks, mut listed_items) = (None, None);
+    let (mut listed_quicklinks, mut listed_items, mut listed_snippets) = (None, None, None);
     for (table_name, item) in root.iter() {
         let line = line_in(text, root, table_name);
         if table_name == ITEMS {
             listed_items = Some((line, item));
+            continue;
+        }
+        if table_name == SNIPPETS {
+            listed_snippets = Some((line, item));
             continue;
         }
         if !is_table(table_name) {
@@ -285,6 +290,18 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
                 settings.items = listed.usable;
             }
             None => report(line, ITEMS, items::must_be()),
+        }
+    }
+    if let Some((line, item)) = listed_snippets {
+        match snippets::read(text, item, &mut settings.taken()) {
+            Some(listed) => {
+                for (line, message) in listed.wrong {
+                    report(line, SNIPPETS, message);
+                }
+                let usable = listed.usable.into_iter();
+                settings.snippets = usable.map(|(_, snippet)| snippet).collect();
+            }
+            None => report(line, SNIPPETS, snippets::must_be()),
         }
     }
     problems.sort_by_key(|problem| problem.line.unwrap_or(usize::MAX));

@@ -17,6 +17,7 @@ public static class KindLabel
         Kind.Command => "Command",
         Kind.WebSearch => "Web",
         Kind.Quicklink => "Quicklink",
+        Kind.Snippet => "Snippet",
         // "Scope" is never said in the interface (rule W9).
         Kind.Scope => "Command",
         _ => "",

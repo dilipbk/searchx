@@ -211,7 +211,7 @@ public sealed partial class PanelWindow : Window
         _model.Changed += Render;
         var previewWork = new PreviewWork(DispatcherQueue);
         _preview = new PreviewLoader(result => ReadForPreview(result), (path, pixels) => PictureForPreview(path, pixels), previewWork,
-            id => ReadClipboardEntry?.Invoke(id), PictureOfCopied);
+            id => ReadClipboardEntry?.Invoke(id), PictureOfCopied, _model.SnippetText);
         _preview.Changed += DrawPreview;
         // The colours of code are the theme's, and set as it is drawn.
         Root.ActualThemeChanged += (_, _) => { _drawnPreview = null; DrawPreview(); };

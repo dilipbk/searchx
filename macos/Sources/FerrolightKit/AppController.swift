@@ -64,7 +64,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// The hotkey that shows the clipboard history, while the settings name one.
     private var clipboardHotKey: HotKey?
     private var clipboardHotKeyStatus: HotKeyStatus?
-    /// The hotkeys of the Quicklinks and the other Items (ADR 0020), and what
+    /// The hotkeys of the Quicklinks, the other Items and the Snippets (ADR 0020), and what
     /// registering each answered, by its keys as the settings write them.
     private var itemHotKeys: [HotKey] = []
     private var itemHotKeyStatuses: [String: HotKeyStatus] = [:]
@@ -142,6 +142,8 @@ public final class AppController: NSObject, NSMenuDelegate {
             core: core, open: { AppController.open($0, failed: failed) },
             copy: { AppController.copyToPasteboard($0, failed: failed) },
             paste: { paster.paste($0) },
+            pasteText: { paster.paste(text: $0) },
+            clipboardText: { NSPasteboard.general.string(forType: .string) },
             run: { command in
                 CommandRunner.run(command) { told.model?.fail($0, at: command.rawValue) }
             },
@@ -171,6 +173,8 @@ public final class AppController: NSObject, NSMenuDelegate {
         model.onCopied = { [weak self] in self?.say(CopiedLine.words(for: $0)) }
         model.onEditQuicklink = { [weak self] in self?.editQuicklink(at: $0) }
         model.onSetKeys = { [weak self] in self?.setKeys(of: $0) }
+        model.onEditSnippet = { [weak self] in self?.editSnippet($0, startingAtKeyword: $1) }
+        model.onSaveAsSnippet = { [weak self] in self?.saveAsSnippet($0) }
         model.onShow = { [weak panel] in panel?.show(selectingQuery: false) }
         model.onDeleted = { [weak self] in self?.announce("Deleted. Command-Z to undo") }
         panel.onWillShow = { [weak self] in
@@ -269,7 +273,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         return clipboardHotKeyStatus
     }
 
-    /// Registers the hotkeys `settings` give Quicklinks and other Items, in place of
+    /// Registers the hotkeys `settings` give Items, Quicklinks and Snippets too, in place of
     /// those registered before. One that another app holds stays in the settings,
     /// which say so, and is tried again here, as at the next start.
     private func registerItemHotKeys(_ settings: AppSettings) {
@@ -288,7 +292,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         settingsWindow?.model.hotKeyStatuses = itemHotKeyStatuses
     }
 
-    /// Does what the core says the hotkey `keys` of an Item or a Quicklink does.
+    /// Does what the core says the hotkey `keys` of an Item does.
     private func itemHotKeyPressed(_ keys: String) {
         guard let result = core.pressed(keys) else { return }
         model.press(result)
@@ -536,6 +540,19 @@ public final class AppController: NSObject, NSMenuDelegate {
     private func editQuicklink(at address: String) {
         openSettings(at: .web)
         settingsWindow?.model.editQuicklink(at: address)
+    }
+
+    /// Shows the Snippet called `name` in Settings, to change it, with the keyboard
+    /// on its Keyword if that is what is wanted.
+    private func editSnippet(_ name: String, startingAtKeyword: Bool) {
+        openSettings(at: .clipboard)
+        settingsWindow?.model.editSnippet(named: name, startingAtKeyword: startingAtKeyword)
+    }
+
+    /// Shows a new Snippet of `text` in Settings, to name and save it.
+    private func saveAsSnippet(_ text: String) {
+        openSettings(at: .clipboard)
+        settingsWindow?.model.addSnippet(text: text)
     }
 
     /// Shows `result`, an Item, in Settings, to give it a Keyword or a hotkey.
@@ -1286,7 +1303,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
         case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch, .scope,
-            .quicklink:
+            .quicklink, .snippet:
             break
         }
     }
