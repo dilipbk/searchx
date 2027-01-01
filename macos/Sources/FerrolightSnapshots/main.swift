@@ -430,6 +430,9 @@ let states: [SnapshotState] = [
         "tip-snippet", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
         tip: TipStep(sign: .snippet)),
     SnapshotState(
+        "tip-window", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .window)),
+    SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
         "preview-no-matches", "/app zqxw", 0, .preview, preview: PreviewStep(shows: .nothing)),
