@@ -65,7 +65,8 @@ public sealed class SearchModel(
     public event Action? ShownByHotKey;
 
     /// <summary>
-    /// The text given was copied: an answer, a path or a name. Raised just before
+    /// The text given was copied: an answer, a path or a name, or the text of the
+    /// Snippet of that name. Raised just before
     /// the panel is hidden, so a screen reader is told while it still has the
     /// keyboard (rulebook, E11).
     /// </summary>
@@ -453,7 +454,9 @@ public sealed class SearchModel(
     /// answer with nothing to copy, does nothing. A Command is recorded as chosen,
     /// the panel is hidden, then it runs; one that asks first (Restart, Shut down
     /// and Empty Recycle Bin) only asks, and runs on the next Enter while it is
-    /// still selected. What fails at once keeps the panel, says so on its row
+    /// still selected. A Snippet is filled in, the panel is hidden and it is pasted as a
+    /// clipboard entry is, and recorded as chosen once it is on the clipboard; one that
+    /// asks for copied text while there is none fails. What fails at once keeps the panel, says so on its row
     /// (<see cref="Failure"/>) and is not recorded. While the list Ctrl+K opened is
     /// shown, chooses its selected entry instead.
     /// </summary>
@@ -497,6 +500,9 @@ public sealed class SearchModel(
                     dismiss();
                 }
                 break;
+            case Kind.Snippet:
+                Does(result, () => PasteSnippet(result, Query));
+                break;
             case Kind.WebSearch:
                 if (Does(result, () => open(result)))
                 {
@@ -527,13 +533,14 @@ public sealed class SearchModel(
     }
 
     /// <summary>
-    /// The hotkey of the Item or Quicklink <paramref name="result"/> was pressed in any
+    /// The hotkey of the Item, Quicklink or Snippet <paramref name="result"/> was pressed in any
     /// app, and the core gave it (<c>Core.Pressed</c>): does what Enter does, counting
     /// it as a use but learning no Pick, as nothing was typed (ADR 0020). A running app
     /// is brought to the front instead of being started again, and minimised if it is in
     /// front, which is no use of it. A Quicklink that waits for its words is shown in the
     /// panel with its Keyword in the field, and so are a Command that asks first,
     /// asking, which only Enter then runs, and a notice that names an Item that is gone.
+    /// A Snippet is pasted without the panel, which only shows what stopped it.
     /// </summary>
     public void Press(Result result)
     {
@@ -554,6 +561,12 @@ public sealed class SearchModel(
             _hiddenAt = null;
             Edit(result.Fill);
             ShownByHotKey?.Invoke();
+            return;
+        }
+        if (result.Kind == Kind.Snippet)
+        {
+            _openedByHotKey = result;
+            PasteSnippet(result, "");
             return;
         }
         if (command is SystemCommand runs)
@@ -579,6 +592,50 @@ public sealed class SearchModel(
             ReportUnless(core.RecordPick("", result));
         }
         dismiss();
+    }
+
+    /// <summary>
+    /// The Snippet <paramref name="snippet"/> as the Preview shows it: its date and time
+    /// filled in and <c>{clipboard}</c> as written, as the clipboard is read only to
+    /// paste (ADR 0021). Null when it is there no more.
+    /// </summary>
+    public string? SnippetText(Result snippet) =>
+        core.FillSnippet(snippet.Locator, SnippetFilling.At(Actions.Now(), Actions.Culture()))?.Text;
+
+    /// <summary>The Snippet <paramref name="snippet"/> filled in to paste or copy, with the clipboard's text only if it asks for it; null, saying why, when it cannot be.</summary>
+    private string? FillIn(Result snippet)
+    {
+        var (now, culture) = (Actions.Now(), Actions.Culture());
+        var filled = core.FillSnippet(snippet.Locator, SnippetFilling.At(now, culture));
+        if (filled is { AsksForClipboard: true })
+        {
+            if (Actions.ClipboardText() is not { Length: > 0 } copied)
+            {
+                Fail(ActionFailure.NoClipboardText);
+                return null;
+            }
+            filled = core.FillSnippet(snippet.Locator, SnippetFilling.At(now, culture, copied));
+        }
+        if (filled is null)
+        {
+            Fail(ActionFailure.NoSnippet(snippet.Name));
+        }
+        return filled?.Text;
+    }
+
+    /// <summary>Hides the panel and pastes <paramref name="snippet"/>, and records it as chosen for <paramref name="query"/> unless it could not be.</summary>
+    private void PasteSnippet(Result snippet, string query)
+    {
+        if (FillIn(snippet) is not { } text)
+        {
+            return;
+        }
+        // Hidden first, so the app it is pasted into is in front again.
+        dismiss();
+        if (Actions.PasteSnippet(text))
+        {
+            ReportUnless(core.RecordPick(query, snippet));
+        }
     }
 
     /// <summary>Shows <paramref name="result"/> alone in place of the Results, with nothing in the field.</summary>
@@ -984,6 +1041,23 @@ public sealed class SearchModel(
                 Copied?.Invoke(text);
                 dismiss();
                 break;
+            case ResultAction.CopyText:
+                ActionList = null;
+                if (!Does(result, () =>
+                    {
+                        if (FillIn(result) is { } snippet && !copy(ClipboardWriting.WindowsLines(snippet)))
+                        {
+                            Fail(ActionFailure.NotCopied(result.Name));
+                        }
+                    }))
+                {
+                    break;
+                }
+                ReportUnless(core.RecordPick(Query, result));
+                // Its name, as its text can be long, and is the person's own.
+                Copied?.Invoke(result.Name);
+                dismiss();
+                break;
             case var _ when ResultActions.NotationOf(action) is { } notation && result.Entry is { } colour:
                 var written = CoreLibrary.WriteColour(colour.Colour, notation);
                 ActionList = null;
@@ -1020,6 +1094,11 @@ public sealed class SearchModel(
             case ResultAction.TogglePreview:
                 TogglePreview();
                 break;
+            case ResultAction.SaveAsSnippet when result.Entry is { } saved:
+                ActionList = null;
+                dismiss();
+                Actions.SaveAsSnippet(saved);
+                break;
             case ResultAction.SetKeys or ResultAction.EditInSettings:
                 ActionList = null;
                 dismiss();
@@ -1027,6 +1106,10 @@ public sealed class SearchModel(
                 {
                     // Its Keyword and its hotkey are on its own form.
                     Actions.EditQuicklink(result.SavedAddress);
+                }
+                else if (result.Kind == Kind.Snippet)
+                {
+                    Actions.EditSnippet(result.Locator, action == ResultAction.SetKeys);
                 }
                 else
                 {

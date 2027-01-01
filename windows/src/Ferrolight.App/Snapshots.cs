@@ -162,6 +162,27 @@ internal static partial class Snapshots
         ("actions-quicklink", model => { model.Edit("g rust tauri"); model.ToggleActions(); }),
     ];
 
+    /// <summary>The Snippets the pictures have, as on the Mac (ADR 0021): one with a Keyword and a hotkey, one that asks for the clipboard's text, and one of its name alone.</summary>
+    internal static readonly Snippet[] SampleSnippets =
+    [
+        new("Address", "12 Example Street\nKathmandu 44600\nNepal", "addr", "Ctrl+Alt+A"),
+        new("Meeting reply", "Hello,\n\nThank you for the meeting on {date}. You wrote:\n\n> {clipboard}\n\nI will answer by tomorrow.", "mr"),
+        new("Signature", "Kind regards,\nSample Person"),
+    ];
+
+    /// <summary>Adds <see cref="SampleSnippets"/> to <paramref name="core"/>; false if one was refused.</summary>
+    private static bool AddSnippets(CoreLibrary core) =>
+        SampleSnippets.All(snippet => core.ChangeSnippet(null, snippet) == SetSettingOutcome.Saved);
+
+    /// <summary>The Snippets' screen states, pictured once the sample ones are added; choosing the one that asks finds no text on the clipboard.</summary>
+    private static readonly (string Name, Action<SearchModel> Apply)[] SnippetStates =
+    [
+        ("snippet", model => model.Edit("addr")),
+        ("scope-snippets", model => model.Edit("/snippet ")),
+        ("actions-snippet", model => { model.Edit("addr"); model.ToggleActions(); }),
+        ("failed-snippet", model => { model.Edit("mr"); model.OpenSelection(); }),
+    ];
+
     /// <summary>The apps the pictures' Open with lists for every file, the first the default.</summary>
     private static readonly OpenWithApp[] SampleOpenWithApps =
     [
@@ -206,6 +227,7 @@ internal static partial class Snapshots
         // Pinned first, then the newest: the image is the fourth entry.
         ("clipboard-image-selected", model => { model.ShowClipboardHistory(); for (var i = 0; i < 3; i++) { model.SelectNext(); } }),
         ("clipboard-filtered", model => model.Edit("/clipboard quarterly")),
+        ("actions-clipboard-text", model => { model.ShowClipboardHistory(); model.ToggleActions(); }),
         // An entry deleted, then the only one the words find: the field says how to undo it; both are put back.
         ("clipboard-deleted", model => { model.ShowClipboardHistory(); model.SelectNext(); model.DeleteSelection(); }),
         ("clipboard-undone", model => model.UndoDelete()),
@@ -481,6 +503,22 @@ internal static partial class Snapshots
             "a Quicklink lists Open, Copy address, Set keyword or hotkey and Edit in Settings"),
         ["failed-quicklink"] = ((panel, model) => model.Failure?.Why == "No app on this PC opens https: addresses" && panel.KeyHintShown.Length == 0,
             "a Quicklink no app opens says so on its row, with no Key Hint"),
+        ["scope-snippets-none"] = ((panel, model) => panel.ChipText == "Snippets" && panel.KeyHintShown.Length == 0
+                && model.Results is [{ Name: "No Snippets yet", Note: "Add one in Settings", IsChoosable: false }],
+            "with none, the Snippets Scope says where to add one"),
+        ["snippet"] = ((panel, model) => model.Results.FirstOrDefault() is { Kind: Kind.Snippet, Name: "Address" } first
+                && ResultText.Subtitle(first) == "addr \u00B7 12 Example Street Kathmandu 44600 Nepal" && panel.KeyHintShown.StartsWith("Enter Paste \u00B7 Ctrl+K Actions", StringComparison.Ordinal),
+            "\"addr\" lists Address first, its Keyword and the start of its text under it, and Enter pastes it"),
+        ["scope-snippets"] = ((_, model) => model.Results.Select(r => r.Name).SequenceEqual(SampleSnippets.Select(snippet => snippet.Name)) && model.Results.All(r => r.Kind == Kind.Snippet),
+            "the Snippets Scope lists the three by name"),
+        ["actions-snippet"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 5
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyText, ResultAction.SetKeys, ResultAction.EditInSettings, ResultAction.TogglePreview }),
+            "a Snippet lists Paste, Copy, Set keyword or hotkey, Edit in Settings and Show Preview"),
+        ["failed-snippet"] = ((panel, model) => model.Failure == ActionFailure.NoClipboardText && model.Selected is { Name: "Meeting reply" } && panel.KeyHintShown.Length == 0,
+            "a Snippet that asks for the clipboard's text says on its row that there is none, with no Key Hint"),
+        ["actions-clipboard-text"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 5
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.TogglePin, ResultAction.Delete, ResultAction.SaveAsSnippet, ResultAction.TogglePreview }),
+            "a copied text lists Paste, Unpin, Delete, Save as snippet and Show Preview"),
         ["scope-quicklinks"] = ((_, model) => model.Results.Count == 6 && model.Results.All(r => r.Kind == Kind.Quicklink),
             "the Quicklinks Scope lists the six that come with Ferrolight"),
     };
@@ -762,6 +800,12 @@ internal static partial class Snapshots
                 ("hotkey-command-asking", model => Press(model, "Ctrl+Alt+R")),
             }, 400);
             report.Check(GiveKeys(core, gives: false), "the sample Items' Keywords and hotkeys were taken away");
+
+            // Snippets (ADR 0021): none yet, then the samples, which are taken away again.
+            await PictureStatesAsync(new (string, Action<SearchModel>)[] { ("scope-snippets-none", model => model.Edit("/snippet ")) }, 400);
+            report.Check(AddSnippets(core), "the pictures' core took the sample Snippets");
+            await PictureStatesAsync(SnippetStates, 400);
+            report.Check(SampleSnippets.All(snippet => core.ChangeSnippet(snippet.Name, null) == SetSettingOutcome.Saved), "the sample Snippets were taken away");
 
             // The clipboard history, opened in the pictures' data folder with a key of zeros, and the sample copies in it.
             report.Check(core.OpenClipboard(data, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened,
@@ -1206,6 +1250,42 @@ internal static partial class Snapshots
                 () => window.RowsShown.Quicklinks is [{ Problem: var held } row] && row.Details == $"g · Ctrl+Alt+G · {Google}"
                     && held.Contains("used by another app", StringComparison.Ordinal),
                 "Google's row shows its Keyword, hotkey and address, and that another app has its keys");
+            // The Snippets (ADR 0021): none yet, one being added, one refused, listed, one changed, and one removed, which Undo puts back.
+            window.ShowSnippets();
+            await PictureAsync("settings-snippets-none", window.Contents,
+                () => window.SnippetRowsShown.Count == 0 && window.SnippetTyped is null, "with none, it says how to add one");
+            settings.AddSnippet("Kind regards,\nSample Person");
+            await PictureAsync("settings-snippet-adding", window.Contents,
+                () => window.SnippetTyped == new Snippet("", "Kind regards,\nSample Person") && window.KeyboardIn == "Name" && window.SnippetFormInSight,
+                "the text copied is in the form, its name has the keyboard, and all of the form is in sight");
+            CheckTabReaches("settings-snippet-adding", window.Contents);
+            await OnScreenAsync("settings-snippet-on-screen", window);
+            settings.CancelSnippet();
+            report.Check(AddSnippets(core), "the settings pictures' core took the sample Snippets");
+            settings.Refresh();
+            settings.ItemHotKeysApplied(new Dictionary<string, HotKeyStatus> { ["Ctrl+Alt+A"] = HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Ctrl+Alt+A") });
+            window.ShowSnippets();
+            await PictureAsync("settings-snippets", window.Contents,
+                () => window.SnippetRowsShown is [{ Details: "addr \u00B7 Ctrl+Alt+A \u00B7 12 Example Street Kathmandu 44600 Nepal", Problem: var held }, { Name: "Meeting reply" }, { Name: "Signature", Problem: "" }]
+                    && held.Contains("used by another app", StringComparison.Ordinal),
+                "each Snippet shows its Keyword, hotkey and text on one line, and Address that another app has its keys");
+            settings.EditSnippet("Meeting reply", atKeyword: true);
+            await PictureAsync("settings-snippet-changing", window.Contents,
+                () => window.SnippetTyped == SampleSnippets[1] && window.KeyboardIn == "Keyword" && window.SnippetFormInSight,
+                "Meeting reply's name, text and Keyword are in the fields, its Keyword has the keyboard, and all of the form is in sight");
+            settings.SaveSnippet(SampleSnippets[1] with { Keyword = "addr" });
+            await PictureAsync("settings-snippet-refused", window.Contents,
+                () => window.SnippetTyped is { Keyword: "addr" } && window.NoticesShown.Any(notice => notice.Contains("Address", StringComparison.Ordinal)),
+                "a Keyword another Snippet has is refused with the core's reason, and what was typed stays");
+            settings.CancelSnippet();
+            settings.RemoveSnippet("Meeting reply");
+            await PictureAsync("settings-snippet-removed", window.Contents,
+                () => window.SnippetRowsShown is [_, { Name: "Meeting reply", IsRemoved: true }, _] && settings.Settings.Snippets.Count == 2,
+                "the Snippet removed is said to be in its place, with Undo");
+            settings.UndoRemoveSnippet();
+            await PictureAsync("settings-snippet-put-back", window.Contents,
+                () => window.SnippetRowsShown is [_, { Name: "Meeting reply", IsRemoved: false }, _] && settings.Settings.Snippets.SequenceEqual(SampleSnippets),
+                "Undo puts it back as it was");
             // A closed list draws its own ring, not the system's.
             window.FocusKeepDays();
             await OnScreenAsync("settings-list-on-screen", window);

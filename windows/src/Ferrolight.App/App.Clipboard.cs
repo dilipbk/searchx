@@ -22,6 +22,8 @@ public partial class App
     internal const string PasteItYourselfIntoAdministrator =
         "Press Ctrl+V to paste it. Windows doesn't let Ferrolight type into apps run as administrator.";
     internal const string NotCopiedTitle = "Not copied";
+    internal const string NotSavedTitle = "Not saved";
+    private const string EntryGone = "It is no longer in the clipboard history.";
 
     private readonly BlockingCollection<CopySeen> _copies = new();
     private Thread? _recorder;
@@ -288,18 +290,14 @@ public partial class App
 
     /// <summary>
     /// A clipboard entry chosen, once the panel is hidden: puts it on the
-    /// clipboard, marked as Ferrolight's own, and pastes it into the window that
-    /// was in front before the panel. Where Windows would drop the keys, as into
-    /// an app run as administrator, or that window is gone, it is only copied,
-    /// and a notification says to paste it.
+    /// clipboard and pastes it.
     /// </summary>
     private void Paste(ClipboardEntry entry, bool keepFormatting)
     {
-        var target = _panel!.ShownOver;
         if (_core!.ClipboardEntry(entry.Id) is not { } copied)
         {
             Log.Error("the clipboard entry chosen could not be pasted: it is gone, or could not be read.");
-            Notify(NotCopiedTitle, "It is no longer in the clipboard history.");
+            Notify(NotCopiedTitle, EntryGone);
             return;
         }
         var content = ClipboardWriting.ForPaste(copied, keepFormatting);
@@ -312,33 +310,49 @@ public partial class App
         var dib = content.Png is byte[] png && ImageCodec.Decode(png) is { } image
             ? ClipboardImages.DibFromBgra(image.Width, image.Height, image.Bgra)
             : null;
+        Paste(content, dib, "a clipboard entry");
+    }
+
+    /// <summary>
+    /// Puts <paramref name="content"/> on the clipboard, marked as Ferrolight's own,
+    /// with <paramref name="dib"/>, an image's bitmap, and pastes it into the window
+    /// that was in front before the panel, or as its hotkey was pressed. Where Windows
+    /// would drop the keys, as into an app run as administrator, or that window is
+    /// gone, it is only copied, and a notification says to paste it. False, saying so,
+    /// if <paramref name="what"/> could not be put on the clipboard.
+    /// </summary>
+    private bool Paste(PasteContent content, byte[]? dib, string what)
+    {
+        var afterHotKey = _pressedOver is not null;
+        var target = _pressedOver ?? _panel!.ShownOver;
         var outcome = ClipboardContent.Write(_messages!.Handle, content, dib);
         if (outcome != CopyOutcome.Copied)
         {
             var why = outcome == CopyOutcome.HeldByAnotherApp ? "Another app is holding the clipboard. Try again." : "Windows did not take it onto the clipboard.";
-            Log.Error($"a clipboard entry could not be put on the clipboard ({outcome}).");
+            Log.Error($"{what} could not be put on the clipboard ({outcome}).");
             Notify(NotCopiedTitle, why);
-            return;
+            return false;
         }
         if (!ForegroundApp.Exists(target))
         {
             Notify(CopiedTitle, PasteItYourself);
-            return;
+            return true;
         }
         if (!ForegroundApp.CanTypeInto(target))
         {
             Notify(CopiedTitle, PasteItYourselfIntoAdministrator);
-            return;
+            return true;
         }
         LastPasteNotice = null;
         ForegroundApp.BringToFront(target);
         _ = Task.Run(() =>
         {
-            if (!Paster.PasteInto(target, TimeSpan.FromSeconds(1)))
+            if (!Paster.PasteInto(target, TimeSpan.FromSeconds(1), afterHotKey))
             {
                 _dispatcher?.TryEnqueue(() => Notify(CopiedTitle, PasteItYourself));
             }
         });
+        return true;
     }
 
     private void Notify(string title, string text)

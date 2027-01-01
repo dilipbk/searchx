@@ -29,6 +29,29 @@ public sealed class ClipboardWritingTests
     }
 
     [Fact]
+    public void A_snippet_has_the_line_ends_of_windows_and_every_mark_to_leave_it_alone()
+    {
+        var put = ClipboardWriting.ForSnippet("one\ntwo\r\nthree\rfour");
+
+        Assert.Equal("one\r\ntwo\r\nthree\r\nfour", put.Text);
+        var marks = ClipboardWriting.Marks(put).ToDictionary(mark => mark.Format, mark => mark.Data);
+        Assert.Equal(
+            [ClipboardFormatNames.CanIncludeInHistory, ClipboardFormatNames.CanUploadToCloud, ClipboardFormatNames.ExcludeFromMonitoring, ClipboardFormatNames.Own],
+            marks.Keys.Order(StringComparer.Ordinal));
+        // Each a DWORD of 0, which is no.
+        Assert.Equal(new byte[4], marks[ClipboardFormatNames.CanIncludeInHistory]);
+        Assert.Equal(new byte[4], marks[ClipboardFormatNames.CanUploadToCloud]);
+    }
+
+    [Fact]
+    public void A_clipboard_entry_is_marked_only_as_ferrolights_own()
+    {
+        var put = ClipboardWriting.ForPaste(RichText, keepFormatting: false);
+
+        Assert.Equal([ClipboardFormatNames.Own], ClipboardWriting.Marks(put).Select(mark => mark.Format));
+    }
+
+    [Fact]
     public void Enter_pastes_rich_text_as_plain_text()
     {
         var put = ClipboardWriting.ForPaste(RichText, keepFormatting: false);

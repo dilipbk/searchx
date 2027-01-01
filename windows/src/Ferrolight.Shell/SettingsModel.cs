@@ -12,7 +12,7 @@ public enum AppliedSettings
     StartAtLogin = 4,
     ClipboardHistory = 8,
     ClipboardHotkey = 16,
-    /// <summary>The hotkeys of the Quicklinks and the other Items (ADR 0020).</summary>
+    /// <summary>The hotkeys of the Quicklinks, the Snippets and the other Items (ADR 0020).</summary>
     ItemHotkeys = 32,
 }
 
@@ -23,7 +23,7 @@ public enum AppliedSettings
 /// </summary>
 public sealed record AppSettings(
     string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, bool BuiltInDrives, IReadOnlyList<string> ExcludedFolders,
-    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, IReadOnlyList<Quicklink> Quicklinks, IReadOnlyList<ItemKeys> Items, bool DownloadExchangeRates,
+    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, IReadOnlyList<Quicklink> Quicklinks, IReadOnlyList<Snippet> Snippets, IReadOnlyList<ItemKeys> Items, bool DownloadExchangeRates,
     IReadOnlyList<SettingsProblem> Problems, bool Damaged, string FilePath, string? Refusal)
 {
     /// <summary>The settings <paramref name="core"/> keeps in its data folder; null without one.</summary>
@@ -42,6 +42,7 @@ public sealed record AppSettings(
                 core.SettingText(SettingKeys.ClipboardHotkey) ?? "",
                 core.SettingText(SettingKeys.SearchEngine) ?? "google",
                 core.Quicklinks(),
+                core.Snippets(),
                 core.ItemsWithKeys(),
                 core.SettingBool(SettingKeys.DownloadExchangeRates) ?? true,
                 core.SettingsProblems(),
@@ -49,9 +50,10 @@ public sealed record AppSettings(
                 path,
                 core.SettingsRefusal);
 
-    /// <summary>The hotkeys of the Quicklinks and the other Items, no two the same, as the file writes them (ADR 0020).</summary>
+    /// <summary>The hotkeys of the Quicklinks, the Snippets and the other Items, no two the same, as the file writes them (ADR 0020).</summary>
     public IReadOnlyList<string> ItemHotkeys =>
-        Quicklinks.Select(link => link.Hotkey).Concat(Items.Select(item => item.Hotkey)).Where(keys => keys.Length > 0).ToArray();
+        Quicklinks.Select(link => link.Hotkey).Concat(Snippets.Select(snippet => snippet.Hotkey)).Concat(Items.Select(item => item.Hotkey))
+            .Where(keys => keys.Length > 0).ToArray();
 
     /// <summary>
     /// Which of the settings the interface applies changed from <paramref name="before"/>
@@ -105,7 +107,7 @@ public abstract record SettingValue
 /// <summary>Where the settings are read from and changed: the core, or for pictures, settings held elsewhere.</summary>
 public sealed class SettingsStore(
     Func<AppSettings?> read, Func<string, SettingValue, SetSettingOutcome> write, Func<string?, Quicklink?, SetSettingOutcome> changeQuicklink,
-    Func<ItemKeys, SetSettingOutcome> changeItem, Func<bool> reset)
+    Func<string?, Snippet?, SetSettingOutcome> changeSnippet, Func<ItemKeys, SetSettingOutcome> changeItem, Func<bool> reset)
 {
     public AppSettings? Read() => read();
 
@@ -113,6 +115,9 @@ public sealed class SettingsStore(
 
     /// <summary>Changes the Quicklink at <paramref name="address"/>, or adds one for null; removes it when <paramref name="link"/> is null.</summary>
     public SetSettingOutcome ChangeQuicklink(string? address, Quicklink? link) => changeQuicklink(address, link);
+
+    /// <summary>Changes the Snippet called <paramref name="name"/>, or adds one for null; removes it when <paramref name="snippet"/> is null.</summary>
+    public SetSettingOutcome ChangeSnippet(string? name, Snippet? snippet) => changeSnippet(name, snippet);
 
     /// <summary>Gives an Item its Keyword and hotkey; takes it off the list with neither.</summary>
     public SetSettingOutcome ChangeItem(ItemKeys item) => changeItem(item);
@@ -131,6 +136,7 @@ public sealed class SettingsStore(
             _ => SetSettingOutcome.WrongType,
         },
         core.ChangeQuicklink,
+        core.ChangeSnippet,
         core.ChangeItem,
         core.ResetSettings);
 }
@@ -143,6 +149,16 @@ public sealed record SettingsNotice(string Key, string Text);
 /// for one being added, and what its fields start with, or what the core refused.
 /// </summary>
 public sealed record QuicklinkEdit(string? SavedAddress, Quicklink Link);
+
+/// <summary>
+/// The Snippet being added or changed: the name the settings have it by, null for one
+/// being added, what its fields start with, or what the core refused, and whether its
+/// Keyword has the keyboard first.
+/// </summary>
+public sealed record SnippetEdit(string? SavedName, Snippet Snippet, bool AtKeyword = false);
+
+/// <summary>A Snippet just removed, which can be put back, where it was in the list.</summary>
+public sealed record RemovedSnippet(Snippet Snippet, int At);
 
 /// <summary>
 /// What the settings window shows and changes, as the Mac's SettingsModel: the
@@ -190,10 +206,22 @@ public sealed class SettingsModel
     /// <summary>The Quicklink being added or changed; null while none is.</summary>
     public QuicklinkEdit? QuicklinkEdit { get; private set; }
 
-    /// <summary>The Item being given a Keyword or a hotkey, with what its form starts with, or what the core refused; null while none is. Never both this and a Quicklink.</summary>
+    /// <summary>The Item being given a Keyword or a hotkey, with what its form starts with, or what the core refused; null while none is.</summary>
     public ItemKeys? ItemEdit { get; private set; }
 
-    /// <summary>The hotkey on the form of the Quicklink or the Item being changed, which saving it saves; empty for none.</summary>
+    /// <summary>The Snippet being added or changed; null while none is.</summary>
+    public SnippetEdit? SnippetEdit { get; private set; }
+
+    /// <summary>Whether a Quicklink, a Snippet or an Item is being added or changed: one at a time.</summary>
+    public bool HasForm => QuicklinkEdit is not null || SnippetEdit is not null || ItemEdit is not null;
+
+    /// <summary>The Snippet removed last, with the list as that left it; null once it is put back.</summary>
+    private (RemovedSnippet Removed, IReadOnlyList<Snippet> Left)? _removed;
+
+    /// <summary>The Snippet removed last, until the list changes again or the window closes; null for none.</summary>
+    public RemovedSnippet? RemovedSnippet => _removed is { } last && last.Left.SequenceEqual(Settings.Snippets) ? last.Removed : null;
+
+    /// <summary>The hotkey on the form of the Quicklink, the Snippet or the Item being changed, which saving it saves; empty for none.</summary>
     public string FormHotKey { get; private set; } = "";
 
     /// <summary>What the keys given type in any app until they are a hotkey, on the keyboard in use; null for keys that type nothing. The app says.</summary>
@@ -214,14 +242,15 @@ public sealed class SettingsModel
     /// <summary>Runs as recording a hotkey starts and stops, so the app can stop the hotkeys in use from taking the keys pressed meanwhile.</summary>
     public Action<bool> OnRecordingHotKey { get; set; } = _ => { };
 
-    /// <summary>Reads the settings again, as after the file was edited elsewhere; the Quicklink being changed is left if it is no longer there.</summary>
+    /// <summary>Reads the settings again, as after the file was edited elsewhere; the Quicklink or the Snippet being changed is left if it is no longer there.</summary>
     public void Refresh()
     {
         if (_store.Read() is AppSettings read)
         {
             Settings = read;
         }
-        if (QuicklinkEdit?.SavedAddress is string address && QuicklinkAt(address) is null)
+        if (QuicklinkEdit?.SavedAddress is string address && QuicklinkAt(address) is null
+            || SnippetEdit?.SavedName is string name && SnippetCalled(name) is null)
         {
             CloseForm();
         }
@@ -289,12 +318,12 @@ public sealed class SettingsModel
         Changed?.Invoke();
     }
 
-    /// <summary>Closes the form of the Quicklink or the Item being changed, if there is one, with why it was refused and the hotkey being recorded.</summary>
+    /// <summary>Closes the form of the Quicklink, the Snippet or the Item being changed, if there is one, with why it was refused and the hotkey being recorded.</summary>
     private void CloseForm()
     {
         CancelRecordingHotKey();
         Notice = null;
-        (QuicklinkEdit, ItemEdit, FormHotKey) = (null, null, "");
+        (QuicklinkEdit, SnippetEdit, ItemEdit, FormHotKey) = (null, null, null, "");
     }
 
     /// <summary>Saves the Quicklink being added or changed as <paramref name="typed"/>, with the form's hotkey; one the core refuses is explained and stays as it was typed.</summary>
@@ -342,6 +371,119 @@ public sealed class SettingsModel
         {
             OnChange();
         }
+    }
+
+    /// <summary>Starts adding a Snippet, with <paramref name="text"/> in it if it is made from a copied one, which <see cref="SaveSnippet"/> saves; nothing while the file cannot be changed.</summary>
+    public void AddSnippet(string text = "")
+    {
+        if (!Settings.Damaged)
+        {
+            StartSnippet(new SnippetEdit(null, new Snippet("", text)));
+        }
+    }
+
+    /// <summary>Starts changing the Snippet called <paramref name="name"/>, at its Keyword if <paramref name="atKeyword"/>, which <see cref="SaveSnippet"/> saves; nothing while there is none, or the file cannot be changed.</summary>
+    public void EditSnippet(string name, bool atKeyword = false)
+    {
+        if (!Settings.Damaged && SnippetCalled(name) is { } snippet)
+        {
+            StartSnippet(new SnippetEdit(name, snippet, atKeyword));
+        }
+    }
+
+    private void StartSnippet(SnippetEdit edit)
+    {
+        CloseForm();
+        (SnippetEdit, FormHotKey) = (edit, edit.Snippet.Hotkey);
+        Changed?.Invoke();
+    }
+
+    private Snippet? SnippetCalled(string name) => Settings.Snippets.FirstOrDefault(snippet => snippet.Name == name);
+
+    /// <summary>Saves the Snippet being added or changed as <paramref name="typed"/>, with the form's hotkey; one the core refuses is explained and stays as it was typed.</summary>
+    public void SaveSnippet(Snippet typed)
+    {
+        if (SnippetEdit is not { } edit)
+        {
+            return;
+        }
+        CancelRecordingHotKey();
+        typed = typed with { Hotkey = FormHotKey };
+        var saved = ChangeSnippet(edit.SavedName, typed);
+        if (saved)
+        {
+            CloseForm();
+        }
+        else
+        {
+            SnippetEdit = edit with { Snippet = typed };
+        }
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    /// <summary>Stops adding or changing a Snippet, keeping the list as it is.</summary>
+    public void CancelSnippet()
+    {
+        if (SnippetEdit is null)
+        {
+            return;
+        }
+        CloseForm();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Removes the Snippet called <paramref name="name"/> at once; <see cref="UndoRemoveSnippet"/> puts it back.</summary>
+    public void RemoveSnippet(string name)
+    {
+        var at = Settings.Snippets.ToList().FindIndex(snippet => snippet.Name == name);
+        if (at < 0)
+        {
+            return;
+        }
+        var removed = new RemovedSnippet(Settings.Snippets[at], at);
+        var saved = ChangeSnippet(name, null);
+        if (saved)
+        {
+            _removed = (removed, Settings.Snippets);
+        }
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    /// <summary>Puts the Snippet removed last back as it was; refused, as when its Keyword was taken meanwhile, it can still be.</summary>
+    public void UndoRemoveSnippet()
+    {
+        if (RemovedSnippet is not { } removed)
+        {
+            return;
+        }
+        var saved = ChangeSnippet(null, removed.Snippet);
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    /// <summary>Ends the offer to put a Snippet back, as the window closes.</summary>
+    public void ForgetRemovedSnippet() => _removed = null;
+
+    /// <summary>Has the core change the list of Snippets, which ends the offer to put back the one removed before; true if it was saved.</summary>
+    private bool ChangeSnippet(string? name, Snippet? snippet)
+    {
+        if (!IsSaved(SettingKeys.Snippets, _store.ChangeSnippet(name, snippet)))
+        {
+            return false;
+        }
+        _removed = null;
+        return true;
     }
 
     /// <summary>
@@ -487,7 +629,7 @@ public sealed class SettingsModel
             return true;
         }
         var text = HotKeyKeys.FromPress(virtualKey, held);
-        if (text is not null && key is (SettingKeys.Quicklinks or SettingKeys.Items))
+        if (text is not null && key is (SettingKeys.Quicklinks or SettingKeys.Snippets or SettingKeys.Items))
         {
             FormHotKey = text;
             Notice = null;
@@ -521,14 +663,14 @@ public sealed class SettingsModel
         Changed?.Invoke();
     }
 
-    /// <summary>What came of registering each hotkey of a Quicklink or another Item, by its keys as the file writes them, from the app.</summary>
+    /// <summary>What came of registering each hotkey of a Quicklink, a Snippet or another Item, by its keys as the file writes them, from the app.</summary>
     public void ItemHotKeysApplied(IReadOnlyDictionary<string, HotKeyStatus> statuses)
     {
         _itemHotKeys = statuses;
         Changed?.Invoke();
     }
 
-    /// <summary>Why the keys <paramref name="hotkey"/> of a Quicklink or another Item do not work; null while they do, and before they are registered.</summary>
+    /// <summary>Why the keys <paramref name="hotkey"/> of a Quicklink, a Snippet or another Item do not work; null while they do, and before they are registered.</summary>
     public string? ItemHotKeyProblem(string hotkey) => _itemHotKeys.TryGetValue(hotkey, out var status) ? Problem(status) : null;
 
     private static string? Problem(HotKeyStatus status) => status.State switch
@@ -549,6 +691,7 @@ public sealed class SettingsModel
             return;
         }
         Notice = null;
+        ForgetRemovedSnippet();
         Refresh();
         OnChange();
     }

@@ -9,9 +9,10 @@ namespace Ferrolight.Shell;
 /// (rich text's plain form, or files' paths, one a line), rich text's
 /// <see cref="Html"/> and <see cref="Rtf"/> forms, an image's
 /// <see cref="Png"/> bytes, from which a bitmap is offered too, and copied
-/// <see cref="Files"/>. What is not put is null or empty.
+/// <see cref="Files"/>. What is not put is null or empty. One
+/// <see cref="KeptOut"/> is marked for every clipboard history to leave alone.
 /// </summary>
-public sealed record PasteContent(string? Text, byte[]? Html, byte[]? Rtf, byte[]? Png, IReadOnlyList<string> Files)
+public sealed record PasteContent(string? Text, byte[]? Html, byte[]? Rtf, byte[]? Png, IReadOnlyList<string> Files, bool KeptOut = false)
 {
     /// <summary>Whether there is nothing to put, as for an image in a format Windows apps do not take.</summary>
     public bool IsEmpty => Text is null && Html is null && Rtf is null && Png is null && Files.Count == 0;
@@ -37,6 +38,27 @@ public static class ClipboardWriting
         ContentKind.Files when entry.Paths.Count > 0 => new(string.Join("\r\n", entry.Paths), null, null, null, entry.Paths),
         _ => new(null, null, null, null, []),
     };
+
+    /// <summary>What pasting a Snippet puts on the clipboard: its text, marked for clipboard histories to leave alone (ADR 0021).</summary>
+    public static PasteContent ForSnippet(string text) => new(WindowsLines(text), null, null, null, [], KeptOut: true);
+
+    /// <summary><paramref name="text"/> with each of its line ends as Windows apps write one.</summary>
+    public static string WindowsLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+
+    /// <summary>
+    /// The marks put beside <paramref name="content"/>, each a format's name and its
+    /// bytes: that it is Ferrolight's own, and for one kept out of clipboard histories,
+    /// those that other apps, Windows' own history and its copy to other devices look for.
+    /// </summary>
+    public static IReadOnlyList<(string Format, byte[] Data)> Marks(PasteContent content) => content.KeptOut
+        ?
+        [
+            (ClipboardFormatNames.Own, [0]),
+            (ClipboardFormatNames.ExcludeFromMonitoring, [0]),
+            (ClipboardFormatNames.CanIncludeInHistory, [0, 0, 0, 0]),
+            (ClipboardFormatNames.CanUploadToCloud, [0, 0, 0, 0]),
+        ]
+        : [(ClipboardFormatNames.Own, [0])];
 
     /// <summary>
     /// <paramref name="paths"/> as CF_HDROP holds them: a DROPFILES header saying

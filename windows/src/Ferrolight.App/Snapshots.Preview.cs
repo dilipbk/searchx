@@ -77,6 +77,8 @@ internal static partial class Snapshots
         ("preview-command", model => model.Edit("restart"), new(true, PreviewContent.Icon)),
         // A Quicklink: the whole address it opens, on as many lines as it takes, and never the page (ADR 0019).
         ("preview-quicklink", model => model.Edit("maps coffee near Durbar Marg, Kathmandu"), new(true, PreviewContent.Icon)),
+        // A Snippet: its whole text, the date filled in and the clipboard's place as written (ADR 0021).
+        ("preview-snippet", model => model.Edit("mr"), new(true, PreviewContent.Text)),
         // The list Ctrl+K opens beside it, "Hide Preview" selected; and Open with's.
         ("preview-actions", model => { Pick(model, "trip", "Trip photo.png"); model.ToggleActions(); for (var i = 0; i < 5; i++) model.SelectNext(); }, new(true, PreviewContent.Picture)),
         ("preview-open-with", model => { Pick(model, "trip", "Trip plan.md"); model.Perform(ResultAction.OpenWith); }, new(true, PreviewContent.Text)),
@@ -300,6 +302,7 @@ internal static partial class Snapshots
         ("preview-tip-slash", TipSign.Slash, ["armRightRaised", "pupils", "signCard", "slash"]),
         ("preview-tip-keyword", TipSign.Keyword, ["armRightRaised", "pupils", "signCard", "keywordText", "keywordSpace"]),
         ("preview-tip-hotkey", TipSign.Hotkey, ["armRightRaised", "pupils", "signCard", "hotkeyHeld", "hotkeyKey", "hotkeyText"]),
+        ("preview-tip-snippet", TipSign.Snippet, ["armRightRaised", "pupils", "signCard", "snippetLines", "snippetCursor"]),
         ("preview-tip-commands", TipSign.None, ["armRightRest", "sleepEyes", "zLarge", "zSmall"]),
         ("preview-tip-star", TipSign.Star, ["armRightRaised", "beamEyes", "signCard", "star"]),
     ];
@@ -307,7 +310,7 @@ internal static partial class Snapshots
     /// <summary>Hides the panel and shows it again with nothing typed until it opens on the Tip with <paramref name="sign"/>, the core giving the next each time.</summary>
     private static async Task<bool> OpenOnTipAsync(PanelWindow panel, SearchModel model, PixelRect workArea, double scale, TipSign sign)
     {
-        for (var opening = 0; opening < 15; opening++)
+        for (var opening = 0; opening < 16; opening++)
         {
             panel.HidePanel();
             panel.ShowAt(workArea, scale);
@@ -414,7 +417,10 @@ internal static partial class Snapshots
         (int Width, int Height) panelSize, CheckReport report)
     {
         var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", $"Ferrolight preview {themeName} {Environment.ProcessId}");
+        // Beside the sample folder, so it is not indexed: a core keeps Snippets only in a data folder.
+        var data = home + " data";
         Remove(home);
+        Remove(data);
         try
         {
             Directory.CreateDirectory(Path.Combine(home, "Trip"));
@@ -433,6 +439,7 @@ internal static partial class Snapshots
             await CheckPicturesAsync(photo, report);
 
             using var core = new CoreLibrary();
+            report.Check(core.SetDataDirectory(data) && AddSnippets(core), "the Preview's core took the sample Snippets");
             core.ReplaceItems(Kind.App, SampleApps);
             core.ReplaceItems(Kind.Settings, SettingsPages.Items);
             core.ReplaceItems(Kind.Command, SystemCommands.Items);
@@ -512,6 +519,11 @@ internal static partial class Snapshots
                     {
                         report.Check(now is not null && panel.PreviewWordsShown.Contains(now.Result.Locator) && now.Result.Locator.EndsWith("Kathmandu", StringComparison.Ordinal) && panel.PreviewAddressIsWhole,
                             $"search-{name}: under its name is the whole address");
+                    }
+                    if (name == "preview-snippet")
+                    {
+                        report.Check(now?.Text is { } text && text.Contains("> {clipboard}", StringComparison.Ordinal) && !text.Contains("{date}", StringComparison.Ordinal),
+                            $"search-{name}: the date is filled in, and the clipboard's place is as written");
                     }
                     if (name is "preview-text" or "preview-copied-text")
                     {

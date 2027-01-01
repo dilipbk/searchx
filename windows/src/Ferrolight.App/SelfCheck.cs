@@ -24,7 +24,7 @@ namespace Ferrolight.App;
 /// Answers drawn in the field and copied with Enter, the Calculation History,
 /// Scopes, the clipboard history recorded and pasted from, Commands, the actions
 /// Ctrl+K lists, Ctrl and a number, the web search row with the engine chosen
-/// in settings, and that no network connection was open whenever it looked, with the
+/// in settings, a Snippet pasted with Enter and its hotkey, and that no network connection was open whenever it looked, with the
 /// exchange-rate download turned off; then it turns the download on and sees
 /// the rates arrive, shows a mistake in settings.toml and resets it, and checks
 /// for updates once — and exits 0 when all pass. First-run setup, the settings
@@ -173,6 +173,7 @@ internal static partial class SelfCheck
             await CheckWebSearchAsync(app, report, LookAtNetwork);
             await CheckQuicklinksAsync(app, report);
             await CheckItemHotKeysAsync(app, report);
+            await CheckSnippetsAsync(app, report);
             await CheckSettingsAsync(app, report);
             LookAtNetwork("at the end");
 

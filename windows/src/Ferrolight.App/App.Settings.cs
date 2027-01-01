@@ -131,11 +131,11 @@ public partial class App
         _settingsModel?.ClipboardHotKeyApplied(ClipboardHotKeyStatus);
     }
 
-    /// <summary>The hotkeys of the Quicklinks and the other Items, as the settings write them, each at its id less <see cref="HotKey.FirstItemId"/>.</summary>
+    /// <summary>The hotkeys of the Quicklinks, the Snippets and the other Items, as the settings write them, each at its id less <see cref="HotKey.FirstItemId"/>.</summary>
     private IReadOnlyList<string> _itemHotKeys = [];
 
     /// <summary>
-    /// Registers the hotkeys the settings give Quicklinks and other Items (ADR 0020), in
+    /// Registers the hotkeys the settings give Quicklinks, Snippets and other Items (ADR 0020), in
     /// place of those registered before. One that another app holds stays in the settings,
     /// whose window says so, and is tried again here, as at the next start.
     /// </summary>
@@ -146,7 +146,7 @@ public partial class App
         var statuses = _itemHotKeys.Select((keys, at) => HotKey.Register(_messages!.Handle, keys, HotKey.FirstItemId + at)).ToDictionary(status => status.Keys);
         foreach (var status in statuses.Values.Where(status => status.State != HotKeyState.Registered))
         {
-            Log.Error($"the hotkey of a Quicklink or another Item could not be registered: {status.MenuText}.");
+            Log.Error($"the hotkey of a Quicklink, a Snippet or another Item could not be registered: {status.MenuText}.");
         }
         _settingsModel?.ItemHotKeysApplied(statuses);
     }

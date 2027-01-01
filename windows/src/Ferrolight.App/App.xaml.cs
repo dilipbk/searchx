@@ -644,7 +644,7 @@ public partial class App : Application
     /// <summary>
     /// What the panel has Windows do besides opening a Result (#56): run a Command,
     /// reveal in File Explorer, open with another app, run as administrator; what it
-    /// has Settings do, show a Quicklink to change it; and
+    /// has Settings do, show a Quicklink or a Snippet to change it; paste a Snippet; and
     /// what it knows of Windows to offer them: Start's entry for an app, and the
     /// command Windows registers to run a PowerShell script, read once at start.
     /// </summary>
@@ -696,6 +696,24 @@ public partial class App : Application
             ShowSettings();
             _settingsModel?.EditQuicklink(address);
         },
+        EditSnippet = (name, atKeyword) =>
+        {
+            ShowSettings();
+            _settingsModel?.EditSnippet(name, atKeyword);
+        },
+        SaveAsSnippet = entry =>
+        {
+            if (_core!.ClipboardEntry(entry.Id) is not { } copied)
+            {
+                Log.Error("the clipboard entry chosen could not be saved as a Snippet: it is gone, or could not be read.");
+                Notify(NotSavedTitle, EntryGone);
+                return;
+            }
+            ShowSettings();
+            _settingsModel?.AddSnippet(copied.Text);
+        },
+        PasteSnippet = text => Paste(ClipboardWriting.ForSnippet(text), dib: null, "a Snippet"),
+        ClipboardText = () => Clipboard.ReadText(_messages!.Handle),
         SetKeys = item =>
         {
             ShowSettings();
@@ -754,6 +772,9 @@ public partial class App : Application
         }
     }
 
+    /// <summary>The window in front as the hotkey of an Item was pressed, while what it does is done; null otherwise.</summary>
+    private nint? _pressedOver;
+
     private bool OnMessage(uint message, nuint wParam, nint lParam)
     {
         if (message == Messages.HotKey && wParam == HotKey.Id)
@@ -779,7 +800,10 @@ public partial class App : Application
             // The core says what they do, by what is there now.
             if (_core!.Pressed(keys) is { } result)
             {
+                // With the panel hidden, what it was last shown over may be another app by now.
+                _pressedOver = _panel!.IsShown ? _panel.ShownOver : ForegroundApp.Window;
                 _model!.Press(result);
+                _pressedOver = null;
             }
             return true;
         }

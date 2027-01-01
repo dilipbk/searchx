@@ -57,6 +57,25 @@ public class ResultTextTests
     }
 
     [Fact]
+    public void A_snippet_shows_its_keyword_and_the_start_of_its_text()
+    {
+        var address = new Result("Address", "Address", Kind.Snippet, Tier.None, Note: "12 Example Street Kathmandu", Keyword: "addr");
+
+        Assert.Equal("addr · 12 Example Street Kathmandu", ResultText.Subtitle(address));
+        Assert.Equal("12 Example Street Kathmandu", ResultText.Subtitle(address with { Keyword = "" }));
+        Assert.Equal("Address, addr · 12 Example Street Kathmandu, Snippet, 1 of 3", ResultText.Spoken(address, 0, 3));
+    }
+
+    [Fact]
+    public void No_snippets_yet_says_where_to_add_one()
+    {
+        var none = new Result("No Snippets yet", "", Kind.Snippet, Tier.None, Note: "Add one in Settings", IsChoosable: false);
+
+        Assert.Equal("Add one in Settings", ResultText.Subtitle(none));
+        Assert.False(ResultText.NamesGoneItem(none));
+    }
+
+    [Fact]
     public void An_answer_or_a_suggestion_shows_its_note_when_it_has_one()
     {
         var answer = new Result("4", "2+2", Kind.Answer, Tier.None, Note: "Exact");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ferrolight.Boundary;
 
 namespace Ferrolight.Shell;
@@ -28,6 +29,27 @@ public sealed class SystemActions
 
     /// <summary>Shows the Quicklink saved with an address in Settings, to change it, once the panel is hidden.</summary>
     public Action<string> EditQuicklink { get; set; } = _ => { };
+
+    /// <summary>Shows the Snippet of a name in Settings, to change it, once the panel is hidden; true to have the keyboard in its Keyword.</summary>
+    public Action<string, bool> EditSnippet { get; set; } = (_, _) => { };
+
+    /// <summary>Starts a Snippet in Settings with the text of a clipboard entry, once the panel is hidden.</summary>
+    public Action<ClipboardEntry> SaveAsSnippet { get; set; } = _ => { };
+
+    /// <summary>
+    /// Pastes a Snippet's text, filled in, into the app that was in front, once the panel
+    /// is hidden; false if it could not even be put on the clipboard, which it says.
+    /// </summary>
+    public Func<string, bool> PasteSnippet { get; set; } = _ => false;
+
+    /// <summary>The text on the clipboard; null when it holds none.</summary>
+    public Func<string?> ClipboardText { get; set; } = () => null;
+
+    /// <summary>The time now where the person is, which a Snippet's date and time are filled in from.</summary>
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
+
+    /// <summary>How Windows writes dates and times for the person.</summary>
+    public Func<CultureInfo> Culture { get; set; } = () => CultureInfo.CurrentCulture;
 
     /// <summary>Shows an Item in Settings, to give it a Keyword or a hotkey, once the panel is hidden.</summary>
     public Action<Result> SetKeys { get; set; } = _ => { };

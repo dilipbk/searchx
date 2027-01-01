@@ -59,6 +59,13 @@ public class KeyHintTests
     }
 
     [Fact]
+    public void A_snippet_is_pasted_with_enter()
+    {
+        Assert.Equal("Enter Paste · Ctrl+K Actions", Hint(new Result("Address", "Address", Kind.Snippet, Tier.ExactName, Note: "12 Example Street")));
+        Assert.Null(Hint(new Result("No Snippets yet", "", Kind.Snippet, Tier.None, Note: "Add one in Settings", IsChoosable: false)));
+    }
+
+    [Fact]
     public void A_scope_offered_names_tab_also_while_a_result_under_it_is_selected()
     {
         var clipboard = new Result("Clipboard history", "/clipboard ", Kind.Scope, Tier.None);

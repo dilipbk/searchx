@@ -31,6 +31,8 @@ public static class ScopeGlyphs
         "Settings pages" => "\uE713",
         // Globe, as on a Quicklink's row
         "Quicklinks" => "\uE774",
+        // QuickNote, a note and a pen, as on a Snippet's row
+        "Snippets" => "\uE70B",
         // Copy
         "Clipboard history" => "\uE8C8",
         _ => Unknown,

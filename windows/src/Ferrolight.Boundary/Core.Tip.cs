@@ -33,6 +33,9 @@ public enum TipSign : uint
 
     /// <summary>Two keys, one a "P".</summary>
     Hotkey = Native.FERROLIGHT_TIP_SIGN_HOTKEY,
+
+    /// <summary>Lines of text, with a cursor after the last.</summary>
+    Snippet = Native.FERROLIGHT_TIP_SIGN_SNIPPET,
 }
 
 /// <summary>

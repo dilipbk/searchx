@@ -16,6 +16,8 @@ public enum ResultAction
     RevealInExplorer,
     /// <summary>Copies a file's or folder's full path, a desktop app's program's, or the address a Quicklink opens, with the words typed for it.</summary>
     CopyPath,
+    /// <summary>Copies a Snippet's text, filled in as Enter pastes it.</summary>
+    CopyText,
     /// <summary>Copies the Result's name.</summary>
     CopyName,
     /// <summary>Lists the apps Windows offers to open a file with, to open it with one.</summary>
@@ -38,7 +40,9 @@ public enum ResultAction
     Delete,
     /// <summary>Shows the Preview beside the Results, or hides it (Alt+P).</summary>
     TogglePreview,
-    /// <summary>Shows a Quicklink in Settings, to change it.</summary>
+    /// <summary>Starts a Snippet in Settings with a clipboard entry's text.</summary>
+    SaveAsSnippet,
+    /// <summary>Shows a Quicklink or a Snippet in Settings, to change it.</summary>
     EditInSettings,
     /// <summary>Shows an Item in Settings, to give it a Keyword or a hotkey (ADR 0020).</summary>
     SetKeys,
@@ -56,9 +60,10 @@ public static class ResultActions
     /// can run as administrator (see <see cref="RunAsAdministrator"/>) that too;
     /// <paramref name="powerShellCommand"/> is what Windows registers to run a
     /// PowerShell script. A clipboard entry lists pasting formatted text with
-    /// its formatting, copying a colour each way it is written, pinning and
-    /// deleting. An app, file, folder or clipboard entry lists showing or hiding
-    /// the Preview last. A Quicklink lists editing it, and copying its address
+    /// its formatting, copying a colour each way it is written, pinning,
+    /// deleting and saving its text as a Snippet. A Snippet lists copying its text
+    /// and editing it. An app, file, folder, clipboard entry or Snippet lists showing
+    /// or hiding the Preview last. A Quicklink lists editing it, and copying its address
     /// unless that waits for words. Every Item but a clipboard entry can be given
     /// a Keyword or a hotkey. Every other Result lists only what Enter does,
     /// and a notice that cannot be chosen lists nothing.
@@ -100,7 +105,12 @@ public static class ResultActions
                 {
                     actions.AddRange([ResultAction.CopyAsHex, ResultAction.CopyAsRgb, ResultAction.CopyAsHsl, ResultAction.CopyAsOklch]);
                 }
-                actions.AddRange([ResultAction.TogglePin, ResultAction.Delete, ResultAction.TogglePreview]);
+                actions.AddRange([ResultAction.TogglePin, ResultAction.Delete]);
+                if (entry.Content is ContentKind.Text or ContentKind.RichText)
+                {
+                    actions.Add(ResultAction.SaveAsSnippet);
+                }
+                actions.Add(ResultAction.TogglePreview);
                 break;
             case Kind.Quicklink:
                 if (result.Fill.Length == 0)
@@ -108,6 +118,9 @@ public static class ResultActions
                     actions.Add(ResultAction.CopyPath);
                 }
                 actions.AddRange([ResultAction.SetKeys, ResultAction.EditInSettings]);
+                break;
+            case Kind.Snippet:
+                actions.AddRange([ResultAction.CopyText, ResultAction.SetKeys, ResultAction.EditInSettings, ResultAction.TogglePreview]);
                 break;
             case Kind.Settings or Kind.Command:
                 actions.Add(ResultAction.SetKeys);
@@ -144,6 +157,7 @@ public static class ResultActions
         ResultAction.Choose => ChooseTitle(result),
         ResultAction.RevealInExplorer => "Reveal in File Explorer",
         ResultAction.CopyPath => result.Kind == Kind.Quicklink ? "Copy address" : "Copy path",
+        ResultAction.CopyText => "Copy",
         ResultAction.CopyName => "Copy name",
         ResultAction.OpenWith => "Open with…",
         ResultAction.RunAsAdministrator => "Run as administrator",
@@ -155,6 +169,7 @@ public static class ResultActions
         ResultAction.TogglePin => result.Entry?.Pinned == true ? "Unpin" : "Pin",
         ResultAction.Delete => "Delete",
         ResultAction.TogglePreview => showsPreview ? "Hide Preview" : "Show Preview",
+        ResultAction.SaveAsSnippet => "Save as snippet…",
         ResultAction.EditInSettings => "Edit in Settings",
         ResultAction.SetKeys => "Set keyword or hotkey…",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
@@ -165,7 +180,7 @@ public static class ResultActions
     {
         Kind.Command => "Run",
         Kind.Answer => "Copy",
-        Kind.Clipboard => "Paste",
+        Kind.Clipboard or Kind.Snippet => "Paste",
         Kind.Suggestion => "Use",
         Kind.WebSearch => "Search",
         Kind.Scope => "Search in it",
@@ -179,7 +194,7 @@ public static class ResultActions
         Kind.Settings => "Open in Settings",
         Kind.Command => "Run",
         Kind.Answer => "Copy answer",
-        Kind.Clipboard => "Paste",
+        Kind.Clipboard or Kind.Snippet => "Paste",
         Kind.Suggestion => "Use suggestion",
         Kind.WebSearch => "Search the web",
         Kind.Scope => "Search in it",

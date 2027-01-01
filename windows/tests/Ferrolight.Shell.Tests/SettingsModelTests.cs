@@ -309,6 +309,133 @@ public sealed class SettingsModelTests : IDisposable
         Assert.Null(_model.QuicklinkEdit);
     }
 
+    private static readonly Snippet Address = new("Address", "12 Example Street\nKathmandu", "addr");
+    private static readonly Snippet Thanks = new("Thanks", "Thank you");
+
+    private void HasSnippets(params Snippet[] snippets)
+    {
+        foreach (var snippet in snippets)
+        {
+            Assert.Equal(SetSettingOutcome.Saved, _core.ChangeSnippet(null, snippet));
+        }
+        _model.Refresh();
+    }
+
+    [Fact]
+    public void A_snippet_is_added_as_typed_and_found_once_saved()
+    {
+        _model.AddSnippet();
+        Assert.Equal(new SnippetEdit(null, new Snippet("", "")), _model.SnippetEdit);
+        _model.StartRecordingHotKey(SettingKeys.Snippets);
+        Assert.True(_model.RecordHotKey(0x78, Modifiers.None));
+        Assert.Equal(0, _changes);
+        // A text box ends its lines with a carriage return alone.
+        _model.SaveSnippet(Address with { Text = "12 Example Street\rKathmandu" });
+
+        Assert.Null(_model.SnippetEdit);
+        Assert.Equal([Address with { Hotkey = "F9" }], _model.Settings.Snippets);
+        Assert.Equal(["F9"], _model.Settings.ItemHotkeys);
+        Assert.Equal(1, _changes);
+        Assert.Equal("Address", _core.Search("addr", 5)[0].Name);
+    }
+
+    [Fact]
+    public void A_snippet_made_from_a_copied_text_starts_with_it()
+    {
+        _model.EditQuicklink(Google);
+
+        _model.AddSnippet("copied");
+
+        Assert.Equal(new SnippetEdit(null, new Snippet("", "copied")), _model.SnippetEdit);
+        Assert.Null(_model.QuicklinkEdit);
+        _model.CancelSnippet();
+        Assert.False(_model.HasForm);
+        Assert.Empty(_model.Settings.Snippets);
+    }
+
+    [Fact]
+    public void A_snippet_is_changed_and_one_the_core_refuses_stays_as_typed_with_its_reason()
+    {
+        HasSnippets(Address, Thanks);
+
+        _model.EditSnippet("Thanks", atKeyword: true);
+        Assert.Equal(new SnippetEdit("Thanks", Thanks, true), _model.SnippetEdit);
+        _model.SaveSnippet(Thanks with { Keyword = "addr" });
+
+        Assert.Equal(Thanks with { Keyword = "addr" }, _model.SnippetEdit?.Snippet);
+        Assert.Equal(SettingKeys.Snippets, _model.Notice?.Key);
+        Assert.Contains("Address", _model.Notice!.Text, StringComparison.Ordinal);
+        Assert.Equal(0, _changes);
+
+        _model.SaveSnippet(Thanks with { Name = "Cheers" });
+        Assert.Equal(["Address", "Cheers"], _model.Settings.Snippets.Select(snippet => snippet.Name));
+        Assert.Null(_model.Notice);
+    }
+
+    [Fact]
+    public void A_snippet_removed_can_be_put_back_where_it_was_until_the_list_changes()
+    {
+        var address = Address with { Hotkey = "F9" };
+        HasSnippets(address, Thanks);
+
+        _model.RemoveSnippet("Address");
+        Assert.Equal([Thanks], _model.Settings.Snippets);
+        Assert.Equal(new RemovedSnippet(address, 0), _model.RemovedSnippet);
+        _model.UndoRemoveSnippet();
+        Assert.Equal([address, Thanks], _model.Settings.Snippets);
+        Assert.Null(_model.RemovedSnippet);
+        Assert.Equal(2, _changes);
+
+        _model.RemoveSnippet("Address");
+        _model.RemoveSnippet("Thanks");
+        Assert.Equal(new RemovedSnippet(Thanks, 0), _model.RemovedSnippet);
+
+        _model.AddSnippet();
+        Assert.NotNull(_model.RemovedSnippet);
+        _model.SaveSnippet(Address);
+        Assert.Null(_model.RemovedSnippet);
+
+        _model.RemoveSnippet("Address");
+        _model.ForgetRemovedSnippet();
+        Assert.Null(_model.RemovedSnippet);
+
+        // Changed in a text editor.
+        HasSnippets(Address);
+        _model.RemoveSnippet("Address");
+        HasSnippets(Thanks);
+        Assert.Null(_model.RemovedSnippet);
+    }
+
+    [Fact]
+    public void A_snippet_whose_keyword_was_taken_since_it_was_removed_is_not_put_back_and_says_why()
+    {
+        HasSnippets(Address);
+        _model.RemoveSnippet("Address");
+        Assert.Equal(SetSettingOutcome.Saved, _core.ChangeQuicklink(null, Docs with { Keyword = "addr" }));
+
+        _model.UndoRemoveSnippet();
+
+        Assert.Equal(SettingKeys.Snippets, _model.Notice?.Key);
+        Assert.Empty(_model.Settings.Snippets);
+        Assert.NotNull(_model.RemovedSnippet);
+    }
+
+    [Fact]
+    public void Changing_a_snippet_stops_when_it_is_gone_from_the_file_and_none_is_changed_while_that_is_damaged()
+    {
+        HasSnippets(Address);
+        _model.EditSnippet("Address");
+        Assert.Equal(SetSettingOutcome.Saved, _core.ChangeSnippet("Address", null));
+        _model.Refresh();
+        Assert.Null(_model.SnippetEdit);
+
+        File.WriteAllText(SettingsFile, "[[snippets\n");
+        Assert.True(_core.ReloadSettings());
+        _model.Refresh();
+        _model.AddSnippet("copied");
+        Assert.Null(_model.SnippetEdit);
+    }
+
     [Fact]
     public void A_change_is_saved_read_back_and_applied_once()
     {

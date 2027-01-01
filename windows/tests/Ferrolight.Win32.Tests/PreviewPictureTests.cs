@@ -108,7 +108,7 @@ public sealed class PreviewPictureTests : IDisposable
             var loader = new PreviewLoader(
                 result => new PreviewRead(Core.ReadPreview(result.Locator), PreviewPictures.TypeName(result.Locator, result.Kind == Kind.Folder)),
                 (path, pixels) => Wait.OnSta(() => PreviewPictures.Make(path, pixels.Width, pixels.Height)),
-                new AtOnce(), _ => null, (_, _) => null);
+                new AtOnce(), _ => null, (_, _) => null, _ => null);
             loader.Show(new Result("Trip photo.png", photo, Kind.File, Tier.ExactName));
 
             Assert.Equal(PreviewContent.Icon, loader.Shown!.Content);

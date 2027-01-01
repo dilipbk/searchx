@@ -197,7 +197,7 @@ public sealed unsafe partial class Core
         }
     }
 
-    /// <summary>The Items other than Quicklinks with a Keyword or a hotkey, in the order of the file. None without a data folder.</summary>
+    /// <summary>The Items other than Quicklinks and Snippets with a Keyword or a hotkey, in the order of the file. None without a data folder.</summary>
     /// <exception cref="ObjectDisposedException">The core was disposed.</exception>
     public IReadOnlyList<ItemKeys> ItemsWithKeys() =>
         WithSettings<IReadOnlyList<ItemKeys>>([], settings =>
