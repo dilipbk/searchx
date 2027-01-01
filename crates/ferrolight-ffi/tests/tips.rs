@@ -89,6 +89,7 @@ fn all() -> Vec<&'static str> {
         "Open by number",
         "What you copied earlier",
         "Text you type often",
+        "Back to a window",
         COMMANDS,
         "It learns your picks",
         "Tab finishes the word",

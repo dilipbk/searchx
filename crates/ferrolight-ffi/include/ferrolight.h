@@ -109,6 +109,14 @@ extern "C" {
  * ferrolight_core_fill_snippet. Its locator is its name, and its note the start
  * of its text on one line, to show after its Keyword. One that is not
  * `choosable` is a notice, as for a Quicklink.
+ *
+ * FERROLIGHT_KIND_WINDOW marks an open window, to bring to the front when it is
+ * chosen. Its name is its title, its locator its app's, its note its app's name
+ * and where it is ("Google Chrome · Minimized"), and its `window_id` what the
+ * interface gave it. It is never recorded: ferrolight_core_record_pick refuses it.
+ * One with a `window_id` of 0 is no window: when it is `choosable` it offers to ask
+ * the person to let Ferrolight read the titles (see ferrolight_core_hide_windows),
+ * and otherwise it is a notice that none is open.
  */
 #define FERROLIGHT_KIND_APP 0u
 #define FERROLIGHT_KIND_FILE 1u
@@ -122,6 +130,15 @@ extern "C" {
 #define FERROLIGHT_KIND_SCOPE 9u
 #define FERROLIGHT_KIND_QUICKLINK 10u
 #define FERROLIGHT_KIND_SNIPPET 11u
+#define FERROLIGHT_KIND_WINDOW 12u
+
+/*
+ * Where an open window is (see ferrolight_core_set_windows): on the desktop in
+ * sight, minimized, or on a desktop or in a full-screen space out of sight.
+ */
+#define FERROLIGHT_WINDOW_HERE 0u
+#define FERROLIGHT_WINDOW_MINIMIZED 1u
+#define FERROLIGHT_WINDOW_ON_ANOTHER_DESKTOP 2u
 
 /*
  * Tier codes: how well an Item's name matches a Query, best (lowest) first.
@@ -298,6 +315,11 @@ typedef struct FerrolightResult {
      * its row; and for every Result that is not an answer.
      */
     bool may_show_in_field;
+    /*
+     * The id an open window was given to ferrolight_core_set_windows with; 0 for
+     * every other Result, and for what their Scope says while it lists none.
+     */
+    uint64_t window_id;
 } FerrolightResult;
 
 /*
@@ -318,7 +340,27 @@ typedef struct FerrolightIndexStatus {
     bool loaded_saved_index;
 } FerrolightIndexStatus;
 
-/* The version of this boundary: 29. Check it before making any other call. */
+/*
+ * An open window, as ferrolight_core_set_windows takes it:
+ * - id: what the interface knows it by while it is open; never 0;
+ * - title: its title as its app gives it, empty without one: the core cuts the
+ *   app's name from its end;
+ * - app_name: its app's name; app: its app's locator, as the interface gives the
+ *   app itself;
+ * - place: a FERROLIGHT_WINDOW_ code.
+ */
+typedef struct FerrolightWindow {
+    uint64_t id;
+    const uint8_t *title;
+    size_t title_len;
+    const uint8_t *app_name;
+    size_t app_name_len;
+    const uint8_t *app;
+    size_t app_len;
+    uint32_t place;
+} FerrolightWindow;
+
+/* The version of this boundary: 30. Check it before making any other call. */
 uint32_t ferrolight_abi_version(void);
 
 /* Creates a core holding no Items. Null only if it could not be created. */
@@ -340,6 +382,27 @@ void ferrolight_core_free(FerrolightCore *core);
  * core this way, and files and folders come from ferrolight_core_index_folder.
  */
 bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const FerrolightItem *items, size_t count);
+
+/*
+ * Replaces the open windows by the `count` at `windows`, front to back as the
+ * system has them, with `current` the id of the one the person is in, or 0 when
+ * they are in none. Call it each time the panel is shown, and when a window was
+ * closed from it. The system does not say when a window out of sight was last
+ * used, so the core keeps the place of each it was given before. Windows are held
+ * in memory alone: nothing about one is saved or learned. Returns false, changing
+ * nothing, if `core` is null, `windows` is null while `count` is not zero, or a
+ * window's id is 0 or its place none of the FERROLIGHT_WINDOW_ codes.
+ */
+bool ferrolight_core_set_windows(FerrolightCore *core, const FerrolightWindow *windows, size_t count, uint64_t current);
+
+/*
+ * Says that the system does not let Ferrolight read the open windows, as macOS
+ * does not until the person allows it. Those held are forgotten, ordinary Queries
+ * find none, and their Scope has one Result that offers to ask (see
+ * FERROLIGHT_KIND_WINDOW). Ends with the next ferrolight_core_set_windows. Null is
+ * ignored.
+ */
+void ferrolight_core_hide_windows(FerrolightCore *core);
 
 /*
  * Searches for the Query of `query_len` bytes at `query`, returning at most
@@ -433,8 +496,9 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * their extension in any case (the lists are in
  * crates/ferrolight-core/src/names.rs); `settings` (`prefs`) for settings pages;
  * `quicklink` (`quicklinks`, `ql`) for Quicklinks and `snippet` (`snippets`) for
- * Snippets, which each say how to add one while there are none; and `clipboard` (`clip`, `cb`) for the clipboard
- * history. Within any but the clipboard, Results are ranked as without a Scope,
+ * Snippets, which each say how to add one while there are none; `window`
+ * (`windows`) for the open windows; and `clipboard` (`clip`, `cb`) for the clipboard
+ * history. Within any but the windows and the clipboard, Results are ranked as without a Scope,
  * among the Items of the Scope alone, with no answers; with nothing after the
  * Scope, its Items are listed: the ones opened most first, then apps, settings
  * pages, Quicklinks and Snippets alphabetically, files and folders the most recently
@@ -445,6 +509,16 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * instead of answers, apps, files and folders, as Results of Kind
  * FERROLIGHT_KIND_CLIPBOARD: pinned entries first, then the others, each newest
  * first, at most `limit`. Ordinary Queries never list clipboard entries.
+ *
+ * Open windows. The window Scope returns the windows last given to
+ * ferrolight_core_set_windows whose title and app's name match the words, as
+ * Results of Kind FERROLIGHT_KIND_WINDOW, best first; with nothing after the Scope,
+ * all of them, the most recently used first and the one the person is in last, so
+ * the first is the one they were in before. An ordinary Query finds up to three
+ * by their titles alone, while windows.show_in_search is true, never the one the
+ * person is in: each after the apps, settings pages, Commands, Quicklinks and
+ * Snippets that lead the files, and before the files and folders that match as
+ * well.
  */
 FerrolightResults *ferrolight_core_search(const FerrolightCore *core, const uint8_t *query, size_t query_len, size_t limit);
 
@@ -965,6 +1039,8 @@ bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
 #define FERROLIGHT_TIP_SIGN_HOTKEY 14u
 /* Lines of text, and a text cursor. */
 #define FERROLIGHT_TIP_SIGN_SNIPPET 15u
+/* A window. */
+#define FERROLIGHT_TIP_SIGN_WINDOW 16u
 
 /*
  * A Tip, written by ferrolight_core_next_tip. Its text is never freed: it lasts
@@ -1370,6 +1446,8 @@ bool ferrolight_core_set_clipboard_retention(FerrolightCore *core, uint32_t days
  *   clipboard.keep_days              number, 1 to 365
  *   clipboard.hotkey                 text as general.hotkey, which it cannot
  *                                    be the same as; empty for none
+ *   windows.show_in_search           true or false
+ *   windows.hotkey                   text as clipboard.hotkey
  *   web.search_engine                text: "google", "duckduckgo", "bing",
  *                                    "brave", "ecosia" or "kagi"
  *   privacy.download_exchange_rates  true or false

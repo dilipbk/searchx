@@ -65,6 +65,13 @@ impl Settings {
             .map_or_else(SearchEngine::default, |file| file.settings().search_engine)
     }
 
+    /// Whether an ordinary Query finds the open windows.
+    pub(crate) fn show_windows_in_search(&self) -> bool {
+        lock(&self.file)
+            .as_ref()
+            .is_none_or(|file| file.settings().show_windows_in_search)
+    }
+
     /// A copy of everything the interface reads; none with no data directory set.
     pub(crate) fn snapshot(&self) -> Option<Snapshot> {
         let refusal = lock(&self.refusal).clone();

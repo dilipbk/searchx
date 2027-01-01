@@ -544,6 +544,7 @@ fn a_slash_alone_offers_every_scope_in_order() {
                 "Settings pages",
                 "Quicklinks",
                 "Snippets",
+                "Open windows",
                 "Clipboard history"
             ],
             "{query:?}"

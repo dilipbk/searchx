@@ -28,6 +28,7 @@ mod snippets;
 mod tips;
 mod updates;
 mod web;
+mod windows;
 
 use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -40,7 +41,9 @@ use ferrolight_clipboard::{
     Content, ContentKind, Copied, Dimensions, Entry, EntryType, ImageFormat, Notation, Recorded,
     Refusal, SourceApp,
 };
-use ferrolight_core::{Core, Corrected, IndexState, Item, Kind, Picked, SearchResult, Tier};
+use ferrolight_core::{
+    Core, Corrected, IndexState, Item, Kind, OpenWindow, Picked, SearchResult, Tier, WindowPlace,
+};
 use ferrolight_settings::{Filling, ItemKeys, Quicklink, Snippet, Value};
 use ferrolight_updates::LATEST_RELEASE_URL;
 use zeroize::Zeroize;
@@ -54,10 +57,11 @@ use crate::scope::{Chosen, Scope};
 use crate::settings::{Settings, Snapshot, SET_SETTING_FAILED, SET_SETTING_INVALID};
 pub use crate::snippets::FerrolightSnippetText;
 use crate::tips::Tips;
+use crate::windows::Windows;
 
 /// The version of this boundary. A native interface checks it before making any
 /// other call; it changes whenever a function is added, removed or changed.
-pub const ABI_VERSION: u32 = 29;
+pub const ABI_VERSION: u32 = 30;
 
 /// What [`ferrolight_core_index_folder`] returns: indexing started.
 const INDEX_FOLDER_STARTED: u32 = 0;
@@ -84,6 +88,8 @@ const KIND_SCOPE: u32 = 9;
 const KIND_QUICKLINK: u32 = 10;
 /// The Kind code of a Snippet.
 const KIND_SNIPPET: u32 = 11;
+/// The Kind code of an open window, or of what its Scope says while none is listed.
+const KIND_WINDOW: u32 = 12;
 
 /// The most past Queries offered as Suggestions, after the top Result.
 const SUGGESTIONS: usize = 2;
@@ -149,6 +155,7 @@ pub struct FerrolightCore {
     settings: Settings,
     folders: Folders,
     tips: Tips,
+    windows: Windows,
 }
 
 /// The Results of one search, owning their text, created by [`ferrolight_core_search`].
@@ -204,6 +211,8 @@ struct Row {
     keyword: String,
     /// An Item that is first for its Keyword, which no Scope is offered above.
     by_keyword: bool,
+    /// What the interface knows an open window by; 0 for every other Result.
+    window_id: u64,
 }
 
 impl From<AnswerRow> for Row {
@@ -470,6 +479,28 @@ pub struct FerrolightResult {
     /// recalled calculation, a notice, an answer converting money at an old
     /// exchange rate, and every Result that is not an answer.
     pub may_show_in_field: bool,
+    /// The id [`ferrolight_core_set_windows`] was given for an open window; 0 for
+    /// every other Result.
+    pub window_id: u64,
+}
+
+/// An open window handed to the core by [`ferrolight_core_set_windows`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FerrolightWindow {
+    /// What the interface knows it by while it is open; never 0.
+    pub id: u64,
+    /// Its title as its app gives it; empty without one.
+    pub title: *const u8,
+    pub title_len: usize,
+    /// Its app's name.
+    pub app_name: *const u8,
+    pub app_name_len: usize,
+    /// Its app's locator, as the interface gives the app itself.
+    pub app: *const u8,
+    pub app_len: usize,
+    /// Where it is, as a `FERROLIGHT_WINDOW_` code.
+    pub place: u32,
 }
 
 /// UTF-8 text as a pointer and a length, one of a list.
@@ -858,6 +889,7 @@ pub extern "C" fn ferrolight_core_new() -> *mut FerrolightCore {
             settings: Settings::default(),
             folders: Folders::default(),
             tips: Tips::default(),
+            windows: Windows::default(),
         };
         apply_keywords(&core, &core.settings.values());
         Box::into_raw(Box::new(core))
@@ -934,6 +966,88 @@ pub unsafe extern "C" fn ferrolight_core_replace_items(
         let core = unsafe { &(*core).core };
         core.replace(kind, replacements);
         true
+    })
+}
+
+/// Replaces the open windows by the `count` at `windows`, front to back, with
+/// `current` the id of the one the person is in, or 0 when they are in none. Only
+/// in memory: nothing about a window is ever saved or learned. Returns false,
+/// changing nothing, if `core` is null, `windows` is null while `count` is not
+/// zero, or a window's id is 0 or its place no `FERROLIGHT_WINDOW_` code.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed. `windows` is null or
+/// valid for reads of `count` windows, and each window's non-null pointers are
+/// valid for reads of their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_set_windows(
+    core: *mut FerrolightCore,
+    windows: *const FerrolightWindow,
+    count: usize,
+    current: u64,
+) -> bool {
+    guard(false, || {
+        if core.is_null() {
+            return false;
+        }
+        // SAFETY: by this function's contract, `windows` is null or valid for
+        // reads of `count` windows.
+        let Some(given) = (unsafe { list(windows, count) }) else {
+            return false;
+        };
+        let read = |window: &FerrolightWindow| {
+            let place = match window.place {
+                0 => WindowPlace::Here,
+                1 => WindowPlace::Minimized,
+                2 => WindowPlace::OnAnotherDesktop,
+                _ => return None,
+            };
+            // SAFETY: by this function's contract, each non-null pointer is valid
+            // for reads of its length.
+            let (title, app_name, app) = unsafe {
+                (
+                    text(window.title, window.title_len),
+                    text(window.app_name, window.app_name_len),
+                    text(window.app, window.app_len),
+                )
+            };
+            (window.id != 0).then_some(OpenWindow {
+                id: window.id,
+                title,
+                app_name,
+                app,
+                place,
+            })
+        };
+        let Some(open) = given.iter().map(read).collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        // SAFETY: `core` is not null and, by this function's contract, a live Core
+        // that is not being freed; its windows synchronise every other call.
+        let core = unsafe { &*core };
+        core.windows
+            .replace(open, (current != 0).then_some(current));
+        true
+    })
+}
+
+/// Says that the system does not let Ferrolight read the open windows, as macOS
+/// does not until the person allows it: those held are forgotten, ordinary Queries
+/// find none, and their Scope offers to ask. Ends with the next
+/// [`ferrolight_core_set_windows`]. Null is ignored.
+///
+/// # Safety
+///
+/// `core` is null or a live Core that is not being freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrolight_core_hide_windows(core: *mut FerrolightCore) {
+    guard((), || {
+        // SAFETY: by this function's contract, `core` is null or a live Core that
+        // is not being freed; its windows synchronise every other call.
+        if let Some(core) = unsafe { core.as_ref() } {
+            core.windows.hide();
+        }
     })
 }
 
@@ -1213,6 +1327,10 @@ pub unsafe extern "C" fn ferrolight_core_search(
                 None,
             ),
             Chosen::One {
+                scope: Scope::Windows,
+                words,
+            } => (core.windows.rows(words, limit), String::new(), None),
+            Chosen::One {
                 scope: Scope::Items(items),
                 words,
             } => {
@@ -1222,7 +1340,8 @@ pub unsafe extern "C" fn ferrolight_core_search(
                         .with_snippets(|all| snippets::search(&core.core, all, words, limit)),
                     _ => core.core.search_correcting(words, Some(items), limit),
                 };
-                let completion = completion(words, &found.results);
+                let first = found.results.first();
+                let completion = first.map_or_else(String::new, |it| completion(words, it));
                 let mut rows: Vec<Row> = found.results.into_iter().map(item_row).collect();
                 if rows.is_empty() && words.trim().is_empty() && limit > 0 {
                     rows.extend(none_yet_row(items));
@@ -1337,9 +1456,9 @@ fn named_scope(query: &str, chosen: &Chosen<'_>) -> Option<(&'static str, usize)
 
 /// The Results of a Query narrowed to no Scope: its Instant Answer or the
 /// calculations it recalls, then the apps, files, folders, settings pages and
-/// Commands it finds, or a Correction of it finds; the Completion of the Query,
-/// if the first of them is an Item; and the Correction, if one was used. Only
-/// when `correcting` is a Correction looked for.
+/// Commands it finds, or a Correction of it finds, with the open windows it finds
+/// among them; the Completion of the Query, if the first of them is an Item; and
+/// the Correction, if one was used. Only when `correcting` is a Correction looked for.
 fn ordinary_rows(
     core: &FerrolightCore,
     query: &str,
@@ -1354,10 +1473,16 @@ fn ordinary_rows(
         .map(Row::from)
         .collect();
     // A Query that recalls past calculations finds no Items, and one with an
-    // answer is not corrected: it means what was typed.
-    let found = if answers::recalls(query) {
+    // answer, or that finds a window, is not corrected: it means what was typed.
+    let recalls = answers::recalls(query);
+    let windows = if recalls || !core.settings.show_windows_in_search() {
+        Vec::new()
+    } else {
+        core.windows.in_ordinary_search(query)
+    };
+    let found = if recalls {
         Corrected::default()
-    } else if correcting && rows.is_empty() {
+    } else if correcting && rows.is_empty() && windows.is_empty() {
         core.core.search_correcting(query, None, limit)
     } else {
         Corrected {
@@ -1365,24 +1490,24 @@ fn ordinary_rows(
             correction: None,
         }
     };
-    let completion = if rows.is_empty() {
-        completion(query, &found.results)
-    } else {
-        String::new()
+    let room = limit - rows.len();
+    let items = windows::among(found.results, windows, room);
+    let completion = match items.first() {
+        Some(windows::Among::Item(first)) if rows.is_empty() => completion(query, first),
+        _ => String::new(),
     };
-    rows.extend(found.results.into_iter().map(item_row));
+    rows.extend(items.into_iter().map(Row::from));
     (rows, completion, found.correction)
 }
 
-/// The text that would finish `typed` as the name of the first of `found`,
+/// The text that would finish `typed` as the name of `first`, the first Result,
 /// when that was chosen before and its name starts with what was typed; empty
 /// otherwise.
-fn completion(typed: &str, found: &[SearchResult]) -> String {
-    found
-        .first()
-        .filter(|first| first.why.opened_before && first.tier.is_some())
-        .and_then(|first| ferrolight_core::completion(typed, &first.name))
-        .unwrap_or_default()
+fn completion(typed: &str, first: &SearchResult) -> String {
+    if !first.why.opened_before || first.tier.is_none() {
+        return String::new();
+    }
+    ferrolight_core::completion(typed, &first.name).unwrap_or_default()
 }
 
 /// `rows` with up to [`SUGGESTIONS`] past Queries that start with `query`
@@ -1582,6 +1707,7 @@ pub unsafe extern "C" fn ferrolight_results_get(
             forgettable: row.forgettable,
             choosable: !row.notice,
             may_show_in_field: row.may_show_in_field,
+            window_id: row.window_id,
         };
         // SAFETY: `out` is not null and, by this function's contract, valid for
         // writing one Result.

@@ -260,4 +260,15 @@ fn neither_hotkey_can_be_the_other() {
     );
     assert_eq!(file.settings().hotkey, format!("{}+Space", option()));
     assert_eq!(file.settings().clipboard_hotkey, "F5");
+
+    file.set("windows.hotkey", Value::Text("F7".into()))
+        .unwrap();
+    let Err(SetError::Invalid(reason)) = file.set("clipboard.hotkey", Value::Text("F7".into()))
+    else {
+        panic!("the clipboard history cannot take the windows' hotkey");
+    };
+    assert_eq!(
+        reason,
+        "F7 already shows your open windows; choose other keys"
+    );
 }

@@ -77,6 +77,12 @@ pub struct Settings {
     /// `clipboard.hotkey`: the keys that show the clipboard history at once,
     /// written as `hotkey` is; empty for none.
     pub clipboard_hotkey: String,
+    /// `windows.show_in_search`: whether an ordinary Query finds open windows;
+    /// their Scope always does.
+    pub show_windows_in_search: bool,
+    /// `windows.hotkey`: the keys that show the open windows at once, written
+    /// as `hotkey` is; empty for none.
+    pub windows_hotkey: String,
     /// `web.search_engine`: the search engine the "search the web for" row uses.
     pub search_engine: SearchEngine,
     /// `web.quicklinks`: the Quicklinks, in the file's order; the ones that
@@ -109,6 +115,8 @@ impl Default for Settings {
             keep_clipboard_history: None,
             clipboard_keep_days: 30,
             clipboard_hotkey: String::new(),
+            show_windows_in_search: true,
+            windows_hotkey: String::new(),
             search_engine: SearchEngine::Google,
             quicklinks: quicklinks::built_in(),
             items: Vec::new(),
@@ -135,6 +143,8 @@ impl Settings {
             "clipboard.keep_history" => Value::Bool(self.keep_clipboard_history?),
             "clipboard.keep_days" => Value::Number(self.clipboard_keep_days),
             "clipboard.hotkey" => Value::Text(self.clipboard_hotkey.clone()),
+            "windows.show_in_search" => Value::Bool(self.show_windows_in_search),
+            "windows.hotkey" => Value::Text(self.windows_hotkey.clone()),
             "web.search_engine" => Value::Text(self.search_engine.key().to_string()),
             "privacy.download_exchange_rates" => Value::Bool(self.download_exchange_rates),
             _ => return None,
@@ -190,6 +200,8 @@ impl Settings {
             ("clipboard.keep_history", Value::Bool(on)) => self.keep_clipboard_history = Some(on),
             ("clipboard.keep_days", Value::Number(days)) => self.clipboard_keep_days = days,
             ("clipboard.hotkey", Value::Text(text)) => self.clipboard_hotkey = text,
+            ("windows.show_in_search", Value::Bool(on)) => self.show_windows_in_search = on,
+            ("windows.hotkey", Value::Text(text)) => self.windows_hotkey = text,
             ("web.search_engine", Value::Text(text)) => {
                 self.search_engine = SearchEngine::from_key(&text).unwrap_or_default();
             }

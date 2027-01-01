@@ -29,6 +29,7 @@ extern crate self as ferrolight_core;
 #[path = "../tests/support/mod.rs"]
 mod test_support;
 mod top;
+mod windows;
 
 use std::cmp::Ordering;
 use std::io;
@@ -58,6 +59,7 @@ pub use crate::fold::has_words;
 pub use crate::keywords::Keyword;
 pub use crate::preview::{preview, Preview, Shows};
 pub use crate::quicklinks::{same_keyword, split_keyword, Quicklink};
+pub use crate::windows::{OpenWindow, OpenWindows, WindowPlace};
 
 /// The category an Item belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
