@@ -73,7 +73,7 @@ internal static partial class SelfCheck
             await ListOverAsync(front);
             report.Check(panel.IsShown && model.Results is [{ Name: Title } first, ..] && first.WindowId == (ulong)behind && model.Results[^1].WindowId == (ulong)front && model.SelectedIndex == 0,
                 $"its hotkey lists the window behind first, selected, and the one in front last ({Listed()})");
-            report.Check(model.Selected is { } map && ResultText.Subtitle(map) == Title && map.Locator.Length > 0, $"its row names its app, and has its icon ({model.Selected?.Note}, {model.Selected?.Locator})");
+            report.Check(model.Selected is { } map && ResultText.Subtitle(map) == "Open window" && map.Locator.Length > 0, $"titled as its app, its row says what it is instead of the name twice, and has the app's icon ({model.Selected?.Note}, {model.Selected?.Locator})");
             await PressWithControlAsync(Key.K, shift: true);
             report.Check(await Until(() => !panel.IsShown, TimeSpan.FromSeconds(3)), "pressed again, it hides the panel");
 
@@ -89,7 +89,7 @@ internal static partial class SelfCheck
             Keyboard.Press(Key.DownArrow);
             await Task.Delay(Settle);
             Keyboard.Press(Key.Enter);
-            report.Check(await Until(() => AppWindows.IsMinimised(front) && model.Selected?.Note == $"{Title} · Minimized", TimeSpan.FromSeconds(3)) && panel.IsShown,
+            report.Check(await Until(() => AppWindows.IsMinimised(front) && model.Selected?.Note == "Open window · Minimized", TimeSpan.FromSeconds(3)) && panel.IsShown,
                 $"Minimize window minimizes it, its row says so, and the panel stays ({Listed()})");
             await KeepInFrontAsync(app);
             Keyboard.Press(Key.Enter);
