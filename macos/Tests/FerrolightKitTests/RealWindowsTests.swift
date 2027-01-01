@@ -179,6 +179,6 @@ final class RealWindowsTests: XCTestCase {
 
         kill(other.processIdentifier, SIGUSR1)
         wait(for: "one row for both tabs") { listed().count == 1 }
-        XCTAssertEqual(listed().first?.note.contains("another desktop"), false)
+        XCTAssertEqual(listed().first?.note?.contains("another desktop") ?? false, false)
     }
 }
