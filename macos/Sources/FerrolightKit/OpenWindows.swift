@@ -273,11 +273,10 @@ final class WindowReader: @unchecked Sendable {
     /// not keep the others from being listed.
     private static let patience: Float = 0.25
 
-    /// How long after a desktop came into sight macOS can say so, as after a window grew
-    /// to the full screen: the windows of the one left behind are missing from their apps
-    /// before that, as if they were put away. Rather too long, as one listed in vain does
-    /// less harm than one missing.
-    private static let tellsWithin: TimeInterval = 5
+    /// How long after a desktop came into sight macOS can say so, most of a second as a
+    /// window grows to the full screen: the windows of the one left behind are missing
+    /// from their apps before that, as if they were put away.
+    private static let tellsWithin: TimeInterval = 2
     private static let looksEvery: TimeInterval = 0.05
 
     private let lock = NSLock()
