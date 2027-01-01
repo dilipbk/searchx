@@ -118,7 +118,7 @@ final class KeyboardTests: XCTestCase {
     // MARK: Settings
 
     func testEverySettingIsReachedOnce() throws {
-        for (page, count) in [(SettingsPage.general, 4), (.files, 4), (.clipboard, 3), (.web, 15)] {
+        for (page, count) in [(SettingsPage.general, 4), (.files, 4), (.clipboard, 4), (.web, 15)] {
             showSettings(page, try settings())
             XCTAssertEqual(stops(), count, page.title)
             window.orderOut(nil)
@@ -197,6 +197,47 @@ final class KeyboardTests: XCTestCase {
 
         go(3 + 2 * before.count)
         XCTAssertEqual(model.settings.quicklinks, before)
+    }
+
+    func testASnippetIsAddedChangedRemovedAndPutBackFromTheKeyboard() throws {
+        let model = try settings()
+        showSettings(.clipboard, model)
+        func go(_ tabs: Int) {
+            window.makeFirstResponder(nil)
+            tab(tabs)
+            space()
+            wait(0.3)
+        }
+
+        // Past the switch, the days and the hotkey.
+        go(4)
+        try enter("Address")
+        tab()
+        try enter("12 Example Street")
+        press(kVK_Return, "\r")
+        XCTAssertNotNil(model.snippetEdit, "Return starts a new line in the text")
+        try enter("Kathmandu")
+        XCTAssertTrue(try key("a", .command), "Command-A selects the text")
+        XCTAssertEqual((window.firstResponder as? NSTextView)?.selectedRange().length, 27)
+        press(kVK_Tab, "\u{19}", .shift)
+        XCTAssertTrue(try key("a", .command), "Shift-Tab goes back to the name")
+        try enter("Home")
+        tab(2)
+        try enter("addr")
+        press(kVK_Return, "\r")
+        let home = Snippet(name: "Home", text: "12 Example Street\nKathmandu", keyword: "addr")
+        XCTAssertEqual(model.settings.snippets, [home])
+        XCTAssertNil(model.snippetEdit)
+
+        go(4)
+        tab()
+        press(kVK_Escape, "\u{1B}")
+        XCTAssertNil(model.snippetEdit, "Escape cancels from the text too")
+
+        go(5)
+        XCTAssertEqual(model.settings.snippets, [])
+        go(4)
+        XCTAssertEqual(model.settings.snippets, [home])
     }
 
     func testAnItemIsChangedAndRemovedFromTheKeyboard() throws {

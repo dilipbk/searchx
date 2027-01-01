@@ -963,7 +963,7 @@ bool ferrolight_core_set_show_preview(FerrolightCore *core, bool on);
 #define FERROLIGHT_TIP_SIGN_KEYWORD 13u
 /* Keys of an Item's own. */
 #define FERROLIGHT_TIP_SIGN_HOTKEY 14u
-/* A page with lines of text. */
+/* Lines of text, and a text cursor. */
 #define FERROLIGHT_TIP_SIGN_SNIPPET 15u
 
 /*

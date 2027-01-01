@@ -43,6 +43,8 @@ public struct SettingsView: View {
     @State private var confirmingReset = false
     /// How tall everything in the tab is, once it has been laid out.
     @State private var contentHeight: CGFloat = 320
+    /// Whether the keyboard is in the text of a Snippet, where Return starts a new line.
+    @FocusState private var isWritingText: Bool
 
     static let width: CGFloat = 560
 
@@ -74,7 +76,7 @@ public struct SettingsView: View {
         }
     }
 
-    /// Which Quicklink or Item the form on this tab is of, its hotkey, which can add
+    /// Which Quicklink, Item or Snippet the form on this tab is of, its hotkey, which can add
     /// a warning, and why it was refused; nil while there is no form.
     private var editShown: [String?]? {
         switch page {
@@ -82,7 +84,9 @@ public struct SettingsView: View {
             return model.quicklinkEdit.map { [$0.savedAddress, $0.link.hotkey, model.notice?.text] }
         case .general:
             return model.itemEdit.map { [$0.locator, $0.hotkey, model.notice?.text] }
-        case .files, .clipboard: return nil
+        case .clipboard:
+            return model.snippetEdit.map { [$0.savedName, $0.snippet.hotkey, model.notice?.text] }
+        case .files: return nil
         }
     }
 
@@ -119,7 +123,9 @@ public struct SettingsView: View {
                 .keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The settings file as it is now is kept beside it as settings.toml.old.")
+            Text(
+                "Your Quicklinks, Snippets, keywords and hotkeys go too. The settings file as it is now is kept beside it as settings.toml.old."
+            )
         }
     }
 
@@ -223,14 +229,14 @@ public struct SettingsView: View {
     }
 
     private func formButtons(
-        cancel: @escaping () -> Void, save: @escaping () -> Void
+        cancel: @escaping () -> Void, save: @escaping () -> Void, returnSaves: Bool = true
     ) -> some View {
         HStack {
             Spacer()
             KeyButton("Cancel", action: cancel)
                 .keyboardShortcut(.cancelAction)
             KeyButton("Save", action: save)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(returnSaves ? KeyboardShortcut.defaultAction : nil)
         }
         .id(Self.editButtonsID)
     }
@@ -298,6 +304,103 @@ public struct SettingsView: View {
             }
             notice(SettingKey.clipboardHotkey)
         }
+        snippets
+    }
+
+    /// The Snippets, by name, with the one removed last in the place it had.
+    private var snippets: some View {
+        Section {
+            let edit = model.snippetEdit
+            let removed = model.removedSnippet
+            if model.settings.snippets.isEmpty, edit == nil, removed == nil {
+                Text("No Snippets yet. Add one here, or save something from the clipboard history.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(model.settings.snippets.enumerated()), id: \.offset) { index, snippet in
+                if let removed, removed.index == index { removedRow(removed.snippet) }
+                if edit?.savedName == snippet.name {
+                    snippetForm
+                } else {
+                    snippetRow(snippet)
+                        // What is being typed is saved or cancelled first.
+                        .disabled(edit != nil)
+                }
+            }
+            if let removed, removed.index >= model.settings.snippets.count {
+                removedRow(removed.snippet)
+            }
+            if let edit, edit.savedName == nil {
+                snippetForm
+            } else {
+                KeyButton("Add Snippet…") { model.addSnippet() }
+                    .disabled(edit != nil)
+            }
+            if edit == nil { notice(SettingKey.snippets) }
+        } header: {
+            Text("Snippets")
+            Text(
+                "Text you paste by its name, its keyword or its hotkey. settings.toml keeps it as it is, so don't put passwords here."
+            )
+        }
+    }
+
+    private func snippetRow(_ snippet: Snippet) -> some View {
+        listRow(
+            symbol: ResultRows.scopeSymbol("Snippets"), name: snippet.name,
+            details: [
+                snippet.keyword, Self.symbols(of: snippet.hotkey), Self.start(of: snippet.text),
+            ],
+            problems: [model.hotKeyProblem(snippet.hotkey)], truncation: .tail,
+            edit: { model.editSnippet(named: snippet.name) },
+            remove: { model.removeSnippet(named: snippet.name) })
+    }
+
+    /// The start of `text` on one line, as much as a row could show.
+    static func start(of text: String) -> String {
+        text.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// In the place of a Snippet just removed: what puts it back.
+    private func removedRow(_ snippet: Snippet) -> some View {
+        HStack(spacing: 8) {
+            Text("Removed “\(snippet.name)”")
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            KeyButton("Undo") { model.undoRemovingSnippet() }
+                .disabled(model.snippetEdit != nil)
+        }
+    }
+
+    /// The Snippet being added or changed, as it is typed.
+    @ViewBuilder private var snippetForm: some View {
+        let startsAtKeyword = model.snippetEdit?.startsAtKeyword == true
+        KeyField(
+            title: "Name", prompt: "Address", text: typed(\Snippet.name),
+            startsFocused: !startsAtKeyword
+        )
+        .onSubmit { model.saveSnippet() }
+        KeyTextArea(title: "Text", text: typed(\Snippet.text), isFocused: $isWritingText)
+        Text("{date}, {time}, {isodate} and {clipboard} are filled in when you paste it.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        KeyField(
+            title: "Keyword", prompt: "A short word, such as addr", text: typed(\Snippet.keyword),
+            startsFocused: startsAtKeyword
+        )
+        .onSubmit { model.saveSnippet() }
+        formHotKey(SettingKey.snippets)
+        notice(SettingKey.snippets)
+        formButtons(
+            cancel: model.cancelSnippet, save: model.saveSnippet, returnSaves: !isWritingText)
+    }
+
+    /// One part of the Snippet being added or changed.
+    private func typed(_ part: WritableKeyPath<Snippet, String>) -> Binding<String> {
+        Binding(
+            get: { model.snippetEdit?.snippet[keyPath: part] ?? "" },
+            set: { model.snippetEdit?.snippet[keyPath: part] = $0 })
     }
 
     @ViewBuilder private var web: some View {
@@ -364,6 +467,7 @@ public struct SettingsView: View {
     /// `details`, and under them why it does not work, if it does not.
     private func listRow(
         symbol: String, name: String, details: [String], problems: [String?],
+        truncation: Text.TruncationMode = .middle,
         edit: @escaping () -> Void, remove: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
@@ -378,7 +482,7 @@ public struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(truncation)
                 ForEach(problems.compactMap { $0 }, id: \.self) { caution($0) }
             }
             Spacer(minLength: 8)
@@ -401,13 +505,13 @@ public struct SettingsView: View {
 
     /// The Quicklink being added or changed, as it is typed.
     @ViewBuilder private var quicklinkForm: some View {
-        KeyField(title: "Name", prompt: "Wikipedia", text: typed(\.name), startsFocused: true)
+        KeyField(title: "Name", prompt: "Wikipedia", text: typed(\Quicklink.name), startsFocused: true)
             .onSubmit { model.saveQuicklink() }
-        KeyField(title: "Keyword", prompt: "w", text: typed(\.keyword))
+        KeyField(title: "Keyword", prompt: "w", text: typed(\Quicklink.keyword))
             .onSubmit { model.saveQuicklink() }
         KeyField(
             title: "Address", prompt: "https://en.wikipedia.org/w/index.php?search={query}",
-            text: typed(\.address)
+            text: typed(\Quicklink.address)
         )
         .onSubmit { model.saveQuicklink() }
         Text("In the address, {query} stands for the words you type after the keyword.")

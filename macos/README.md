@@ -118,6 +118,20 @@ own shortcuts, such as Command-Space. Keys that type a character on the keyboard
 as Option and a letter do, can be chosen, and Settings names the character they
 stop typing. They are the `[[items]]` entries in `settings.toml`.
 
+Snippets are texts you paste again and again, such as an address or a reply
+(ADR 0021). Make one in Settings, on the Clipboard tab, or from a copied text with
+Command-K, Save as Snippet…. Found by its name or its Keyword, Return pastes it into
+the app you were in, as it does a clipboard entry, and its hotkey pastes it from any
+app without the panel. `/snippet` lists them all and looks through their texts too.
+In the text, `{date}` and `{time}` become today and now as your Mac writes them,
+`{isodate}` today as 2027-01-01, and `{clipboard}` the text you copied last; anything
+else in braces stays as it is, and `\{date}` pastes `{date}`. With no text on the
+clipboard for `{clipboard}`, nothing is pasted and the panel says so. A Snippet
+pasted stays on the clipboard but out of the clipboard history, and is marked for
+other clipboard managers to skip. They are the `[[snippets]]` entries in
+`settings.toml`, which is not encrypted: don't keep passwords there. Ferrolight never
+expands what you type, as that would take watching every key you press.
+
 Command-1 to Command-9 open the first nine rows, as a click does. Hold Command
 alone to see each row's number at its right.
 
@@ -127,9 +141,10 @@ Reveal in Finder (Command-Return), Copy Path (Option-Command-C), Copy Name
 (Shift-Command-C) and Show Preview or Hide Preview (Command-Y); for a file or folder also Open With…, which lists the apps
 macOS offers for it, the default first, to open it with one. A clipboard entry
 lists Paste, Paste with Formatting for formatted text, Pin or Unpin
-(Command-P) and Delete (Command-Delete); an app, a file, a folder, a settings
-page, a Command and a Quicklink list Set Keyword or Hotkey…; anything else lists
-what Return does.
+(Command-P) and Delete (Command-Delete), and a copied text also Save as Snippet…; a
+Snippet lists Paste, Copy and Edit in Settings; an app, a file, a folder, a settings
+page, a Command, a Quicklink and a Snippet list Set Keyword or Hotkey…; anything else
+lists what Return does.
 The arrows, Return and a click work in the list; Esc goes back from the apps to
 the list, and from the list to the rows, as Command-K again or typing does.
 Revealing, copying and opening with another app count as choosing the thing,
@@ -227,8 +242,8 @@ Tab enters it. Return still opens the best Result found, which stays selected;
 the Scope is selected, and Return enters it, only when nothing fits better.
 
 A Scope can be typed with a slash too: `/app`, `/file`,
-`/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings`, `/quicklink` or
-`/clipboard`,
+`/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings`, `/quicklink`,
+`/snippet` or `/clipboard`,
 or one of their aliases (`/apps`, `/files`, `/folders`, `/dir`, `/docs`,
 `/documents`, `/images`, `/photos`, `/pictures`, `/videos`, `/movies`, `/music`,
 `/prefs`, `/ql`, `/clip`, `/cb`), or a beginning of one (`/se`). A beginning several
@@ -713,6 +728,18 @@ Scopes, Completion and Suggestions:
 - `g rust tauri` lists Google with the words after it and `google.com` under it;
   Return opens Google's results for them in the default browser. `goo` and Return
   puts `g ` in the field and keeps the panel. `/ql ` lists the six Quicklinks.
+- Add a Snippet "Address" of two lines with the Keyword `addr` in Settings, on the
+  Clipboard tab. In TextEdit, show the panel, type `addr` and press Return: both lines
+  are pasted. `/clipboard ` does not list them, nor does another clipboard manager,
+  and Command-V pastes them again. Give it Option-Shift-A: pressed in TextEdit, it
+  pastes them without the panel, with the keys still held down too.
+- A Snippet of `{date} {time} {clipboard}` pastes the date and the time as the menu
+  bar's clock and Finder write them, and the text copied last. After copying a picture
+  in Preview, its hotkey shows the panel with "No text on the clipboard" and pastes
+  nothing.
+- In the Snippet's form, Return starts a new line in the text, Tab and Shift-Tab leave
+  it, Escape cancels, and Command-V, Command-A and Command-Z work in it. Removing a
+  Snippet leaves "Removed" and Undo in its place, which closing Settings takes away.
 - `/settings ` lists the pages System Settings shows, in the Mac's language
   (compare with System Settings' sidebar, and note any missing or extra);
   Return on one, such as Keyboard or Displays, opens System Settings at that

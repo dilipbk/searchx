@@ -219,6 +219,13 @@ public final class PreviewLoader: ObservableObject {
             }
         }
         if isColour { return }
+        if result.kind == .snippet, result.isChoosable {
+            // In memory already. `{clipboard}` stays as written: it is read only to paste.
+            if let filled = model.core.fillSnippet(named: result.locator, with: SnippetFilling()) {
+                loaded?.content = .text(LongText(filled.text, isFixedWidth: false))
+            }
+            return
+        }
         if let entry = result.clipboard {
             tasks.append(Task { [weak self] in await self?.read(entry, load: load) })
         } else if PreviewView.isFile(result) {
@@ -234,7 +241,8 @@ public final class PreviewLoader: ObservableObject {
             if case .colour(let colour) = entry.type { return .colour(colour) }
             return entry.content == .image ? .icon : .nothingYet
         }
-        return PreviewView.isFile(result) ? .nothingYet : .icon
+        let isSnippet = result.kind == .snippet && result.isChoosable
+        return PreviewView.isFile(result) || isSnippet ? .nothingYet : .icon
     }
 
     /// Scrolls the text shown by a page, down or up; false when none is

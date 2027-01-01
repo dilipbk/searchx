@@ -4,7 +4,7 @@ import SwiftUI
 /// The Preview beside the Results: what the Result it is about holds, its
 /// name, and for an app, file or folder its details (ADR 0012); for a clipboard
 /// entry, what was copied, and from where (ADR 0016); for a Quicklink, its full
-/// address, never the page (ADR 0019). It only draws; it takes no
+/// address, never the page (ADR 0019); for a Snippet, its whole text (ADR 0021). It only draws; it takes no
 /// clicks and no keys, though a text scrolls under the pointer. It alone watches the loader, so that a
 /// picture arriving never draws the Results again.
 struct PreviewView: View {

@@ -405,7 +405,9 @@ extension SearchModelActionTests {
     func testPinFromTheListPinsTheEntryAndClosesTheList() throws {
         let model = try modelWithClipboard()
         model.toggleActions()
-        XCTAssertEqual(model.actionList?.actions, [.choose, .togglePin, .delete, .togglePreview])
+        XCTAssertEqual(
+            model.actionList?.actions,
+            [.choose, .togglePin, .delete, .saveAsSnippet, .togglePreview])
         model.selectNext()
 
         model.openSelection()

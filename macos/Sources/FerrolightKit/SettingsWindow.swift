@@ -113,6 +113,8 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
         model.cancelRecordingHotKey()
         model.cancelQuicklink()
         model.cancelItem()
+        model.cancelSnippet()
+        model.forgetRemovedSnippet()
     }
 
     /// Asks for a folder in a sheet over the window.

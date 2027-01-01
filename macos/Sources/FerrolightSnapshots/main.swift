@@ -53,7 +53,8 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 /// `learnedChoices`), so the core has learned from them; or the sample apps
 /// and the Commands the app hands the core; or the sample apps, the Commands and
 /// a few files that hold something, with the Preview on; or the sample apps, the
-/// Commands and settings pages, some with a Keyword or a hotkey (see `sampleKeys`).
+/// Commands and settings pages, some with a Keyword or a hotkey (see `sampleKeys`);
+/// or the sample apps and `sampleSnippets`, with the Preview on or off.
 enum Sample {
     case apps
     case files
@@ -68,6 +69,8 @@ enum Sample {
     /// The Preview's sample, after its files were opened with nothing typed.
     case previewOpened
     case keys
+    case snippets
+    case snippetsPreview
 }
 
 /// What the Preview is drawn showing: the name of the Result selected first, if
@@ -288,6 +291,16 @@ let states: [SnapshotState] = [
     SnapshotState("quicklink", "g rust tauri", 0, .apps),
     SnapshotState("quicklink-waiting", "goo", 0, .apps),
     SnapshotState("scope-quicklinks", "/ql ", 0, .apps),
+    // Snippets (ADR 0021): one found by its Keyword; their Scope, and with none
+    // yet; what can be done with one; one that pastes what was copied, with no
+    // text on the clipboard; and the last from its hotkey.
+    SnapshotState("snippet", "addr", 0, .snippets),
+    SnapshotState("scope-snippets", "/snippet ", 0, .snippets),
+    SnapshotState("scope-snippets-none", "/snippet ", 0, .apps),
+    SnapshotState("actions-snippet", "addr", 0, .snippets, actionList: .actions(down: 1)),
+    SnapshotState("failed-snippet", "quote", 0, .snippets, returnPresses: 1),
+    SnapshotState("hotkey-snippet-failed", "", 0, .snippets, hotkey: "Option+Shift+Q"),
+    SnapshotState("actions-save-as-snippet", "/clipboard ", 0, .clipboard, actionList: .actions(down: 3)),
     // Command held: the first nine rows show Command-1 to Command-9, Commands
     // among the apps; and the rows under an answer drawn in the field.
     SnapshotState("row-shortcuts", "s", 0, .commands, holdsCommand: true),
@@ -363,6 +376,8 @@ let states: [SnapshotState] = [
         "preview-quicklink", "maps coffee near Durbar Marg, Kathmandu", 0, .preview,
         preview: PreviewStep(shows: .icon)),
     SnapshotState(
+        "preview-snippet", "meeting", 0, .snippetsPreview, preview: PreviewStep(shows: .text)),
+    SnapshotState(
         "preview-actions", "trip", 0, .preview, actionList: .actions(down: 5),
         preview: PreviewStep(selecting: "Trip photo.png", shows: .picture)),
     SnapshotState(
@@ -399,6 +414,9 @@ let states: [SnapshotState] = [
     SnapshotState(
         "tip-hotkey", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
         tip: TipStep(sign: .hotkey)),
+    SnapshotState(
+        "tip-snippet", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .snippet)),
     SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -827,6 +845,51 @@ func keysCore(data: String) throws -> Core {
     return core
 }
 
+/// The Snippets the samples have: a text of two lines with a Keyword and a
+/// hotkey, one filled in with the date and what was copied, and a long one.
+let sampleSnippets = [
+    Snippet(
+        name: "Address", text: "12 Example Street\nKathmandu 44600\nNepal", keyword: "addr",
+        hotkey: "Option+Shift+A"),
+    Snippet(
+        name: "Meeting notes",
+        text: """
+            Meeting on {date} at {time}
+
+            Who was there:
+
+            What we decided:
+
+            What was copied before it: {clipboard}
+            """, keyword: "mn"),
+    Snippet(name: "Quote what I copied", text: "> {clipboard}", hotkey: "Option+Shift+Q"),
+    Snippet(
+        name: "Thanks for your patience",
+        text:
+            "Thank you for your patience. We found the cause and the fix is on its way to you, which should take no more than a day.",
+        keyword: "ty"),
+]
+
+/// Gives `core`, whose settings are kept already, `sampleSnippets`.
+@MainActor
+func giveSampleSnippets(to core: Core) throws {
+    for snippet in sampleSnippets where core.changeSnippet(named: nil, to: snippet) != .saved {
+        throw SnapshotError.render("the core refused the Snippet \(snippet.name)")
+    }
+}
+
+/// A core holding the sample apps, with `sampleSnippets` in its settings, kept in
+/// `data`.
+@MainActor
+func snippetsCore(data: String) throws -> Core {
+    let core = try appsCore()
+    guard core.setDataDirectory(data) else {
+        throw SnapshotError.render("the core refused the data directory \(data)")
+    }
+    try giveSampleSnippets(to: core)
+    return core
+}
+
 /// Writes the sample files into `home`, the made-up home folder, and returns a
 /// core holding the sample apps and indexing that folder, once its index is
 /// watching, with the saved exchange rates and a few recorded calculations kept
@@ -939,6 +1002,8 @@ struct SampleCores {
     let preview: Core
     let previewOpened: Core
     let keys: Core
+    let snippets: Core
+    let snippetsPreview: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
@@ -954,6 +1019,8 @@ struct SampleCores {
         case .preview: return preview
         case .previewOpened: return previewOpened
         case .keys: return keys
+        case .snippets: return snippets
+        case .snippetsPreview: return snippetsPreview
         }
     }
 }
@@ -1219,7 +1286,12 @@ func run() throws {
         learned: learnedCore(home: learnedHome, data: learnedData), commands: commandsCore(),
         preview: previewCore(home: previewHome),
         previewOpened: previewOpenedCore(home: previewOpenedHome),
-        keys: keysCore(data: scratch.appendingPathComponent("data-keys", isDirectory: true).path))
+        keys: keysCore(data: scratch.appendingPathComponent("data-keys", isDirectory: true).path),
+        snippets: snippetsCore(
+            data: scratch.appendingPathComponent("data-snippets", isDirectory: true).path),
+        snippetsPreview: snippetsCore(
+            data: scratch.appendingPathComponent("data-snippets-preview", isDirectory: true).path))
+    cores.snippetsPreview.setShowsPreview(true)
 
     // The stand-in for clear glass is of a Mac that lets the wallpaper
     // through, whatever the runner's own Reduce Transparency says.
@@ -1326,6 +1398,8 @@ struct SettingsState {
     var pages = SettingsPage.allCases
     /// Whether `sampleKeys` are in the settings.
     var hasKeys = false
+    /// Whether `sampleSnippets` are in the settings.
+    var hasSnippets = false
     var act: @MainActor (SettingsModel) -> Void = { _ in }
 }
 
@@ -1416,6 +1490,25 @@ let settingsStates: [SettingsState] = [
         model.editQuicklink(at: google.address)
         model.quicklinkEdit?.link.hotkey = "Option+G"
     },
+    // Snippets: the list, with one whose keys another app has; one being made of
+    // a copied text, changed, and refused; and one removed, which Undo puts back.
+    SettingsState(name: "snippets", pages: [.clipboard], hasSnippets: true) { model in
+        model.hotKeyStatuses = ["Option+Shift+Q": .takenByAnotherApp]
+    },
+    SettingsState(name: "snippet-adding", pages: [.clipboard]) { model in
+        model.addSnippet(text: "Thank you for the quick reply.\n\nKind regards,\nAna")
+    },
+    SettingsState(name: "snippet-changing", pages: [.clipboard], hasSnippets: true) { model in
+        model.editSnippet(named: "Meeting notes")
+    },
+    SettingsState(name: "snippet-refused", pages: [.clipboard], hasSnippets: true) { model in
+        model.addSnippet(text: "Nepal")
+        model.snippetEdit?.snippet.name = "address"
+        model.saveSnippet()
+    },
+    SettingsState(name: "snippet-removed", pages: [.clipboard], hasSnippets: true) { model in
+        model.removeSnippet(named: "Meeting notes")
+    },
     SettingsState(
         name: "problems",
         file: "[general]\ntheme = \"purple\"\n\n[web]\nsearch_engine = \"altavista\"\n"),
@@ -1437,6 +1530,7 @@ func settingsModel(for state: SettingsState, scratch: URL) throws -> SettingsMod
         throw SnapshotError.render("the core refused \(data.path)")
     }
     if state.hasKeys { try giveSampleKeys(to: core) }
+    if state.hasSnippets { try giveSampleSnippets(to: core) }
     var store = SettingsModel.Store.core(core)
     let read = store.read
     store.read = {

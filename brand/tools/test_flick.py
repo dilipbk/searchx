@@ -140,7 +140,8 @@ class Drawing(unittest.TestCase):
     def test_every_sign_of_adr_0013_is_drawn_inside_its_card(self):
         self.assertEqual(list(flick.SIGNS), ["slash", "equals", "percent", "coin", "clock",
                                              "initials", "menu", "number", "clipboard", "star",
-                                             "tab", "eye", "keyword", "hotkey"])
+                                             "tab", "eye", "keyword", "hotkey",
+                                             "snippet"])
         for name, parts in flick.SIGNS.items():
             for part in parts:
                 x0, y0, x1, y1 = bounds(part.segments)

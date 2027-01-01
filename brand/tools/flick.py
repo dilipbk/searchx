@@ -399,6 +399,8 @@ def sign_parts():
         "hotkey": [Part("hotkeyHeld", rounded_rect(5, 14, 15, 16, 4), stroke=NEAR_BLACK, width=2.5, opacity=0.5),
                    Part("hotkeyKey", rounded_rect(24, 14, 15, 16, 4), stroke=NEAR_BLACK, width=2.5),
                    f("hotkeyText", text("P", 11.5, 31.5, 26.2, "middle"), EMBER)],
+        "snippet": [s("snippetLines", "M9 12 h26 M9 21 h26 M9 31 h11", NEAR_BLACK, 3, 0.5),
+                    f("snippetCursor", rounded_rect(25, 25, 4, 12, 2), "heat")],
     }
     for parts in signs.values():
         for part in parts:

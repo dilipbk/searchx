@@ -193,6 +193,36 @@ struct KeyField: View {
     }
 }
 
+/// A text of many lines in the content of a page. Return starts a new line in it,
+/// and `ControlsWindow` has Tab go on to the next control.
+struct KeyTextArea: View {
+    let title: String
+    @Binding var text: String
+    var isFocused: FocusState<Bool>.Binding
+
+    /// Five lines, and the start of a sixth, which shows that there are more.
+    private static let height: CGFloat = 92
+    private static let outline = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .accessibilityHidden(true)
+            TextEditor(text: $text)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .frame(height: Self.height)
+                .background(.background, in: Self.outline)
+                .overlay { Self.outline.strokeBorder(.separator) }
+                .focused(isFocused)
+                .accessibilityLabel(title)
+                .modifier(
+                    FocusRing(outline: Self.outline, gap: 4, isFocused: isFocused.wrappedValue))
+        }
+    }
+}
+
 /// A button in the content of a page, which Space presses.
 struct KeyButton: View {
     let title: String

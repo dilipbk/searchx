@@ -195,8 +195,8 @@ final class ResultRowsTests: XCTestCase {
         let symbols = core.search("/", limit: 50).filter { $0.kind == .scope }
             .map { ResultRows.scopeSymbol($0.name) }
 
-        XCTAssertEqual(symbols.count, 10)
-        XCTAssertEqual(Set(symbols).count, 10)
+        XCTAssertEqual(symbols.count, 11)
+        XCTAssertEqual(Set(symbols).count, 11)
         XCTAssertFalse(symbols.contains(ResultRows.unknownScopeSymbol))
         for symbol in symbols {
             XCTAssertNotNil(

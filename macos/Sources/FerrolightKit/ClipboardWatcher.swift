@@ -39,7 +39,7 @@ public enum PasteboardTypes {
     /// The transient mark of Peter Maurer's apps, such as TextSoap and Typinator.
     public static let peterMaurerTransient = "de.petermaurer.TransientPasteboardType"
     /// Ferrolight's own mark on what it writes to paste an entry, which is in
-    /// the history already.
+    /// the history already, or a Snippet, which stays out of it.
     public static let ferrolight = "io.github.dilipbk.ferrolight.own"
 
     /// The marks of a copy whose content is never read nor kept.

@@ -15,6 +15,7 @@ public enum SettingKey {
     public static let searchEngine = "web.search_engine"
     public static let quicklinks = "web.quicklinks"
     public static let items = "items"
+    public static let snippets = "snippets"
     public static let downloadExchangeRates = "privacy.download_exchange_rates"
 }
 
@@ -117,6 +118,8 @@ public struct AppSettings: Equatable, Sendable {
     public var quicklinks: [Quicklink] = []
     /// The other Items with a Keyword or a hotkey, in the order of the file.
     public var items: [ItemKeys] = []
+    /// The Snippets, by name.
+    public var snippets: [Snippet] = []
     public var downloadsExchangeRates: Bool
     /// What in the file could not be used, in the order of its lines.
     public var problems: [SettingsProblem]
@@ -128,10 +131,10 @@ public struct AppSettings: Equatable, Sendable {
     /// act on; nil once a change is saved, and after a reload or a reset.
     public var refusal: String?
 
-    /// The hotkeys of the Quicklinks and the other Items, no two the same, as the
+    /// The hotkeys of the Quicklinks, the other Items and the Snippets, no two the same, as the
     /// file writes them (ADR 0020).
     var itemHotKeys: [String] {
-        (quicklinks.map(\.hotkey) + items.map(\.hotkey)).filter { !$0.isEmpty }
+        (quicklinks.map(\.hotkey) + items.map(\.hotkey) + snippets.map(\.hotkey)).filter { !$0.isEmpty }
     }
 
     /// Every setting's default, as a new file gives them; for tests.
@@ -148,7 +151,7 @@ public struct AppSettings: Equatable, Sendable {
         case hotkey
         /// Register the clipboard history's hotkey again, or none.
         case clipboardHotkey
-        /// Register the hotkeys of the Quicklinks and the other Items again.
+        /// Register the hotkeys of the Quicklinks, the other Items and the Snippets again.
         case itemHotKeys
         /// Show Ferrolight light, dark or as macOS is set.
         case theme
@@ -282,6 +285,16 @@ extension Core {
                 hotkey: Self.string(item.hotkey, item.hotkey_len),
                 isGone: item.gone)
         }
+        let snippets = (0..<ferrolight_settings_snippet_count(settings)).compactMap {
+            index -> Snippet? in
+            var snippet = FerrolightSnippet()
+            guard ferrolight_settings_snippet(settings, index, &snippet) else { return nil }
+            return Snippet(
+                name: Self.string(snippet.name, snippet.name_len),
+                text: Self.string(snippet.text, snippet.text_len),
+                keyword: Self.string(snippet.keyword, snippet.keyword_len),
+                hotkey: Self.string(snippet.hotkey, snippet.hotkey_len))
+        }
         var pathLength = 0
         let path = Self.string(ferrolight_settings_path(settings, &pathLength), pathLength)
         var refusalLength = 0
@@ -302,6 +315,7 @@ extension Core {
             searchEngine: text(SettingKey.searchEngine),
             quicklinks: quicklinks,
             items: items,
+            snippets: snippets,
             downloadsExchangeRates: bool(SettingKey.downloadExchangeRates) ?? true,
             problems: problems,
             isDamaged: ferrolight_settings_damaged(settings),
@@ -413,7 +427,7 @@ extension Core {
     }
 
     /// Calls `body` with `items` as the core takes a list of texts: none is null.
-    private static func withTexts<Result>(
+    static func withTexts<Result>(
         _ items: [String], _ body: (UnsafePointer<FerrolightText>?, Int) -> Result
     ) -> Result {
         // Every item's bytes, one after another, so all stay alive through the call.

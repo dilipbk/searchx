@@ -49,7 +49,7 @@ public class FlickDrawingTests
     [Fact]
     public void Every_sign_of_the_tips_is_drawn_inside_its_card()
     {
-        Assert.Equal(14, Enum.GetValues<FlickDrawing.Sign>().Length);
+        Assert.Equal(15, Enum.GetValues<FlickDrawing.Sign>().Length);
         var (cx0, cy0, cx1, cy1) = Bounds(FlickDrawing.SignCard.Data);
         Assert.Equal((141, 74, 185, 118), ((int)Math.Round(cx0), (int)Math.Round(cy0), (int)Math.Round(cx1), (int)Math.Round(cy1)));
         foreach (var sign in Enum.GetValues<FlickDrawing.Sign>())

@@ -42,6 +42,9 @@ public enum Kind: Sendable, Hashable {
     /// its `fill` in the search field instead. Nothing is sent until it is
     /// chosen.
     case quicklink
+    /// A Snippet of the settings: a text pasted into the app the person was in
+    /// (ADR 0021). Its locator is its name, and its note the start of its text.
+    case snippet
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -58,6 +61,7 @@ public enum Kind: Sendable, Hashable {
         // "Scope" is never said in the interface (rule W9).
         case .scope: return "Command"
         case .quicklink: return "Quicklink"
+        case .snippet: return "Snippet"
         }
     }
 
@@ -74,6 +78,7 @@ public enum Kind: Sendable, Hashable {
         case .webSearch: return UInt32(FERROLIGHT_KIND_WEB_SEARCH)
         case .scope: return UInt32(FERROLIGHT_KIND_SCOPE)
         case .quicklink: return UInt32(FERROLIGHT_KIND_QUICKLINK)
+        case .snippet: return UInt32(FERROLIGHT_KIND_SNIPPET)
         }
     }
 
@@ -90,15 +95,16 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_WEB_SEARCH): self = .webSearch
         case UInt32(FERROLIGHT_KIND_SCOPE): self = .scope
         case UInt32(FERROLIGHT_KIND_QUICKLINK): self = .quicklink
+        case UInt32(FERROLIGHT_KIND_SNIPPET): self = .snippet
         default: return nil
         }
     }
 
     /// Whether this is an Item that can be chosen and learned about: an app,
-    /// file, folder, settings page, Command or Quicklink.
+    /// file, folder, settings page, Command, Quicklink or Snippet.
     var isItem: Bool {
         switch self {
-        case .app, .file, .folder, .settingsPage, .command, .quicklink: return true
+        case .app, .file, .folder, .settingsPage, .command, .quicklink, .snippet: return true
         case .answer, .clipboard, .suggestion, .webSearch, .scope: return false
         }
     }
@@ -453,8 +459,9 @@ public struct SearchResult: Sendable, Hashable {
     /// An answer's text to copy when it is chosen; empty for an Item.
     public let copied: String
     /// A short note shown under an answer, such as the date of the exchange
-    /// rates or a time zone, or under a web search, its search engine; nil for
-    /// an Item and for an answer without one.
+    /// rates or a time zone, under a web search, its search engine, or under a
+    /// Snippet, the start of its text; nil for every other Item and for an answer
+    /// without one.
     public let note: String?
     /// Text shown before the name in a quieter style: for a recalled calculation,
     /// its Query and an equals sign ("120 + 15% ="), the name being its answer;
@@ -471,7 +478,7 @@ public struct SearchResult: Sendable, Hashable {
     /// A Quicklink's address as the settings have it, without any words, which
     /// names it there; nil for everything else.
     public let savedAddress: String?
-    /// The Keyword of an app, file, folder, settings page or Command, for the
+    /// The Keyword of an app, file, folder, settings page, Command or Snippet, for the
     /// line under its name to start with (ADR 0020); nil for one without and for
     /// everything else, as a Quicklink's note has its own.
     public let keyword: String?
@@ -598,6 +605,8 @@ public struct Tip: Sendable, Hashable {
         case keyword
         /// Two keys pressed together.
         case hotkey
+        /// Lines of text, and a text cursor.
+        case snippet
 
         init?(code: UInt32) {
             switch code {
@@ -616,6 +625,7 @@ public struct Tip: Sendable, Hashable {
             case UInt32(FERROLIGHT_TIP_SIGN_EYE): self = .eye
             case UInt32(FERROLIGHT_TIP_SIGN_KEYWORD): self = .keyword
             case UInt32(FERROLIGHT_TIP_SIGN_HOTKEY): self = .hotkey
+            case UInt32(FERROLIGHT_TIP_SIGN_SNIPPET): self = .snippet
             default: return nil
             }
         }
@@ -641,7 +651,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 28
+    public static let expectedABIVersion: UInt32 = 29
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -735,7 +745,7 @@ public final class Core: @unchecked Sendable {
             selected: ferrolight_results_selected(found))
     }
 
-    /// What to do when `hotkey`, one the settings give an Item or a Quicklink, is
+    /// What to do when `hotkey`, one the settings give an Item, is
     /// pressed in any app: the one Result to choose as if Return were pressed on
     /// it, or a notice that names an Item that is gone, which cannot be chosen;
     /// nil when nothing has those keys (ADR 0020). Once it is opened, tell
