@@ -10,6 +10,9 @@ use crate::{tier_of, Tier};
 /// The most windows an ordinary Query finds.
 const IN_ORDINARY_SEARCH: usize = 3;
 
+/// What one is called that has neither a title nor an app with a name.
+const UNTITLED: &str = "Untitled window";
+
 /// A window an app has open.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OpenWindow {
@@ -49,27 +52,36 @@ pub struct OpenWindows {
 
 impl OpenWindows {
     /// Takes `windows`, front to back as the system has them, in place of those
-    /// held, with `current` the one the person is in. The system says nothing of
-    /// when a window out of sight was last used, so each of those held before
-    /// keeps its place among the others.
-    pub fn replace(&mut self, windows: Vec<OpenWindow>, current: Option<u64>) {
+    /// held, with `current` the one the person is in. That order is by use for the
+    /// windows in sight, and `across_desktops` for those on the other desktops too.
+    /// Of the rest the system does not say when each was last used, so those held
+    /// before keep their places among the others.
+    pub fn replace(
+        &mut self,
+        windows: Vec<OpenWindow>,
+        current: Option<u64>,
+        across_desktops: bool,
+    ) {
         let before: Vec<u64> = self.windows.iter().map(|window| window.id).collect();
         *self = OpenWindows {
-            windows: by_use(windows, &before, current),
+            windows: by_use(windows, &before, current, across_desktops),
             current,
             ..OpenWindows::default()
         };
         for window in &mut self.windows {
+            window.app_name = on_one_line(&window.app_name);
             let title = shown_title(&window.title, &window.app_name);
             // One without a title is found by its app alone.
             self.titles.push(&title, 0, APP);
             self.apps.push(&window.app_name, 0, APP);
             let with_app = format!("{title} {}", window.app_name);
             self.with_apps.push(&with_app, 0, APP);
-            window.title = if title.is_empty() {
+            window.title = if !title.is_empty() {
+                title
+            } else if !window.app_name.is_empty() {
                 window.app_name.clone()
             } else {
-                title
+                UNTITLED.to_string()
             };
         }
     }
@@ -134,25 +146,36 @@ impl OpenWindows {
 }
 
 /// `windows` by how recently each was used: the `current` one, then the others as
-/// `before` had them, but those in sight among themselves as the system has them.
-/// One out of sight that was not held before comes last.
-fn by_use(windows: Vec<OpenWindow>, before: &[u64], current: Option<u64>) -> Vec<OpenWindow> {
+/// `before` had them, but those in sight, and those on other desktops if the system
+/// orders `across_desktops`, among themselves as the system has them. Any other that
+/// was not held before comes last.
+fn by_use(
+    windows: Vec<OpenWindow>,
+    before: &[u64],
+    current: Option<u64>,
+    across_desktops: bool,
+) -> Vec<OpenWindow> {
+    let is_ordered = |window: &OpenWindow| match window.place {
+        WindowPlace::Here => true,
+        WindowPlace::OnAnotherDesktop => across_desktops,
+        WindowPlace::Minimized => false,
+    };
     let rank = |window: &OpenWindow| before.iter().position(|id| *id == window.id);
-    let mut in_sight = Vec::new();
+    let mut by_system = Vec::new();
     let mut held = Vec::new();
     let mut unseen = Vec::new();
     for window in windows {
         match rank(&window) {
-            _ if window.place == WindowPlace::Here => in_sight.push(window),
+            _ if is_ordered(&window) => by_system.push(window),
             Some(rank) => held.push((rank, window)),
             None => unseen.push(window),
         }
     }
-    // The places those in sight had, which they now take front to back; any that
+    // The places those had, which they now take front to back; any that
     // were not held before are the newest.
-    let mut places: Vec<Option<usize>> = in_sight.iter().map(rank).collect();
+    let mut places: Vec<Option<usize>> = by_system.iter().map(rank).collect();
     places.sort_unstable();
-    let mut ordered: Vec<(Option<usize>, OpenWindow)> = places.into_iter().zip(in_sight).collect();
+    let mut ordered: Vec<(Option<usize>, OpenWindow)> = places.into_iter().zip(by_system).collect();
     let held = held.into_iter();
     ordered.extend(held.map(|(rank, window)| (Some(rank), window)));
     ordered.sort_by_key(|(rank, _)| *rank);
@@ -162,17 +185,18 @@ fn by_use(windows: Vec<OpenWindow>, before: &[u64], current: Option<u64>) -> Vec
     windows
 }
 
-/// `title` as a row shows it: on one line, without the characters no one sees
-/// that some apps put in it, and without the app's own name at its end, as the
-/// row says that under it.
+/// `text` on one line, without the characters no one sees that some apps put in it.
+fn on_one_line(text: &str) -> String {
+    let text: String = text.chars().filter(|c| !is_unseen(*c)).collect();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `title` as a row shows it: on one line, and without the app's own name at its
+/// end, as the row says that under it.
 fn shown_title(title: &str, app_name: &str) -> String {
-    let clean = |text: &str| {
-        let text: String = text.chars().filter(|c| !is_unseen(*c)).collect();
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    };
-    let (title, app_name) = (clean(title), clean(app_name));
+    let title = on_one_line(title);
     let without = || {
-        let rest = title.strip_suffix(app_name.as_str())?;
+        let rest = title.strip_suffix(app_name)?;
         let rest = rest.strip_suffix(' ')?;
         let rest = rest.strip_suffix(['-', '–', '—', '|', '·'])?;
         rest.strip_suffix(' ')

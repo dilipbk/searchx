@@ -18,6 +18,29 @@ public static class AppWindowRules
     private const string FileExplorer = "Microsoft.Windows.Explorer";
 
     /// <summary>
+    /// Whether a window in sight is one a person switches to, as the taskbar has it: not a tool
+    /// window, and, unless it asks for a button there, neither owned by another nor one that
+    /// never takes the keyboard, such as an overlay or the on-screen keyboard.
+    /// </summary>
+    public static bool IsSwitchedTo(bool isTool, bool asksForButton, bool isOwned, bool takesNoKeys) =>
+        !isTool && (asksForButton || !isOwned && !takesNoKeys);
+
+    /// <summary>
+    /// The window a person is in while <paramref name="front"/> is in front: itself, or the
+    /// nearest of its owners that is listed, as of a dialog; 0 if none is. One of an app's own
+    /// windows can be owned by another and be listed beside it.
+    /// </summary>
+    public static nint Current(nint front, Func<nint, nint> ownerOf, Func<nint, bool> isListed)
+    {
+        var window = front;
+        while (window != 0 && !isListed(window))
+        {
+            window = ownerOf(window);
+        }
+        return window;
+    }
+
+    /// <summary>
     /// The window used last of <paramref name="windows"/>, an app's, front to back; 0 with none.
     /// Windows puts a window behind every other as it is minimised, so with all of them
     /// minimised it is the last.

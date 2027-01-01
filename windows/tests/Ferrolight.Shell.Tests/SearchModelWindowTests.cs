@@ -28,6 +28,12 @@ public sealed class SearchModelWindowTests : IDisposable
     /// <summary>What answers the last close.</summary>
     private Action<bool> _answerClose = _ => { };
 
+    /// <summary>What answers the close of each window.</summary>
+    private readonly Dictionary<ulong, Action<bool>> _answers = [];
+
+    /// <summary>Whether Windows refuses to bring one to the front.</summary>
+    private bool _keptBehind;
+
     public SearchModelWindowTests()
     {
         Give();
@@ -40,15 +46,22 @@ public sealed class SearchModelWindowTests : IDisposable
             copy: _ => true,
             actions: new SystemActions
             {
-                BringForward = id =>
+                ReadWindows = () =>
                 {
-                    _asked.Add($"forward {id}");
-                    return _open.Any(window => window.Id == id);
+                    _asked.Add("read");
+                    Give();
+                },
+                BringForward = window =>
+                {
+                    _asked.Add($"forward {window.WindowId}");
+                    return !_open.Any(open => open.Id == window.WindowId) ? ActionFailure.WindowGone(window.Name)
+                        : _keptBehind ? ActionFailure.WindowKeptBehind(window.Name)
+                        : null;
                 },
                 CloseWindow = (id, answered) =>
                 {
                     _asked.Add($"close {id}");
-                    _answerClose = closed =>
+                    _answerClose = _answers[id] = closed =>
                     {
                         if (closed)
                         {
@@ -67,11 +80,16 @@ public sealed class SearchModelWindowTests : IDisposable
                 },
             });
         _model.PanelShowing(Now);
+        _model.ReadWindowsIfDue();
+        _asked.Clear();
     }
 
     public void Dispose() => _core.Dispose();
 
     private void Give() => Assert.True(_core.SetWindows(_open, current: 1));
+
+    /// <summary>What was asked for, but for reading the windows.</summary>
+    private string[] Asked => _asked.Where(asked => asked != "read").ToArray();
 
     private ulong[] Ids => _model.Results.Select(result => result.WindowId).ToArray();
 
@@ -81,21 +99,21 @@ public sealed class SearchModelWindowTests : IDisposable
         _model.ShowWindows();
 
         Assert.True(_model.ShowsWindows);
-        Assert.Equal([2, 3, 4, 1], Ids);
+        Assert.Equal([2, 4, 3, 1], Ids);
         Assert.Equal(0, _model.SelectedIndex);
-        Assert.Equal(["Budget 2027.xlsx", "Trip budget", "Größe", "Inbox"], _model.Results.Select(result => result.Name));
-        Assert.Equal(["Excel", "Notes · Minimized", "Edge · On another desktop", "Mail"], _model.Results.Select(result => ResultText.Subtitle(result)));
-        Assert.Equal("MSEdge", _model.Results[2].Locator);
-        Assert.Contains("Trip budget, Notes · Minimized, Window", ResultText.Spoken(_model.Results[1], 1, 4));
+        Assert.Equal(["Budget 2027.xlsx", "Größe", "Trip budget", "Inbox"], _model.Results.Select(result => result.Name));
+        Assert.Equal(["Excel", "Edge · On another desktop", "Notes · Minimized", "Mail"], _model.Results.Select(result => ResultText.Subtitle(result)));
+        Assert.Equal("MSEdge", _model.Results[1].Locator);
+        Assert.Contains("Trip budget, Notes · Minimized, Window", ResultText.Spoken(_model.Results[2], 2, 4));
 
         _model.Cancel();
-        Assert.Equal(["dismiss"], _asked);
+        Assert.Equal(["dismiss"], Asked);
     }
 
     [Fact]
     public void With_none_open_their_scope_says_so()
     {
-        Assert.True(_core.SetWindows([]));
+        _open.Clear();
 
         _model.ShowWindows();
 
@@ -113,7 +131,7 @@ public sealed class SearchModelWindowTests : IDisposable
 
         _model.OpenSelection();
 
-        Assert.Equal(["forward 3", "dismiss"], _asked);
+        Assert.Equal(["forward 3", "dismiss"], Asked);
         _model.Edit("");
         Assert.Empty(_model.Results);
         _model.Edit("budget");
@@ -129,7 +147,7 @@ public sealed class SearchModelWindowTests : IDisposable
 
         _model.OpenSelection();
 
-        Assert.Equal(["forward 2"], _asked);
+        Assert.Equal(["forward 2"], Asked);
         Assert.Equal(new ActionFailure("Couldn't find Budget 2027.xlsx", "It was closed"), _model.Failure);
     }
 
@@ -140,10 +158,10 @@ public sealed class SearchModelWindowTests : IDisposable
         _model.SelectNext();
 
         Assert.True(_model.Perform(ResultAction.CloseWindow));
-        Assert.Equal([2, 3, 4, 1], Ids);
+        Assert.Equal([2, 4, 3, 1], Ids);
         _answerClose(true);
-        Assert.Equal([2, 4, 1], Ids);
-        Assert.Equal(4ul, _model.Selected?.WindowId);
+        Assert.Equal([2, 3, 1], Ids);
+        Assert.Equal(3ul, _model.Selected?.WindowId);
 
         // Another selected while its app closes it stays selected.
         Assert.True(_model.Perform(ResultAction.CloseWindow));
@@ -151,7 +169,7 @@ public sealed class SearchModelWindowTests : IDisposable
         _answerClose(true);
         Assert.Equal([2, 1], Ids);
         Assert.Equal(2ul, _model.Selected?.WindowId);
-        Assert.Equal(["close 3", "close 4"], _asked);
+        Assert.Equal(["close 4", "close 3"], Asked);
     }
 
     [Fact]
@@ -162,7 +180,7 @@ public sealed class SearchModelWindowTests : IDisposable
         Assert.True(_model.Perform(ResultAction.CloseWindow));
         _answerClose(false);
 
-        Assert.Equal(["close 2", "forward 2", "dismiss"], _asked);
+        Assert.Equal(["close 2", "forward 2", "dismiss"], Asked);
     }
 
     [Fact]
@@ -172,13 +190,13 @@ public sealed class SearchModelWindowTests : IDisposable
         Assert.True(_model.Perform(ResultAction.CloseWindow));
         _model.Edit("edge");
         _answerClose(false);
-        Assert.Equal(["close 2"], _asked);
+        Assert.Equal(["close 2"], Asked);
 
         _model.ShowWindows();
         Assert.True(_model.Perform(ResultAction.CloseWindow));
         _model.Cancel();
         _answerClose(false);
-        Assert.Equal(["close 2", "close 2", "dismiss"], _asked);
+        Assert.Equal(["close 2", "close 2", "dismiss"], Asked);
     }
 
     [Fact]
@@ -188,7 +206,7 @@ public sealed class SearchModelWindowTests : IDisposable
 
         Assert.True(_model.Perform(ResultAction.MinimizeWindow));
 
-        Assert.Equal(["minimize 2"], _asked);
+        Assert.Equal(["minimize 2"], Asked);
         Assert.Equal((2ul, "Excel · Minimized"), (_model.Selected!.WindowId, _model.Selected.Note));
     }
 
@@ -206,34 +224,99 @@ public sealed class SearchModelWindowTests : IDisposable
     }
 
     [Fact]
-    public void Read_anew_they_are_listed_at_once_but_nothing_moves_under_what_is_typed()
+    public void Two_still_open_both_come_to_the_front_once_both_have_answered_and_the_first_ends_there()
     {
         _model.ShowWindows();
+        Assert.True(_model.Perform(ResultAction.CloseWindow));
         _model.SelectNext();
-        Give();
-        _model.WindowsRead();
-        Assert.Equal(1, _model.SelectedIndex);
+        Assert.True(_model.Perform(ResultAction.CloseWindow));
 
+        _answers[2](false);
+        Assert.Equal(["close 2", "close 4"], Asked);
+        _answers[4](false);
+
+        Assert.Equal(["close 2", "close 4", "forward 4", "forward 2", "dismiss"], Asked);
+    }
+
+    [Fact]
+    public void One_that_closed_slowly_while_another_was_awaited_goes_without_a_word()
+    {
+        _model.ShowWindows();
+        Assert.True(_model.Perform(ResultAction.CloseWindow));
+        _open.RemoveAll(window => window.Id == 2);
+
+        _answerClose(false);
+
+        Assert.Null(_model.Failure);
+        Assert.Equal([4, 3, 1], Ids);
+        Assert.Equal(["close 2", "forward 2"], Asked);
+    }
+
+    [Fact]
+    public void One_windows_keeps_behind_is_said_on_its_row_and_the_panel_stays()
+    {
+        _keptBehind = true;
+        _model.ShowWindows();
+        _model.OpenSelection();
+
+        Assert.Equal(new ActionFailure("Couldn't switch to Budget 2027.xlsx", "Windows kept it behind. Choose it in the taskbar"), _model.Failure);
+
+        _model.SelectNext();
+        Assert.True(_model.Perform(ResultAction.CloseWindow));
+        _model.SelectPrevious();
+        _answerClose(false);
+        Assert.Equal("Couldn't switch to Größe", _model.Failure?.What);
+        Assert.Equal(4ul, _model.Selected?.WindowId);
+        Assert.DoesNotContain("dismiss", _asked);
+    }
+
+    [Fact]
+    public void A_screen_reader_is_told_that_one_closed()
+    {
+        var told = new List<string>();
+        _model.WindowClosed += told.Add;
+        _model.ShowWindows();
+        Assert.True(_model.Perform(ResultAction.CloseWindow));
+        Assert.Empty(told);
+
+        _answerClose(true);
+
+        Assert.Equal(["Budget 2027.xlsx"], told);
+    }
+
+    [Fact]
+    public void Their_scope_reads_them_before_it_lists_any_and_once_each_time_the_panel_is_shown()
+    {
         _open.Insert(1, new OpenWindow(5, "New", "Notes", "Notes"));
-        Give();
-        _model.WindowsRead();
-        Assert.Equal(5ul, Ids[0]);
-        Assert.Equal(0, _model.SelectedIndex);
+        _model.ShowWindows();
+        _model.PanelShowing(Now);
+        _model.ReadWindowsIfDue();
+        Assert.Equal(["read"], _asked);
+        Assert.Equal([5, 2, 4, 3, 1], Ids);
 
+        // Shown again with it kept: read anew, the first selected, and nothing moves after.
+        _model.SelectNext();
+        _model.PanelHidden(Now);
+        _open.RemoveAll(window => window.Id == 5);
+        _model.PanelShowing(Now);
+        Assert.Equal([2, 4, 3, 1], Ids);
+        Assert.Equal(0, _model.SelectedIndex);
+        _model.ReadWindowsIfDue();
+        Assert.Equal(["read", "read"], _asked);
+    }
+
+    [Fact]
+    public void Read_once_the_panel_is_drawn_they_move_nothing_that_is_listed()
+    {
         _model.Edit("budget");
+        _model.PanelHidden(Now);
+        _model.PanelShowing(Now);
         _open.Add(new OpenWindow(6, "Budget 2028", "Notes", "Notes"));
-        Give();
-        _model.WindowsRead();
+
+        _model.ReadWindowsIfDue();
+
         Assert.Equal([2, 3], Ids);
         _model.Edit("budget ");
         Assert.Equal([2, 6, 3], Ids);
-
-        // Kept from before, it is brought up to date.
-        _model.PanelHidden(Now);
-        _model.PanelShowing(Now);
-        _open.RemoveAll(window => window.Id == 2);
-        Give();
-        _model.WindowsRead();
-        Assert.Equal([6, 3], Ids);
     }
 }

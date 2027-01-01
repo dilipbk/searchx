@@ -759,14 +759,17 @@ Scopes, Completion and Suggestions:
   it, Escape cancels, and Command-V, Command-A and Command-Z work in it. Removing a
   Snippet leaves "Removed" and Undo in its place, which closing Settings takes away.
 - `/window ` without Accessibility shows one row, "Let Ferrolight list your windows";
-  Return opens the right place in System Settings. Once it is given, `/window ` lists
+  Return has macOS ask, or opens the right place in System Settings if it asked before. Once it is given, `/window ` lists
   the windows, the one used before the current first, and Return goes back to it. One
   minimized, one in full screen and one on another desktop, visited since Ferrolight
   started, say so, and Return brings each to the front. Ferrolight's own Settings is
   not listed. A browser window is one row, named after the tab in front.
 - Command-W on a row closes that window and keeps the panel; again and again it closes
   the next ones. On a TextEdit document with unsaved text that asks to be saved, the
-  panel hides after a second and TextEdit shows its question.
+  panel hides after a second and TextEdit shows its question. On two such documents, both
+  questions come forward, the first closed in front. VoiceOver says "Closed" and the
+  title, then the row selected next. Command-W on an app that hides its window, such as
+  Messages, takes the row away too, and it stays away.
 - "Open windows hotkey" in Settings, on the General tab: with Option-Shift-W chosen, it
   lists the windows from any app, Return at once goes to the one before, and the keys
   again hide the panel. With "Show open windows in search" off, part of a title lists

@@ -46,7 +46,7 @@ extension Core {
         let parts = windows.flatMap { [$0.title, $0.appName, $0.appPath] }
         return Self.withTexts(parts) { texts, _ in
             guard let texts else {
-                return ferrolight_core_set_windows(handle, nil, 0, 0)
+                return ferrolight_core_set_windows(handle, nil, 0, 0, false)
             }
             let given = windows.enumerated().map { index, window in
                 let (title, name, path) = (
@@ -57,7 +57,8 @@ extension Core {
                     app_name: name.text, app_name_len: name.len,
                     app: path.text, app_len: path.len, place: window.place.code)
             }
-            return ferrolight_core_set_windows(handle, given, given.count, current ?? 0)
+            // macOS says nothing of when one on another desktop was last used.
+            return ferrolight_core_set_windows(handle, given, given.count, current ?? 0, false)
         }
     }
 
@@ -70,13 +71,18 @@ extension Core {
 
 /// What is done with an open window, by its id.
 public struct WindowActions {
-    /// Brings it to the front; false if it is gone.
-    public var bringForward: @MainActor (UInt64) -> Bool = { _ in false }
+    /// Gives the core the windows there are now, and then calls back.
+    public var read: @MainActor (@escaping @MainActor () -> Void) -> Void = { $0() }
+    /// Brings it to the front, and calls back with false if it is gone.
+    public var bringForward: @MainActor (UInt64, @escaping @MainActor (Bool) -> Void) -> Void = {
+        $1(false)
+    }
     /// Asks its app to close it, and calls back once it has, or with false once it
     /// is still open after a moment. The core has the windows anew by then.
     public var close: @MainActor (UInt64, @escaping @MainActor (Bool) -> Void) -> Void = { _, _ in }
-    /// Minimizes it, and calls back once the core has the windows anew.
-    public var minimize: @MainActor (UInt64, @escaping @MainActor () -> Void) -> Void = { _, _ in }
+    /// Minimizes it, and calls back once the core has the windows anew, with false if
+    /// its app did not.
+    public var minimize: @MainActor (UInt64, @escaping @MainActor (Bool) -> Void) -> Void = { _, _ in }
     /// Asks the person to let Ferrolight read the windows.
     public var askToRead: @MainActor () -> Void = {}
 
@@ -94,15 +100,32 @@ public struct WindowActions {
 public final class OpenWindows {
     /// How long an app has to close a window before it is taken to be asking
     /// something.
-    static let closesWithin: TimeInterval = 1
-    private static let looksEvery: TimeInterval = 0.05
+    private static let closesWithin: TimeInterval = 1
+    /// How long after the last app or desktop came to the front the windows are read:
+    /// walking through several reads them once.
+    private static let settlesWithin: TimeInterval = 0.3
 
     private let core: Core
     private let reader = WindowReader()
     /// Reading waits for each app to answer, so it is done off the main thread.
     private let queue = DispatchQueue(
         label: "io.github.dilipbk.ferrolight.windows", qos: .userInteractive)
+    /// So does doing something with one, which a reading must not delay.
+    private let acting = DispatchQueue(
+        label: "io.github.dilipbk.ferrolight.windows.acting", qos: .userInteractive)
     private var observers: [NSObjectProtocol] = []
+    private var isReading = false
+    /// What is called once a reading that began after it was asked for is done.
+    private var awaiting: [@MainActor () -> Void] = []
+    /// How often an app or a desktop has come to the front.
+    private var changes = 0
+    private var isDue = false
+
+    /// Whether the panel is showing: what came to the front meanwhile is read once it
+    /// is hidden, so that the order does not change while someone types.
+    public var isPanelShown = false {
+        didSet { if !isPanelShown, isDue { readSoon() } }
+    }
 
     public init(core: Core) {
         self.core = core
@@ -111,11 +134,31 @@ public final class OpenWindows {
     /// What the search model does with them.
     public var actions: WindowActions {
         var actions = WindowActions()
-        actions.bringForward = { [reader] in reader.bringForward($0) }
-        actions.close = { [weak self] in self?.close($0, then: $1) }
-        actions.minimize = { [weak self] id, then in
-            self?.reader.minimize(id)
-            self?.read(then: then)
+        actions.read = { [weak self] in self?.read(then: $0) }
+        actions.bringForward = { [acting, reader] id, then in
+            acting.async {
+                let found = reader.bringForward(id)
+                DispatchQueue.main.async { MainActor.assumeIsolated { then(found) } }
+            }
+        }
+        actions.close = { [weak self, acting, reader] id, then in
+            acting.async {
+                reader.close(id, within: Self.closesWithin, on: acting) { isClosed in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            if isClosed { self?.read { then(true) } } else { then(false) }
+                        }
+                    }
+                }
+            }
+        }
+        actions.minimize = { [weak self, acting, reader] id, then in
+            acting.async {
+                let isMinimized = reader.minimize(id)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.read { then(isMinimized) } }
+                }
+            }
         }
         actions.askToRead = { Self.askToRead() }
         return actions
@@ -130,42 +173,53 @@ public final class OpenWindows {
         ].map { name in
             NSWorkspace.shared.notificationCenter.addObserver(
                 forName: name, object: nil, queue: .main
-            ) { [weak self] _ in MainActor.assumeIsolated { self?.read() } }
+            ) { [weak self, reader] _ in
+                if name == NSWorkspace.activeSpaceDidChangeNotification { reader.desktopChanged() }
+                MainActor.assumeIsolated { self?.readSoon() }
+            }
         }
         read()
     }
 
-    /// Reads the windows, gives them to the core and then calls `then`.
+    private func readSoon() {
+        isDue = isPanelShown
+        changes += 1
+        let change = changes
+        guard !isDue else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settlesWithin) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.changes == change else { return }
+                if self.isPanelShown { self.isDue = true } else { self.read() }
+            }
+        }
+    }
+
+    /// Reads the windows, gives them to the core and then calls `then`. Asked for while
+    /// they are being read, they are read once more, for everyone who asked meanwhile.
     public func read(then: @escaping @MainActor () -> Void = {}) {
+        awaiting.append(then)
+        if !isReading { readAwaited() }
+    }
+
+    private func readAwaited() {
+        isReading = true
+        let answered = awaiting
+        awaiting = []
         let core = self.core
         let reader = self.reader
-        queue.async {
+        queue.async { [weak self] in
             if AXIsProcessTrusted() {
                 let (windows, current) = reader.read()
                 core.setWindows(windows, current: current)
             } else {
                 core.hideWindows()
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { then() } }
-        }
-    }
-
-    private func close(_ id: UInt64, then: @escaping @MainActor (Bool) -> Void) {
-        reader.close(id)
-        answer(id, until: Date(timeIntervalSinceNow: Self.closesWithin), then: then)
-    }
-
-    /// Looks again and again whether window `id` has closed, until `deadline`.
-    private func answer(
-        _ id: UInt64, until deadline: Date, then: @escaping @MainActor (Bool) -> Void
-    ) {
-        if !reader.isOpen(id) {
-            read { then(true) }
-        } else if Date() >= deadline {
-            then(false)
-        } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.looksEvery) { [weak self] in
-                MainActor.assumeIsolated { self?.answer(id, until: deadline, then: then) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.isReading = false
+                    if self?.awaiting.isEmpty == false { self?.readAwaited() }
+                    answered.forEach { $0() }
+                }
             }
         }
     }
@@ -189,8 +243,21 @@ final class WindowReader: @unchecked Sendable {
         let pid: pid_t
         /// As last read.
         var title: String
-        /// Whether it is a tab behind the one in front, which alone is a row.
-        var isTabBehind = false
+        /// The desktop visit in which its app last listed it (see `visit`).
+        var visit: Int
+        /// When its app was found not to list it on the desktop it was listed on: it is
+        /// hidden, as some apps hide one they are asked to close, or a tab behind the
+        /// one in front, which alone is a row. Nil once it is listed again.
+        var putAway: Date?
+    }
+
+    /// What its app says of a window it was asked for.
+    private enum Answer {
+        case listed
+        /// It does not list it, though it is there.
+        case missing
+        /// It hangs.
+        case none
     }
 
     /// A window as its app describes it now.
@@ -199,16 +266,21 @@ final class WindowReader: @unchecked Sendable {
         let title: String
         let frame: CGRect?
         let isMinimized: Bool
-        /// Whether its app lists it: false for one on another desktop.
-        let isListed: Bool
-        var isTabBehind = false
+        let answer: Answer
     }
 
     /// How long an app has to answer each question, in seconds: one that hangs must
     /// not keep the others from being listed.
     private static let patience: Float = 0.25
 
+    /// How long after a desktop came into sight macOS can say so: the windows of the one
+    /// left behind are missing from their apps before that, as if they were put away.
+    private static let tellsWithin: TimeInterval = 2
+    private static let looksEvery: TimeInterval = 0.05
+
     private let lock = NSLock()
+    /// How many desktops have come into sight, one again each time it does.
+    private var visit = 0
     private var known: [Known] = []
     private var lastID: UInt64 = 0
 
@@ -222,7 +294,7 @@ final class WindowReader: @unchecked Sendable {
         let apps = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.processIdentifier != getpid()
         }
-        let before = lock.withLock { known }
+        let (before, visit) = lock.withLock { (known, self.visit) }
         // Each app is asked at the same time as the others.
         let answers = OSAllocatedUnfairLock<[Int: [Seen]]>(uncheckedState: [:])
         DispatchQueue.concurrentPerform(iterations: apps.count) { index in
@@ -237,15 +309,28 @@ final class WindowReader: @unchecked Sendable {
         var frames = Self.framesInSight()
         for (index, app) in apps.enumerated() {
             for window in seen[index] ?? [] {
-                let id = before.first { CFEqual($0.element, window.element) }?.id ?? newID()
+                let old = before.first { CFEqual($0.element, window.element) }
+                let id = old?.id ?? newID()
+                var putAway = window.answer == .listed ? nil : old?.putAway
+                // shortcut: one put away just before the desktop changed is taken to be on
+                // another desktop until it is listed again, as macOS does not tell them
+                // apart; when a public function does, ask it.
+                if window.answer == .missing, putAway == nil, old?.visit == visit, !app.isHidden,
+                    lock.withLock({ self.visit == visit })
+                {
+                    putAway = Date()
+                }
                 now.append(
                     Known(
                         id: id, element: window.element, pid: app.processIdentifier,
-                        title: window.title, isTabBehind: window.isTabBehind))
-                if window.isTabBehind { continue }
+                        title: window.title,
+                        visit: window.answer == .listed ? visit : old?.visit ?? visit,
+                        putAway: putAway))
+                if putAway != nil { continue }
                 let place: OpenWindow.Place =
                     window.isMinimized
-                    ? .minimized : window.isListed || app.isHidden ? .here : .onAnotherDesktop
+                    ? .minimized
+                    : window.answer == .missing && !app.isHidden ? .onAnotherDesktop : .here
                 found.append(
                     (
                         OpenWindow(
@@ -256,7 +341,12 @@ final class WindowReader: @unchecked Sendable {
                     ))
             }
         }
-        lock.withLock { known = now }
+        lock.withLock {
+            // One closed meanwhile stays forgotten.
+            let held = Set(known.map(\.id))
+            let closed = Set(before.map(\.id)).subtracting(held)
+            known = now.filter { !closed.contains($0.id) }
+        }
         // Sorted as it is read among those at the same depth, as all out of sight are.
         let ordered = found.enumerated().sorted {
             ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset)
@@ -271,12 +361,24 @@ final class WindowReader: @unchecked Sendable {
         }
     }
 
+    /// Another desktop came into sight.
+    func desktopChanged() {
+        lock.withLock {
+            visit += 1
+            for index in known.indices {
+                if let since = known[index].putAway, -since.timeIntervalSinceNow < Self.tellsWithin {
+                    known[index].putAway = nil
+                }
+            }
+        }
+    }
+
     private func element(_ id: UInt64) -> Known? {
         lock.withLock { known.first { $0.id == id } }
     }
 
     /// Whether the window `id` is still open, as far as its app says.
-    func isOpen(_ id: UInt64) -> Bool {
+    private func isOpen(_ id: UInt64) -> Bool {
         guard let window = element(id), NSRunningApplication(processIdentifier: window.pid) != nil
         else { return false }
         return Self.value(window.element, kAXRoleAttribute).error != .invalidUIElement
@@ -300,22 +402,53 @@ final class WindowReader: @unchecked Sendable {
         return true
     }
 
-    func minimize(_ id: UInt64) {
-        guard let window = element(id) else { return }
-        Self.set(window.element, kAXMinimizedAttribute, kCFBooleanTrue)
+    /// Minimizes the window `id`; false if its app did not.
+    func minimize(_ id: UInt64) -> Bool {
+        guard let window = element(id) else { return false }
+        return Self.set(window.element, kAXMinimizedAttribute, kCFBooleanTrue)
     }
 
-    /// Presses the close button of the window `id`, so that its app can ask first.
-    func close(_ id: UInt64) {
-        guard let window = element(id),
-            let button = Self.value(window.element, kAXCloseButtonAttribute).value,
+    /// Presses the close button of the window `id`, so that its app can ask first, and
+    /// calls `then` on `queue` once it has closed, or with false if it is still open
+    /// after `seconds`.
+    func close(
+        _ id: UInt64, within seconds: TimeInterval, on queue: DispatchQueue,
+        then: @escaping @Sendable (Bool) -> Void
+    ) {
+        guard let window = element(id) else { return then(true) }
+        let (wasListed, visit) = (Self.lists(window), lock.withLock { self.visit })
+        if let button = Self.value(window.element, kAXCloseButtonAttribute).value,
             CFGetTypeID(button) == AXUIElementGetTypeID()
-        else { return }
-        AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+        {
+            AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+        }
+        let deadline = Date(timeIntervalSinceNow: seconds)
+        // Many apps hide the window instead, and then no longer list it.
+        @Sendable func look() {
+            let isHidden =
+                wasListed == true && Self.lists(window) == false
+                && lock.withLock { self.visit == visit }
+            if isHidden || !isOpen(id) {
+                lock.withLock { known.removeAll { $0.id == id } }
+                then(true)
+            } else if Date() >= deadline {
+                then(false)
+            } else {
+                queue.asyncAfter(deadline: .now() + Self.looksEvery) { look() }
+            }
+        }
+        look()
+    }
+
+    /// Whether its app lists `window`; nil if it does not say.
+    private static func lists(_ window: Known) -> Bool? {
+        let listed = value(AXUIElementCreateApplication(window.pid), kAXWindowsAttribute)
+        guard listed.error == .success else { return nil }
+        return (listed.value as? [AXUIElement] ?? []).contains { CFEqual($0, window.element) }
     }
 
     /// The windows of the app `pid`: those it lists, and those of `before` it does
-    /// not, which are on another desktop or a tab behind another.
+    /// not.
     private static func windows(of pid: pid_t, before: [Known]) -> [Seen] {
         let listed = value(AXUIElementCreateApplication(pid), kAXWindowsAttribute)
         if listed.error == .cannotComplete {
@@ -323,7 +456,7 @@ final class WindowReader: @unchecked Sendable {
             return before.map {
                 Seen(
                     element: $0.element, title: $0.title, frame: nil, isMinimized: false,
-                    isListed: true, isTabBehind: $0.isTabBehind)
+                    answer: .none)
             }
         }
         let elements = listed.value as? [AXUIElement] ?? []
@@ -331,19 +464,13 @@ final class WindowReader: @unchecked Sendable {
         let missing = before.filter { known in
             !elements.contains { CFEqual($0, known.element) }
         }
-        if missing.isEmpty { return windows }
-        let behind = elements.flatMap(tabsBehind)
         for known in missing {
             let title = value(known.element, kAXTitleAttribute)
             guard title.error == .success || title.error == .cannotComplete else { continue }
-            let now = title.value as? String ?? known.title
-            // One behind another tab stays so until it is listed again, also once both
-            // are out of sight.
             windows.append(
                 Seen(
-                    element: known.element, title: now, frame: nil, isMinimized: false,
-                    isListed: false,
-                    isTabBehind: known.isTabBehind || behind.contains { isTab($0, titled: now) }))
+                    element: known.element, title: title.value as? String ?? known.title,
+                    frame: nil, isMinimized: false, answer: .missing))
         }
         return windows
     }
@@ -367,7 +494,7 @@ final class WindowReader: @unchecked Sendable {
         return Seen(
             element: window, title: values[2] as? String ?? "",
             frame: frame(position: values[4], size: values[5]),
-            isMinimized: values[3] as? Bool ?? false, isListed: true)
+            isMinimized: values[3] as? Bool ?? false, answer: .listed)
     }
 
     private static func frame(position: AnyObject, size: AnyObject) -> CGRect? {
@@ -377,22 +504,6 @@ final class WindowReader: @unchecked Sendable {
             AXValueGetValue(size as! AXValue, .cgSize, &frame.size)
         else { return nil }
         return frame
-    }
-
-    /// The titles of the tabs of `window` that are not in front, each of which is a
-    /// window of its own to macOS.
-    private static func tabsBehind(_ window: AXUIElement) -> [String] {
-        let children = value(window, kAXChildrenAttribute).value as? [AXUIElement] ?? []
-        return children.filter { value($0, kAXRoleAttribute).value as? String == kAXTabGroupRole }
-            .flatMap { value($0, kAXTabsAttribute).value as? [AXUIElement] ?? [] }
-            .filter { value($0, kAXValueAttribute).value as? Int != 1 }
-            .compactMap { value($0, kAXTitleAttribute).value as? String }
-    }
-
-    /// Whether the tab called `tab` is the window called `title`, which can say more,
-    /// such as that it was edited.
-    static func isTab(_ tab: String, titled title: String) -> Bool {
-        title == tab || title.hasPrefix(tab + " — ") || tab.hasPrefix(title + " — ")
     }
 
     /// The windows on the screen, front to back. Where they are needs no permission.
@@ -444,7 +555,10 @@ final class WindowReader: @unchecked Sendable {
         return (error, value)
     }
 
-    private static func set(_ element: AXUIElement, _ attribute: String, _ value: CFTypeRef) {
-        AXUIElementSetAttributeValue(element, attribute as CFString, value)
+    @discardableResult
+    private static func set(
+        _ element: AXUIElement, _ attribute: String, _ value: CFTypeRef
+    ) -> Bool {
+        AXUIElementSetAttributeValue(element, attribute as CFString, value) == .success
     }
 }

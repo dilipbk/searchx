@@ -970,10 +970,12 @@ pub unsafe extern "C" fn ferrolight_core_replace_items(
 }
 
 /// Replaces the open windows by the `count` at `windows`, front to back, with
-/// `current` the id of the one the person is in, or 0 when they are in none. Only
-/// in memory: nothing about a window is ever saved or learned. Returns false,
-/// changing nothing, if `core` is null, `windows` is null while `count` is not
-/// zero, or a window's id is 0 or its place no `FERROLIGHT_WINDOW_` code.
+/// `current` the id of the one the person is in, or 0 when they are in none, and
+/// `across_desktops` whether that order holds for the windows on other desktops too,
+/// not only for those in sight. Only in memory: nothing about a window is ever
+/// saved or learned. Returns false, changing nothing, if `core` is null, `windows`
+/// is null while `count` is not zero, or a window's id is 0 or its place no
+/// `FERROLIGHT_WINDOW_` code.
 ///
 /// # Safety
 ///
@@ -986,6 +988,7 @@ pub unsafe extern "C" fn ferrolight_core_set_windows(
     windows: *const FerrolightWindow,
     count: usize,
     current: u64,
+    across_desktops: bool,
 ) -> bool {
     guard(false, || {
         if core.is_null() {
@@ -1027,7 +1030,7 @@ pub unsafe extern "C" fn ferrolight_core_set_windows(
         // that is not being freed; its windows synchronise every other call.
         let core = unsafe { &*core };
         core.windows
-            .replace(open, (current != 0).then_some(current));
+            .replace(open, (current != 0).then_some(current), across_desktops);
         true
     })
 }
@@ -1329,7 +1332,7 @@ pub unsafe extern "C" fn ferrolight_core_search(
             Chosen::One {
                 scope: Scope::Windows,
                 words,
-            } => (core.windows.rows(words, limit), String::new(), None),
+            } => (core.windows.rows(words), String::new(), None),
             Chosen::One {
                 scope: Scope::Items(items),
                 words,

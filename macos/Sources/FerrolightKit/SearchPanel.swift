@@ -461,7 +461,7 @@ public final class SearchPanel: NSPanel {
             height: SearchView.height(
                 results: results ?? model.results, query: model.query,
                 correction: model.correction, actionList: actionList ?? model.actionList,
-                showsPreview: showsPreview))
+                showsPreview: showsPreview, isReading: model.isReadingWindows))
         guard frame.size != size else { return }
         resizing {
             let left = frame.minX + ((frame.width - size.width) / 2).rounded()

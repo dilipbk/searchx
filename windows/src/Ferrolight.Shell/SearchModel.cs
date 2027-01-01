@@ -43,13 +43,22 @@ public sealed class SearchModel(
     /// <summary>The Query for which the core lists the open windows, before anything is typed after it.</summary>
     public const string OpenWindowsQuery = "/window ";
 
+    /// <summary>What the core calls the Scope of the open windows.</summary>
+    private const string OpenWindowsLabel = "Open windows";
+
     /// <summary>How long after the panel is hidden its Query is kept for when it is shown again.</summary>
     public static readonly TimeSpan KeepsQueryFor = TimeSpan.FromSeconds(60);
 
     private DateTimeOffset? _hiddenAt;
 
-    /// <summary>The Query kept when the panel was last shown.</summary>
-    private string _queryWhenShown = "";
+    /// <summary>Whether the core has the open windows only as they were before the panel was last shown.</summary>
+    private bool _windowsAreDue;
+
+    /// <summary>How many open windows were asked to close and have not answered.</summary>
+    private int _closing;
+
+    /// <summary>The open windows that answered that they are still open, in the order they were closed.</summary>
+    private readonly List<Result> _stillOpen = [];
 
     /// <summary>Something the panel shows changed: the Query, the Results or the selection.</summary>
     public event Action? Changed;
@@ -77,6 +86,9 @@ public sealed class SearchModel(
     /// keyboard (rulebook, E11).
     /// </summary>
     public event Action<string>? Copied;
+
+    /// <summary>The open window of that title was closed from the panel, which a screen reader is told: its row only goes.</summary>
+    public event Action<string>? WindowClosed;
 
     /// <summary>The Query typed so far, a Scope that narrows it included.</summary>
     public string Query { get; private set; } = "";
@@ -661,7 +673,21 @@ public sealed class SearchModel(
     }
 
     /// <summary>What the core finds for the Query, or what a hotkey shows in its place.</summary>
-    private Found LookUp() => _shownAlone is { } alone ? new Found([alone], "", null) : core.Find(Query, ResultLimit);
+    private Found LookUp()
+    {
+        if (_shownAlone is { } alone)
+        {
+            return new Found([alone], "", null);
+        }
+        var found = core.Find(Query, ResultLimit);
+        if (!_windowsAreDue || found.Scope?.Label != OpenWindowsLabel)
+        {
+            return found;
+        }
+        // Before they are listed, so that none moves once it is (rulebook, O9).
+        ReadWindowsIfDue();
+        return core.Find(Query, ResultLimit);
+    }
 
     /// <summary>A click on the row at <paramref name="index"/>: selects it and opens it as Enter does.</summary>
     public void Activate(int index)
@@ -759,50 +785,37 @@ public sealed class SearchModel(
     public void ShowWindows()
     {
         _hiddenAt = null;
+        _windowsAreDue = true;
         Edit(OpenWindowsQuery);
         // Nothing was typed to enter it, so Esc closes the panel.
         _typedBeforeScope = "";
     }
 
     /// <summary>Whether the Query is narrowed to the open windows, so that their hotkey hides the panel rather than showing it.</summary>
-    public bool ShowsWindows => Scope?.Label == "Open windows";
+    public bool ShowsWindows => Scope?.Label == OpenWindowsLabel;
 
     /// <summary>
-    /// The open windows were read again, just after the panel was shown: their Scope lists
-    /// them anew, its first selected if that changed anything. Any other Query finds them from
-    /// the next key on, as nothing listed for it moves while it is read (rulebook, O9), but for
-    /// the one kept from before.
+    /// Has the open windows read if they were not since the panel was shown. Their Scope reads
+    /// them before it lists any; any other Query finds them from the next key on, as nothing
+    /// listed for it moves while it is read (rulebook, O9).
     /// </summary>
-    public void WindowsRead()
+    public void ReadWindowsIfDue()
     {
-        if (ActionList is not null || Failure is not null)
+        if (_windowsAreDue)
         {
-            return;
-        }
-        if (ShowsWindows)
-        {
-            var before = Results;
-            Take(LookUp());
-            if (!ReferenceEquals(Results, before))
-            {
-                SelectedIndex = FirstSelected();
-                Changed?.Invoke();
-            }
-        }
-        else if (Query == _queryWhenShown)
-        {
-            Refresh();
+            _windowsAreDue = false;
+            Actions.ReadWindows();
         }
     }
 
-    /// <summary>Brings the open window <paramref name="window"/> to the front and hides the panel, or says on its row that it was closed.</summary>
+    /// <summary>Brings the open window <paramref name="window"/> to the front and hides the panel, or says on its row why it could not.</summary>
     private void BringForward(Result window)
     {
         if (Does(window, () =>
             {
-                if (!Actions.BringForward(window.WindowId))
+                if (Actions.BringForward(window) is { } failure)
                 {
-                    Fail(ActionFailure.WindowGone(window.Name));
+                    Fail(failure);
                 }
             }))
         {
@@ -814,23 +827,58 @@ public sealed class SearchModel(
     /// The app of the open window <paramref name="window"/> was asked to close it, and it is
     /// <paramref name="closed"/>: its row goes and the one that took its place is selected, so that
     /// several can be closed in a row. If not, its app is asking something, most likely whether to
-    /// save, so the window is brought to the front. Nothing if the panel is hidden or the window
-    /// is not listed any more.
+    /// save, so the window is brought to the front once every other one asked has answered too.
+    /// Nothing if the panel is hidden or the window is not listed any more, as the person has gone
+    /// on to something else.
     /// </summary>
     private void WindowAnswered(Result window, bool closed)
     {
-        if (_hiddenAt is not null || Results.ToList().FindIndex(window.IsSame) is var index && index < 0)
+        _closing--;
+        if (_hiddenAt is null && IndexOf(window) is int index)
+        {
+            if (closed)
+            {
+                WindowClosed?.Invoke(window.Name);
+                // It is not among them, so what takes its place is selected if it was.
+                AskAgain(otherwise: index);
+            }
+            else if (!_stillOpen.Any(window.IsSame))
+            {
+                _stillOpen.Add(window);
+            }
+        }
+        if (_closing > 0 || _stillOpen.Count == 0)
         {
             return;
         }
-        if (closed)
-        {
-            // It is not among them, so what takes its place is selected if it was.
-            AskAgain(otherwise: index);
-            return;
-        }
-        BringForward(window);
+        Result[] asking = _stillOpen.Where(open => IndexOf(open) is not null).Reverse().ToArray();
+        _stillOpen.Clear();
+        BringAskingForward(asking);
     }
+
+    /// <summary>Brings the windows <paramref name="asking"/> something to the front, so that the last of them ends there, and hides the panel.</summary>
+    private void BringAskingForward(Result[] asking)
+    {
+        var failures = asking.Select(window => (Window: window, Failure: Actions.BringForward(window))).ToArray();
+        if (failures.Any(tried => tried.Failure is null))
+        {
+            dismiss();
+        }
+        else if (failures.LastOrDefault(tried => tried.Failure != ActionFailure.WindowGone(tried.Window.Name)) is { Failure: { } failure } refused)
+        {
+            SelectedIndex = IndexOf(refused.Window);
+            Does(refused.Window, () => Fail(failure));
+        }
+        else
+        {
+            // Closed after all, only slowly.
+            Actions.ReadWindows();
+            AskAgain();
+        }
+    }
+
+    /// <summary>Where <paramref name="result"/> is among the Results; null if it is not.</summary>
+    private int? IndexOf(Result result) => Results.ToList().FindIndex(result.IsSame) is var index and >= 0 ? index : null;
 
     /// <summary>Whether recording copies in the clipboard history is paused; false while it is off.</summary>
     public bool ClipboardPaused => core.ClipboardPaused;
@@ -949,6 +997,7 @@ public sealed class SearchModel(
         Confirming = null;
         Failure = null;
         DropDeleted();
+        _stillOpen.Clear();
         ActionList = null;
         ShowsRowShortcuts = false;
     }
@@ -1200,6 +1249,7 @@ public sealed class SearchModel(
                 ActionList = null;
                 ForgetFailure();
                 Changed?.Invoke();
+                _closing++;
                 Actions.CloseWindow(result.WindowId, closed => WindowAnswered(result, closed));
                 break;
             case ResultAction.MinimizeWindow:
@@ -1253,6 +1303,8 @@ public sealed class SearchModel(
     {
         // Turned on or off in the settings file while hidden, it is drawn as it now is.
         ShowsPreview = core.ShowsPreview;
+        // Read already if its hotkey has just listed them.
+        _windowsAreDue |= _hiddenAt is not null || !ShowsWindows;
         // Shown to say what failed, or by a hotkey, it is as it was, however long it was hidden.
         if (Failure is null && !(_shownAlone is not null && _hiddenAt is null) && (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor))
         {
@@ -1269,9 +1321,14 @@ public sealed class SearchModel(
             }
             // What was chosen before it was hidden changed what the core returns, as on the Mac.
             Refresh();
+            if (_hiddenAt is not null && ShowsWindows && Failure is null)
+            {
+                // The first is the one before the current, whichever was chosen last time.
+                SelectedIndex = FirstSelected();
+                Changed?.Invoke();
+            }
         }
         _hiddenAt = null;
-        _queryWhenShown = Query;
     }
 
     /// <summary>

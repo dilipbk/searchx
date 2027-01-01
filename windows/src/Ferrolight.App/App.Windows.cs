@@ -1,3 +1,4 @@
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Ferrolight.Win32;
 using Microsoft.UI.Dispatching;
@@ -24,16 +25,15 @@ public partial class App
     private void ReadWindows()
     {
         var front = _panel is { IsShown: true } panel ? panel.ShownOver : ForegroundApp.Window;
-        _core!.SetWindows(AppWindows.Listed(AppOf), (ulong)AppWindows.OwnerWindow(front));
+        _core!.SetWindows(AppWindows.Listed(AppOf), (ulong)AppWindows.Current(front));
     }
 
-    /// <summary>Reads the windows once the panel is drawn, so that it is shown as soon as before.</summary>
+    /// <summary>Has the windows read once the panel is drawn, so that it is shown as soon as before; what lists them reads them first.</summary>
     private void ReadWindowsOnceShown() => _dispatcher?.TryEnqueue(DispatcherQueuePriority.Low, () =>
     {
         if (_panel is { IsShown: true })
         {
-            ReadWindows();
-            _model!.WindowsRead();
+            _model!.ReadWindowsIfDue();
         }
     });
 
@@ -56,28 +56,23 @@ public partial class App
     }
 
     /// <summary>
-    /// The open windows' hotkey: the panel with them listed. They are read first, so that the
-    /// first is the one before the current and Enter can be pressed at once.
+    /// The open windows' hotkey: the panel with them listed. The model has them read first, so
+    /// that the first is the one before the current and Enter can be pressed at once.
     /// </summary>
     internal void ShowWindows()
     {
-        ReadWindows();
         _model!.ShowWindows();
         _panel!.ShowPanel(selectsQuery: false);
     }
 
-    private static bool BringForward(ulong id)
+    private static ActionFailure? BringForward(Result window)
     {
-        var window = (nint)id;
-        if (!AppWindows.IsOpen(window))
+        var handle = (nint)window.WindowId;
+        if (!AppWindows.IsOpen(handle))
         {
-            return false;
+            return ActionFailure.WindowGone(window.Name);
         }
-        if (!AppWindows.BringToFront(window))
-        {
-            Log.Error("Windows did not let an open window be brought to the front.");
-        }
-        return true;
+        return AppWindows.BringToFront(handle) ? null : ActionFailure.WindowKeptBehind(window.Name);
     }
 
     private async void CloseWindow(ulong id, Action<bool> answered)

@@ -387,13 +387,15 @@ bool ferrolight_core_replace_items(FerrolightCore *core, uint32_t kind, const Fe
  * Replaces the open windows by the `count` at `windows`, front to back as the
  * system has them, with `current` the id of the one the person is in, or 0 when
  * they are in none. Call it each time the panel is shown, and when a window was
- * closed from it. The system does not say when a window out of sight was last
- * used, so the core keeps the place of each it was given before. Windows are held
- * in memory alone: nothing about one is saved or learned. Returns false, changing
+ * closed from it. That order is by use for the windows in sight and, if
+ * `across_desktops`, for those on other desktops too, as on Windows. For the rest
+ * the system does not say when each was last used, so the core keeps the place of
+ * each it was given before. Windows are held in memory alone: nothing about one is
+ * saved or learned. Returns false, changing
  * nothing, if `core` is null, `windows` is null while `count` is not zero, or a
  * window's id is 0 or its place none of the FERROLIGHT_WINDOW_ codes.
  */
-bool ferrolight_core_set_windows(FerrolightCore *core, const FerrolightWindow *windows, size_t count, uint64_t current);
+bool ferrolight_core_set_windows(FerrolightCore *core, const FerrolightWindow *windows, size_t count, uint64_t current, bool across_desktops);
 
 /*
  * Says that the system does not let Ferrolight read the open windows, as macOS
@@ -512,9 +514,10 @@ void ferrolight_core_hide_windows(FerrolightCore *core);
  *
  * Open windows. The window Scope returns the windows last given to
  * ferrolight_core_set_windows whose title and app's name match the words, as
- * Results of Kind FERROLIGHT_KIND_WINDOW, best first; with nothing after the Scope,
- * all of them, the most recently used first and the one the person is in last, so
- * the first is the one they were in before. An ordinary Query finds up to three
+ * Results of Kind FERROLIGHT_KIND_WINDOW, best first and however many there are,
+ * whatever `limit` is; with nothing after the Scope, all of them, the most recently
+ * used first and the one the person is in last, so the first is the one they were in
+ * before. An ordinary Query finds up to three
  * by their titles alone, while windows.show_in_search is true, never the one the
  * person is in: each after the apps, settings pages, Commands, Quicklinks and
  * Snippets that lead the files, and before the files and folders that match as

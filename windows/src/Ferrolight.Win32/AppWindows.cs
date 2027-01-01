@@ -43,17 +43,21 @@ public static unsafe class AppWindows
     }
 
     /// <summary>
-    /// The open windows of the other apps, in the order of <see cref="All"/>, for the core to
-    /// list (ADR 0022). <paramref name="appOf"/> gives the name of a window's app and where its
+    /// The open windows of the other apps, the one used last first as far as Windows says, for
+    /// the core to list (ADR 0022). <paramref name="appOf"/> gives the name of a window's app and where its
     /// icon is. Asks Windows alone, never the app, so one that hangs holds up nothing here.
     /// </summary>
-    public static IReadOnlyList<OpenWindow> Listed(Func<WindowOwner, (string Name, string Locator)> appOf) =>
-        All().Where(window => !IsOwn(window)).Select(window =>
+    public static IReadOnlyList<OpenWindow> Listed(Func<WindowOwner, (string Name, string Locator)> appOf)
+    {
+        var windows = All().Where(window => !IsOwn(window)).ToLookup(IsMinimised);
+        // The last minimised is the one used last of those, and the last of all.
+        return windows[false].Concat(windows[true].Reverse()).Select(window =>
         {
             var (name, locator) = appOf(OwnerOf(window));
             return new OpenWindow((ulong)window, TopWindows.Title(window), name, locator,
                 IsMinimised(window) ? WindowPlace.Minimized : IsCloaked((HWND)window) ? WindowPlace.OnAnotherDesktop : WindowPlace.Here);
         }).ToArray();
+    }
 
     /// <summary>Whether <paramref name="window"/> is one of Ferrolight's own, such as Settings.</summary>
     private static bool IsOwn(nint window)
@@ -79,8 +83,9 @@ public static unsafe class AppWindows
             return false;
         }
         var style = (WINDOW_EX_STYLE)PInvoke.GetWindowLong(window, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
-        return !style.HasFlag(WINDOW_EX_STYLE.WS_EX_TOOLWINDOW)
-            && (style.HasFlag(WINDOW_EX_STYLE.WS_EX_APPWINDOW) || PInvoke.GetWindow(window, GET_WINDOW_CMD.GW_OWNER).IsNull)
+        return AppWindowRules.IsSwitchedTo(
+                isTool: style.HasFlag(WINDOW_EX_STYLE.WS_EX_TOOLWINDOW), asksForButton: style.HasFlag(WINDOW_EX_STYLE.WS_EX_APPWINDOW),
+                isOwned: !PInvoke.GetWindow(window, GET_WINDOW_CMD.GW_OWNER).IsNull, takesNoKeys: style.HasFlag(WINDOW_EX_STYLE.WS_EX_NOACTIVATE))
             && (!IsCloaked(window) || IsOnAnotherDesktop(window));
     }
 
@@ -151,10 +156,11 @@ public static unsafe class AppWindows
     }
 
     /// <summary>The window in front, or the one that owns it when that is a dialog; 0 if none is.</summary>
-    public static nint Front => OwnerWindow(PInvoke.GetForegroundWindow());
+    public static nint Front => PInvoke.GetAncestor(PInvoke.GetForegroundWindow(), GET_ANCESTOR_FLAGS.GA_ROOTOWNER);
 
-    /// <summary><paramref name="window"/>, or the one that owns it when it is a dialog; 0 if it is gone.</summary>
-    public static nint OwnerWindow(nint window) => PInvoke.GetAncestor((HWND)window, GET_ANCESTOR_FLAGS.GA_ROOTOWNER);
+    /// <summary>The window of <see cref="All"/> the person is in while <paramref name="front"/> is in front; 0 if in none.</summary>
+    public static nint Current(nint front) => AppWindowRules.Current(
+        PInvoke.GetAncestor((HWND)front, GET_ANCESTOR_FLAGS.GA_ROOT), window => PInvoke.GetWindow((HWND)window, GET_WINDOW_CMD.GW_OWNER), IsOpen);
 
     /// <summary>
     /// Brings <paramref name="window"/> to the front, or the dialog it has open, as
@@ -164,9 +170,12 @@ public static unsafe class AppWindows
     public static bool BringToFront(nint window)
     {
         var handle = (HWND)window;
+        // The dialog it waits for takes the keyboard in its place; another window it owns that is listed beside it does not.
+        var popup = PInvoke.GetLastActivePopup(handle);
+        var target = PInvoke.IsWindowEnabled(handle) && IsOpen(popup) ? handle : popup;
         // Asked of the window's own thread, so an app that does not answer holds up nothing here.
         return (!PInvoke.IsIconic(handle) || PInvoke.ShowWindowAsync(handle, SHOW_WINDOW_CMD.SW_RESTORE))
-            && PInvoke.SetForegroundWindow(PInvoke.GetLastActivePopup(handle));
+            && PInvoke.SetForegroundWindow(target);
     }
 
     /// <summary>Minimises <paramref name="window"/>. False if Windows refused.</summary>

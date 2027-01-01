@@ -35,9 +35,9 @@ impl Windows {
     }
 
     /// See [`OpenWindows::replace`].
-    pub fn replace(&self, windows: Vec<OpenWindow>, current: Option<u64>) {
+    pub fn replace(&self, windows: Vec<OpenWindow>, current: Option<u64>, across_desktops: bool) {
         let mut held = self.held();
-        held.open.replace(windows, current);
+        held.open.replace(windows, current, across_desktops);
         held.hidden = false;
     }
 
@@ -49,20 +49,14 @@ impl Windows {
         };
     }
 
-    /// What the Scope lists for `words`.
-    pub fn rows(&self, words: &str, limit: usize) -> Vec<Row> {
+    /// What the Scope lists for `words`: every window they find, however many.
+    pub fn rows(&self, words: &str) -> Vec<Row> {
         let held = self.held();
-        if limit == 0 {
-            return Vec::new();
-        }
         if held.hidden {
             return vec![said(ASKS, false)];
         }
         let found = held.open.in_scope(words).into_iter();
-        let rows: Vec<Row> = found
-            .take(limit)
-            .map(|(window, tier)| row(window, tier))
-            .collect();
+        let rows: Vec<Row> = found.map(|(window, tier)| row(window, tier)).collect();
         if rows.is_empty() && words.trim().is_empty() {
             return vec![said(NONE_OPEN, true)];
         }
@@ -132,23 +126,17 @@ impl From<Among> for Row {
 /// The best `limit` of `found`, ranked Items, with `windows`, best first, among
 /// them: each after the apps, settings pages, Commands, Quicklinks and Snippets
 /// that come before the files matching as well as it does, and before those files.
-/// Beside a window, which matches better than Loose, no Loose Item is shown unless
-/// it was picked.
 pub(crate) fn among(
     found: Vec<SearchResult>,
     windows: Vec<(Row, Tier)>,
     limit: usize,
 ) -> Vec<Among> {
-    let alone = windows.is_empty();
     let mut windows = windows.into_iter().peekable();
     let mut all = Vec::new();
     for result in found {
         let meant = result.why.picked == Some(Picked::ThisQuery)
             || result.why.by_keyword
             || result.words.is_some();
-        if !alone && !meant && result.tier == Some(Tier::Loose) {
-            continue;
-        }
         while let Some((row, _)) =
             windows.next_if(|(_, tier)| !meant && goes_before(*tier, &result))
         {

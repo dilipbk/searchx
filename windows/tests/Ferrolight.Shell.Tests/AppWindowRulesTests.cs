@@ -23,6 +23,26 @@ public sealed class AppWindowRulesTests
         return of;
     }
 
+    [Theory]
+    [InlineData(false, false, false, false, true)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(false, false, true, false, false)]
+    [InlineData(false, true, true, false, true)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(false, true, false, true, true)]
+    public void A_window_is_switched_to_as_the_taskbar_has_it(bool isTool, bool asksForButton, bool isOwned, bool takesNoKeys, bool isSwitchedTo) =>
+        Assert.Equal(isSwitchedTo, AppWindowRules.IsSwitchedTo(isTool, asksForButton, isOwned, takesNoKeys));
+
+    [Fact]
+    public void The_window_a_person_is_in_is_the_nearest_that_is_listed()
+    {
+        // 3 is a dialog of 2, which is listed beside its owner, 1.
+        nint OwnerOf(nint window) => window - 1;
+        Assert.Equal(2, AppWindowRules.Current(3, OwnerOf, window => window is 1 or 2));
+        Assert.Equal(1, AppWindowRules.Current(1, OwnerOf, window => window is 1 or 2));
+        Assert.Equal(0, AppWindowRules.Current(3, OwnerOf, _ => false));
+    }
+
     [Fact]
     public void A_window_windows_says_nothing_of_is_no_apps() => Assert.Empty(Of(null, null, null));
 

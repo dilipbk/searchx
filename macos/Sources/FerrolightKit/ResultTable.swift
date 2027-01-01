@@ -161,7 +161,9 @@ struct ResultTable: NSViewRepresentable {
             {
                 table.scrollRowToVisible(row)
             }
-            if newSelected != previous {
+            // Also once there are rows where there were none, as VoiceOver then reads the
+            // one selected.
+            if newSelected != previous || (old.isEmpty && newSelected != nil) {
                 pointerSelection = nil
                 NSAccessibility.post(element: table, notification: .selectedRowsChanged)
             }

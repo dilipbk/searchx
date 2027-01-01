@@ -136,7 +136,7 @@ final class ResultActionsTests: XCTestCase {
             (result(.answer, name: "138", locator: "120 + 15%", copied: "138"), "Copy Answer"),
             (entry(.text), "Paste"),
             (result(.snippet, name: "Address", locator: "Address"), "Paste"),
-            (result(.window, name: "Let Ferrolight list your windows", locator: ""), "Open System Settings"),
+            (result(.window, name: "Let Ferrolight list your windows", locator: ""), "Allow in System Settings"),
             (result(.suggestion, name: "saf", locator: "saf"), "Use Suggestion"),
             (result(.scope, name: "Files", locator: "/file "), "Search in It"),
             (result(.webSearch, name: "rust", locator: "https://www.google.com/"), "Search the Web"),

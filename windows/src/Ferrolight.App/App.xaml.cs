@@ -252,6 +252,7 @@ public partial class App : Application
         };
         _panel.Shown += () => _copiedLine?.Hide();
         _panel.Shown += ReadWindowsOnceShown;
+        _model.WindowClosed += title => _panel!.Tell($"Closed {title}", "Ferrolight.Window");
         _model.Edit("");
         _dispatcher = DispatcherQueue.GetForCurrentThread();
         FollowIndexWhileShown();
@@ -715,6 +716,7 @@ public partial class App : Application
             _settingsModel?.EditItem(new ItemKeys(item.Kind, item.Name, item.Locator, "", ""));
         },
         SwitchTo = SwitchTo,
+        ReadWindows = ReadWindows,
         BringForward = BringForward,
         CloseWindow = CloseWindow,
         MinimizeWindow = MinimizeWindow,

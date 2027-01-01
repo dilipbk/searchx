@@ -40,6 +40,7 @@ fn open() -> OpenWindows {
             window(5, "Trip budget", "Notes", OnAnotherDesktop),
         ],
         Some(1),
+        false,
     );
     open
 }
@@ -60,7 +61,7 @@ fn with_nothing_typed_the_one_before_comes_first_and_the_one_in_use_last() {
 fn a_title_loses_its_apps_name_and_what_no_one_sees() {
     let titled = |title: &str, app: &str| {
         let mut open = OpenWindows::default();
-        open.replace(vec![window(1, title, app, Here)], None);
+        open.replace(vec![window(1, title, app, Here)], None, false);
         open.get(1).unwrap().title.clone()
     };
     for (title, app, shown) in [
@@ -103,6 +104,7 @@ fn an_ordinary_query_finds_three_windows_at_most() {
     open.replace(
         placed(&[(1, Here), (2, Here), (3, Here), (4, Here), (5, Here)]),
         Some(1),
+        false,
     );
     assert_eq!(ids(&open.in_ordinary_search("window")), [2, 3, 4]);
 }
@@ -121,11 +123,11 @@ fn within_the_scope_the_apps_name_counts_and_a_loose_match_only_alone() {
 fn a_window_out_of_sight_keeps_its_place_by_use() {
     let mut open = OpenWindows::default();
     let order = |open: &OpenWindows| ids(&open.in_scope(""));
-    open.replace(placed(&[(1, Here), (2, Here), (3, Here)]), None);
+    open.replace(placed(&[(1, Here), (2, Here), (3, Here)]), None, false);
     assert_eq!(order(&open), [1, 2, 3]);
 
     // 2 is minimized, then 3 used: the system puts 2 at the end.
-    open.replace(placed(&[(3, Here), (1, Here), (2, Minimized)]), None);
+    open.replace(placed(&[(3, Here), (1, Here), (2, Minimized)]), None, false);
     assert_eq!(order(&open), [3, 2, 1]);
 
     // Gone to another desktop, where 4 opens and is used.
@@ -135,13 +137,14 @@ fn a_window_out_of_sight_keeps_its_place_by_use() {
         (2, Minimized),
         (3, OnAnotherDesktop),
     ];
-    open.replace(placed(&away), Some(4));
+    open.replace(placed(&away), Some(4), false);
     assert_eq!(order(&open), [3, 2, 1, 4]);
 
     // Back, in 1; 3 was closed meanwhile.
     open.replace(
         placed(&[(1, Here), (2, Minimized), (4, OnAnotherDesktop)]),
         Some(1),
+        false,
     );
     assert_eq!(order(&open), [4, 2, 1]);
     assert!(open.get(3).is_none());
@@ -150,6 +153,48 @@ fn a_window_out_of_sight_keeps_its_place_by_use() {
 #[test]
 fn one_never_seen_in_sight_comes_last() {
     let mut open = OpenWindows::default();
-    open.replace(placed(&[(9, Minimized), (1, Here)]), None);
+    open.replace(placed(&[(9, Minimized), (1, Here)]), None, false);
     assert_eq!(ids(&open.in_scope("")), [1, 9]);
+}
+
+#[test]
+fn a_system_that_orders_every_desktop_is_followed_on_all_of_them() {
+    let mut open = OpenWindows::default();
+    let order = |open: &OpenWindows| ids(&open.in_scope(""));
+    // 2 was used on another desktop just before 1; 3 is long unused on this one.
+    open.replace(
+        placed(&[(1, Here), (2, OnAnotherDesktop), (3, Here)]),
+        Some(1),
+        true,
+    );
+    assert_eq!(order(&open), [2, 3, 1]);
+
+    // Since it was last read, 3 was used and then 2, and 4 was opened and minimized.
+    open.replace(
+        placed(&[
+            (2, Here),
+            (3, OnAnotherDesktop),
+            (1, OnAnotherDesktop),
+            (4, Minimized),
+        ]),
+        Some(2),
+        true,
+    );
+    assert_eq!(order(&open), [3, 1, 4, 2]);
+}
+
+#[test]
+fn one_without_any_name_still_has_words() {
+    let mut open = OpenWindows::default();
+    open.replace(
+        vec![
+            window(1, "", "", Here),
+            window(2, "Microsoft Edge", "Microsoft\u{200B} Edge", Here),
+        ],
+        None,
+        false,
+    );
+    assert_eq!(open.get(1).unwrap().title, "Untitled window");
+    let edge = open.get(2).unwrap();
+    assert_eq!(edge.title, edge.app_name);
 }

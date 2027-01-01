@@ -57,8 +57,11 @@ public sealed class SystemActions
     /// <summary>What an app's hotkey does with the window of the app whose AppUserModelID is given, and says which it did.</summary>
     public Func<string, AppSwitch> SwitchTo { get; set; } = _ => AppSwitch.NoWindow;
 
-    /// <summary>Brings the open window of a handle to the front, from the taskbar or another desktop; false if it is gone.</summary>
-    public Func<ulong, bool> BringForward { get; set; } = _ => false;
+    /// <summary>Gives the core the open windows there are now (ADR 0022).</summary>
+    public Action ReadWindows { get; set; } = () => { };
+
+    /// <summary>Brings an open window to the front, from the taskbar or another desktop; says why if it could not.</summary>
+    public Func<Result, ActionFailure?> BringForward { get; set; } = window => ActionFailure.WindowGone(window.Name);
 
     /// <summary>
     /// Asks the app of the open window of a handle to close it, and calls back once it has, or

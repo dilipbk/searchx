@@ -63,7 +63,6 @@ public final class AppController: NSObject, NSMenuDelegate {
     }
 
     private var hotKey: HotKey?
-    /// The hotkey that shows the clipboard history, while the settings name one.
     /// The hotkeys that show one list at once, by which, with what came of
     /// registering each.
     private var listHotKeys: [ListHotKey: (hotKey: HotKey, status: HotKeyStatus)] = [:]
@@ -75,7 +74,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     private var regionObserver: NSObjectProtocol?
     private var statusItem: NSStatusItem?
     private var hotKeyMenuItem: NSMenuItem?
-    /// The menu's line about the clipboard history's hotkey, hidden while there is none.
+    /// The menu's lines about those hotkeys, each hidden while there is none.
     private var listHotKeyMenuItems: [ListHotKey: NSMenuItem] = [:]
     private var indexMenuItem: NSMenuItem?
     private var exchangeRatesMenuItem: NSMenuItem?
@@ -183,14 +182,16 @@ public final class AppController: NSObject, NSMenuDelegate {
         model.onSaveAsSnippet = { [weak self] in self?.saveAsSnippet($0) }
         model.onShow = { [weak panel] in panel?.show(selectingQuery: false) }
         model.onDeleted = { [weak self] in self?.announce("Deleted. Command-Z to undo") }
+        model.onWindowDone = { [weak self] in self?.announce($0) }
         panel.onWillShow = { [weak self] in
             self?.copiedLine.hide()
+            self?.windows.isPanelShown = true
             self?.model.panelShowing()
-            self?.windows.read { self?.model.windowsRead() }
         }
         panel.onShow = { [weak self] in self?.panelShown() }
         panel.onHide = { [weak self] in
             self?.model.panelHidden()
+            self?.windows.isPanelShown = false
             self?.followIndexWhileOnScreen()
         }
         paster.onCopiedWithoutPasting = { [weak self] in self?.copiedWithoutPasting() }
@@ -631,8 +632,10 @@ public final class AppController: NSObject, NSMenuDelegate {
             register(list, nil)
             return
         }
-        // During setup its clipboard page says what went wrong instead.
-        if let status = register(list, combination), status != .registered, setupWindow == nil {
+        // During setup its clipboard page says what went wrong with that one instead.
+        if let status = register(list, combination), status != .registered,
+            setupWindow == nil || list == .windows
+        {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     Self.alertHotKeyProblem(status, combination, instead: list.instead)
@@ -972,14 +975,12 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Shows the panel with the open windows listed. They are read first, a few
-    /// hundredths of a second, so that the first is the one before the current and
-    /// Return can be pressed at once.
+    /// Shows the panel at once (rulebook, B3) with the open windows, which the model
+    /// lists once they are read, a few hundredths of a second later; Return pressed
+    /// before that waits for them.
     private func showWindows() {
-        windows.read { [weak self] in
-            self?.model.showWindows()
-            self?.panel.show(selectingQuery: false)
-        }
+        model.showWindows()
+        panel.show(selectingQuery: false)
     }
 
     /// Lists the pages of System Settings off the main thread, then shows the

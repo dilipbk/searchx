@@ -16,8 +16,14 @@ final class OpenWindowTests: XCTestCase {
     private var failuresTold = 0
     /// The windows there are, which closing takes from.
     private var open: [OpenWindow] = []
-    /// What answers the last close.
+    /// What answers the last close, and the close of each.
     private var answerClose: (@MainActor (Bool) -> Void)?
+    private var answers: [UInt64: @MainActor (Bool) -> Void] = [:]
+    /// Whether reading them waits for `finishReading`, and what has asked for it.
+    private var readingWaits = false
+    private var readers: [@MainActor () -> Void] = []
+    /// What VoiceOver was told.
+    private var told: [String] = []
 
     override func setUp() async throws {
         core = try XCTUnwrap(Core())
@@ -29,9 +35,17 @@ final class OpenWindowTests: XCTestCase {
         ]
         give()
         var windows = WindowActions()
-        windows.bringForward = { [unowned self] id in
+        windows.read = { [unowned self] then in
+            if self.readingWaits {
+                self.readers.append(then)
+            } else {
+                self.give()
+                then()
+            }
+        }
+        windows.bringForward = { [unowned self] id, then in
             self.asked.append("forward \(id)")
-            return self.open.contains { $0.id == id }
+            then(self.open.contains { $0.id == id })
         }
         windows.close = { [unowned self] id, answer in
             self.asked.append("close \(id)")
@@ -42,6 +56,7 @@ final class OpenWindowTests: XCTestCase {
                 }
                 answer(isClosed)
             }
+            self.answers[id] = self.answerClose
         }
         windows.minimize = { [unowned self] id, then in
             self.asked.append("minimize \(id)")
@@ -53,7 +68,7 @@ final class OpenWindowTests: XCTestCase {
                         appPath: window.appPath, place: .minimized)
             }
             self.give()
-            then()
+            then(true)
         }
         windows.askToRead = { [unowned self] in self.asked.append("ask") }
         model = SearchModel(core: core, open: { _ in }, copy: { _ in }, windows: windows)
@@ -62,6 +77,7 @@ final class OpenWindowTests: XCTestCase {
             self.model.panelHidden()
         }
         model.onFailure = { [unowned self] in self.failuresTold += 1 }
+        model.onWindowDone = { [unowned self] in self.told.append($0) }
         model.panelShowing()
     }
 
@@ -77,6 +93,19 @@ final class OpenWindowTests: XCTestCase {
     }
 
     private var ids: [UInt64] { model.results.map(\.windowID) }
+
+    private func finishReading() {
+        give()
+        let waiting = readers
+        readers = []
+        waiting.forEach { $0() }
+    }
+
+    private func height() -> CGFloat {
+        SearchView.height(
+            results: model.results, query: model.query, correction: model.correction,
+            actionList: model.actionList, showsPreview: false, isReading: model.isReadingWindows)
+    }
 
     func testTheirScopeListsThemTheOneBeforeTheCurrentFirst() throws {
         model.showWindows()
@@ -141,6 +170,7 @@ final class OpenWindowTests: XCTestCase {
         XCTAssertEqual(ids, [2, 1])
         XCTAssertEqual(model.selectedResult?.windowID, 2, "the one selected meanwhile")
         XCTAssertEqual(asked, ["close 3", "close 4"])
+        XCTAssertEqual(told, ["Closed Trip budget", "Closed Plan"])
     }
 
     func testOneStillOpenIsAskingSomethingSoItComesToTheFront() {
@@ -150,6 +180,78 @@ final class OpenWindowTests: XCTestCase {
         answerClose?(false)
 
         XCTAssertEqual(asked, ["close 2", "forward 2", "dismiss"])
+    }
+
+    func testSeveralStillOpenComeToTheFrontOnceAllHaveAnsweredAndTheFirstEndsThere() {
+        model.showWindows()
+        XCTAssertTrue(model.perform(.closeWindow))
+        model.selectNext()
+        XCTAssertTrue(model.perform(.closeWindow))
+
+        answers[2]?(false)
+        XCTAssertEqual(asked, ["close 2", "close 3"])
+        answers[3]?(false)
+
+        XCTAssertEqual(asked, ["close 2", "close 3", "forward 3", "forward 2", "dismiss"])
+    }
+
+    func testOneThatClosedSlowlyAfterAllGoesWithoutAWord() {
+        model.showWindows()
+        XCTAssertTrue(model.perform(.closeWindow))
+        open.removeAll { $0.id == 2 }
+
+        answerClose?(false)
+
+        XCTAssertNil(model.failure)
+        XCTAssertEqual(ids, [3, 4, 1])
+        XCTAssertEqual(asked, ["close 2", "forward 2"])
+    }
+
+    func testThePanelShowsAtOnceAndListsThemOnceTheyAreRead() {
+        readingWaits = true
+        model.panelHidden()
+        open.insert(window(5, "New", "Notes"), at: 1)
+
+        model.showWindows()
+        model.panelShowing()
+        XCTAssertEqual(ids, [], "none that could move")
+        XCTAssertFalse(SearchView.showsNoMatches(model))
+        XCTAssertEqual(height(), SearchView.height(resultCount: 0, showsNoMatches: false))
+        model.refresh()
+        XCTAssertEqual(ids, [])
+
+        finishReading()
+        XCTAssertEqual(ids, [5, 2, 3, 4, 1])
+        XCTAssertEqual(model.selectedIndex, 0)
+    }
+
+    func testKeysPressedBeforeTheyAreReadAreDoneOnceTheyAre() {
+        readingWaits = true
+        model.panelHidden()
+        model.showWindows()
+        model.panelShowing()
+        model.selectNext()
+        model.openSelection()
+        XCTAssertEqual(asked, [])
+        finishReading()
+        XCTAssertEqual(asked, ["forward 3", "dismiss"])
+
+        // Typing starts over, and hiding the panel forgets them.
+        asked = []
+        model.showWindows()
+        model.panelShowing()
+        model.openSelection()
+        model.query = "/window plan"
+        finishReading()
+        XCTAssertEqual(ids, [4])
+        XCTAssertEqual(asked, [])
+
+        model.panelHidden()
+        model.panelShowing()
+        XCTAssertTrue(model.perform(.closeWindow))
+        model.panelHidden()
+        finishReading()
+        XCTAssertEqual(asked, [])
     }
 
     func testAnAnswerAfterThePanelIsHiddenOrShowsSomethingElseDoesNothing() {
@@ -174,6 +276,7 @@ final class OpenWindowTests: XCTestCase {
         XCTAssertEqual(asked, ["minimize 2"])
         XCTAssertEqual(model.selectedResult?.windowID, 2)
         XCTAssertEqual(model.selectedResult?.note, "Numbers · Minimized")
+        XCTAssertEqual(told, ["Minimized Budget 2027.xlsx"])
     }
 
     func testTheActionsOfAWindowAndTheKeysThatDoThem() throws {
@@ -225,30 +328,19 @@ final class OpenWindowTests: XCTestCase {
         XCTAssertEqual(asked, ["dismiss", "ask"])
     }
 
-    func testReadAnewTheyAreListedAtOnceButNothingMovesUnderWhatIsTyped() {
-        model.showWindows()
-        model.selectNext()
-        open.insert(window(5, "New", "Notes"), at: 1)
-        give()
-        model.windowsRead()
-        XCTAssertEqual(ids.first, 5)
-        XCTAssertEqual(model.selectedIndex, 0)
-
+    func testReadWhileAnotherQueryIsListedTheyMoveNothingUntilTheNextKey() {
+        readingWaits = true
         model.query = "budget"
-        open.append(window(6, "Budget 2028", "Notes"))
-        give()
-        model.windowsRead()
-        XCTAssertEqual(ids, [2, 3], "typed since the panel was shown")
-        model.query = "budget "
-        XCTAssertEqual(ids, [2, 6, 3])
-
-        // Kept from before, it is brought up to date.
         model.panelHidden()
         model.panelShowing()
-        open.removeAll { $0.id == 2 }
-        give()
-        model.windowsRead()
-        XCTAssertEqual(ids, [6, 3])
+        XCTAssertEqual(ids, [2, 3], "kept from before, and shown at once")
+        open.append(window(6, "Budget 2028", "Notes"))
+
+        finishReading()
+
+        XCTAssertEqual(ids, [2, 3])
+        model.query = "budget "
+        XCTAssertEqual(ids, [2, 6, 3])
     }
 
     func testTheSettingsAreReadAndChanged() throws {
@@ -269,12 +361,5 @@ final class OpenWindowTests: XCTestCase {
         XCTAssertFalse(model.results.contains { $0.kind == .window })
         settings.removeHotKey(SettingKey.windowsHotkey)
         XCTAssertEqual(settings.settings.windowsHotkey, "")
-    }
-
-    func testATabIsKnownByItsTitle() {
-        XCTAssertTrue(WindowReader.isTab("one.txt", titled: "one.txt"))
-        XCTAssertTrue(WindowReader.isTab("one.txt", titled: "one.txt — Edited"))
-        XCTAssertFalse(WindowReader.isTab("Notes", titled: "Notes 2"))
-        XCTAssertFalse(WindowReader.isTab("", titled: "Notes"))
     }
 }

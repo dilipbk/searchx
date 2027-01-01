@@ -135,7 +135,7 @@ public enum ResultAction: Hashable, Sendable {
         case .suggestion: return "Use Suggestion"
         case .webSearch: return "Search the Web"
         case .scope: return "Search in It"
-        case .window: return result.windowID == 0 ? "Open System Settings" : "Switch to Window"
+        case .window: return result.windowID == 0 ? "Allow in System Settings" : "Switch to Window"
         case .quicklink: return result.fill == nil ? "Open" : "Use Quicklink"
         }
     }

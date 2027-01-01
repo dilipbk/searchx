@@ -513,7 +513,7 @@ public static unsafe partial class Native
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
-    public static extern bool ferrolight_core_set_windows(FerrolightCore* core, [NativeTypeName("const FerrolightWindow *")] FerrolightWindow* windows, [NativeTypeName("size_t")] nuint count, [NativeTypeName("uint64_t")] ulong current);
+    public static extern bool ferrolight_core_set_windows(FerrolightCore* core, [NativeTypeName("const FerrolightWindow *")] FerrolightWindow* windows, [NativeTypeName("size_t")] nuint count, [NativeTypeName("uint64_t")] ulong current, [NativeTypeName("_Bool")] bool across_desktops);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ferrolight_core_hide_windows(FerrolightCore* core);

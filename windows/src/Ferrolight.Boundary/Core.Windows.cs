@@ -23,7 +23,8 @@ public sealed record OpenWindow(ulong Id, string Title, string AppName, string A
 public sealed unsafe partial class Core
 {
     /// <summary>
-    /// Replaces the open windows by <paramref name="windows"/>, front to back, with
+    /// Replaces the open windows by <paramref name="windows"/>, front to back as Windows has
+    /// them, those of every virtual desktop in one order, with
     /// <paramref name="current"/> the id of the one the person is in; 0 when they are in none.
     /// False, changing nothing, if the core cannot take them.
     /// </summary>
@@ -54,7 +55,7 @@ public sealed unsafe partial class Core
                 };
                 at += title + appName + app;
             }
-            return Native.ferrolight_core_set_windows(core.Pointer, first, (nuint)native.Length, current);
+            return Native.ferrolight_core_set_windows(core.Pointer, first, (nuint)native.Length, current, across_desktops: true);
         }
     }
 }

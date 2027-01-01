@@ -826,7 +826,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_WINDOW_HERE 0u",
         "#define FERROLIGHT_WINDOW_MINIMIZED 1u",
         "#define FERROLIGHT_WINDOW_ON_ANOTHER_DESKTOP 2u",
-        "bool ferrolight_core_set_windows(FerrolightCore *core, const FerrolightWindow *windows, size_t count, uint64_t current);",
+        "bool ferrolight_core_set_windows(FerrolightCore *core, const FerrolightWindow *windows, size_t count, uint64_t current, bool across_desktops);",
         "void ferrolight_core_hide_windows(FerrolightCore *core);",
         "size_t ferrolight_settings_snippet_count(const FerrolightSettings *settings);",
         "bool ferrolight_settings_snippet(const FerrolightSettings *settings, size_t index, FerrolightSnippet *out);",

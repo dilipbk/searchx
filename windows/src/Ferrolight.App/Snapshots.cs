@@ -543,7 +543,7 @@ internal static partial class Snapshots
         ["windows-in-search"] = ((_, model) => model.Results.FirstOrDefault() is { Kind: Kind.App, Name: "Notepad" }
                 && model.Results.Any(r => r is { Kind: Kind.Window, Name: "Notes from the offsite", Note: "Notepad" }),
             "\"not\" lists Notepad, and the window whose title starts so under the apps"),
-        ["scope-windows"] = ((panel, model) => model.Results.Select(r => r.WindowId).SequenceEqual(new ulong[] { 2, 3, 5, 4, 6, 7, 1 })
+        ["scope-windows"] = ((panel, model) => model.Results.Select(r => r.WindowId).SequenceEqual(new ulong[] { 2, 3, 4, 5, 6, 7, 1 })
                 && model.Results[^2].Note == "Paint \u00B7 Minimized" && panel.KeyHintShown.StartsWith("Enter Switch \u00B7 Ctrl+K Actions", StringComparison.Ordinal),
             "the Open windows Scope lists the seven, the one before the current first and the current last"),
         ["actions-window"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 3

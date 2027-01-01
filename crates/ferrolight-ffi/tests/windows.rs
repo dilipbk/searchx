@@ -96,7 +96,9 @@ impl Held {
 
     fn set(&self, windows: &[FerrolightWindow], current: u64) -> bool {
         // SAFETY: the windows and their text outlive the call.
-        unsafe { ferrolight_core_set_windows(self.core, windows.as_ptr(), windows.len(), current) }
+        unsafe {
+            ferrolight_core_set_windows(self.core, windows.as_ptr(), windows.len(), current, false)
+        }
     }
 
     fn search(&self, query: &str) -> Vec<Shown> {
@@ -285,13 +287,42 @@ fn what_cannot_be_read_changes_nothing() {
     assert!(!held.set(&[window(1, "No place", "App", 3)], 0));
     // SAFETY: null with a count, and a null core, are refused.
     unsafe {
-        assert!(!ferrolight_core_set_windows(held.core, ptr::null(), 1, 0));
+        assert!(!ferrolight_core_set_windows(
+            held.core,
+            ptr::null(),
+            1,
+            0,
+            false
+        ));
         assert!(!ferrolight_core_set_windows(
             ptr::null_mut(),
             ptr::null(),
             0,
-            0
+            0,
+            false
         ));
     }
     assert_eq!(held.names("/window ").len(), 4);
+}
+
+#[test]
+fn their_scope_lists_every_one_however_many_are_open() {
+    let held = Held::new("");
+    let many: Vec<_> = (1..=60)
+        .map(|id| window(id, "Notes", "App", HERE))
+        .collect();
+    assert!(held.set(&many, 1));
+
+    let listed = held.search("/window ");
+    assert_eq!(listed.len(), 60);
+    assert_eq!(listed[59].3, 1, "the one in use is last");
+}
+
+#[test]
+fn a_window_takes_nothing_else_out_of_the_list() {
+    let held = Held::new("");
+    held.list(KIND_APP, &["Photoshop"]);
+    assert_eq!(held.names("phsp"), ["Photoshop"]);
+    assert!(held.set(&[window(1, "notes-phsp-old", "Notes", HERE)], 0));
+    assert_eq!(held.names("phsp"), ["notes-phsp-old", "Photoshop"]);
 }
