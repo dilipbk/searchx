@@ -100,7 +100,7 @@ public struct WindowActions {
 public final class OpenWindows {
     /// How long an app has to close a window before it is taken to be asking
     /// something.
-    private static let closesWithin: TimeInterval = 1
+    private nonisolated static let closesWithin: TimeInterval = 1
     /// How long after the last app or desktop came to the front the windows are read:
     /// walking through several reads them once.
     private static let settlesWithin: TimeInterval = 0.3
