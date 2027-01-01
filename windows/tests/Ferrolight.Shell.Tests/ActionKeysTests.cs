@@ -58,6 +58,8 @@ public sealed class ActionKeysTests
     {
         Assert.Equal(ResultAction.RevealInExplorer, ActionKeys.ActionFor(Enter, Modifiers.Control));
         Assert.Equal(ResultAction.CopyPath, ActionKeys.ActionFor(C, Modifiers.Control | Modifiers.Shift));
+        Assert.Equal(ResultAction.CloseWindow, ActionKeys.ActionFor(0x57, Modifiers.Control));
+        Assert.Null(ActionKeys.ActionFor(0x57, Modifiers.Control | Modifiers.Shift));
         Assert.Equal(ResultAction.RunAsAdministrator, ActionKeys.ActionFor(Enter, Modifiers.Control | Modifiers.Shift));
         Assert.Null(ActionKeys.ActionFor(Enter, Modifiers.None));
         Assert.Null(ActionKeys.ActionFor(Enter, Modifiers.Alt));

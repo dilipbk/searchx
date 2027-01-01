@@ -42,7 +42,7 @@ public unsafe class LayoutTests
     [Fact]
     public void Result()
     {
-        Assert.Equal(208, sizeof(FerrolightResult));
+        Assert.Equal(216, sizeof(FerrolightResult));
         var r = new FerrolightResult();
         Assert.Equal(32, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.kind)));
         Assert.Equal(36, Offset(ref r, ref Unsafe.As<uint, byte>(ref r.tier)));
@@ -56,6 +56,15 @@ public unsafe class LayoutTests
         Assert.Equal(198, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.forgettable)));
         Assert.Equal(199, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.choosable)));
         Assert.Equal(200, Offset(ref r, ref Unsafe.As<bool, byte>(ref r.may_show_in_field)));
+        Assert.Equal(208, Offset(ref r, ref Unsafe.As<ulong, byte>(ref r.window_id)));
+    }
+
+    [Fact]
+    public void Window()
+    {
+        Assert.Equal(64, sizeof(FerrolightWindow));
+        var w = new FerrolightWindow();
+        Assert.Equal(56, Offset(ref w, ref Unsafe.As<uint, byte>(ref w.place)));
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Ferrolight.Boundary;
 using Ferrolight.Shell;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -15,7 +16,8 @@ namespace Ferrolight.Win32;
 
 /// <summary>
 /// The windows of running apps, as the taskbar lists them: which app each is of,
-/// bringing one to the front and minimising it, for an app's hotkey (ADR 0020).
+/// bringing one to the front, minimising and closing it, for an app's hotkey (ADR 0020)
+/// and for listing them (ADR 0022).
 /// Call on a thread in a single-threaded apartment, as the interface's is.
 /// </summary>
 public static unsafe class AppWindows
@@ -37,7 +39,28 @@ public static unsafe class AppWindows
         {
             handle.Free();
         }
-        return found.Where(IsSwitchedTo).ToArray();
+        return found.Where(IsOpen).ToArray();
+    }
+
+    /// <summary>
+    /// The open windows of the other apps, in the order of <see cref="All"/>, for the core to
+    /// list (ADR 0022). <paramref name="appOf"/> gives the name of a window's app and where its
+    /// icon is. Asks Windows alone, never the app, so one that hangs holds up nothing here.
+    /// </summary>
+    public static IReadOnlyList<OpenWindow> Listed(Func<WindowOwner, (string Name, string Locator)> appOf) =>
+        All().Where(window => !IsOwn(window)).Select(window =>
+        {
+            var (name, locator) = appOf(OwnerOf(window));
+            return new OpenWindow((ulong)window, TopWindows.Title(window), name, locator,
+                IsMinimised(window) ? WindowPlace.Minimized : IsCloaked((HWND)window) ? WindowPlace.OnAnotherDesktop : WindowPlace.Here);
+        }).ToArray();
+
+    /// <summary>Whether <paramref name="window"/> is one of Ferrolight's own, such as Settings.</summary>
+    private static bool IsOwn(nint window)
+    {
+        uint process;
+        PInvoke.GetWindowThreadProcessId((HWND)window, &process);
+        return process == (uint)Environment.ProcessId;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -47,7 +70,8 @@ public static unsafe class AppWindows
         return true;
     }
 
-    private static bool IsSwitchedTo(nint handle)
+    /// <summary>Whether <paramref name="handle"/> is a window a person can switch to: not once it is closed, or its app hid it in place of closing it.</summary>
+    public static bool IsOpen(nint handle)
     {
         var window = (HWND)handle;
         if (!PInvoke.IsWindowVisible(window) || window == PInvoke.GetShellWindow())
@@ -127,7 +151,10 @@ public static unsafe class AppWindows
     }
 
     /// <summary>The window in front, or the one that owns it when that is a dialog; 0 if none is.</summary>
-    public static nint Front => PInvoke.GetAncestor(PInvoke.GetForegroundWindow(), GET_ANCESTOR_FLAGS.GA_ROOTOWNER);
+    public static nint Front => OwnerWindow(PInvoke.GetForegroundWindow());
+
+    /// <summary><paramref name="window"/>, or the one that owns it when it is a dialog; 0 if it is gone.</summary>
+    public static nint OwnerWindow(nint window) => PInvoke.GetAncestor((HWND)window, GET_ANCESTOR_FLAGS.GA_ROOTOWNER);
 
     /// <summary>
     /// Brings <paramref name="window"/> to the front, or the dialog it has open, as
@@ -144,6 +171,9 @@ public static unsafe class AppWindows
 
     /// <summary>Minimises <paramref name="window"/>. False if Windows refused.</summary>
     public static bool Minimise(nint window) => PInvoke.ShowWindowAsync((HWND)window, SHOW_WINDOW_CMD.SW_MINIMIZE);
+
+    /// <summary>Asks the app of <paramref name="window"/> to close it, as the cross in its corner does, so the app can ask first. False if Windows refused.</summary>
+    public static bool Close(nint window) => PInvoke.PostMessage((HWND)window, PInvoke.WM_CLOSE, default, default);
 
     /// <summary>Whether <paramref name="window"/> is minimised.</summary>
     public static bool IsMinimised(nint window) => PInvoke.IsIconic((HWND)window);

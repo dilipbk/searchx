@@ -39,6 +39,8 @@ public sealed partial class SettingsWindow : Window
     private readonly Button _openFromBanner = new() { Content = "Open settings.toml" };
     private readonly HotKeyRecorder _hotkey;
     private readonly HotKeyRecorder _clipboardHotkey;
+    private readonly HotKeyRecorder _windowsHotkey;
+    private readonly CheckBox _showWindows = new() { Content = "Show open windows in search" };
     private readonly ComboBox _theme = new() { MinWidth = 180 };
     private readonly CheckBox _startAtLogin = new() { Content = "Start Ferrolight when you sign in" };
     private readonly StackPanel _indexed = new() { Spacing = 4 };
@@ -68,6 +70,7 @@ public sealed partial class SettingsWindow : Window
         _openFile = openFile;
         _hotkey = new HotKeyRecorder(model, SettingKeys.Hotkey, "Hotkey");
         _clipboardHotkey = new HotKeyRecorder(model, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
+        _windowsHotkey = new HotKeyRecorder(model, SettingKeys.WindowsHotkey, "Open windows hotkey");
         _quicklinks = new QuicklinkList(model);
         _snippets = new SnippetList(model);
         _items = new ItemList(model);
@@ -105,6 +108,12 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>Scrolls the clipboard hotkey into view, for its pictures.</summary>
     internal void ShowClipboardHotKey() => _clipboardHotkey.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+
+    /// <summary>What the open windows' row and hotkey say now; for the checks.</summary>
+    internal (bool ShowsInSearch, string HotKey) WindowsShown => (_showWindows.IsChecked == true, _windowsHotkey.Button.Content as string ?? "");
+
+    /// <summary>Scrolls the open windows' settings into view, for their pictures.</summary>
+    internal void ShowWindowsSettings() => _windowsHotkey.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
 
     /// <summary>Scrolls the start of the Quicklinks to the window's top, for their pictures.</summary>
     internal void ShowQuicklinks() => _quicklinks.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
@@ -159,7 +168,7 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>The notices shown under the settings, in order; for the checks.</summary>
     internal IReadOnlyList<string> NoticesShown =>
-        _hotkey.Notes.Children.Concat(_clipboardHotkey.Notes.Children).Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text)
+        _hotkey.Notes.Children.Concat(_clipboardHotkey.Notes.Children).Concat(_windowsHotkey.Notes.Children).Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text)
             .Concat(new[] { _items.ProblemShown, _snippets.ProblemShown, _quicklinks.ProblemShown }.Where(text => text.Length > 0)).ToArray();
 
     private StackPanel Build()
@@ -170,6 +179,7 @@ public sealed partial class SettingsWindow : Window
         }
         _theme.SelectionChanged += (_, _) => Change(() => _model.SetTheme(Themes[Math.Max(0, _theme.SelectedIndex)]));
         _startAtLogin.Click += (_, _) => _model.SetStartAtLogin(_startAtLogin.IsChecked == true);
+        _showWindows.Click += (_, _) => _model.SetShowWindowsInSearch(_showWindows.IsChecked == true);
         _drives.Click += (_, _) => _model.SetBuiltInDrives(_drives.IsChecked == true);
         _keepHistory.Click += (_, _) => _model.SetKeepClipboardHistory(_keepHistory.IsChecked == true);
         _keepDays.SelectionChanged += (_, _) => Change(() =>
@@ -185,7 +195,7 @@ public sealed partial class SettingsWindow : Window
         }
         _engine.SelectionChanged += (_, _) => Change(() => _model.SetSearchEngine(Engines[Math.Max(0, _engine.SelectedIndex)].Key));
         _rates.Click += (_, _) => _model.SetDownloadExchangeRates(_rates.IsChecked == true);
-        _changing.AddRange(new Control[] { _theme, _startAtLogin, _drives, _keepHistory, _keepDays, _engine, _rates });
+        _changing.AddRange(new Control[] { _theme, _startAtLogin, _showWindows, _drives, _keepHistory, _keepDays, _engine, _rates });
 
         var open = new Button { Content = "Open settings.toml" };
         open.Click += (_, _) => _openFile();
@@ -209,6 +219,17 @@ public sealed partial class SettingsWindow : Window
                     Row("Hotkey", _hotkey.View),
                     Row("Appearance", _theme),
                     Row("Startup", _startAtLogin)),
+                Section("Open windows",
+                    Row("Search", new StackPanel
+                    {
+                        Spacing = 4,
+                        Children = { _showWindows, Ui.Words("Found by their titles. Type /window to list them all.", secondary: true, size: 12) },
+                    }),
+                    Row("Open windows hotkey", new StackPanel
+                    {
+                        Spacing = 4,
+                        Children = { _windowsHotkey.View, Ui.Words("Lists them at once, from any app.", secondary: true, size: 12) },
+                    })),
                 Section("Keywords and hotkeys", _items.View),
                 Section("Files",
                     Row("Indexed folders", new StackPanel { Spacing = 6, Children = { _indexed, AddFolderButton(SettingKeys.IndexedFolders, "Choose a folder to index") } }),
@@ -326,6 +347,8 @@ public sealed partial class SettingsWindow : Window
 
             _hotkey.Render();
             _clipboardHotkey.Render();
+            _windowsHotkey.Render();
+            _showWindows.IsChecked = settings.ShowWindowsInSearch;
             _items.Render();
             _snippets.Render();
             _quicklinks.Render();
@@ -350,7 +373,7 @@ public sealed partial class SettingsWindow : Window
             _path.Text = settings.FilePath;
 
             _notices.Children.Clear();
-            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey or SettingKeys.Quicklinks or SettingKeys.Snippets or SettingKeys.Items) } other)
+            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey or SettingKeys.WindowsHotkey or SettingKeys.Quicklinks or SettingKeys.Snippets or SettingKeys.Items) } other)
             {
                 _notices.Children.Add(Ui.Problem(SettingsModel.Sentence(other.Text)));
             }
@@ -358,7 +381,7 @@ public sealed partial class SettingsWindow : Window
             {
                 control.IsEnabled = !settings.Damaged;
             }
-            _hotkey.IsEnabled = _clipboardHotkey.IsEnabled = !settings.Damaged;
+            _hotkey.IsEnabled = _clipboardHotkey.IsEnabled = _windowsHotkey.IsEnabled = !settings.Damaged;
         }
         finally
         {
@@ -370,6 +393,7 @@ public sealed partial class SettingsWindow : Window
             var recorder = _model.RecordingHotKey switch
             {
                 SettingKeys.ClipboardHotkey => _clipboardHotkey,
+                SettingKeys.WindowsHotkey => _windowsHotkey,
                 SettingKeys.Quicklinks => _quicklinks.Recorder,
                 SettingKeys.Snippets => _snippets.Recorder,
                 SettingKeys.Items => _items.Recorder,

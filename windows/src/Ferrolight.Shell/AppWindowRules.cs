@@ -51,5 +51,15 @@ public static class AppWindowRules
             && (string.IsNullOrWhiteSpace(app.Arguments) || entries.Count(entry => Same(entry.Target, app.Target)) == 1);
     }
 
+    /// <summary>
+    /// Start's entry, one of <paramref name="entries"/>, for the app of the window
+    /// <paramref name="owner"/> describes; null when Start has none, or it cannot be told.
+    /// </summary>
+    public static ShellApp? AppOf(WindowOwner owner, IReadOnlyList<ShellApp> entries) => entries.FirstOrDefault(entry =>
+        // Those it can be, first, as the rest is asked of every entry for each window there is.
+        (Same(entry.Aumid, owner.Aumid) || Same(entry.Aumid, owner.ProcessAumid) || Same(entry.Aumid, FileExplorer)
+            || !string.IsNullOrEmpty(owner.Program) && Same(entry.Target, owner.Program))
+        && IsOf(entry.Aumid, owner, entries));
+
     private static bool Same(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 }

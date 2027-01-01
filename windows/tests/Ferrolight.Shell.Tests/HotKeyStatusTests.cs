@@ -19,6 +19,7 @@ public class HotKeyStatusTests
     public void The_clipboard_historys_hotkey_has_a_line_of_its_own()
     {
         Assert.Equal("Clipboard hotkey: Ctrl+Alt+V", HotKeyStatus.RegisteredAs("Ctrl+Alt+V").ClipboardMenuText);
+        Assert.Equal("Open windows hotkey: Ctrl+Alt+W", HotKeyStatus.RegisteredAs("Ctrl+Alt+W").WindowsMenuText);
         Assert.Equal("Ctrl+Alt+V is used by another app", HotKeyStatus.FromError(1409, "Ctrl+Alt+V").ClipboardMenuText);
     }
 

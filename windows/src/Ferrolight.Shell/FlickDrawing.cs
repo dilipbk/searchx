@@ -33,7 +33,7 @@ public static class FlickDrawing
     public enum Arm { Rest, Raised }
 
     /// <summary>What Flick holds up for a Tip.</summary>
-    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye, Keyword, Hotkey, Snippet }
+    public enum Sign { Slash, Equals, Percent, Coin, Clock, Initials, Menu, Number, Clipboard, Star, Tab, Eye, Keyword, Hotkey, Snippet, Window }
 
     /// <summary>The parts of one pose, back to front.</summary>
     public static IReadOnlyList<Part> Parts(Face face, Arm arm, Sign? sign)
@@ -75,6 +75,7 @@ public static class FlickDrawing
         Sign.Keyword => [KeywordText, KeywordSpace],
         Sign.Hotkey => [HotkeyHeld, HotkeyKey, HotkeyText],
         Sign.Snippet => [SnippetLines, SnippetCursor],
+        Sign.Window => [WindowFrame, WindowBar],
         _ => throw new ArgumentOutOfRangeException(nameof(sign)),
     };
 
@@ -231,4 +232,8 @@ public static class FlickDrawing
         "F1 M150 86 L176 86 M150 95 L176 95 M150 105 L161 105");
     public static readonly Part SnippetCursor = new("snippetCursor", PaintKind.Heat, 0, 0, 0, 1,
         "F1 M168 99 L168 99 C169.105 99 170 99.895 170 101 L170 109 C170 110.105 169.105 111 168 111 L168 111 C166.895 111 166 110.105 166 109 L166 101 C166 99.895 166.895 99 168 99 Z");
+    public static readonly Part WindowFrame = new("windowFrame", PaintKind.Stroke, 0, 0x121012, 3, 0.5,
+        "F1 M150 86 L176 86 L176 106 L150 106 Z");
+    public static readonly Part WindowBar = new("windowBar", PaintKind.Heat, 0, 0, 0, 1,
+        "F1 M156 90 L170 90 C171.105 90 172 90.895 172 92 L172 92 C172 93.105 171.105 94 170 94 L156 94 C154.895 94 154 93.105 154 92 L154 92 C154 90.895 154.895 90 156 90 Z");
 }

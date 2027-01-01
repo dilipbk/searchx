@@ -29,6 +29,9 @@ public sealed record ActionFailure(string What, string Why)
     /// <summary>The Snippet <paramref name="name"/> was taken out of the settings file since it was listed.</summary>
     public static ActionFailure NoSnippet(string name) => new($"Couldn't find {name}", "It was removed from Settings");
 
+    /// <summary>The open window <paramref name="title"/> was closed since it was listed (ADR 0022).</summary>
+    public static ActionFailure WindowGone(string title) => new($"Couldn't find {title}", "It was closed");
+
     /// <summary>Windows did not perform <paramref name="command"/>.</summary>
     public static ActionFailure Of(SystemCommand command)
     {

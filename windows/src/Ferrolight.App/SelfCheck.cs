@@ -174,6 +174,7 @@ internal static partial class SelfCheck
             await CheckQuicklinksAsync(app, report);
             await CheckItemHotKeysAsync(app, report);
             await CheckSnippetsAsync(app, report);
+            await CheckWindowsAsync(app, report);
             await CheckSettingsAsync(app, report);
             LookAtNetwork("at the end");
 

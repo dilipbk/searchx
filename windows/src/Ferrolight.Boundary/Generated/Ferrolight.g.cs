@@ -130,6 +130,9 @@ public unsafe partial struct FerrolightResult
 
     [NativeTypeName("_Bool")]
     public bool may_show_in_field;
+
+    [NativeTypeName("uint64_t")]
+    public ulong window_id;
 }
 
 public partial struct FerrolightIndexStatus
@@ -151,6 +154,33 @@ public partial struct FerrolightIndexStatus
 
     [NativeTypeName("_Bool")]
     public bool loaded_saved_index;
+}
+
+public unsafe partial struct FerrolightWindow
+{
+    [NativeTypeName("uint64_t")]
+    public ulong id;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* title;
+
+    [NativeTypeName("size_t")]
+    public nuint title_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* app_name;
+
+    [NativeTypeName("size_t")]
+    public nuint app_name_len;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* app;
+
+    [NativeTypeName("size_t")]
+    public nuint app_len;
+
+    [NativeTypeName("uint32_t")]
+    public uint place;
 }
 
 public partial struct FerrolightReleaseCheck
@@ -480,6 +510,13 @@ public static unsafe partial class Native
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("_Bool")]
     public static extern bool ferrolight_core_replace_items(FerrolightCore* core, [NativeTypeName("uint32_t")] uint kind, [NativeTypeName("const FerrolightItem *")] FerrolightItem* items, [NativeTypeName("size_t")] nuint count);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("_Bool")]
+    public static extern bool ferrolight_core_set_windows(FerrolightCore* core, [NativeTypeName("const FerrolightWindow *")] FerrolightWindow* windows, [NativeTypeName("size_t")] nuint count, [NativeTypeName("uint64_t")] ulong current);
+
+    [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ferrolight_core_hide_windows(FerrolightCore* core);
 
     [DllImport("ferrolight_ffi", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern FerrolightResults* ferrolight_core_search([NativeTypeName("const FerrolightCore *")] FerrolightCore* core, [NativeTypeName("const uint8_t *")] byte* query, [NativeTypeName("size_t")] nuint query_len, [NativeTypeName("size_t")] nuint limit);
@@ -878,6 +915,18 @@ public static unsafe partial class Native
     [NativeTypeName("#define FERROLIGHT_KIND_SNIPPET 11u")]
     public const uint FERROLIGHT_KIND_SNIPPET = 11U;
 
+    [NativeTypeName("#define FERROLIGHT_KIND_WINDOW 12u")]
+    public const uint FERROLIGHT_KIND_WINDOW = 12U;
+
+    [NativeTypeName("#define FERROLIGHT_WINDOW_HERE 0u")]
+    public const uint FERROLIGHT_WINDOW_HERE = 0U;
+
+    [NativeTypeName("#define FERROLIGHT_WINDOW_MINIMIZED 1u")]
+    public const uint FERROLIGHT_WINDOW_MINIMIZED = 1U;
+
+    [NativeTypeName("#define FERROLIGHT_WINDOW_ON_ANOTHER_DESKTOP 2u")]
+    public const uint FERROLIGHT_WINDOW_ON_ANOTHER_DESKTOP = 2U;
+
     [NativeTypeName("#define FERROLIGHT_TIER_EXACT_NAME 0u")]
     public const uint FERROLIGHT_TIER_EXACT_NAME = 0U;
 
@@ -1009,6 +1058,9 @@ public static unsafe partial class Native
 
     [NativeTypeName("#define FERROLIGHT_TIP_SIGN_SNIPPET 15u")]
     public const uint FERROLIGHT_TIP_SIGN_SNIPPET = 15U;
+
+    [NativeTypeName("#define FERROLIGHT_TIP_SIGN_WINDOW 16u")]
+    public const uint FERROLIGHT_TIP_SIGN_WINDOW = 16U;
 
     [NativeTypeName("#define FERROLIGHT_OPEN_CLIPBOARD_OPENED 0u")]
     public const uint FERROLIGHT_OPEN_CLIPBOARD_OPENED = 0U;

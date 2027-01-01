@@ -40,10 +40,16 @@ public sealed class SearchModel(
     /// <summary>The Query that narrows to the clipboard history, before anything is typed after it.</summary>
     public const string ClipboardHistoryQuery = "/clipboard ";
 
+    /// <summary>The Query for which the core lists the open windows, before anything is typed after it.</summary>
+    public const string OpenWindowsQuery = "/window ";
+
     /// <summary>How long after the panel is hidden its Query is kept for when it is shown again.</summary>
     public static readonly TimeSpan KeepsQueryFor = TimeSpan.FromSeconds(60);
 
     private DateTimeOffset? _hiddenAt;
+
+    /// <summary>The Query kept when the panel was last shown.</summary>
+    private string _queryWhenShown = "";
 
     /// <summary>Something the panel shows changed: the Query, the Results or the selection.</summary>
     public event Action? Changed;
@@ -456,7 +462,8 @@ public sealed class SearchModel(
     /// and Empty Recycle Bin) only asks, and runs on the next Enter while it is
     /// still selected. A Snippet is filled in, the panel is hidden and it is pasted as a
     /// clipboard entry is, and recorded as chosen once it is on the clipboard; one that
-    /// asks for copied text while there is none fails. What fails at once keeps the panel, says so on its row
+    /// asks for copied text while there is none fails. An open window is brought to the
+    /// front, and nothing is learned from it (ADR 0022). What fails at once keeps the panel, says so on its row
     /// (<see cref="Failure"/>) and is not recorded. While the list Ctrl+K opened is
     /// shown, chooses its selected entry instead.
     /// </summary>
@@ -502,6 +509,9 @@ public sealed class SearchModel(
                 break;
             case Kind.Snippet:
                 Does(result, () => PasteSnippet(result, Query));
+                break;
+            case Kind.Window:
+                BringForward(result);
                 break;
             case Kind.WebSearch:
                 if (Does(result, () => open(result)))
@@ -744,6 +754,83 @@ public sealed class SearchModel(
 
     /// <summary>Whether the Query is narrowed to the clipboard history, so that its hotkey hides the panel rather than showing it.</summary>
     public bool ShowsClipboardHistory => Scope?.Label == "Clipboard history";
+
+    /// <summary>Shows the open windows, as their hotkey does, the one before the current first and selected.</summary>
+    public void ShowWindows()
+    {
+        _hiddenAt = null;
+        Edit(OpenWindowsQuery);
+        // Nothing was typed to enter it, so Esc closes the panel.
+        _typedBeforeScope = "";
+    }
+
+    /// <summary>Whether the Query is narrowed to the open windows, so that their hotkey hides the panel rather than showing it.</summary>
+    public bool ShowsWindows => Scope?.Label == "Open windows";
+
+    /// <summary>
+    /// The open windows were read again, just after the panel was shown: their Scope lists
+    /// them anew, its first selected if that changed anything. Any other Query finds them from
+    /// the next key on, as nothing listed for it moves while it is read (rulebook, O9), but for
+    /// the one kept from before.
+    /// </summary>
+    public void WindowsRead()
+    {
+        if (ActionList is not null || Failure is not null)
+        {
+            return;
+        }
+        if (ShowsWindows)
+        {
+            var before = Results;
+            Take(LookUp());
+            if (!ReferenceEquals(Results, before))
+            {
+                SelectedIndex = FirstSelected();
+                Changed?.Invoke();
+            }
+        }
+        else if (Query == _queryWhenShown)
+        {
+            Refresh();
+        }
+    }
+
+    /// <summary>Brings the open window <paramref name="window"/> to the front and hides the panel, or says on its row that it was closed.</summary>
+    private void BringForward(Result window)
+    {
+        if (Does(window, () =>
+            {
+                if (!Actions.BringForward(window.WindowId))
+                {
+                    Fail(ActionFailure.WindowGone(window.Name));
+                }
+            }))
+        {
+            dismiss();
+        }
+    }
+
+    /// <summary>
+    /// The app of the open window <paramref name="window"/> was asked to close it, and it is
+    /// <paramref name="closed"/>: its row goes and the one that took its place is selected, so that
+    /// several can be closed in a row. If not, its app is asking something, most likely whether to
+    /// save, so the window is brought to the front. Nothing if the panel is hidden or the window
+    /// is not listed any more.
+    /// </summary>
+    private void WindowAnswered(Result window, bool closed)
+    {
+        if (_hiddenAt is not null || Results.ToList().FindIndex(window.IsSame) is var index && index < 0)
+        {
+            return;
+        }
+        if (closed)
+        {
+            // It is not among them, so what takes its place is selected if it was.
+            AskAgain(otherwise: index);
+            return;
+        }
+        BringForward(window);
+    }
 
     /// <summary>Whether recording copies in the clipboard history is paused; false while it is off.</summary>
     public bool ClipboardPaused => core.ClipboardPaused;
@@ -1109,6 +1196,18 @@ public sealed class SearchModel(
                     Actions.SaveAsSnippet(entry.Text);
                 });
                 break;
+            case ResultAction.CloseWindow:
+                ActionList = null;
+                ForgetFailure();
+                Changed?.Invoke();
+                Actions.CloseWindow(result.WindowId, closed => WindowAnswered(result, closed));
+                break;
+            case ResultAction.MinimizeWindow:
+                ActionList = null;
+                ForgetFailure();
+                Changed?.Invoke();
+                Actions.MinimizeWindow(result.WindowId, Refresh);
+                break;
             case ResultAction.SetKeys or ResultAction.EditInSettings:
                 ActionList = null;
                 dismiss();
@@ -1172,6 +1271,7 @@ public sealed class SearchModel(
             Refresh();
         }
         _hiddenAt = null;
+        _queryWhenShown = Query;
     }
 
     /// <summary>

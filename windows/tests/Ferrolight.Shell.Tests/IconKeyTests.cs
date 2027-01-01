@@ -16,6 +16,13 @@ public class IconKeyTests
         IconKey.For(new Result("name", locator, kind, Tier.NamePrefix), KnownFolders);
 
     [Fact]
+    public void A_window_has_its_apps_icon()
+    {
+        Assert.Equal(IconKey.App("MSEdge"), For(Kind.Window, "MSEdge"));
+        Assert.Equal(IconKey.OwnIcon(@"C:\Tools\tool.exe"), For(Kind.Window, @"C:\Tools\tool.exe"));
+    }
+
+    [Fact]
     public void An_app_has_its_own_icon()
     {
         Assert.Equal(IconKey.App("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), For(Kind.App, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));

@@ -57,6 +57,18 @@ public sealed class SystemActions
     /// <summary>What an app's hotkey does with the window of the app whose AppUserModelID is given, and says which it did.</summary>
     public Func<string, AppSwitch> SwitchTo { get; set; } = _ => AppSwitch.NoWindow;
 
+    /// <summary>Brings the open window of a handle to the front, from the taskbar or another desktop; false if it is gone.</summary>
+    public Func<ulong, bool> BringForward { get; set; } = _ => false;
+
+    /// <summary>
+    /// Asks the app of the open window of a handle to close it, and calls back once it has, or
+    /// with false once it is still open after a moment. The core has the windows anew by then.
+    /// </summary>
+    public Action<ulong, Action<bool>> CloseWindow { get; set; } = (_, _) => { };
+
+    /// <summary>Minimizes the open window of a handle, and calls back once the core has the windows anew.</summary>
+    public Action<ulong, Action> MinimizeWindow { get; set; } = (_, _) => { };
+
     /// <summary>Start's entry for the app whose AppUserModelID is given; null when not known.</summary>
     public Func<string, ShellApp?> AppFor { get; set; } = _ => null;
 

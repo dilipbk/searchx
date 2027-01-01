@@ -14,8 +14,17 @@ public sealed class AppWindowRulesTests
     private static readonly ShellApp ControlPanel = new("Control Panel", "Microsoft.Windows.ControlPanel", "::{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", null);
     private static readonly ShellApp[] Entries = [Calculator, Paint, Chrome, Mail, Prompt, Explorer, ControlPanel];
 
-    private static string[] Of(string? aumid, string? process, string? program) =>
-        Entries.Where(entry => AppWindowRules.IsOf(entry.Aumid, new WindowOwner(aumid, process, program), Entries)).Select(entry => entry.Name).ToArray();
+    private static string[] Of(string? aumid, string? process, string? program)
+    {
+        var owner = new WindowOwner(aumid, process, program);
+        var of = Entries.Where(entry => AppWindowRules.IsOf(entry.Aumid, owner, Entries)).Select(entry => entry.Name).ToArray();
+        // What a window's row says it is of is what the app's hotkey takes it to be.
+        Assert.Equal(of.FirstOrDefault(), AppWindowRules.AppOf(owner, Entries)?.Name);
+        return of;
+    }
+
+    [Fact]
+    public void A_window_windows_says_nothing_of_is_no_apps() => Assert.Empty(Of(null, null, null));
 
     [Fact]
     public void The_id_on_the_window_decides_whatever_its_program_is()

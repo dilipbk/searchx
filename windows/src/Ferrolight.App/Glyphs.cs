@@ -23,6 +23,7 @@ internal static class Glyphs
         Kind.Command => "",
         Kind.WebSearch or Kind.Quicklink => "",
         Kind.Snippet => ScopeGlyphs.For("Snippets"),
+        Kind.Window => ScopeGlyphs.For("Open windows"),
         _ => "",
     };
 
@@ -65,6 +66,9 @@ internal static class Glyphs
         ResultAction.SaveAsSnippet => For(Kind.Snippet),
         // KeyboardClassic.
         ResultAction.SetKeys => "\uE765",
+        // ChromeClose and ChromeMinimize, as in the corner of a window.
+        ResultAction.CloseWindow => "\uE8BB",
+        ResultAction.MinimizeWindow => "\uE921",
         _ => For(result),
     };
 

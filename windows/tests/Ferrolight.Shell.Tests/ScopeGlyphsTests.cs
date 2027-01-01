@@ -11,7 +11,7 @@ public class ScopeGlyphsTests
         using var core = new Boundary.Core();
         var glyphs = core.Search("/", 50).Where(result => result.Kind == Kind.Scope).Select(scope => ScopeGlyphs.For(scope.Name)).ToList();
 
-        Assert.Equal(11, glyphs.Count);
+        Assert.Equal(12, glyphs.Count);
         Assert.DoesNotContain(ScopeGlyphs.Unknown, glyphs);
         Assert.Equal(glyphs.Count, glyphs.Distinct().Count());
     }

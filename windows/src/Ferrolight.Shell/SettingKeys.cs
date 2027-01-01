@@ -18,6 +18,12 @@ public static class SettingKeys
     /// <summary>The keys that show the clipboard history at once, written as <see cref="Hotkey"/>; empty for none.</summary>
     public const string ClipboardHotkey = "clipboard.hotkey";
 
+    /// <summary>Whether an ordinary Query finds open windows (ADR 0022); the core applies it itself.</summary>
+    public const string ShowWindowsInSearch = "windows.show_in_search";
+
+    /// <summary>The keys that list the open windows at once, written as <see cref="Hotkey"/>; empty for none.</summary>
+    public const string WindowsHotkey = "windows.hotkey";
+
     /// <summary>The keys that show and hide the panel, such as "Win+Alt+Space"; the interface registers them (ADR 0008).</summary>
     public const string Hotkey = "general.hotkey";
 

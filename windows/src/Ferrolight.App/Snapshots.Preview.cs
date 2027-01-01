@@ -303,6 +303,7 @@ internal static partial class Snapshots
         ("preview-tip-keyword", TipSign.Keyword, ["armRightRaised", "pupils", "signCard", "keywordText", "keywordSpace"]),
         ("preview-tip-hotkey", TipSign.Hotkey, ["armRightRaised", "pupils", "signCard", "hotkeyHeld", "hotkeyKey", "hotkeyText"]),
         ("preview-tip-snippet", TipSign.Snippet, ["armRightRaised", "pupils", "signCard", "snippetLines", "snippetCursor"]),
+        ("preview-tip-window", TipSign.Window, ["armRightRaised", "pupils", "signCard", "windowFrame", "windowBar"]),
         ("preview-tip-commands", TipSign.None, ["armRightRest", "sleepEyes", "zLarge", "zSmall"]),
         ("preview-tip-star", TipSign.Star, ["armRightRaised", "beamEyes", "signCard", "star"]),
     ];

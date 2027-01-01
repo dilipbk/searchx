@@ -23,6 +23,7 @@ public sealed class TipPictureTests
         Assert.Equal(Sign.Keyword, TipPicture.Pose(TipSign.Keyword).Sign);
         Assert.Equal(Sign.Hotkey, TipPicture.Pose(TipSign.Hotkey).Sign);
         Assert.Equal(Sign.Snippet, TipPicture.Pose(TipSign.Snippet).Sign);
+        Assert.Equal(Sign.Window, TipPicture.Pose(TipSign.Window).Sign);
     }
 
     [Fact]
