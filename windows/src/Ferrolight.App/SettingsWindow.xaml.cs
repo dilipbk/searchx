@@ -48,6 +48,7 @@ public sealed partial class SettingsWindow : Window
     private readonly ComboBox _keepDays = new() { MinWidth = 180 };
     private readonly ComboBox _engine = new() { MinWidth = 180 };
     private readonly QuicklinkList _quicklinks;
+    private readonly ItemList _items;
     private readonly CheckBox _rates = new() { Content = "Download exchange rates once a day" };
     private readonly TextBlock _path = Ui.Words("", secondary: true, size: 12);
     private readonly StackPanel _notices = new() { Spacing = 2 };
@@ -67,6 +68,9 @@ public sealed partial class SettingsWindow : Window
         _hotkey = new HotKeyRecorder(model, SettingKeys.Hotkey, "Hotkey");
         _clipboardHotkey = new HotKeyRecorder(model, SettingKeys.ClipboardHotkey, "Clipboard hotkey");
         _quicklinks = new QuicklinkList(model);
+        _items = new ItemList(model);
+        _items.KeepFormTogether(_scroll);
+        _quicklinks.KeepFormTogether(_scroll);
         _openFromBanner.Click += (_, _) => _openFile();
         _banner.ActionButton = _openFromBanner;
         Ui.Place(this, "Ferrolight Settings", 640, 720);
@@ -80,6 +84,7 @@ public sealed partial class SettingsWindow : Window
             _model.Changed -= Render;
             _model.CancelRecordingHotKey();
             _model.CancelQuicklink();
+            _model.CancelItem();
         };
         Render();
     }
@@ -102,8 +107,30 @@ public sealed partial class SettingsWindow : Window
     /// <summary>What the fields of the Quicklink being added or changed hold; null while there is none. For the checks.</summary>
     internal Quicklink? QuicklinkTyped => _quicklinks.Typed;
 
-    /// <summary>What has the keyboard in the window, as Narrator names it; for the checks.</summary>
-    internal string KeyboardIn => FocusManager.GetFocusedElement(Root.XamlRoot) is FrameworkElement focused
+    /// <summary>Scrolls the start of the Items with a Keyword or a hotkey to the window's top, for their pictures.</summary>
+    internal void ShowItems() => _items.View.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
+
+    /// <summary>What the form of the Item being changed holds; null while there is none. For the checks.</summary>
+    internal ItemKeys? ItemTyped => _items.Typed;
+
+    /// <summary>Whether all of the Item's form is in sight; for the checks.</summary>
+    internal bool ItemFormInSight => _items.IsFormInSight(_scroll);
+
+    /// <summary>The rows of the Items with a Keyword or a hotkey, and of the Quicklinks; for the checks.</summary>
+    internal (IReadOnlyList<ListRow> Items, IReadOnlyList<ListRow> Quicklinks) RowsShown => (_items.RowsShown, _quicklinks.RowsShown);
+
+    /// <summary>What the hotkey's button on the form shown says, with what is said under it; for the checks.</summary>
+    internal (string Button, string Note) FormHotKeyShown
+    {
+        get
+        {
+            var recorder = _model.ItemEdit is null ? _quicklinks.Recorder : _items.Recorder;
+            return (recorder.Button.Content as string ?? "", string.Join("\n", recorder.Notes.Children.Select(AutomationProperties.GetName)));
+        }
+    }
+
+    /// <summary>What has the keyboard in the window, as Narrator names it, "nothing" also before it is first drawn; for the checks.</summary>
+    internal string KeyboardIn => Root.XamlRoot is { } drawn && FocusManager.GetFocusedElement(drawn) is FrameworkElement focused
         ? AutomationProperties.GetName(focused) is { Length: > 0 } name ? name : (focused as ContentControl)?.Content as string ?? focused.GetType().Name
         : "nothing";
 
@@ -116,7 +143,7 @@ public sealed partial class SettingsWindow : Window
     /// <summary>The notices shown under the settings, in order; for the checks.</summary>
     internal IReadOnlyList<string> NoticesShown =>
         _hotkey.Notes.Children.Concat(_clipboardHotkey.Notes.Children).Concat(_notices.Children).OfType<TextBlock>().Select(text => text.Text)
-            .Concat(new[] { _quicklinks.ProblemShown }.Where(text => text.Length > 0)).ToArray();
+            .Concat(new[] { _items.ProblemShown, _quicklinks.ProblemShown }.Where(text => text.Length > 0)).ToArray();
 
     private StackPanel Build()
     {
@@ -165,6 +192,7 @@ public sealed partial class SettingsWindow : Window
                     Row("Hotkey", _hotkey.View),
                     Row("Appearance", _theme),
                     Row("Startup", _startAtLogin)),
+                Section("Keywords and hotkeys", _items.View),
                 Section("Files",
                     Row("Indexed folders", new StackPanel { Spacing = 6, Children = { _indexed, AddFolderButton(SettingKeys.IndexedFolders, "Choose a folder to index") } }),
                     Row("Built-in drives", new StackPanel
@@ -278,6 +306,7 @@ public sealed partial class SettingsWindow : Window
 
             _hotkey.Render();
             _clipboardHotkey.Render();
+            _items.Render();
             _quicklinks.Render();
             _theme.SelectedIndex = Math.Max(0, Array.IndexOf(Themes, settings.Theme));
             _startAtLogin.IsChecked = settings.StartAtLogin;
@@ -300,7 +329,7 @@ public sealed partial class SettingsWindow : Window
             _path.Text = settings.FilePath;
 
             _notices.Children.Clear();
-            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey or SettingKeys.Quicklinks) } other)
+            if (_model.Notice is { Key: not (SettingKeys.Hotkey or SettingKeys.ClipboardHotkey or SettingKeys.Quicklinks or SettingKeys.Items) } other)
             {
                 _notices.Children.Add(Ui.Problem(SettingsModel.Sentence(other.Text)));
             }
@@ -317,7 +346,14 @@ public sealed partial class SettingsWindow : Window
         if (_model.IsRecordingHotKey)
         {
             // The button keeps the keyboard, so the keys pressed reach the window.
-            (_model.RecordingHotKey == SettingKeys.ClipboardHotkey ? _clipboardHotkey : _hotkey).Button.Focus(FocusState.Programmatic);
+            var recorder = _model.RecordingHotKey switch
+            {
+                SettingKeys.ClipboardHotkey => _clipboardHotkey,
+                SettingKeys.Quicklinks => _quicklinks.Recorder,
+                SettingKeys.Items => _items.Recorder,
+                _ => _hotkey,
+            };
+            recorder.Button.Focus(FocusState.Programmatic);
         }
     }
 

@@ -7,3 +7,6 @@ CfCreatePlaceholders
 CF_CALLBACK_INFO
 CF_CALLBACK_PARAMETERS
 FILE_FLAGS_AND_ATTRIBUTES
+LoadKeyboardLayout
+UnloadKeyboardLayout
+GetKeyboardLayoutList

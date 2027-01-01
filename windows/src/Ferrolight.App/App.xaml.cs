@@ -243,6 +243,7 @@ public partial class App : Application
                 _panel.ShowPanel();
             }
         };
+        _model.ShownByHotKey += () => _panel?.ShowPanel(selectsQuery: false);
         _model.Copied += text =>
         {
             _panel?.Tell(CopiedLine.Words(text), "Ferrolight.Copied");
@@ -695,6 +696,12 @@ public partial class App : Application
             ShowSettings();
             _settingsModel?.EditQuicklink(address);
         },
+        SetKeys = item =>
+        {
+            ShowSettings();
+            _settingsModel?.EditItem(new ItemKeys(item.Kind, item.Name, item.Locator, "", ""));
+        },
+        SwitchTo = SwitchTo,
         AppFor = aumid => AppList.Entries.FirstOrDefault(entry => entry.Aumid == aumid),
         PowerShellCommand = Opener.PowerShellCommand(),
     };
@@ -764,6 +771,15 @@ public partial class App : Application
             else
             {
                 ShowClipboardHistory();
+            }
+            return true;
+        }
+        if (message == Messages.HotKey && _itemHotKeys.ElementAtOrDefault((int)wParam - HotKey.FirstItemId) is string keys)
+        {
+            // The core says what they do, by what is there now.
+            if (_core!.Pressed(keys) is { } result)
+            {
+                _model!.Press(result);
             }
             return true;
         }
@@ -882,8 +898,7 @@ public partial class App : Application
     {
         if (_messages is not null)
         {
-            HotKey.Unregister(_messages.Handle);
-            HotKey.Unregister(_messages.Handle, HotKey.ClipboardId);
+            UnregisterHotKeys();
         }
         _followIndex?.Stop();
         CloseSettingsWindows();

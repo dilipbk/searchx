@@ -132,6 +132,124 @@ public sealed class SettingsModelTests : IDisposable
         Assert.Equal(Docs with { Name = "Handbook", Hotkey = "F9" }, _model.Settings.Quicklinks[^1]);
     }
 
+    private static readonly ItemKeys Notepad = new(Kind.App, "Notepad", "Microsoft.Notepad!App", "", "");
+
+    [Fact]
+    public void An_item_is_given_a_keyword_and_a_hotkey_which_are_changed_and_removed()
+    {
+        var before = _model.Settings;
+        _model.EditItem(Notepad);
+        _model.StartRecordingHotKey(SettingKeys.Items);
+        Assert.True(_model.RecordHotKey(0x4E, Modifiers.Control | Modifiers.Alt));
+        Assert.Equal("Ctrl+Alt+N", _model.HotKeyOf(SettingKeys.Items));
+        Assert.False(_model.IsRecordingHotKey);
+        Assert.Empty(_model.Settings.Items);
+        Assert.Equal(0, _changes);
+        _model.SaveItem("np");
+
+        var saved = Notepad with { Keyword = "np", Hotkey = "Ctrl+Alt+N" };
+        Assert.Null(_model.ItemEdit);
+        Assert.Equal([saved], _model.Settings.Items.Select(item => item with { Gone = false }));
+        Assert.Equal(["Ctrl+Alt+N"], _model.Settings.ItemHotkeys);
+        Assert.Equal(AppliedSettings.ItemHotkeys, AppSettings.Changes(before, _model.Settings));
+        Assert.Equal([true, false], _recording);
+
+        _model.EditItem(Notepad);
+        Assert.Equal(saved, _model.ItemEdit! with { Gone = false });
+        _model.RemoveHotKey(SettingKeys.Items);
+        _model.SaveItem("np");
+        Assert.Equal([saved with { Hotkey = "" }], _model.Settings.Items.Select(item => item with { Gone = false }));
+
+        _model.RemoveItem(saved);
+        Assert.Empty(_model.Settings.Items);
+        Assert.Equal(3, _changes);
+    }
+
+    [Theory]
+    [InlineData("g", 0, "the keyword g is already used by Google")]
+    [InlineData("", 0x20, "Alt+Space already shows Ferrolight")]
+    public void An_item_refused_stays_as_it_was_typed_with_the_reason(string keyword, int key, string reason)
+    {
+        _model.EditItem(Notepad);
+        if (key != 0)
+        {
+            _model.StartRecordingHotKey(SettingKeys.Items);
+            _model.RecordHotKey(key, Modifiers.Alt);
+        }
+        _model.SaveItem(keyword);
+
+        Assert.Equal(keyword, _model.ItemEdit?.Keyword);
+        Assert.Equal(key == 0 ? "" : "Alt+Space", _model.FormHotKey);
+        Assert.Equal(SettingKeys.Items, _model.Notice?.Key);
+        Assert.StartsWith(reason, _model.Notice!.Text);
+
+        _model.StartRecordingHotKey(SettingKeys.Items);
+        _model.CancelItem();
+        Assert.Null(_model.ItemEdit);
+        Assert.Null(_model.Notice);
+        Assert.False(_model.IsRecordingHotKey);
+        Assert.Empty(_model.Settings.Items);
+        Assert.Equal(0, _changes);
+    }
+
+    [Fact]
+    public void One_form_is_open_at_a_time()
+    {
+        _model.EditQuicklink(Google);
+        _model.EditItem(Notepad);
+        Assert.Null(_model.QuicklinkEdit);
+        _model.EditQuicklink(Google);
+        Assert.Null(_model.ItemEdit);
+    }
+
+    [Fact]
+    public void A_quicklinks_hotkey_is_recorded_on_its_form_and_removed()
+    {
+        _model.EditQuicklink(Google);
+        var typed = _model.QuicklinkEdit;
+        _model.StartRecordingHotKey(SettingKeys.Quicklinks);
+        _model.RecordHotKey(0x47, Modifiers.Control | Modifiers.Alt);
+        Assert.Same(typed, _model.QuicklinkEdit);
+        _model.SaveQuicklink(typed!.Link);
+        Assert.Equal("Ctrl+Alt+G", _model.Settings.Quicklinks[0].Hotkey);
+
+        _model.EditQuicklink(Google);
+        Assert.Equal("Ctrl+Alt+G", _model.FormHotKey);
+        _model.RemoveHotKey(SettingKeys.Quicklinks);
+        _model.SaveQuicklink(typed.Link);
+        Assert.Equal("", _model.Settings.Quicklinks[0].Hotkey);
+    }
+
+    [Fact]
+    public void Keys_that_type_a_character_are_named_on_the_form()
+    {
+        _model.TypedBy = keys => keys == "Ctrl+Alt+Q" ? "@" : null;
+        _model.EditItem(Notepad);
+        Assert.Null(_model.FormHotKeyWarning);
+
+        foreach (var (key, warning) in new[] { (0x51, "Ctrl+Alt+Q types @ on this keyboard. As a hotkey, it stops typing that in every app."), (0x4E, null) })
+        {
+            _model.StartRecordingHotKey(SettingKeys.Items);
+            _model.RecordHotKey(key, Modifiers.Control | Modifiers.Alt);
+            Assert.Equal(warning, _model.FormHotKeyWarning);
+        }
+    }
+
+    [Fact]
+    public void An_items_hotkey_that_does_not_work_says_why_and_one_not_registered_yet_nothing()
+    {
+        _model.ItemHotKeysApplied(new Dictionary<string, HotKeyStatus>
+        {
+            ["Ctrl+Alt+N"] = HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Ctrl+Alt+N"),
+            ["Ctrl+Alt+M"] = HotKeyStatus.RegisteredAs("Ctrl+Alt+M"),
+        });
+
+        Assert.Equal("Ctrl+Alt+N is used by another app.", _model.ItemHotKeyProblem("Ctrl+Alt+N"));
+        Assert.Null(_model.ItemHotKeyProblem("Ctrl+Alt+M"));
+        Assert.Null(_model.ItemHotKeyProblem("Ctrl+Alt+O"));
+        Assert.Null(_model.ItemHotKeyProblem(""));
+    }
+
     [Fact]
     public void A_quicklink_the_core_refuses_stays_as_typed_with_its_reason_until_cancelled()
     {
@@ -403,7 +521,7 @@ public sealed class SettingsModelTests : IDisposable
     public void What_the_app_applies_itself_is_named_when_it_changes()
     {
         var before = _model.Settings;
-        Assert.Equal(AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory | AppliedSettings.ClipboardHotkey,
+        Assert.Equal(AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory | AppliedSettings.ClipboardHotkey | AppliedSettings.ItemHotkeys,
             AppSettings.Changes(null, before));
         Assert.Equal(AppliedSettings.None, AppSettings.Changes(before, before));
 

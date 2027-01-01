@@ -1,0 +1,55 @@
+namespace Ferrolight.Shell;
+
+/// <summary>
+/// What Windows says of the app a window belongs to: the AppUserModelID set on
+/// the window, the one its process runs under, as a Store app's does, and its
+/// program's full path; each null when it says nothing.
+/// </summary>
+public sealed record WindowOwner(string? Aumid, string? ProcessAumid, string? Program);
+
+/// <summary>
+/// Whether a window is an app's, so that the app's hotkey can bring it to the
+/// front (ADR 0020). An app need not say which app a window is of, so not every
+/// window can be told: its hotkey then does what Enter does.
+/// </summary>
+public static class AppWindowRules
+{
+    /// <summary>File Explorer, which Start names a folder for, and whose windows say only that they are explorer.exe's.</summary>
+    private const string FileExplorer = "Microsoft.Windows.Explorer";
+
+    /// <summary>
+    /// The window used last of <paramref name="windows"/>, an app's, front to back; 0 with none.
+    /// Windows puts a window behind every other as it is minimised, so with all of them
+    /// minimised it is the last.
+    /// </summary>
+    public static nint UsedLast(IReadOnlyList<nint> windows, Func<nint, bool> isMinimised) =>
+        windows.FirstOrDefault(window => !isMinimised(window)) is var open and not 0 ? open : windows.LastOrDefault();
+
+    /// <summary>
+    /// Whether the window <paramref name="owner"/> describes is of the app whose
+    /// AppUserModelID is <paramref name="aumid"/>, one of <paramref name="entries"/>,
+    /// Start's app list: by the ID on the window, unless that is no app's in Start; then by
+    /// its process's; then by the program Start's entry starts. A program several entries
+    /// start, such as cmd.exe, tells nothing of the ones that start it with arguments.
+    /// </summary>
+    public static bool IsOf(string aumid, WindowOwner owner, IReadOnlyList<ShellApp> entries)
+    {
+        if (!string.IsNullOrEmpty(owner.Aumid) && (Same(owner.Aumid, aumid) || entries.Any(entry => Same(entry.Aumid, owner.Aumid))))
+        {
+            return Same(owner.Aumid, aumid);
+        }
+        if (!string.IsNullOrEmpty(owner.ProcessAumid))
+        {
+            return Same(owner.ProcessAumid, aumid);
+        }
+        if (Same(aumid, FileExplorer))
+        {
+            return owner.Program?.EndsWith(@"\explorer.exe", StringComparison.OrdinalIgnoreCase) == true;
+        }
+        return entries.FirstOrDefault(entry => Same(entry.Aumid, aumid)) is { Target.Length: > 0 } app
+            && Same(app.Target, owner.Program)
+            && (string.IsNullOrWhiteSpace(app.Arguments) || entries.Count(entry => Same(entry.Target, app.Target)) == 1);
+    }
+
+    private static bool Same(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+}

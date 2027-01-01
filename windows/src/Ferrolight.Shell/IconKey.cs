@@ -57,6 +57,7 @@ public abstract record IconKey
     /// </summary>
     public static IconKey? For(Result result, IReadOnlySet<string> knownFolders) => result.Kind switch
     {
+        _ when ResultText.NamesGoneItem(result) => null,
         Kind.App => App(result.Locator),
         Kind.Folder when knownFolders.Contains(result.Locator) => OwnIcon(result.Locator),
         Kind.Folder => Folder,

@@ -9,7 +9,9 @@ namespace Ferrolight.Shell;
 /// inside the user folder from there, as <c>Documents\Taxes</c>, and elsewhere
 /// as its full path (ADR 0010; Windows people do not read the Mac's `~`); for a
 /// clipboard entry, the app it was copied from and how long ago ("Notepad · 5
-/// min ago"), after "Pinned" if it is; apps and settings pages have none. The
+/// min ago"), after "Pinned" if it is; apps and settings pages have none. An
+/// Item's Keyword comes before it ("ps · App", ADR 0020), and then an app, a
+/// settings page and a Command say what they are. The
 /// Kind is read to Narrator but no longer drawn: the icon shows it.
 /// </summary>
 public static class ResultText
@@ -20,14 +22,33 @@ public static class ResultText
     /// the time now) it was copied, and a file's or folder's is written from
     /// inside <paramref name="userFolder"/> when it is in a folder of it.
     /// </summary>
-    public static string? Subtitle(Result result, DateTimeOffset? now = null, string? userFolder = null) => result switch
+    public static string? Subtitle(Result result, DateTimeOffset? now = null, string? userFolder = null) =>
+        AfterKeyword(result, Place(result, now, userFolder), " · ");
+
+    private static string? Place(Result result, DateTimeOffset? now, string? userFolder) => result switch
     {
+        _ when NamesGoneItem(result) => result.Note,
         { Kind: Kind.Clipboard, Entry: { } entry } => ClipboardSubtitle(entry, now ?? DateTimeOffset.Now),
         { Kind: Kind.Answer or Kind.Suggestion or Kind.WebSearch or Kind.Quicklink or Kind.Clipboard, Note.Length: > 0 } => result.Note,
         { Kind: Kind.Scope } => KindLabel.For(Kind.Scope),
         { Kind: Kind.File or Kind.Folder } => ShownFolder(result.Locator, userFolder),
         _ => null,
     };
+
+    /// <summary>The Keyword of <paramref name="result"/>, if it has one, before <paramref name="place"/>, or before its Kind for one that has no place of its own.</summary>
+    private static string? AfterKeyword(Result result, string? place, string separator)
+    {
+        if (result.Keyword.Length == 0)
+        {
+            return place;
+        }
+        var after = place ?? KindLabel.For(result.Kind);
+        return after.Length > 0 ? result.Keyword + separator + after : result.Keyword;
+    }
+
+    /// <summary>Whether <paramref name="result"/> is a notice that names an Item its hotkey did not find, which has no icon or place any more.</summary>
+    public static bool NamesGoneItem(Result result) => !result.IsChoosable
+        && result.Kind is Kind.App or Kind.File or Kind.Folder or Kind.Settings or Kind.Command or Kind.Quicklink;
 
     /// <summary>A Result's name, with the words typed for a Quicklink after it ("Google  rust tauri").</summary>
     public static string Title(Result result) => result.Words.Length > 0 ? $"{result.Name}  {result.Words}" : result.Name;
@@ -263,7 +284,7 @@ public static class ResultText
         var title = result.Lead.Length > 0 ? $"{result.Lead} {result.Name}" : Title(result);
         var line = result.Kind switch
         {
-            Kind.File or Kind.Folder => SpokenFolder(result.Locator, userFolder),
+            Kind.File or Kind.Folder when !NamesGoneItem(result) => AfterKeyword(result, SpokenFolder(result.Locator, userFolder), ", "),
             // The line under it is its Kind's label, which is read anyway.
             Kind.Scope => null,
             _ => Subtitle(result, now),
@@ -279,7 +300,10 @@ public static class ResultText
             var formatted = entry.Content == ContentKind.RichText ? ", Alt+Enter pastes it with its formatting" : "";
             keys = $"{formatted}, Ctrl+P {(entry.Pinned ? "unpins" : "pins")} it, Ctrl+Delete deletes it";
         }
-        return $"{title}{subtitle}, {KindLabel.For(result.Kind)}, {index + 1} of {count}{keys}";
+        var kind = KindLabel.For(result.Kind);
+        // Said once where the line under the name ends with it.
+        var label = line?.EndsWith(" · " + kind, StringComparison.Ordinal) == true ? "" : $", {kind}";
+        return $"{title}{subtitle}{label}, {index + 1} of {count}{keys}";
     }
 
     /// <summary>

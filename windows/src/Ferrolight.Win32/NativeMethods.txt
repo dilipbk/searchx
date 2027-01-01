@@ -282,3 +282,22 @@ DeviceIoControl
 IOCTL_STORAGE_QUERY_PROPERTY
 STORAGE_PROPERTY_QUERY
 STORAGE_DEVICE_DESCRIPTOR
+// The windows of running apps, for an app's hotkey (ADR 0020).
+EnumWindows
+GetShellWindow
+GetWindow
+IsIconic
+ShowWindowAsync
+GetLastActivePopup
+DWMWINDOWATTRIBUTE
+IVirtualDesktopManager
+VirtualDesktopManager
+SHGetPropertyStoreForWindow
+IPropertyStore
+PKEY_AppUserModel_ID
+GetApplicationUserModelId
+// What keys type on a keyboard layout, before they become a hotkey (ADR 0020).
+GetKeyboardLayout
+MapVirtualKeyEx
+ToUnicodeEx
+MAP_VIRTUAL_KEY_TYPE

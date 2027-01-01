@@ -40,6 +40,8 @@ public enum ResultAction
     TogglePreview,
     /// <summary>Shows a Quicklink in Settings, to change it.</summary>
     EditInSettings,
+    /// <summary>Shows an Item in Settings, to give it a Keyword or a hotkey (ADR 0020).</summary>
+    SetKeys,
 }
 
 /// <summary>Which actions a Result has, how each is worded and its keys.</summary>
@@ -57,7 +59,8 @@ public static class ResultActions
     /// its formatting, copying a colour each way it is written, pinning and
     /// deleting. An app, file, folder or clipboard entry lists showing or hiding
     /// the Preview last. A Quicklink lists editing it, and copying its address
-    /// unless that waits for words. Every other Result lists only what Enter does,
+    /// unless that waits for words. Every Item but a clipboard entry can be given
+    /// a Keyword or a hotkey. Every other Result lists only what Enter does,
     /// and a notice that cannot be chosen lists nothing.
     /// </summary>
     public static IReadOnlyList<ResultAction> For(Result result, ShellApp? app, string? powerShellCommand)
@@ -78,7 +81,7 @@ public static class ResultActions
                 {
                     actions.Add(ResultAction.CopyName);
                 }
-                actions.Add(ResultAction.TogglePreview);
+                actions.AddRange([ResultAction.SetKeys, ResultAction.TogglePreview]);
                 break;
             case Kind.File or Kind.Folder:
                 actions.AddRange([ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith]);
@@ -86,7 +89,7 @@ public static class ResultActions
                 {
                     actions.Add(ResultAction.RunAsAdministrator);
                 }
-                actions.Add(ResultAction.TogglePreview);
+                actions.AddRange([ResultAction.SetKeys, ResultAction.TogglePreview]);
                 break;
             case Kind.Clipboard when result.Entry is { } entry:
                 if (entry.Content == ContentKind.RichText)
@@ -104,7 +107,10 @@ public static class ResultActions
                 {
                     actions.Add(ResultAction.CopyPath);
                 }
-                actions.Add(ResultAction.EditInSettings);
+                actions.AddRange([ResultAction.SetKeys, ResultAction.EditInSettings]);
+                break;
+            case Kind.Settings or Kind.Command:
+                actions.Add(ResultAction.SetKeys);
                 break;
         }
         return actions;
@@ -150,6 +156,7 @@ public static class ResultActions
         ResultAction.Delete => "Delete",
         ResultAction.TogglePreview => showsPreview ? "Hide Preview" : "Show Preview",
         ResultAction.EditInSettings => "Edit in Settings",
+        ResultAction.SetKeys => "Set keyword or hotkey…",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 

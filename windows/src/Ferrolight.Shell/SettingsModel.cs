@@ -12,6 +12,8 @@ public enum AppliedSettings
     StartAtLogin = 4,
     ClipboardHistory = 8,
     ClipboardHotkey = 16,
+    /// <summary>The hotkeys of the Quicklinks and the other Items (ADR 0020).</summary>
+    ItemHotkeys = 32,
 }
 
 /// <summary>
@@ -21,7 +23,7 @@ public enum AppliedSettings
 /// </summary>
 public sealed record AppSettings(
     string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, bool BuiltInDrives, IReadOnlyList<string> ExcludedFolders,
-    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, IReadOnlyList<Quicklink> Quicklinks, bool DownloadExchangeRates,
+    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, IReadOnlyList<Quicklink> Quicklinks, IReadOnlyList<ItemKeys> Items, bool DownloadExchangeRates,
     IReadOnlyList<SettingsProblem> Problems, bool Damaged, string FilePath, string? Refusal)
 {
     /// <summary>The settings <paramref name="core"/> keeps in its data folder; null without one.</summary>
@@ -40,11 +42,16 @@ public sealed record AppSettings(
                 core.SettingText(SettingKeys.ClipboardHotkey) ?? "",
                 core.SettingText(SettingKeys.SearchEngine) ?? "google",
                 core.Quicklinks(),
+                core.ItemsWithKeys(),
                 core.SettingBool(SettingKeys.DownloadExchangeRates) ?? true,
                 core.SettingsProblems(),
                 core.SettingsDamaged,
                 path,
                 core.SettingsRefusal);
+
+    /// <summary>The hotkeys of the Quicklinks and the other Items, no two the same, as the file writes them (ADR 0020).</summary>
+    public IReadOnlyList<string> ItemHotkeys =>
+        Quicklinks.Select(link => link.Hotkey).Concat(Items.Select(item => item.Hotkey)).Where(keys => keys.Length > 0).ToArray();
 
     /// <summary>
     /// Which of the settings the interface applies changed from <paramref name="before"/>
@@ -55,7 +62,7 @@ public sealed record AppSettings(
         if (before is null)
         {
             return AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory
-                | AppliedSettings.ClipboardHotkey;
+                | AppliedSettings.ClipboardHotkey | AppliedSettings.ItemHotkeys;
         }
         var changes = AppliedSettings.None;
         if (before.Hotkey != after.Hotkey)
@@ -78,6 +85,10 @@ public sealed record AppSettings(
         {
             changes |= AppliedSettings.ClipboardHotkey;
         }
+        if (!before.ItemHotkeys.SequenceEqual(after.ItemHotkeys))
+        {
+            changes |= AppliedSettings.ItemHotkeys;
+        }
         return changes;
     }
 }
@@ -93,7 +104,8 @@ public abstract record SettingValue
 
 /// <summary>Where the settings are read from and changed: the core, or for pictures, settings held elsewhere.</summary>
 public sealed class SettingsStore(
-    Func<AppSettings?> read, Func<string, SettingValue, SetSettingOutcome> write, Func<string?, Quicklink?, SetSettingOutcome> changeQuicklink, Func<bool> reset)
+    Func<AppSettings?> read, Func<string, SettingValue, SetSettingOutcome> write, Func<string?, Quicklink?, SetSettingOutcome> changeQuicklink,
+    Func<ItemKeys, SetSettingOutcome> changeItem, Func<bool> reset)
 {
     public AppSettings? Read() => read();
 
@@ -101,6 +113,9 @@ public sealed class SettingsStore(
 
     /// <summary>Changes the Quicklink at <paramref name="address"/>, or adds one for null; removes it when <paramref name="link"/> is null.</summary>
     public SetSettingOutcome ChangeQuicklink(string? address, Quicklink? link) => changeQuicklink(address, link);
+
+    /// <summary>Gives an Item its Keyword and hotkey; takes it off the list with neither.</summary>
+    public SetSettingOutcome ChangeItem(ItemKeys item) => changeItem(item);
 
     public bool Reset() => reset();
 
@@ -116,6 +131,7 @@ public sealed class SettingsStore(
             _ => SetSettingOutcome.WrongType,
         },
         core.ChangeQuicklink,
+        core.ChangeItem,
         core.ResetSettings);
 }
 
@@ -174,6 +190,21 @@ public sealed class SettingsModel
     /// <summary>The Quicklink being added or changed; null while none is.</summary>
     public QuicklinkEdit? QuicklinkEdit { get; private set; }
 
+    /// <summary>The Item being given a Keyword or a hotkey, with what its form starts with, or what the core refused; null while none is. Never both this and a Quicklink.</summary>
+    public ItemKeys? ItemEdit { get; private set; }
+
+    /// <summary>The hotkey on the form of the Quicklink or the Item being changed, which saving it saves; empty for none.</summary>
+    public string FormHotKey { get; private set; } = "";
+
+    /// <summary>What the keys given type in any app until they are a hotkey, on the keyboard in use; null for keys that type nothing. The app says.</summary>
+    public Func<string, string?> TypedBy { get; set; } = _ => null;
+
+    /// <summary>What a person is told of the hotkey on the form when its keys type a character; null for any other.</summary>
+    public string? FormHotKeyWarning =>
+        FormHotKey.Length > 0 && TypedBy(FormHotKey) is { } typed ? HotKeyChoice.TypesMessage(FormHotKey, typed) : null;
+
+    private IReadOnlyDictionary<string, HotKeyStatus> _itemHotKeys = new Dictionary<string, HotKeyStatus>();
+
     /// <summary>Anything the window shows changed.</summary>
     public event Action? Changed;
 
@@ -192,7 +223,7 @@ public sealed class SettingsModel
         }
         if (QuicklinkEdit?.SavedAddress is string address && QuicklinkAt(address) is null)
         {
-            QuicklinkEdit = null;
+            CloseForm();
         }
         Changed?.Invoke();
     }
@@ -253,22 +284,37 @@ public sealed class SettingsModel
 
     private void StartQuicklink(QuicklinkEdit edit)
     {
-        Notice = null;
-        QuicklinkEdit = edit;
+        CloseForm();
+        (QuicklinkEdit, FormHotKey) = (edit, edit.Link.Hotkey);
         Changed?.Invoke();
     }
 
-    /// <summary>Saves the Quicklink being added or changed as <paramref name="typed"/>, keeping its hotkey; one the core refuses is explained and stays as it was typed.</summary>
+    /// <summary>Closes the form of the Quicklink or the Item being changed, if there is one, with why it was refused and the hotkey being recorded.</summary>
+    private void CloseForm()
+    {
+        CancelRecordingHotKey();
+        Notice = null;
+        (QuicklinkEdit, ItemEdit, FormHotKey) = (null, null, "");
+    }
+
+    /// <summary>Saves the Quicklink being added or changed as <paramref name="typed"/>, with the form's hotkey; one the core refuses is explained and stays as it was typed.</summary>
     public void SaveQuicklink(Quicklink typed)
     {
         if (QuicklinkEdit is not { } edit)
         {
             return;
         }
-        // The window has no field for its hotkey.
-        typed = typed with { Hotkey = edit.Link.Hotkey };
+        CancelRecordingHotKey();
+        typed = typed with { Hotkey = FormHotKey };
         var saved = IsSaved(SettingKeys.Quicklinks, _store.ChangeQuicklink(edit.SavedAddress, typed));
-        QuicklinkEdit = saved ? null : edit with { Link = typed };
+        if (saved)
+        {
+            CloseForm();
+        }
+        else
+        {
+            QuicklinkEdit = edit with { Link = typed };
+        }
         Changed?.Invoke();
         if (saved)
         {
@@ -283,8 +329,7 @@ public sealed class SettingsModel
         {
             return;
         }
-        Notice = null;
-        QuicklinkEdit = null;
+        CloseForm();
         Changed?.Invoke();
     }
 
@@ -296,6 +341,95 @@ public sealed class SettingsModel
         if (saved)
         {
             OnChange();
+        }
+    }
+
+    /// <summary>
+    /// Starts giving <paramref name="item"/> a Keyword or a hotkey, from those it has in
+    /// the settings if any, which <see cref="SaveItem"/> saves; nothing while the file
+    /// cannot be changed.
+    /// </summary>
+    public void EditItem(ItemKeys item)
+    {
+        if (Settings.Damaged)
+        {
+            return;
+        }
+        CloseForm();
+        ItemEdit = Settings.Items.FirstOrDefault(listed => IsSame(listed, item)) ?? item;
+        FormHotKey = ItemEdit.Hotkey;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Whether two are about the same Item, whatever keys each has.</summary>
+    public static bool IsSame(ItemKeys first, ItemKeys second) => first.Kind == second.Kind && first.Locator == second.Locator;
+
+    /// <summary>Gives the Item being changed the Keyword typed and the form's hotkey; what the core refuses is explained and stays as it was typed.</summary>
+    public void SaveItem(string keyword)
+    {
+        if (ItemEdit is not { } edit)
+        {
+            return;
+        }
+        CancelRecordingHotKey();
+        edit = edit with { Keyword = keyword, Hotkey = FormHotKey };
+        var saved = IsSaved(SettingKeys.Items, _store.ChangeItem(edit));
+        if (saved)
+        {
+            CloseForm();
+        }
+        else
+        {
+            ItemEdit = edit;
+        }
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    /// <summary>Stops changing an Item, keeping what it has.</summary>
+    public void CancelItem()
+    {
+        if (ItemEdit is null)
+        {
+            return;
+        }
+        CloseForm();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Takes the Keyword and the hotkey from <paramref name="item"/>.</summary>
+    public void RemoveItem(ItemKeys item)
+    {
+        var saved = IsSaved(SettingKeys.Items, _store.ChangeItem(item with { Keyword = "", Hotkey = "" }));
+        Changed?.Invoke();
+        if (saved)
+        {
+            OnChange();
+        }
+    }
+
+    /// <summary>The hotkey whose setting is <paramref name="key"/>, or the form's for the list the form is of; empty for none.</summary>
+    public string HotKeyOf(string key) => key switch
+    {
+        SettingKeys.Hotkey => Settings.Hotkey,
+        SettingKeys.ClipboardHotkey => Settings.ClipboardHotkey,
+        _ => FormHotKey,
+    };
+
+    /// <summary>Removes the hotkey whose setting is <paramref name="key"/>, or the form's; the one that shows Ferrolight cannot be.</summary>
+    public void RemoveHotKey(string key)
+    {
+        if (key == SettingKeys.ClipboardHotkey)
+        {
+            SetClipboardHotKey("");
+        }
+        else if (key != SettingKeys.Hotkey)
+        {
+            FormHotKey = "";
+            Changed?.Invoke();
         }
     }
 
@@ -338,7 +472,7 @@ public sealed class SettingsModel
     /// Takes the key <paramref name="virtualKey"/> pressed with <paramref name="held"/>
     /// as the hotkey being recorded: Esc alone stops recording, a modifier alone
     /// waits for the key, and keys the core refuses are explained while recording
-    /// goes on. False, doing nothing, while not recording, so the key goes where it would have.
+    /// goes on, except on a form, which saves them with the rest. False, doing nothing, while not recording, so the key goes where it would have.
     /// </summary>
     public bool RecordHotKey(int virtualKey, Modifiers held)
     {
@@ -352,7 +486,15 @@ public sealed class SettingsModel
             CancelRecordingHotKey();
             return true;
         }
-        if (HotKeyKeys.FromPress(virtualKey, held) is not string text || !Write(key, new SettingValue.Text(text)))
+        var text = HotKeyKeys.FromPress(virtualKey, held);
+        if (text is not null && key is (SettingKeys.Quicklinks or SettingKeys.Items))
+        {
+            FormHotKey = text;
+            Notice = null;
+            CancelRecordingHotKey();
+            return true;
+        }
+        if (text is null || !Write(key, new SettingValue.Text(text)))
         {
             Changed?.Invoke();
             return true;
@@ -378,6 +520,16 @@ public sealed class SettingsModel
         ClipboardHotKeyProblem = status is HotKeyStatus applied ? Problem(applied) : null;
         Changed?.Invoke();
     }
+
+    /// <summary>What came of registering each hotkey of a Quicklink or another Item, by its keys as the file writes them, from the app.</summary>
+    public void ItemHotKeysApplied(IReadOnlyDictionary<string, HotKeyStatus> statuses)
+    {
+        _itemHotKeys = statuses;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Why the keys <paramref name="hotkey"/> of a Quicklink or another Item do not work; null while they do, and before they are registered.</summary>
+    public string? ItemHotKeyProblem(string hotkey) => _itemHotKeys.TryGetValue(hotkey, out var status) ? Problem(status) : null;
 
     private static string? Problem(HotKeyStatus status) => status.State switch
     {

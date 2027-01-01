@@ -373,18 +373,21 @@ public sealed partial class PanelWindow : Window
         }
     }
 
-    /// <summary>Shows the panel on the monitor the pointer is on, with the keyboard in its search field.</summary>
-    public void ShowPanel()
+    /// <summary>Shows the panel on the monitor the pointer is on, with the keyboard in its search field, whose text typing replaces.</summary>
+    public void ShowPanel() => ShowPanel(selectsQuery: true);
+
+    /// <summary>Shows the panel likewise; typing goes on after the text unless <paramref name="selectsQuery"/>.</summary>
+    public void ShowPanel(bool selectsQuery)
     {
         _model.PanelShowing(DateTimeOffset.Now);
         // Ctrl may already be held, or let go while the panel was hidden.
         _model.ShowsRowShortcuts = ActionKeys.ShowsRowShortcuts(HeldModifiers());
         var (workArea, scale) = Monitors.UnderPointer();
-        ShowAt(workArea, scale);
+        ShowAt(workArea, scale, selectsQuery);
     }
 
     /// <summary>Shows the panel placed for the monitor work area <paramref name="workArea"/> at <paramref name="scale"/>.</summary>
-    public void ShowAt(PixelRect workArea, double scale)
+    public void ShowAt(PixelRect workArea, double scale, bool selectsQuery = true)
     {
         _workArea = workArea;
         _scale = scale;
@@ -407,11 +410,14 @@ public sealed partial class PanelWindow : Window
         WindowStyle.BringToFront(Handle);
         // Shown again while already in front, the window is not activated again, so the field is given the keyboard here too.
         FocusSearchField();
-        SearchBox.SelectAll();
+        if (selectsQuery)
+        {
+            SearchBox.SelectAll();
+        }
         // Narrator reads the field as it gets the keyboard, so a selected row is read from the first change on.
         // An answer drawn after the Query is not what the field reads: it is read out once the field has been.
-        // So is what failed, when the panel is shown again to say it.
-        _announced = _answerInField && _model.SelectedIndex == 0 || _model.Failure is not null ? null : _model.Selected;
+        // So is what failed, when the panel is shown again to say it, and what a hotkey shows.
+        _announced = _answerInField && _model.SelectedIndex == 0 || _model.Failure is not null || _model.ShowsAlone ? null : _model.Selected;
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Announce);
         BringSelectedIntoView();
         Shown?.Invoke();

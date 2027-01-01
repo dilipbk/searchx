@@ -40,6 +40,7 @@ public static class TipPicture
         TipSign.Tab => Holding(Sign.Tab),
         TipSign.Eye => Holding(Sign.Eye),
         TipSign.Keyword => Holding(Sign.Keyword),
+        TipSign.Hotkey => Holding(Sign.Hotkey),
         _ => throw new ArgumentOutOfRangeException(nameof(sign)),
     };
 

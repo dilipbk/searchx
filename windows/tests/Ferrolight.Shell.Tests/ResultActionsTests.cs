@@ -18,7 +18,7 @@ public sealed class ResultActionsTests
     public void A_desktop_app_can_be_revealed_its_program_path_copied_and_run_as_administrator()
     {
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.TogglePreview],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.SetKeys, ResultAction.TogglePreview],
             ResultActions.For(App(Cmd), Cmd, powerShellCommand: null));
         Assert.Equal(@"C:\Windows\System32\cmd.exe", ResultActions.PathOf(App(Cmd), Cmd));
     }
@@ -26,9 +26,9 @@ public sealed class ResultActionsTests
     [Fact]
     public void A_store_app_or_one_that_starts_no_program_can_only_be_opened_and_its_name_copied()
     {
-        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview], ResultActions.For(App(Calculator), Calculator, null));
-        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview], ResultActions.For(App(Steam), Steam, null));
-        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview], ResultActions.For(App(Cmd), app: null, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.SetKeys, ResultAction.TogglePreview], ResultActions.For(App(Calculator), Calculator, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.SetKeys, ResultAction.TogglePreview], ResultActions.For(App(Steam), Steam, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyName, ResultAction.SetKeys, ResultAction.TogglePreview], ResultActions.For(App(Cmd), app: null, null));
         Assert.Null(ResultActions.PathOf(App(Calculator), Calculator));
     }
 
@@ -36,10 +36,10 @@ public sealed class ResultActionsTests
     public void A_file_and_a_folder_can_be_revealed_copied_and_opened_with_another_app()
     {
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.SetKeys, ResultAction.TogglePreview],
             ResultActions.For(File(@"C:\Users\me\notes.txt"), null, null));
         Assert.Equal(
-            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview],
+            [ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.SetKeys, ResultAction.TogglePreview],
             ResultActions.For(new Result("Tools", @"C:\Users\me\Tools", Kind.Folder, Tier.ExactName), null, null));
         Assert.Equal(@"C:\Users\me\notes.txt", ResultActions.PathOf(File(@"C:\Users\me\notes.txt"), null));
     }
@@ -137,8 +137,6 @@ public sealed class ResultActionsTests
     }
 
     [Theory]
-    [InlineData(Kind.Settings, "Open in Settings")]
-    [InlineData(Kind.Command, "Run")]
     [InlineData(Kind.Answer, "Copy answer")]
     [InlineData(Kind.Suggestion, "Use suggestion")]
     [InlineData(Kind.Scope, "Search in it")]
@@ -150,13 +148,23 @@ public sealed class ResultActionsTests
         Assert.Equal(title, ResultAction.Choose.Title(result));
     }
 
+    [Theory]
+    [InlineData(Kind.Settings, "Open in Settings")]
+    [InlineData(Kind.Command, "Run")]
+    public void A_settings_page_and_a_command_can_be_given_a_keyword_or_a_hotkey(Kind kind, string title)
+    {
+        var result = new Result("x", "x", kind, Tier.None);
+        Assert.Equal([ResultAction.Choose, ResultAction.SetKeys], ResultActions.For(result, null, null));
+        Assert.Equal(title, ResultAction.Choose.Title(result));
+    }
+
     [Fact]
     public void A_quicklink_that_waits_for_its_words_is_used_not_opened()
     {
         var waits = new Result("Google", "https://www.google.com/search?q={query}", Kind.Quicklink, Tier.None, Fill: "g ");
         Assert.Equal("Use quicklink", ResultAction.Choose.Title(waits));
         // There is no address to copy until it has them.
-        Assert.Equal([ResultAction.Choose, ResultAction.EditInSettings], ResultActions.For(waits, null, null));
+        Assert.Equal([ResultAction.Choose, ResultAction.SetKeys, ResultAction.EditInSettings], ResultActions.For(waits, null, null));
     }
 
     [Fact]
@@ -166,9 +174,9 @@ public sealed class ResultActionsTests
 
         var actions = ResultActions.For(google, null, null);
 
-        Assert.Equal([ResultAction.Choose, ResultAction.CopyPath, ResultAction.EditInSettings], actions);
-        Assert.Equal(["Open", "Copy address", "Edit in Settings"], actions.Select(action => action.Title(google)));
-        Assert.Equal(["Enter", "Ctrl+Shift+C", null], actions.Select(action => action.Shortcut()));
+        Assert.Equal([ResultAction.Choose, ResultAction.CopyPath, ResultAction.SetKeys, ResultAction.EditInSettings], actions);
+        Assert.Equal(["Open", "Copy address", "Set keyword or hotkey…", "Edit in Settings"], actions.Select(action => action.Title(google)));
+        Assert.Equal(["Enter", "Ctrl+Shift+C", null, null], actions.Select(action => action.Shortcut()));
         Assert.Equal(google.Locator, ResultActions.PathOf(google, null));
     }
 
@@ -197,7 +205,7 @@ public sealed class ResultActionsTests
     {
         var file = File(@"C:\Users\me\notes.txt");
         Assert.Equal(
-            [("Open", "Enter"), ("Reveal in File Explorer", "Ctrl+Enter"), ("Copy path", "Ctrl+Shift+C"), ("Copy name", null), ("Open with…", null), ("Show Preview", "Alt+P")],
+            [("Open", "Enter"), ("Reveal in File Explorer", "Ctrl+Enter"), ("Copy path", "Ctrl+Shift+C"), ("Copy name", null), ("Open with…", null), ("Set keyword or hotkey…", null), ("Show Preview", "Alt+P")],
             ResultActions.For(file, null, null).Select(action => (action.Title(file), action.Shortcut())));
         Assert.Equal("Ctrl+Shift+Enter", ResultAction.RunAsAdministrator.Shortcut());
         Assert.Equal("Run as administrator", ResultAction.RunAsAdministrator.Title(file));

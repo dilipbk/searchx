@@ -61,6 +61,9 @@ public sealed class SearchModel(
     /// </summary>
     public event Action? Failed;
 
+    /// <summary>A hotkey pressed in any app has something to show in the panel, whether or not it is shown.</summary>
+    public event Action? ShownByHotKey;
+
     /// <summary>
     /// The text given was copied: an answer, a path or a name. Raised just before
     /// the panel is hidden, so a screen reader is told while it still has the
@@ -137,6 +140,19 @@ public sealed class SearchModel(
     private Result? _chosen;
 
     /// <summary>
+    /// What an Item's hotkey shows in place of the Query's Results, until something
+    /// is typed or the panel is shown anew: a Command asking before it runs, an Item
+    /// that could not be opened, or a notice that names one that is gone.
+    /// </summary>
+    private Result? _shownAlone;
+
+    /// <summary>Whether a hotkey shows something alone in place of the Query's Results.</summary>
+    public bool ShowsAlone => _shownAlone is not null;
+
+    /// <summary>The Result a hotkey opened last, which a failure told later is about.</summary>
+    private Result? _openedByHotKey;
+
+    /// <summary>
     /// What was asked to be done with the Result last chosen failed: said at once by
     /// what does it, the panel stays; said later, once the panel is hidden, as a
     /// Command does, <see cref="Failed"/> has the panel shown again. Nothing is said
@@ -144,9 +160,15 @@ public sealed class SearchModel(
     /// </summary>
     public void Fail(ActionFailure failure)
     {
-        if (_chosen is null)
+        if ((_chosen ?? _openedByHotKey) is not { } about)
         {
             return;
+        }
+        if (_chosen is null)
+        {
+            // Its row is not among the Results: it was opened from another app.
+            ShowAlone(about);
+            _chosen = about;
         }
         Failure = failure;
         Changed?.Invoke();
@@ -157,6 +179,7 @@ public sealed class SearchModel(
     private bool Does(Result result, Action action)
     {
         _chosen = result;
+        _openedByHotKey = null;
         Failure = null;
         action();
         return Failure is null;
@@ -191,7 +214,7 @@ public sealed class SearchModel(
         ActionList = null;
         var id = core.UndoDeleteClipboardEntry();
         DeletedToUndo = id == 0 ? 0 : DeletedToUndo - 1;
-        Take(core.Find(Query, ResultLimit));
+        Take(LookUp());
         var back = Results.ToList().FindIndex(result => result.Entry?.Id == id);
         SelectedIndex = back >= 0 ? back : FirstSelected();
         Changed?.Invoke();
@@ -288,10 +311,12 @@ public sealed class SearchModel(
         ScopeIsWritten = false;
         // Typing stops a Command asking, even if it stays selected, and goes back to the Results.
         Confirming = null;
+        _shownAlone = null;
+        _openedByHotKey = null;
         ForgetFailure();
         DropDeleted();
         ActionList = null;
-        Take(core.Find(Query, ResultLimit));
+        Take(LookUp());
         _typedBeforeScope = Scope is null ? "" : before is null ? Scope.Prefix.Trim() : _typedBeforeScope;
         SelectedIndex = FirstSelected();
         Changed?.Invoke();
@@ -501,6 +526,74 @@ public sealed class SearchModel(
         }
     }
 
+    /// <summary>
+    /// The hotkey of the Item or Quicklink <paramref name="result"/> was pressed in any
+    /// app, and the core gave it (<c>Core.Pressed</c>): does what Enter does, counting
+    /// it as a use but learning no Pick, as nothing was typed (ADR 0020). A running app
+    /// is brought to the front instead of being started again, and minimised if it is in
+    /// front, which is no use of it. A Quicklink that waits for its words is shown in the
+    /// panel with its Keyword in the field, and so are a Command that asks first,
+    /// asking, which only Enter then runs, and a notice that names an Item that is gone.
+    /// </summary>
+    public void Press(Result result)
+    {
+        ForgetFailure();
+        _openedByHotKey = null;
+        var command = SystemCommands.From(result);
+        if (!result.IsChoosable || command?.Confirmation() is not null)
+        {
+            ShowAlone(result);
+            Confirming = result.IsChoosable ? result : null;
+            Changed?.Invoke();
+            ShownByHotKey?.Invoke();
+            return;
+        }
+        if (result.Fill.Length > 0)
+        {
+            ReportUnless(core.RecordPick("", result));
+            _hiddenAt = null;
+            Edit(result.Fill);
+            ShownByHotKey?.Invoke();
+            return;
+        }
+        if (command is SystemCommand runs)
+        {
+            _openedByHotKey = result;
+            ReportUnless(core.RecordPick("", result));
+            dismiss();
+            Actions.Run(runs);
+            return;
+        }
+        var did = result.Kind == Kind.App ? Actions.SwitchTo(result.Locator) : AppSwitch.NoWindow;
+        if (did == AppSwitch.NoWindow)
+        {
+            _openedByHotKey = result;
+            open(result);
+            if (Failure is not null)
+            {
+                return;
+            }
+        }
+        if (did != AppSwitch.Minimised)
+        {
+            ReportUnless(core.RecordPick("", result));
+        }
+        dismiss();
+    }
+
+    /// <summary>Shows <paramref name="result"/> alone in place of the Results, with nothing in the field.</summary>
+    private void ShowAlone(Result result)
+    {
+        _hiddenAt = null;
+        Edit("");
+        _shownAlone = result;
+        Take(LookUp());
+        SelectedIndex = 0;
+    }
+
+    /// <summary>What the core finds for the Query, or what a hotkey shows in its place.</summary>
+    private Found LookUp() => _shownAlone is { } alone ? new Found([alone], "", null) : core.Find(Query, ResultLimit);
+
     /// <summary>A click on the row at <paramref name="index"/>: selects it and opens it as Enter does.</summary>
     public void Activate(int index)
     {
@@ -666,7 +759,7 @@ public sealed class SearchModel(
     /// Esc: while the list Ctrl+K opened shows the apps Open with offers, goes
     /// back to what can be done, Open with selected; while it shows that, closes
     /// it. While a Command is asking before it runs, stops it asking and keeps
-    /// the panel. While the Query is narrowed to a Scope, goes back to what was
+    /// the panel, unless its hotkey showed the panel. While the Query is narrowed to a Scope, goes back to what was
     /// typed to enter it. Otherwise asks to be dismissed without opening anything.
     /// </summary>
     public void Cancel()
@@ -677,6 +770,12 @@ public sealed class SearchModel(
                 ? list with { IsOpenWith = false, SelectedIndex = Math.Max(0, IndexOf(list.Actions, ResultAction.OpenWith)) }
                 : null;
             Changed?.Invoke();
+            return;
+        }
+        // Shown over another app, which it goes back to.
+        if (_shownAlone is not null)
+        {
+            dismiss();
             return;
         }
         if (Confirming is not null)
@@ -921,10 +1020,18 @@ public sealed class SearchModel(
             case ResultAction.TogglePreview:
                 TogglePreview();
                 break;
-            case ResultAction.EditInSettings:
+            case ResultAction.SetKeys or ResultAction.EditInSettings:
                 ActionList = null;
                 dismiss();
-                Actions.EditQuicklink(result.SavedAddress);
+                if (result.Kind == Kind.Quicklink)
+                {
+                    // Its Keyword and its hotkey are on its own form.
+                    Actions.EditQuicklink(result.SavedAddress);
+                }
+                else
+                {
+                    Actions.SetKeys(result);
+                }
                 break;
         }
     }
@@ -954,8 +1061,8 @@ public sealed class SearchModel(
     {
         // Turned on or off in the settings file while hidden, it is drawn as it now is.
         ShowsPreview = core.ShowsPreview;
-        // Shown to say what failed, it is as it was, however long it was hidden.
-        if (Failure is null && (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor))
+        // Shown to say what failed, or by a hotkey, it is as it was, however long it was hidden.
+        if (Failure is null && !(_shownAlone is not null && _hiddenAt is null) && (Query.Length == 0 || _hiddenAt is DateTimeOffset hiddenAt && time - hiddenAt > KeepsQueryFor))
         {
             Edit("");
         }
@@ -984,9 +1091,10 @@ public sealed class SearchModel(
     private void AskAgain(int? otherwise = null)
     {
         var selected = Selected;
-        Take(core.Find(Query, ResultLimit));
+        Take(LookUp());
         var kept = selected is null ? -1 : Results.ToList().FindIndex(selected.IsSame);
         SelectedIndex = kept >= 0 ? kept
+            : _shownAlone is not null ? 0
             : selected is null || otherwise is not int at ? FirstSelected()
             : Results.Count > 0 ? Math.Min(at, Results.Count - 1) : null;
         KeepConfirmationOnlyWhileSelected();

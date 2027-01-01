@@ -73,15 +73,16 @@ public partial class App
             {
                 if (recording)
                 {
-                    HotKey.Unregister(_messages!.Handle);
-                    HotKey.Unregister(_messages.Handle, HotKey.ClipboardId);
+                    UnregisterHotKeys();
                 }
                 else
                 {
                     RegisterHotKey();
                     RegisterClipboardHotKey();
+                    RegisterItemHotKeys();
                 }
             };
+            _settingsModel.TypedBy = keys => TypedText.By(keys);
         }
         ApplyAppSettings();
         if (_core!.SetupDue)
@@ -130,6 +131,60 @@ public partial class App
         _settingsModel?.ClipboardHotKeyApplied(ClipboardHotKeyStatus);
     }
 
+    /// <summary>The hotkeys of the Quicklinks and the other Items, as the settings write them, each at its id less <see cref="HotKey.FirstItemId"/>.</summary>
+    private IReadOnlyList<string> _itemHotKeys = [];
+
+    /// <summary>
+    /// Registers the hotkeys the settings give Quicklinks and other Items (ADR 0020), in
+    /// place of those registered before. One that another app holds stays in the settings,
+    /// whose window says so, and is tried again here, as at the next start.
+    /// </summary>
+    private void RegisterItemHotKeys()
+    {
+        UnregisterItemHotKeys();
+        _itemHotKeys = _settingsModel?.Settings.ItemHotkeys ?? [];
+        var statuses = _itemHotKeys.Select((keys, at) => HotKey.Register(_messages!.Handle, keys, HotKey.FirstItemId + at)).ToDictionary(status => status.Keys);
+        foreach (var status in statuses.Values.Where(status => status.State != HotKeyState.Registered))
+        {
+            Log.Error($"the hotkey of a Quicklink or another Item could not be registered: {status.MenuText}.");
+        }
+        _settingsModel?.ItemHotKeysApplied(statuses);
+    }
+
+    private void UnregisterItemHotKeys()
+    {
+        for (var at = 0; at < _itemHotKeys.Count; at++)
+        {
+            HotKey.Unregister(_messages!.Handle, HotKey.FirstItemId + at);
+        }
+    }
+
+    /// <summary>Lets every hotkey go.</summary>
+    private void UnregisterHotKeys()
+    {
+        HotKey.Unregister(_messages!.Handle);
+        HotKey.Unregister(_messages.Handle, HotKey.ClipboardId);
+        UnregisterItemHotKeys();
+    }
+
+    /// <summary>
+    /// What the hotkey of the app <paramref name="aumid"/> does with its windows: minimises
+    /// the one in front, or else brings the one used last to the front, also when it is
+    /// minimised.
+    /// </summary>
+    private AppSwitch SwitchTo(string aumid)
+    {
+        bool IsOf(nint window) => AppWindowRules.IsOf(aumid, AppWindows.OwnerOf(window), AppList.Entries);
+        var front = AppWindows.Front;
+        if (front != 0 && IsOf(front))
+        {
+            return AppWindows.Minimise(front) ? AppSwitch.Minimised : AppSwitch.NoWindow;
+        }
+        return AppWindowRules.UsedLast(AppWindows.All().Where(IsOf).ToArray(), AppWindows.IsMinimised) is var window and not 0 && AppWindows.BringToFront(window)
+            ? AppSwitch.BroughtToFront
+            : AppSwitch.NoWindow;
+    }
+
     /// <summary>
     /// Applies what changed among the settings the interface applies itself, as the
     /// Mac's applySettings: the hotkeys are registered again, the theme drawn, and the
@@ -149,6 +204,12 @@ public partial class App
         if (_settingsModel?.IsRecordingHotKey != true)
         {
             var clipboard = changes.HasFlag(AppliedSettings.ClipboardHotkey);
+            var items = changes.HasFlag(AppliedSettings.ItemHotkeys);
+            if (items)
+            {
+                // Their keys may be those of a hotkey that is registered before them now.
+                UnregisterItemHotKeys();
+            }
             if (clipboard)
             {
                 // Its keys may be the hotkey's now, which is registered first.
@@ -161,6 +222,10 @@ public partial class App
             if (clipboard)
             {
                 RegisterClipboardHotKey();
+            }
+            if (items)
+            {
+                RegisterItemHotKeys();
             }
         }
         if (changes.HasFlag(AppliedSettings.Theme) && _options.Theme is null)

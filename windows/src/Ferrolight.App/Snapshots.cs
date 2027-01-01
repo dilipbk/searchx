@@ -150,6 +150,7 @@ internal static partial class Snapshots
         ("actions-open-with", model => { model.Edit("sample notes"); model.ToggleActions(); model.Perform(ResultAction.OpenWith); }),
         ("actions-program", model => { model.Edit("sample setup"); model.ToggleActions(); }),
         ("actions-command", model => { model.Edit("restart"); model.ToggleActions(); }),
+        ("actions-settings-page", model => { model.Edit("sound"); model.ToggleActions(); }),
         ("actions-web-search", model => { model.Edit("rust tauri"); model.ToggleActions(); }),
         // A Query that finds nothing on this PC: the offer to search the web, with the engine chosen in settings.
         ("web-search", model => model.Edit("rust tauri")),
@@ -175,6 +176,24 @@ internal static partial class Snapshots
         new("Visual Studio Code", "Microsoft.VisualStudioCode", @"C:\Users\Sample\AppData\Local\Programs\Microsoft VS Code\Code.exe", null),
         new("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", null, null),
     ];
+
+    /// <summary>The Items the pictures give a Keyword, a hotkey or both, as on the Mac (ADR 0020); Photoshop is not on this PC.</summary>
+    private static readonly ItemKeys[] SampleKeys =
+    [
+        new(Kind.App, "Visual Studio Code", "Microsoft.VisualStudioCode", "vs", ""),
+        new(Kind.App, "Microsoft Edge", "MSEdge", "", "Ctrl+Alt+E"),
+        KeysOf(Kind.Command, SystemCommands.Items, "Sleep", "zz", "Ctrl+Alt+Z"),
+        KeysOf(Kind.Settings, SettingsPages.Items, "Sound", "snd", ""),
+        new(Kind.App, "Photoshop", "Adobe.Photoshop", "ps", "Ctrl+Alt+Q"),
+        KeysOf(Kind.Command, SystemCommands.Items, "Restart", "", "Ctrl+Alt+R"),
+    ];
+
+    private static ItemKeys KeysOf(Kind kind, IReadOnlyList<Item> items, string name, string keyword, string hotkey) =>
+        new(kind, name, items.First(item => item.Name == name).Locator, keyword, hotkey);
+
+    /// <summary>Gives <paramref name="core"/>'s Items <see cref="SampleKeys"/>, or takes them away; false if one was refused.</summary>
+    private static bool GiveKeys(CoreLibrary core, bool gives = true) =>
+        SampleKeys.All(item => core.ChangeItem(gives ? item : item with { Keyword = "", Hotkey = "" }) == SetSettingOutcome.Saved);
 
     /// <summary>
     /// The clipboard history's screen states (#55), pictured after the others,
@@ -419,22 +438,33 @@ internal static partial class Snapshots
                 && panel.RowShortcutsShown == Math.Min(RowShortcuts.Count, model.Results.Count - 1),
             "the rows under the answer drawn in the field are numbered from Ctrl+1"),
         ["actions-app-desktop"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == list.Count
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.TogglePreview }),
-            "a desktop app lists Open, Reveal, Copy path, Copy name, Run as administrator and Show Preview"),
-        ["actions-app-store"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 3
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName, ResultAction.TogglePreview }),
-            "a Store app lists Open, Copy name and Show Preview only"),
-        ["actions-file"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 6
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.TogglePreview }),
-            "a text file lists Open, Reveal, Copy path, Copy name, Open with and Show Preview, and not Run as administrator"),
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.RunAsAdministrator, ResultAction.SetKeys, ResultAction.TogglePreview }),
+            "a desktop app lists Open, Reveal, Copy path, Copy name, Run as administrator, Set keyword or hotkey and Show Preview"),
+        ["actions-app-store"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 4
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyName, ResultAction.SetKeys, ResultAction.TogglePreview }),
+            "a Store app lists Open, Copy name, Set keyword or hotkey and Show Preview only"),
+        ["actions-file"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 7
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.RevealInExplorer, ResultAction.CopyPath, ResultAction.CopyName, ResultAction.OpenWith, ResultAction.SetKeys, ResultAction.TogglePreview }),
+            "a text file lists Open, Reveal, Copy path, Copy name, Open with, Set keyword or hotkey and Show Preview, and not Run as administrator"),
         ["actions-file-reveal-selected"] = ((_, model) => model.ActionList is { SelectedIndex: 1 },
             "Down selects Reveal in File Explorer"),
         ["actions-open-with"] = ((panel, model) => model.ActionList is { IsOpenWith: true } && panel.EntriesShown == SampleOpenWithApps.Length,
             "Open with lists the apps, the default first"),
         ["actions-program"] = ((_, model) => model.ActionList is { } list && list.Actions.Contains(ResultAction.RunAsAdministrator),
             "a program lists Run as administrator"),
-        ["actions-command"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 1 && list.Actions.SequenceEqual(new[] { ResultAction.Choose }),
-            "a Command lists only Run"),
+        ["actions-command"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 2 && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.SetKeys }),
+            "a Command lists only Run, and Set keyword or hotkey"),
+        ["actions-settings-page"] = ((panel, model) => model.ActionList is { Result.Kind: Kind.Settings } list && panel.EntriesShown == 2
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.SetKeys }),
+            "a settings page lists only Open, and Set keyword or hotkey"),
+        ["keyword"] = ((_, model) => model.Results.FirstOrDefault() is { Name: "Visual Studio Code" } first && ResultText.Subtitle(first)?.StartsWith("vs \u00B7 ", StringComparison.Ordinal) == true,
+            "\"vs\" puts Visual Studio Code first, with its Keyword under its name"),
+        ["keyword-rows"] = ((_, model) => model.Results.Any(r => ResultText.Subtitle(r)?.StartsWith("snd \u00B7 ", StringComparison.Ordinal) == true),
+            "Sound shows its Keyword under its name"),
+        ["hotkey-not-found"] = ((_, model) => model.ShowsAlone && model.Results is [{ Name: "Photoshop was not found" } gone] && ResultText.NamesGoneItem(gone),
+            "the hotkey of an app that is gone shows it alone, saying it was not found"),
+        ["hotkey-command-asking"] = ((_, model) => model.ShowsAlone && model.Results is [{ Name: "Restart" }] && model.Confirming is { Name: "Restart" },
+            "the hotkey of Restart shows it alone, asking first"),
         ["actions-web-search"] = ((panel, model) => model.ActionList is { Result.Kind: Kind.WebSearch } && panel.EntriesShown == 1,
             "the web search lists only Search the web"),
         ["web-search"] = ((_, model) => model.Results is [{ Kind: Kind.WebSearch, Name: "rust tauri", Note: "Google" }],
@@ -446,9 +476,9 @@ internal static partial class Snapshots
             "\"g rust tauri\" lists Google first, with the words, and its site under them"),
         ["quicklink-waiting"] = ((_, model) => model.Results.Any(r => r is { Kind: Kind.Quicklink, Name: "Google", Fill: "g ", Note: "g \u00B7 google.com" }),
             "\"goo\" lists Google waiting for its words, with its Keyword and site under it"),
-        ["actions-quicklink"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 3
-                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyPath, ResultAction.EditInSettings }),
-            "a Quicklink lists Open, Copy address and Edit in Settings"),
+        ["actions-quicklink"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 4
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CopyPath, ResultAction.SetKeys, ResultAction.EditInSettings }),
+            "a Quicklink lists Open, Copy address, Set keyword or hotkey and Edit in Settings"),
         ["failed-quicklink"] = ((panel, model) => model.Failure?.Why == "No app on this PC opens https: addresses" && panel.KeyHintShown.Length == 0,
             "a Quicklink no app opens says so on its row, with no Key Hint"),
         ["scope-quicklinks"] = ((_, model) => model.Results.Count == 6 && model.Results.All(r => r.Kind == Kind.Quicklink),
@@ -474,8 +504,8 @@ internal static partial class Snapshots
             "the drop has moved to the second row, and the Key Hint with it: the second row's own"),
         ["many-results-ninth-selected"] = ((panel, _) => panel.DropRow == 8,
             "the drop is behind the ninth row"),
-        ["settings-pages"] = ((panel, model) => model.Selected is { Kind: Kind.Settings } && panel.KeyHintShown == "Enter Open",
-            "a settings page's Key Hint is \"Enter Open\" alone: Ctrl+K lists nothing more"),
+        ["settings-pages"] = ((panel, model) => model.Selected is { Kind: Kind.Settings } && panel.KeyHintShown == "Enter Open \u00B7 Ctrl+K Actions",
+            "a settings page's Key Hint names Ctrl+K, which can give it a Keyword or a hotkey"),
         ["query-network-picked"] = ((panel, _) => panel.KeyHintShown.EndsWith(" · " + ResultText.ForgetHint, StringComparison.Ordinal),
             "the Pick's Key Hint ends with the key that forgets it"),
         ["answer-in-field"] = ((panel, _) => panel.DropRow is null && panel.KeyHintShown.Length == 0,
@@ -712,6 +742,26 @@ internal static partial class Snapshots
                 ("failed-copy", model => { model.Edit("120 + 15%"); model.OpenSelection(); }),
             }, 400);
             failing = null;
+
+            // Keywords and hotkeys (ADR 0020), as on the Mac: an app found by its Keyword, rows of each kind of Item with one,
+            // and what the hotkey of an app that is gone and of a Command that asks first show, alone.
+            report.Check(GiveKeys(core), "the pictures' core gave the sample Items their Keywords and hotkeys");
+            void Press(SearchModel model, string keys)
+            {
+                model.Edit("");
+                if (core.Pressed(keys) is { } result)
+                {
+                    model.Press(result);
+                }
+            }
+            await PictureStatesAsync(new (string, Action<SearchModel>)[]
+            {
+                ("keyword", model => model.Edit("vs")),
+                ("keyword-rows", model => model.Edit("s")),
+                ("hotkey-not-found", model => Press(model, "Ctrl+Alt+Q")),
+                ("hotkey-command-asking", model => Press(model, "Ctrl+Alt+R")),
+            }, 400);
+            report.Check(GiveKeys(core, gives: false), "the sample Items' Keywords and hotkeys were taken away");
 
             // The clipboard history, opened in the pictures' data folder with a key of zeros, and the sample copies in it.
             report.Check(core.OpenClipboard(data, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened,
@@ -1098,6 +1148,64 @@ internal static partial class Snapshots
             window.ShowQuicklinks();
             await PictureAsync("settings-quicklinks-none", window.Contents,
                 () => settings.Settings.Quicklinks.Count == 0, "with none left, it says what to add");
+            // The Items with a Keyword or a hotkey (ADR 0020): none yet; the first given one, its keys recorded, changed, refused; then each kind of row.
+            // The Items are the samples', and Ctrl+Alt+Q types what it does on a German keyboard, whatever the runner's.
+            core.ReplaceItems(Kind.App, SampleApps);
+            core.ReplaceItems(Kind.Settings, SettingsPages.Items);
+            core.ReplaceItems(Kind.Command, SystemCommands.Items);
+            settings.TypedBy = keys => HotKeyKeys.Same(keys, "Ctrl+Alt+Q") ? "@" : null;
+            window.ShowItems();
+            await PictureAsync("settings-items-none", window.Contents,
+                () => window.RowsShown.Items.Count == 0, "with none, it says how to give an Item its keys");
+            var notepad = new ItemKeys(Kind.App, "Notepad", SampleApps.First(app => app.Name == "Notepad").Locator, "", "");
+            settings.EditItem(notepad);
+            await PictureAsync("settings-item-adding", window.Contents,
+                () => window.ItemTyped == notepad && window.KeyboardIn == "Keyword" && window.FormHotKeyShown == ("Choose keys…", "") && window.ItemFormInSight,
+                "Notepad's Keyword and hotkey are empty, the Keyword has the keyboard, and all of the form is in sight, its name too");
+            CheckTabReaches("settings-item-adding", window.Contents);
+            settings.StartRecordingHotKey(SettingKeys.Items);
+            await PictureAsync("settings-item-recording", window.Contents,
+                () => window.FormHotKeyShown.Button == "Type the new hotkey…", "the form's hotkey asks for the new keys");
+            settings.CancelRecordingHotKey();
+            settings.CancelItem();
+            report.Check(GiveKeys(core), "the settings pictures' core gave the sample Items their Keywords and hotkeys");
+            settings.Refresh();
+            settings.ItemHotKeysApplied(new Dictionary<string, HotKeyStatus> { ["Ctrl+Alt+E"] = HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Ctrl+Alt+E") });
+            window.ShowItems();
+            await PictureAsync("settings-items", window.Contents,
+                () => window.RowsShown.Items is [_, { Problem: var taken }, _, _, { Problem: "Not found" }, { Details: "Ctrl+Alt+R", Problem: "" }]
+                    && taken.Contains("used by another app", StringComparison.Ordinal),
+                "each Item shows its Keyword and hotkey, Edge that another app has its keys, and Photoshop that it is not found");
+            settings.EditItem(settings.Settings.Items[4]);
+            await PictureAsync("settings-item-changing", window.Contents,
+                () => window.ItemTyped is { Keyword: "ps", Hotkey: "Ctrl+Alt+Q" } && window.FormHotKeyShown.Note.Contains("types @", StringComparison.Ordinal) && window.ItemFormInSight,
+                "Photoshop's Keyword and hotkey are in the form, which says that Ctrl+Alt+Q types @ on this keyboard");
+            CheckTabReaches("settings-item-changing", window.Contents);
+            await OnScreenAsync("settings-item-on-screen", window);
+            settings.CancelItem();
+            settings.EditItem(notepad);
+            settings.SaveItem("vs");
+            await PictureAsync("settings-item-refused", window.Contents,
+                () => window.ItemTyped is not null && window.NoticesShown.Any(notice => notice.Contains("Visual Studio Code", StringComparison.Ordinal)),
+                "a Keyword another Item has is refused with the core's reason, and the form stays");
+            settings.CancelItem();
+            // A Quicklink's hotkey: in its form, then in its row, with another app having it.
+            const string Google = "https://www.google.com/search?q={query}";
+            settings.AddQuicklink();
+            settings.SaveQuicklink(new Quicklink("Google", "g", Google));
+            settings.EditQuicklink(Google);
+            settings.StartRecordingHotKey(SettingKeys.Quicklinks);
+            settings.RecordHotKey(0x47, Modifiers.Control | Modifiers.Alt);
+            await PictureAsync("settings-quicklink-hotkey-changing", window.Contents,
+                () => window.QuicklinkTyped == new Quicklink("Google", "g", Google, "Ctrl+Alt+G") && window.FormHotKeyShown == ("Ctrl+Alt+G", ""),
+                "Ctrl+Alt+G, recorded in Google's form, is on the hotkey's button");
+            settings.SaveQuicklink(new Quicklink("Google", "g", Google));
+            settings.ItemHotKeysApplied(new Dictionary<string, HotKeyStatus> { ["Ctrl+Alt+G"] = HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Ctrl+Alt+G") });
+            window.ShowQuicklinks();
+            await PictureAsync("settings-quicklink-hotkey", window.Contents,
+                () => window.RowsShown.Quicklinks is [{ Problem: var held } row] && row.Details == $"g · Ctrl+Alt+G · {Google}"
+                    && held.Contains("used by another app", StringComparison.Ordinal),
+                "Google's row shows its Keyword, hotkey and address, and that another app has its keys");
             // A closed list draws its own ring, not the system's.
             window.FocusKeepDays();
             await OnScreenAsync("settings-list-on-screen", window);

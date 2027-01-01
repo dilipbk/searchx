@@ -299,6 +299,7 @@ internal static partial class Snapshots
     [
         ("preview-tip-slash", TipSign.Slash, ["armRightRaised", "pupils", "signCard", "slash"]),
         ("preview-tip-keyword", TipSign.Keyword, ["armRightRaised", "pupils", "signCard", "keywordText", "keywordSpace"]),
+        ("preview-tip-hotkey", TipSign.Hotkey, ["armRightRaised", "pupils", "signCard", "hotkeyHeld", "hotkeyKey", "hotkeyText"]),
         ("preview-tip-commands", TipSign.None, ["armRightRest", "sleepEyes", "zLarge", "zSmall"]),
         ("preview-tip-star", TipSign.Star, ["armRightRaised", "beamEyes", "signCard", "star"]),
     ];
@@ -306,7 +307,7 @@ internal static partial class Snapshots
     /// <summary>Hides the panel and shows it again with nothing typed until it opens on the Tip with <paramref name="sign"/>, the core giving the next each time.</summary>
     private static async Task<bool> OpenOnTipAsync(PanelWindow panel, SearchModel model, PixelRect workArea, double scale, TipSign sign)
     {
-        for (var opening = 0; opening < 14; opening++)
+        for (var opening = 0; opening < 15; opening++)
         {
             panel.HidePanel();
             panel.ShowAt(workArea, scale);
