@@ -122,6 +122,7 @@ enum ResultRows {
         case "Settings pages": return "gearshape"
         case "Quicklinks": return IconProvider.webSearchSymbolName
         case "Snippets": return "text.insert"
+        case "Open windows": return "macwindow.on.rectangle"
         case "Clipboard history": return "doc.on.doc"
         default: return unknownScopeSymbol
         }
@@ -219,6 +220,10 @@ enum ResultRows {
         // Also of the notice that there are none yet.
         case .quicklink: return .symbol(IconProvider.webSearchSymbolName)
         case .snippet: return .symbol(scopeSymbol("Snippets"))
+        // Without a window, it says that none is open or asks to read them.
+        case .window:
+            return result.windowID == 0
+                ? .symbol(scopeSymbol("Open windows")) : .workspace(.window, result.locator)
         // A notice that names an Item that is gone, which has no icon any more.
         case let kind where kind.isItem && !result.isChoosable: return .symbol(failureSymbol)
         case .answer: return .answerSymbol

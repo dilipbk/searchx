@@ -30,7 +30,7 @@ final class FlickDrawingTests: XCTestCase {
     }
 
     func testEverySignOfTheTipsIsDrawnInsideItsCard() {
-        XCTAssertEqual(FlickDrawing.Sign.allCases.count, 15)
+        XCTAssertEqual(FlickDrawing.Sign.allCases.count, 16)
         let card = FlickDrawing.signCard.path.boundingBoxOfPath
         XCTAssertEqual(card.minX, 141, accuracy: 0.001)
         XCTAssertEqual(card.minY, 74, accuracy: 0.001)

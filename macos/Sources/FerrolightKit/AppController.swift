@@ -23,6 +23,8 @@ public final class AppController: NSObject, NSMenuDelegate {
     /// login keychain.
     public let clipboardHistory: ClipboardHistory
     public let paster: ClipboardPaster
+    /// The open windows of the other apps, read for the core (ADR 0022).
+    public let windows: OpenWindows
     public private(set) var hotKeyStatus: HotKeyStatus?
     /// The keys the hotkey is registered for, or was last tried with.
     public private(set) var hotKeyCombination = HotKeyCombination.optionSpace
@@ -62,8 +64,9 @@ public final class AppController: NSObject, NSMenuDelegate {
 
     private var hotKey: HotKey?
     /// The hotkey that shows the clipboard history, while the settings name one.
-    private var clipboardHotKey: HotKey?
-    private var clipboardHotKeyStatus: HotKeyStatus?
+    /// The hotkeys that show one list at once, by which, with what came of
+    /// registering each.
+    private var listHotKeys: [ListHotKey: (hotKey: HotKey, status: HotKeyStatus)] = [:]
     /// The hotkeys of the Quicklinks, the other Items and the Snippets (ADR 0020), and what
     /// registering each answered, by its keys as the settings write them.
     private var itemHotKeys: [HotKey] = []
@@ -73,7 +76,7 @@ public final class AppController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var hotKeyMenuItem: NSMenuItem?
     /// The menu's line about the clipboard history's hotkey, hidden while there is none.
-    private var clipboardHotKeyMenuItem: NSMenuItem?
+    private var listHotKeyMenuItems: [ListHotKey: NSMenuItem] = [:]
     private var indexMenuItem: NSMenuItem?
     private var exchangeRatesMenuItem: NSMenuItem?
     /// Reads the settings again whenever the file changes on disk.
@@ -138,6 +141,8 @@ public final class AppController: NSObject, NSMenuDelegate {
         // What fails is told to the model, made after what it is given to do.
         let told = ToldModel()
         let failed: @MainActor @Sendable (ActionFailure) -> Void = { told.model?.fail($0) }
+        let windows = OpenWindows(core: core)
+        self.windows = windows
         let model = SearchModel(
             core: core, open: { AppController.open($0, failed: failed) },
             copy: { AppController.copyToPasteboard($0, failed: failed) },
@@ -150,7 +155,8 @@ public final class AppController: NSObject, NSMenuDelegate {
             reveal: { AppController.reveal($0, failed: failed) },
             appsToOpen: AppController.appsToOpen,
             openWith: { AppController.open($0, with: $1, failed: failed) },
-            hideIfInFront: { AppController.hideIfInFront($0) })
+            hideIfInFront: { AppController.hideIfInFront($0) },
+            windows: windows.actions)
         told.model = model
         paster.onFailed = failed
         self.model = model
@@ -180,6 +186,7 @@ public final class AppController: NSObject, NSMenuDelegate {
         panel.onWillShow = { [weak self] in
             self?.copiedLine.hide()
             self?.model.panelShowing()
+            self?.windows.read { self?.model.windowsRead() }
         }
         panel.onShow = { [weak self] in self?.panelShown() }
         panel.onHide = { [weak self] in
@@ -257,20 +264,39 @@ public final class AppController: NSObject, NSMenuDelegate {
         return status
     }
 
-    /// Registers `combination` to show the clipboard history, in place of the
-    /// keys registered for that before; nil for none.
-    @discardableResult
-    private func registerClipboardHotKey(_ combination: HotKeyCombination?) -> HotKeyStatus? {
-        clipboardHotKey?.unregister()
-        clipboardHotKey = combination.map {
-            HotKey($0, id: 2) { [weak self] in
-                MainActor.assumeIsolated { self?.clipboardHotKeyPressed() }
-            }
+    /// A hotkey of its own for one list.
+    private enum ListHotKey: UInt32, CaseIterable {
+        // 1 is the hotkey's.
+        case clipboard = 2
+        case windows = 3
+
+        var name: String { self == .clipboard ? "Clipboard hotkey" : "Open windows hotkey" }
+
+        /// What to do while the keys could not be registered.
+        var instead: String {
+            self == .clipboard
+                ? "type /clipboard in Ferrolight to see the clipboard history"
+                : "type /window in Ferrolight to see your open windows"
         }
-        clipboardHotKeyStatus = clipboardHotKey?.register()
-        updateClipboardHotKeyMenuItem()
-        setupWindow?.model.clipboardHotKeyApplied(clipboardHotKeyStatus)
-        return clipboardHotKeyStatus
+    }
+
+    /// Registers `combination` to show `list`, in place of the keys registered for
+    /// that before; nil for none.
+    @discardableResult
+    private func register(
+        _ list: ListHotKey, _ combination: HotKeyCombination?
+    ) -> HotKeyStatus? {
+        listHotKeys[list]?.hotKey.unregister()
+        listHotKeys[list] = combination.map {
+            let hotKey = HotKey($0, id: list.rawValue) { [weak self] in
+                MainActor.assumeIsolated { self?.listHotKeyPressed(list) }
+            }
+            return (hotKey, hotKey.register())
+        }
+        updateListHotKeyMenuItems()
+        let status = listHotKeys[list]?.status
+        if list == .clipboard { setupWindow?.model.clipboardHotKeyApplied(status) }
+        return status
     }
 
     /// Registers the hotkeys `settings` give Items, Quicklinks and Snippets too, in place of
@@ -280,10 +306,10 @@ public final class AppController: NSObject, NSMenuDelegate {
         itemHotKeys.forEach { $0.unregister() }
         itemHotKeys = []
         itemHotKeyStatuses = [:]
-        // 1 and 2 are the hotkey's and the clipboard history's.
+        // The first are the hotkey's and the lists'.
         for (index, keys) in settings.itemHotKeys.enumerated() {
             guard let combination = HotKeyCombination(keys) else { continue }
-            let hotKey = HotKey(combination, id: UInt32(3 + index)) { [weak self] in
+            let hotKey = HotKey(combination, id: UInt32(4 + index)) { [weak self] in
                 MainActor.assumeIsolated { self?.itemHotKeyPressed(keys) }
             }
             itemHotKeyStatuses[keys] = hotKey.register()
@@ -304,13 +330,12 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    private func updateClipboardHotKeyMenuItem() {
-        guard let status = clipboardHotKeyStatus, let keys = clipboardHotKey?.combination else {
-            clipboardHotKeyMenuItem?.isHidden = true
-            return
+    private func updateListHotKeyMenuItems() {
+        for (list, item) in listHotKeyMenuItems {
+            item.isHidden = listHotKeys[list] == nil
+            guard let (hotKey, status) = listHotKeys[list] else { continue }
+            item.title = status.menuTitle(for: hotKey.combination, name: list.name)
         }
-        clipboardHotKeyMenuItem?.title = status.menuTitle(for: keys, name: "Clipboard hotkey")
-        clipboardHotKeyMenuItem?.isHidden = false
     }
 
     /// Starts the app: apps listed, and settings pages in the background, the
@@ -353,6 +378,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             indexHomeFolder()
         }
         exchangeRates.start()
+        windows.follow()
     }
 
     /// Offers to move the app to Applications if it is kept elsewhere and the
@@ -438,7 +464,7 @@ public final class AppController: NSObject, NSMenuDelegate {
                 home: Self.homeFolder, indexed: settings.settings.indexedFolders),
             senses: senses)
         if let hotKeyStatus { model.hotKeyApplied(hotKeyStatus) }
-        model.clipboardHotKeyApplied(clipboardHotKeyStatus)
+        model.clipboardHotKeyApplied(listHotKeys[.clipboard]?.status)
         let window = SetupWindow(model: model)
         window.onClose = { [weak self] in
             // Let the window finish closing before it is let go.
@@ -486,14 +512,17 @@ public final class AppController: NSObject, NSMenuDelegate {
         let changes = settings.changes(since: appliedSettings)
         appliedSettings = settings
         // Their keys may be those of a hotkey that is registered before them now.
-        if changes.contains(.clipboardHotkey) { clipboardHotKey?.unregister() }
+        if changes.contains(.clipboardHotkey) { listHotKeys[.clipboard]?.hotKey.unregister() }
+        if changes.contains(.windowsHotkey) { listHotKeys[.windows]?.hotKey.unregister() }
         if changes.contains(.itemHotKeys) { itemHotKeys.forEach { $0.unregister() } }
         for change in changes {
             switch change {
             case .hotkey:
                 applyHotKey(settings.hotkey)
             case .clipboardHotkey:
-                applyClipboardHotKey(settings.clipboardHotkey)
+                apply(.clipboard, settings.clipboardHotkey)
+            case .windowsHotkey:
+                apply(.windows, settings.windowsHotkey)
             case .itemHotKeys:
                 registerItemHotKeys(settings)
             case .theme:
@@ -569,11 +598,11 @@ public final class AppController: NSObject, NSMenuDelegate {
     private func hotKeyRecording(_ recording: Bool) {
         if recording {
             hotKey?.unregister()
-            clipboardHotKey?.unregister()
+            listHotKeys.values.forEach { $0.hotKey.unregister() }
             itemHotKeys.forEach { $0.unregister() }
         } else {
             registerHotKey(hotKeyCombination)
-            registerClipboardHotKey(clipboardHotKey?.combination)
+            for (list, registered) in listHotKeys { register(list, registered.hotKey.combination) }
             if let appliedSettings { registerItemHotKeys(appliedSettings) }
         }
     }
@@ -595,22 +624,18 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Registers the clipboard history's hotkey as the settings name it, or
-    /// none, telling the person if it could not be.
-    private func applyClipboardHotKey(_ text: String) {
+    /// Registers the hotkey of `list` as the settings name it, or none, telling the
+    /// person if it could not be.
+    private func apply(_ list: ListHotKey, _ text: String) {
         guard let combination = HotKeyCombination(text) else {
-            registerClipboardHotKey(nil)
+            register(list, nil)
             return
         }
         // During setup its clipboard page says what went wrong instead.
-        if let status = registerClipboardHotKey(combination), status != .registered,
-            setupWindow == nil
-        {
+        if let status = register(list, combination), status != .registered, setupWindow == nil {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    Self.alertHotKeyProblem(
-                        status, combination,
-                        instead: "type /clipboard in Ferrolight to see the clipboard history")
+                    Self.alertHotKeyProblem(status, combination, instead: list.instead)
                 }
             }
         }
@@ -935,12 +960,25 @@ public final class AppController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Shows the clipboard history, or hides the panel if it shows that already.
-    private func clipboardHotKeyPressed() {
-        if panel.isVisible, model.showsClipboardHistory {
+    /// Shows `list`, or hides the panel if it shows that already.
+    private func listHotKeyPressed(_ list: ListHotKey) {
+        let shows = list == .clipboard ? model.showsClipboardHistory : model.showsWindows
+        if panel.isVisible, shows {
             panel.hide()
-        } else {
+        } else if list == .clipboard {
             showClipboardHistory()
+        } else {
+            showWindows()
+        }
+    }
+
+    /// Shows the panel with the open windows listed. They are read first, a few
+    /// hundredths of a second, so that the first is the one before the current and
+    /// Return can be pressed at once.
+    private func showWindows() {
+        windows.read { [weak self] in
+            self?.model.showWindows()
+            self?.panel.show(selectingQuery: false)
         }
     }
 
@@ -1120,11 +1158,13 @@ public final class AppController: NSObject, NSMenuDelegate {
         hotKeyLine.isEnabled = false
         menu.addItem(hotKeyLine)
         hotKeyMenuItem = hotKeyLine
-        let clipboardHotKeyLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        clipboardHotKeyLine.isEnabled = false
-        menu.addItem(clipboardHotKeyLine)
-        clipboardHotKeyMenuItem = clipboardHotKeyLine
-        updateClipboardHotKeyMenuItem()
+        for list in ListHotKey.allCases {
+            let line = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            menu.addItem(line)
+            listHotKeyMenuItems[list] = line
+        }
+        updateListHotKeyMenuItems()
         let indexLine = NSMenuItem(
             title: Self.indexMenuTitle(core.indexStatus(), indexing: indexing), action: nil,
             keyEquivalent: "")
@@ -1303,7 +1343,7 @@ public final class AppController: NSObject, NSMenuDelegate {
             NSWorkspace.shared.open(
                 url, configuration: configuration, completionHandler: logFailure(opening: path))
         case .answer, .clipboard, .settingsPage, .suggestion, .command, .webSearch, .scope,
-            .quicklink, .snippet:
+            .quicklink, .snippet, .window:
             break
         }
     }

@@ -60,7 +60,7 @@ public enum FlickDrawing {
 
     /// What Flick holds up for a Tip.
     public enum Sign: String, CaseIterable {
-        case slash, equals, percent, coin, clock, initials, menu, number, clipboard, star, tab, eye, keyword, hotkey, snippet
+        case slash, equals, percent, coin, clock, initials, menu, number, clipboard, star, tab, eye, keyword, hotkey, snippet, window
     }
 
     /// The parts of one pose, back to front.
@@ -100,6 +100,7 @@ public enum FlickDrawing {
         case .keyword: [keywordText, keywordSpace]
         case .hotkey: [hotkeyHeld, hotkeyKey, hotkeyText]
         case .snippet: [snippetLines, snippetCursor]
+        case .window: [windowFrame, windowBar]
         }
     }
 
@@ -209,4 +210,6 @@ public enum FlickDrawing {
     static let hotkeyText = Part(name: "hotkeyText", paint: .fill(0xD9481F), opacity: 1, segments: [.m(169.532, 100.2), .l(171.245, 100.2), .l(171.245, 97.465), .l(172.755, 97.465), .c(174.682, 97.465, 175.788, 96.314, 175.788, 94.658), .c(175.788, 93.013, 174.698, 91.833, 172.795, 91.833), .l(169.532, 91.833), .z, .m(171.245, 96.084), .l(171.245, 93.248), .l(172.475, 93.248), .c(173.525, 93.248, 174.019, 93.815, 174.019, 94.658), .c(174.019, 95.5, 173.525, 96.084, 172.48, 96.084), .z])
     static let snippetLines = Part(name: "snippetLines", paint: .stroke(0x121012, width: 3), opacity: 0.5, segments: [.m(150, 86), .l(176, 86), .m(150, 95), .l(176, 95), .m(150, 105), .l(161, 105)])
     static let snippetCursor = Part(name: "snippetCursor", paint: .heat, opacity: 1, segments: [.m(168, 99), .l(168, 99), .c(169.105, 99, 170, 99.895, 170, 101), .l(170, 109), .c(170, 110.105, 169.105, 111, 168, 111), .l(168, 111), .c(166.895, 111, 166, 110.105, 166, 109), .l(166, 101), .c(166, 99.895, 166.895, 99, 168, 99), .z])
+    static let windowFrame = Part(name: "windowFrame", paint: .stroke(0x121012, width: 3), opacity: 0.5, segments: [.m(150, 86), .l(176, 86), .l(176, 106), .l(150, 106), .z])
+    static let windowBar = Part(name: "windowBar", paint: .heat, opacity: 1, segments: [.m(156, 90), .l(170, 90), .c(171.105, 90, 172, 90.895, 172, 92), .l(172, 92), .c(172, 93.105, 171.105, 94, 170, 94), .l(156, 94), .c(154.895, 94, 154, 93.105, 154, 92), .l(154, 92), .c(154, 90.895, 154.895, 90, 156, 90), .z])
 }

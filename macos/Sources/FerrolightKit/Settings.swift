@@ -12,6 +12,8 @@ public enum SettingKey {
     public static let keepClipboardHistory = "clipboard.keep_history"
     public static let clipboardKeepDays = "clipboard.keep_days"
     public static let clipboardHotkey = "clipboard.hotkey"
+    public static let showWindowsInSearch = "windows.show_in_search"
+    public static let windowsHotkey = "windows.hotkey"
     public static let searchEngine = "web.search_engine"
     public static let quicklinks = "web.quicklinks"
     public static let items = "items"
@@ -111,6 +113,10 @@ public struct AppSettings: Equatable, Sendable {
     public var clipboardKeepDays: Int
     /// The keys that show the clipboard history at once, as `hotkey`; empty for none.
     public var clipboardHotkey: String
+    /// Whether an ordinary search finds open windows; `/window` always does.
+    public var showsWindowsInSearch = true
+    /// The keys that show the open windows at once, as `hotkey`; empty for none.
+    public var windowsHotkey = ""
     /// The search engine's key, such as "duckduckgo".
     public var searchEngine: String
     /// Those the file lists, in its order, or the ones that come with Ferrolight
@@ -151,6 +157,8 @@ public struct AppSettings: Equatable, Sendable {
         case hotkey
         /// Register the clipboard history's hotkey again, or none.
         case clipboardHotkey
+        /// Register the open windows' hotkey again, or none.
+        case windowsHotkey
         /// Register the hotkeys of the Quicklinks, the other Items and the Snippets again.
         case itemHotKeys
         /// Show Ferrolight light, dark or as macOS is set.
@@ -168,12 +176,14 @@ public struct AppSettings: Equatable, Sendable {
     public func changes(since before: AppSettings?) -> [Change] {
         guard let before else {
             return [
-                .hotkey, .clipboardHotkey, .itemHotKeys, .theme, .startAtLogin, .clipboardHistory,
+                .hotkey, .clipboardHotkey, .windowsHotkey, .itemHotKeys, .theme, .startAtLogin,
+                .clipboardHistory,
             ]
         }
         var changes: [Change] = []
         if hotkey != before.hotkey { changes.append(.hotkey) }
         if clipboardHotkey != before.clipboardHotkey { changes.append(.clipboardHotkey) }
+        if windowsHotkey != before.windowsHotkey { changes.append(.windowsHotkey) }
         if itemHotKeys != before.itemHotKeys { changes.append(.itemHotKeys) }
         if theme != before.theme { changes.append(.theme) }
         if startsAtLogin != before.startsAtLogin { changes.append(.startAtLogin) }
@@ -312,6 +322,8 @@ extension Core {
             keepsClipboardHistory: bool(SettingKey.keepClipboardHistory),
             clipboardKeepDays: number(SettingKey.clipboardKeepDays) ?? 30,
             clipboardHotkey: text(SettingKey.clipboardHotkey),
+            showsWindowsInSearch: bool(SettingKey.showWindowsInSearch) ?? true,
+            windowsHotkey: text(SettingKey.windowsHotkey),
             searchEngine: text(SettingKey.searchEngine),
             quicklinks: quicklinks,
             items: items,

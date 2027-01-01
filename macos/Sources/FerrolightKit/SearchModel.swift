@@ -242,6 +242,9 @@ public final class SearchModel: ObservableObject {
     /// it is still there, selected; reopened later, the panel starts empty.
     public static let keepsQueryFor: TimeInterval = 60
 
+    /// The Query kept when the panel was last shown.
+    private var queryWhenShown = ""
+
     /// When the panel was last hidden, while it is.
     private var hiddenAt: Date?
 
@@ -259,6 +262,7 @@ public final class SearchModel: ObservableObject {
     private let appsToOpen: (SearchResult) -> [OpenWithApp]
     private let openWith: (SearchResult, OpenWithApp) -> Void
     private let hideIfInFront: (SearchResult) -> Bool
+    private let windows: WindowActions
 
     /// A model asking `core` for Results, calling `open` with an app, file,
     /// folder, settings page or web search chosen, `copy` with the text of an
@@ -268,7 +272,8 @@ public final class SearchModel: ObservableObject {
     /// folder to show in Finder, `appsToOpen` for the apps macOS offers to
     /// open a file or folder with, `openWith` with one to open and the app
     /// chosen for it, and `hideIfInFront` with an app whose hotkey was pressed,
-    /// which it hides if that is the app in front, saying whether it was.
+    /// which it hides if that is the app in front, saying whether it was; `windows`
+    /// does what is done with an open window.
     public init(
         core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
         paste: @escaping (ClipboardPaste) -> Void = { _ in },
@@ -278,7 +283,8 @@ public final class SearchModel: ObservableObject {
         reveal: @escaping (SearchResult) -> Void = { _ in },
         appsToOpen: @escaping (SearchResult) -> [OpenWithApp] = { _ in [] },
         openWith: @escaping (SearchResult, OpenWithApp) -> Void = { _, _ in },
-        hideIfInFront: @escaping (SearchResult) -> Bool = { _ in false }
+        hideIfInFront: @escaping (SearchResult) -> Bool = { _ in false },
+        windows: WindowActions = WindowActions()
     ) {
         self.core = core
         showsPreview = core.showsPreview
@@ -292,6 +298,7 @@ public final class SearchModel: ObservableObject {
         self.appsToOpen = appsToOpen
         self.openWith = openWith
         self.hideIfInFront = hideIfInFront
+        self.windows = windows
     }
 
     /// What was asked to be done with the Result last chosen failed. Said at
@@ -453,6 +460,7 @@ public final class SearchModel: ObservableObject {
         tip = nil
         defer {
             hiddenAt = nil
+            queryWhenShown = query
             keepTip()
         }
         // Shown to say what failed, it is as it was, however long it was hidden.
@@ -506,7 +514,8 @@ public final class SearchModel: ObservableObject {
     /// dismissed, then runs it; one that asks first (Restart, Shut Down and
     /// Empty Trash) only asks, and runs on the next Enter while it is still
     /// selected. On the web search, opens its address, learning nothing, and
-    /// asks to be dismissed. On a Quicklink that waits for its words, puts its
+    /// asks to be dismissed. On an open window, brings it to the front, learning
+    /// nothing (ADR 0022). On a Quicklink that waits for its words, puts its
     /// Keyword in the field. On a Scope offered, enters it, as Tab does. On a
     /// clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
@@ -566,7 +575,41 @@ public final class SearchModel: ObservableObject {
             // Not an Item: there is nothing to learn from it.
             guard does(result, { open(result) }) else { return }
             onDismiss()
+        case .window:
+            guard result.windowID != 0 else {
+                // Gone first, so what macOS asks is not behind the panel.
+                onDismiss()
+                windows.askToRead()
+                return
+            }
+            bringForward(result)
         }
+    }
+
+    /// Brings the open window `result` to the front and hides the panel, or says
+    /// on its row that it was closed.
+    private func bringForward(_ result: SearchResult) {
+        let found = does(result) {
+            if !windows.bringForward(result.windowID) { fail(.windowGone(result.name)) }
+        }
+        if found { onDismiss() }
+    }
+
+    /// The app of the open window `result` was asked to close it, and it `isClosed`:
+    /// its row goes and the one that took its place is selected, so that several can
+    /// be closed in a row. If not, its app is asking something, most likely whether to
+    /// save, so the window is brought to the front. Nothing if the panel is hidden or
+    /// the window is not listed any more.
+    private func windowAnswered(_ result: SearchResult, isClosed: Bool) {
+        guard isOnScreen, let index = results.firstIndex(where: { $0.isSame(as: result) })
+        else { return }
+        guard isClosed else {
+            bringForward(result)
+            return
+        }
+        let wasSelected = selectedIndex == index
+        refresh()
+        if wasSelected { selectedIndex = results.isEmpty ? nil : min(index, results.count - 1) }
     }
 
     /// The text of the Snippet `result` with its placeholders filled in as they are
@@ -820,6 +863,38 @@ public final class SearchModel: ObservableObject {
         typedBeforeScope = ""
     }
 
+    /// The Query for which the core lists the open windows.
+    public static let openWindowsQuery = "/window "
+
+    /// Shows the open windows, as their hotkey does, the one before the current
+    /// first and selected.
+    public func showWindows() {
+        hiddenAt = nil
+        query = Self.openWindowsQuery
+        // Nothing was typed to enter it, so Esc closes the panel.
+        typedBeforeScope = ""
+    }
+
+    /// Whether the Query is narrowed to the open windows, so that their hotkey
+    /// hides the panel rather than showing it.
+    public var showsWindows: Bool { scope?.label == "Open windows" }
+
+    /// The open windows were read again, just after the panel was shown: their Scope
+    /// lists them anew, its first selected if that changed anything. Any other Query finds them from the next
+    /// key on, as nothing listed for it moves while it is read (rulebook, O9), but
+    /// for the one kept from before.
+    public func windowsRead() {
+        guard actionList == nil, failure == nil else { return }
+        if showsWindows {
+            let found = lookUp()
+            guard found != results else { return }
+            results = found
+            selectedIndex = firstSelected(in: results)
+        } else if query == queryWhenShown {
+            refresh()
+        }
+    }
+
     /// Whether the Query is narrowed to the clipboard history, so that its
     /// hotkey hides the panel rather than showing it.
     public var showsClipboardHistory: Bool { scope?.label == "Clipboard history" }
@@ -1024,6 +1099,15 @@ public final class SearchModel: ObservableObject {
             } else {
                 onSetKeys(result)
             }
+        case .closeWindow:
+            actionList = nil
+            forgetFailure()
+            windows.close(result.windowID) { [weak self] isClosed in
+                self?.windowAnswered(result, isClosed: isClosed)
+            }
+        case .minimizeWindow:
+            actionList = nil
+            windows.minimize(result.windowID) { [weak self] in self?.refresh() }
         case .togglePreview:
             togglePreview()
         }

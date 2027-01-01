@@ -1038,12 +1038,13 @@ extension SearchModelTests {
         model.edit(fieldText: "/")
 
         XCTAssertEqual(
-            model.results.prefix(11).map(\.name),
+            model.results.prefix(12).map(\.name),
             [
                 "Apps", "Files", "Folders", "Documents", "Images", "Videos", "Audio",
-                "Settings pages", "Quicklinks", "Snippets", "Clipboard history",
+                "Settings pages", "Quicklinks", "Snippets", "Open windows",
+                "Clipboard history",
             ])
-        XCTAssertTrue(model.results.prefix(11).allSatisfy { $0.kind == .scope })
+        XCTAssertTrue(model.results.prefix(12).allSatisfy { $0.kind == .scope })
         XCTAssertEqual(model.selectedResult?.locator, "/app ")
     }
 

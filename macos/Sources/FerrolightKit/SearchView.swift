@@ -97,7 +97,7 @@ public struct SearchView: View {
     /// entry, the app it was copied from and how long before `now` ("Mail · 5
     /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; for
     /// the web search, its search engine; for a Quicklink, its site; for a Snippet,
-    /// the start of its text; "Command" for a Scope offered; nil for
+    /// the start of its text; for a window, its app and where it is; "Command" for a Scope offered; nil for
     /// an app and a Command. An Item's Keyword comes before it ("ps ·
     /// Applications", ADR 0020), and then an app says its folder's name, and a
     /// settings page and a Command what they are.
@@ -119,7 +119,7 @@ public struct SearchView: View {
         if result.kind.isItem, !result.isChoosable { return result.note }
         switch result.kind {
         case .app, .settingsPage, .command: return nil
-        case .answer, .suggestion, .webSearch, .quicklink, .snippet: return result.note
+        case .answer, .suggestion, .webSearch, .quicklink, .snippet, .window: return result.note
         case .scope: return result.kind.label
         case .clipboard:
             guard let entry = result.clipboard else { return result.note }

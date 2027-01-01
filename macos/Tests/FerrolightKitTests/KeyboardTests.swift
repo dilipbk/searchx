@@ -118,7 +118,7 @@ final class KeyboardTests: XCTestCase {
     // MARK: Settings
 
     func testEverySettingIsReachedOnce() throws {
-        for (page, count) in [(SettingsPage.general, 4), (.files, 4), (.clipboard, 4), (.web, 15)] {
+        for (page, count) in [(SettingsPage.general, 6), (.files, 4), (.clipboard, 4), (.web, 15)] {
             showSettings(page, try settings())
             XCTAssertEqual(stops(), count, page.title)
             window.orderOut(nil)
@@ -144,6 +144,12 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(model.settings.startsAtLogin)
         space()
         XCTAssertFalse(model.settings.startsAtLogin)
+        tab()
+        space()
+        XCTAssertFalse(model.settings.showsWindowsInSearch)
+        tab()
+        space()
+        XCTAssertEqual(model.recordingHotKey, SettingKey.windowsHotkey)
     }
 
     func testFoldersAreAddedAndRemovedFromTheKeyboard() throws {
@@ -257,7 +263,7 @@ final class KeyboardTests: XCTestCase {
             """)
         XCTAssertEqual(model.settings.items.count, 1)
         showSettings(.general, model)
-        XCTAssertEqual(stops(), 6, "its two buttons, and the four settings")
+        XCTAssertEqual(stops(), 8, "its two buttons, and the six settings")
         func go(_ tabs: Int) {
             window.makeFirstResponder(nil)
             tab(tabs)
@@ -265,8 +271,8 @@ final class KeyboardTests: XCTestCase {
             wait(0.3)
         }
 
-        // Past the hotkey, the theme and the switch.
-        go(4)
+        // Past the hotkey, the theme, the switch and the open windows' two.
+        go(6)
         XCTAssertTrue(try key("a", .command), "Command-A selects the keyword")
         try enter("sf")
         tab()
@@ -275,17 +281,17 @@ final class KeyboardTests: XCTestCase {
         model.recordHotKey(keyCode: UInt16(kVK_ANSI_S), modifiers: [.option, .shift])
         wait(0.1)
         window.makeFirstResponder(nil)
-        // The settings' three, the field, the keys, Remove, Cancel and Save.
-        go(8)
+        // The settings' five, the field, the keys, Remove, Cancel and Save.
+        go(10)
         XCTAssertNil(model.itemEdit)
         XCTAssertEqual(model.settings.items.first?.keyword, "sf")
         XCTAssertEqual(model.settings.items.first?.hotkey, "Option+Shift+S")
 
-        go(4)
+        go(6)
         press(kVK_Escape, "\u{1B}")
         XCTAssertNil(model.itemEdit)
 
-        go(5)
+        go(7)
         XCTAssertEqual(model.settings.items, [])
     }
 
@@ -506,7 +512,9 @@ final class KeyboardTests: XCTestCase {
         press(kVK_Tab, "\u{19}", .shift)
         press(kVK_Tab, "\u{19}", .shift)
         space()
-        XCTAssertTrue(model.settings.startsAtLogin, "the last but one is the switch")
+        XCTAssertEqual(
+            model.recordingHotKey, SettingKey.windowsHotkey,
+            "the last but one is the open windows' hotkey")
     }
 
     func testCommandWClosesAWindow() {

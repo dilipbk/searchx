@@ -150,6 +150,20 @@ public struct SettingsView: View {
                 set: model.setStartsAtLogin)
             notice(SettingKey.startAtLogin)
         }
+        Section {
+            KeyToggle(
+                title: "Show open windows in search",
+                detail: "Found by their titles. Type /window to list them all.",
+                isOn: model.settings.showsWindowsInSearch, set: model.setShowsWindowsInSearch)
+            notice(SettingKey.showWindowsInSearch)
+            LabeledContent {
+                HotKeyRecorder(model: model, key: SettingKey.windowsHotkey, name: "Open windows hotkey")
+            } label: {
+                Text("Open windows hotkey")
+                Text("Lists them at once, from any app.")
+            }
+            notice(SettingKey.windowsHotkey)
+        }
         items
     }
 

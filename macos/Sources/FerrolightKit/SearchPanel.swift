@@ -280,7 +280,7 @@ public final class SearchPanel: NSPanel {
 
     /// What a key equivalent does with the selected Result: Command-K opens
     /// the list of actions, Command-Y shows or hides the Preview of it,
-    /// Command-Return reveals it in Finder,
+    /// Command-Return reveals it in Finder, Command-W closes an open window,
     /// Option-Command-C copies its path and Shift-Command-C its name. Nil for
     /// any other key.
     static func actionKey(for event: NSEvent) -> ActionKey? {
@@ -295,6 +295,7 @@ public final class SearchPanel: NSPanel {
             switch key {
             case "k": return .list
             case "y": return .preview
+            case "w": return .action(.closeWindow)
             default: return nil
             }
         }
@@ -317,7 +318,7 @@ public final class SearchPanel: NSPanel {
     // entry can be put back, Command-Z does that. Command-1 to Command-9
     // open the Result on that row, as a click on it does, while the Results are
     // shown. Command-Y shows or hides the Preview. Command-K lists what can be
-    // done with the selected Result, and
+    // done with the selected Result, Command-W closes the open window selected, and
     // Command-Return, Option-Command-C and Shift-Command-C do some of it at once.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
         if model.actionList == nil, let row = Self.rowNumber(for: event),
@@ -333,6 +334,9 @@ public final class SearchPanel: NSPanel {
         case .preview?:
             // Once for each press: held down, it would flicker and save each time.
             if !event.isARepeat { model.togglePreview() }
+            return true
+        case .action(.closeWindow)? where event.isARepeat:
+            // Held down, it would close one window after another.
             return true
         case .action(let action)?:
             if model.perform(action) { return true }

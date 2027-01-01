@@ -126,7 +126,7 @@ public struct IconProvider {
                 // The rows draw a Scope's and a Snippet's symbol themselves and ask for none.
                 case .scope, .snippet: return NSImage()
                 case .file: return fileIcon(path)
-                case .app, .folder, .answer, .clipboard: return icon(path)
+                case .app, .folder, .answer, .clipboard, .window: return icon(path)
                 }
             }, clipboard: pictures.picture(for:))
     }
@@ -200,7 +200,7 @@ public struct IconProvider {
         return IconProvider(
             { kind, locator in
                 switch kind {
-                case .app, .settingsPage: return app
+                case .app, .settingsPage, .window: return app
                 case .file: return file
                 case .folder: return folder
                 case .answer, .clipboard: return answer

@@ -401,6 +401,11 @@ jobs:
       - name: Test
         working-directory: macos
         run: swift test
+      # TextEdit's own windows, read, switched to across desktops, minimized and closed
+      # (ADR 0022): apart from the other tests, whose windows would lose the keyboard.
+      - name: Test the window switcher on real windows
+        working-directory: macos
+        run: FERROLIGHT_TEST_REAL_WINDOWS=1 swift test --skip-build --filter RealWindowsTests
       # Once more as on a Mac with "Keyboard navigation" on, where macOS lets Tab
       # reach its own controls too: each must still be reached once.
       - name: Test the keyboard with Keyboard navigation on
