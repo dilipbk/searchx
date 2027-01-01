@@ -95,7 +95,12 @@ internal sealed class HotKeyRecorder
         {
             Notes.Children.Add(Ui.Problem(SettingsModel.Sentence(notice.Text)));
         }
-        else if (!recording && (_key == SettingKeys.ClipboardHotkey ? _model.ClipboardHotKeyProblem : _model.HotKeyProblem) is string problem)
+        else if (!recording && (_key switch
+            {
+                SettingKeys.ClipboardHotkey => _model.ClipboardHotKeyProblem,
+                SettingKeys.WindowsHotkey => _model.WindowsHotKeyProblem,
+                _ => _model.HotKeyProblem,
+            }) is string problem)
         {
             Notes.Children.Add(Ui.Problem(problem));
         }

@@ -401,6 +401,8 @@ def sign_parts():
                    f("hotkeyText", text("P", 11.5, 31.5, 26.2, "middle"), EMBER)],
         "snippet": [s("snippetLines", "M9 12 h26 M9 21 h26 M9 31 h11", NEAR_BLACK, 3, 0.5),
                     f("snippetCursor", rounded_rect(25, 25, 4, 12, 2), "heat")],
+        "window": [s("windowFrame", "M9 12 h26 v20 h-26 Z", NEAR_BLACK, 3, 0.5),
+                   f("windowBar", rounded_rect(13, 16, 18, 4, 2), "heat")],
     }
     for parts in signs.values():
         for part in parts:

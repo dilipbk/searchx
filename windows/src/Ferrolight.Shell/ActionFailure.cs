@@ -29,6 +29,12 @@ public sealed record ActionFailure(string What, string Why)
     /// <summary>The Snippet <paramref name="name"/> was taken out of the settings file since it was listed.</summary>
     public static ActionFailure NoSnippet(string name) => new($"Couldn't find {name}", "It was removed from Settings");
 
+    /// <summary>The open window <paramref name="title"/> was closed since it was listed (ADR 0022).</summary>
+    public static ActionFailure WindowGone(string title) => new($"Couldn't find {title}", "It was closed");
+
+    /// <summary>Windows refused to put the open window <paramref name="title"/> in front (ADR 0022); it marks its taskbar button instead.</summary>
+    public static ActionFailure WindowKeptBehind(string title) => new($"Couldn't switch to {title}", "Windows kept it behind. Choose it in the taskbar");
+
     /// <summary>Windows did not perform <paramref name="command"/>.</summary>
     public static ActionFailure Of(SystemCommand command)
     {

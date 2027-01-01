@@ -24,6 +24,7 @@ public enum Key
     Z,
     K,
     C,
+    W,
     Digit1,
     Digit3,
 }
@@ -136,6 +137,7 @@ public static unsafe class Keyboard
             Key.Z => VIRTUAL_KEY.VK_Z,
             Key.K => VIRTUAL_KEY.VK_K,
             Key.C => VIRTUAL_KEY.VK_C,
+            Key.W => VIRTUAL_KEY.VK_W,
             Key.Digit1 => VIRTUAL_KEY.VK_1,
             Key.Digit3 => VIRTUAL_KEY.VK_3,
             _ => throw new ArgumentOutOfRangeException(nameof(key)),

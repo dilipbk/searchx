@@ -33,6 +33,9 @@ public readonly record struct HotKeyStatus(HotKeyState State, int Error, string 
     /// <summary>The menu's line about the clipboard history's hotkey.</summary>
     public string ClipboardMenuText => MenuLine("Clipboard hotkey");
 
+    /// <summary>The menu's line about the open windows' hotkey.</summary>
+    public string WindowsMenuText => MenuLine("Open windows hotkey");
+
     private string MenuLine(string name) => State switch
     {
         HotKeyState.Registered => $"{name}: {Keys}",

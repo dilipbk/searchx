@@ -79,6 +79,7 @@ public partial class App
                 {
                     RegisterHotKey();
                     RegisterClipboardHotKey();
+                    RegisterWindowsHotKey();
                     RegisterItemHotKeys();
                 }
             };
@@ -119,16 +120,34 @@ public partial class App
     /// <summary>Registers the clipboard history's hotkey, if the settings name one, and tells the settings model, which setup shows too, what came of it.</summary>
     private void RegisterClipboardHotKey()
     {
-        var handle = _messages!.Handle;
-        HotKey.Unregister(handle, HotKey.ClipboardId);
-        ClipboardHotKeyStatus = _settingsModel?.Settings.ClipboardHotkey is { Length: > 0 } keys
-            ? HotKey.Register(handle, keys, HotKey.ClipboardId)
-            : null;
-        if (ClipboardHotKeyStatus is { State: not HotKeyState.Registered } status)
-        {
-            Log.Error($"the clipboard history's hotkey could not be registered: {status.MenuText}.");
-        }
+        ClipboardHotKeyStatus = RegisterListHotKey(HotKey.ClipboardId, _settingsModel?.Settings.ClipboardHotkey, "the clipboard history's");
         _settingsModel?.ClipboardHotKeyApplied(ClipboardHotKeyStatus);
+    }
+
+    /// <summary>What registering the open windows' hotkey came to; null while there is none.</summary>
+    internal HotKeyStatus? WindowsHotKeyStatus { get; private set; }
+
+    /// <summary>Registers the open windows' hotkey, if the settings name one, and tells the settings model what came of it.</summary>
+    private void RegisterWindowsHotKey()
+    {
+        WindowsHotKeyStatus = RegisterListHotKey(HotKey.WindowsId, _settingsModel?.Settings.WindowsHotkey, "the open windows'");
+        _settingsModel?.WindowsHotKeyApplied(WindowsHotKeyStatus);
+    }
+
+    /// <summary>Registers <paramref name="keys"/>, if there are any, as the hotkey <paramref name="id"/>, <paramref name="whose"/> as the log names it, in place of those before.</summary>
+    private HotKeyStatus? RegisterListHotKey(int id, string? keys, string whose)
+    {
+        HotKey.Unregister(_messages!.Handle, id);
+        if (string.IsNullOrEmpty(keys))
+        {
+            return null;
+        }
+        var status = HotKey.Register(_messages.Handle, keys, id);
+        if (status.State != HotKeyState.Registered)
+        {
+            Log.Error($"{whose} hotkey could not be registered: {status.MenuText}.");
+        }
+        return status;
     }
 
     /// <summary>The hotkeys of the Quicklinks, the Snippets and the other Items, as the settings write them, each at its id less <see cref="HotKey.FirstItemId"/>.</summary>
@@ -164,6 +183,7 @@ public partial class App
     {
         HotKey.Unregister(_messages!.Handle);
         HotKey.Unregister(_messages.Handle, HotKey.ClipboardId);
+        HotKey.Unregister(_messages.Handle, HotKey.WindowsId);
         UnregisterItemHotKeys();
     }
 
@@ -204,6 +224,7 @@ public partial class App
         if (_settingsModel?.IsRecordingHotKey != true)
         {
             var clipboard = changes.HasFlag(AppliedSettings.ClipboardHotkey);
+            var windows = changes.HasFlag(AppliedSettings.WindowsHotkey);
             var items = changes.HasFlag(AppliedSettings.ItemHotkeys);
             if (items)
             {
@@ -215,6 +236,10 @@ public partial class App
                 // Its keys may be the hotkey's now, which is registered first.
                 HotKey.Unregister(_messages!.Handle, HotKey.ClipboardId);
             }
+            if (windows)
+            {
+                HotKey.Unregister(_messages!.Handle, HotKey.WindowsId);
+            }
             if (changes.HasFlag(AppliedSettings.Hotkey))
             {
                 RegisterHotKey();
@@ -222,6 +247,10 @@ public partial class App
             if (clipboard)
             {
                 RegisterClipboardHotKey();
+            }
+            if (windows)
+            {
+                RegisterWindowsHotKey();
             }
             if (items)
             {

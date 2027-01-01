@@ -165,6 +165,16 @@ public final class SettingsModel: ObservableObject {
         set(SettingKey.clipboardHotkey, .text(text))
     }
 
+    /// Makes the keys `text` names the ones that show the open windows; none when
+    /// it is empty.
+    public func setWindowsHotKey(_ text: String) {
+        set(SettingKey.windowsHotkey, .text(text))
+    }
+
+    public func setShowsWindowsInSearch(_ shows: Bool) {
+        set(SettingKey.showWindowsInSearch, .bool(shows))
+    }
+
     public func setTheme(_ theme: Theme) {
         set(SettingKey.theme, .text(theme.rawValue))
     }
@@ -367,6 +377,7 @@ public final class SettingsModel: ObservableObject {
     func hotKey(_ key: String) -> String {
         switch key {
         case SettingKey.clipboardHotkey: return settings.clipboardHotkey
+        case SettingKey.windowsHotkey: return settings.windowsHotkey
         case SettingKey.quicklinks: return quicklinkEdit?.link.hotkey ?? ""
         case SettingKey.items: return itemEdit?.hotkey ?? ""
         case SettingKey.snippets: return snippetEdit?.snippet.hotkey ?? ""
@@ -377,6 +388,7 @@ public final class SettingsModel: ObservableObject {
     /// Removes the hotkey of the setting `key`, or of the form it is on.
     func removeHotKey(_ key: String) {
         if key == SettingKey.clipboardHotkey { setClipboardHotKey("") }
+        if key == SettingKey.windowsHotkey { setWindowsHotKey("") }
         _ = setFormHotKey(key, "")
     }
 

@@ -321,7 +321,10 @@ final class SettingsChangeTests: XCTestCase {
     func testAtLaunchEverySettingTheAppAppliesIsApplied() {
         XCTAssertEqual(
             settings().changes(since: nil),
-            [.hotkey, .clipboardHotkey, .itemHotKeys, .theme, .startAtLogin, .clipboardHistory])
+            [
+                .hotkey, .clipboardHotkey, .windowsHotkey, .itemHotKeys, .theme, .startAtLogin,
+                .clipboardHistory,
+            ])
     }
 
     func testNothingChangedIsNothingToDo() {
@@ -332,6 +335,7 @@ final class SettingsChangeTests: XCTestCase {
         let before = settings()
         XCTAssertEqual(settings { $0.hotkey = "Command+Space" }.changes(since: before), [.hotkey])
         XCTAssertEqual(settings { $0.clipboardHotkey = "F5" }.changes(since: before), [.clipboardHotkey])
+        XCTAssertEqual(settings { $0.windowsHotkey = "F7" }.changes(since: before), [.windowsHotkey])
         XCTAssertEqual(settings { $0.theme = .dark }.changes(since: before), [.theme])
         XCTAssertEqual(
             settings { $0.startsAtLogin = true }.changes(since: before), [.startAtLogin])

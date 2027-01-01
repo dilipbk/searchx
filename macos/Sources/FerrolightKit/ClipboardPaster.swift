@@ -78,12 +78,21 @@ public final class ClipboardPaster {
     /// not, macOS is asked to show the person where to allow it, once.
     static func mayPressKeys() -> Bool {
         if AXIsProcessTrusted() { return true }
+        asksForAccessibility()
+        return false
+    }
+
+    /// Has macOS ask the person for the Accessibility permission, the first time
+    /// only; false, doing nothing, once it has.
+    @discardableResult
+    static func asksForAccessibility() -> Bool {
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: askedForAccessibilityKey) else { return false }
         defaults.set(true, forKey: askedForAccessibilityKey)
         // kAXTrustedCheckOptionPrompt's value.
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+        AXIsProcessTrustedWithOptions(options)
+        return true
     }
 
     /// Presses and releases Command-V.

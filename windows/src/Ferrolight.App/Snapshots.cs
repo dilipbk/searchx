@@ -126,8 +126,8 @@ internal static partial class Snapshots
         ("completion", model => model.Edit("ter")),
         ("completion-accepted", model => { model.Edit("ter"); model.AcceptCompletion(); }),
         ("scope-chip-with-completion", model => model.Edit("/app ter")),
-        // The long-named app chosen for "player" would complete "windows", but its name does not fit after it.
-        ("completion-does-not-fit", model => model.Edit("windows")),
+        // The long-named app chosen for "player" would complete "windows m", but its name does not fit after it. "windows" alone offers the open windows.
+        ("completion-does-not-fit", model => model.Edit("windows m")),
         // Correction (#141): a typo searched as the spelling the core corrected it to, named above the rows; the field keeps the typo.
         ("correction", model => model.Edit("calcualtor")),
         // Commands (#56), each with its glyph: found by the start of its name and by a later word; Restart and
@@ -181,6 +181,27 @@ internal static partial class Snapshots
         ("scope-snippets", model => model.Edit("/snippet ")),
         ("actions-snippet", model => { model.Edit("addr"); model.ToggleActions(); }),
         ("failed-snippet", model => { model.Edit("mr"); model.OpenSelection(); }),
+    ];
+
+    /// <summary>The open windows the pictures have, front to back, as on the Mac (ADR 0022): the person is in the first.</summary>
+    private static readonly OpenWindow[] SampleWindows =
+    [
+        new(1, "Inbox – 3 unread - Microsoft Edge", "Microsoft Edge", "MSEdge"),
+        new(2, "Notes from the offsite - Notepad", "Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
+        new(3, "Flights to Kathmandu - Microsoft Edge", "Microsoft Edge", "MSEdge"),
+        new(4, "main.rs - ferrolight - Visual Studio Code", "Visual Studio Code", "Microsoft.VisualStudioCode", WindowPlace.OnAnotherDesktop),
+        new(5, "Calculator", "Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+        new(6, "Northwind Traders quarterly business review with appendix and speaker comments - final", "Photos", "Microsoft.Windows.Photos_8wekyb3d8bbwe!App", WindowPlace.OnAnotherDesktop),
+        new(7, "Budget 2027 - Paint", "Paint", "Microsoft.Paint_8wekyb3d8bbwe!App", WindowPlace.Minimized),
+    ];
+
+    /// <summary>The open windows' screen states, pictured with <see cref="SampleWindows"/>; nothing brings one to the front in the pictures, as if it was closed.</summary>
+    private static readonly (string Name, Action<SearchModel> Apply)[] WindowStates =
+    [
+        ("windows-in-search", model => model.Edit("not")),
+        ("scope-windows", model => model.Edit("/window ")),
+        ("actions-window", model => { model.Edit("/window "); model.ToggleActions(); }),
+        ("failed-window", model => { model.Edit("/window "); model.SelectNext(); model.OpenSelection(); }),
     ];
 
     /// <summary>The apps the pictures' Open with lists for every file, the first the default.</summary>
@@ -516,6 +537,20 @@ internal static partial class Snapshots
             "a Snippet lists Paste, Copy, Set keyword or hotkey, Edit in Settings and Show Preview"),
         ["failed-snippet"] = ((panel, model) => model.Failure == ActionFailure.NoClipboardText && model.Selected is { Name: "Meeting reply" } && panel.KeyHintShown.Length == 0,
             "a Snippet that asks for the clipboard's text says on its row that there is none, with no Key Hint"),
+        ["scope-windows-none"] = ((panel, model) => panel.ChipText == "Open windows" && panel.KeyHintShown.Length == 0
+                && model.Results is [{ Name: "No open windows", Note: "Open one in any app to find it here", IsChoosable: false }],
+            "with none, the Open windows Scope says so"),
+        ["windows-in-search"] = ((_, model) => model.Results.FirstOrDefault() is { Kind: Kind.App, Name: "Notepad" }
+                && model.Results.Any(r => r is { Kind: Kind.Window, Name: "Notes from the offsite", Note: "Notepad" }),
+            "\"not\" lists Notepad, and the window whose title starts so under the apps"),
+        ["scope-windows"] = ((panel, model) => model.Results.Select(r => r.WindowId).SequenceEqual(new ulong[] { 2, 3, 4, 5, 6, 7, 1 })
+                && model.Results[^2].Note == "Paint \u00B7 Minimized" && panel.KeyHintShown.StartsWith("Enter Switch \u00B7 Ctrl+K Actions", StringComparison.Ordinal),
+            "the Open windows Scope lists the seven, the one before the current first and the current last"),
+        ["actions-window"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 3
+                && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.CloseWindow, ResultAction.MinimizeWindow }),
+            "a window lists Switch to window, Close window and Minimize window"),
+        ["failed-window"] = ((panel, model) => model.Failure == ActionFailure.WindowGone("Flights to Kathmandu") && panel.KeyHintShown.Length == 0,
+            "a window closed since says so on its row, with no Key Hint"),
         ["actions-clipboard-text"] = ((panel, model) => model.ActionList is { } list && panel.EntriesShown == 5
                 && list.Actions.SequenceEqual(new[] { ResultAction.Choose, ResultAction.TogglePin, ResultAction.Delete, ResultAction.SaveAsSnippet, ResultAction.TogglePreview }),
             "a copied text lists Paste, Unpin, Delete, Save as snippet and Show Preview"),
@@ -806,6 +841,12 @@ internal static partial class Snapshots
             report.Check(AddSnippets(core), "the pictures' core took the sample Snippets");
             await PictureStatesAsync(SnippetStates, 400);
             report.Check(SampleSnippets.All(snippet => core.ChangeSnippet(snippet.Name, null) == SetSettingOutcome.Saved), "the sample Snippets were taken away");
+
+            // The open windows (ADR 0022): none, then the samples, which are taken away again.
+            await PictureStatesAsync(new (string, Action<SearchModel>)[] { ("scope-windows-none", model => model.Edit("/window ")) }, 400);
+            report.Check(core.SetWindows(SampleWindows, current: 1), "the pictures' core took the sample windows");
+            await PictureStatesAsync(WindowStates, 400);
+            report.Check(core.SetWindows([]), "the sample windows were taken away");
 
             // The clipboard history, opened in the pictures' data folder with a key of zeros, and the sample copies in it.
             report.Check(core.OpenClipboard(data, new byte[CoreLibrary.ClipboardKeyLength]) == OpenClipboardOutcome.Opened,
@@ -1158,6 +1199,13 @@ internal static partial class Snapshots
             settings.SetClipboardHotKey("Ctrl+Alt+V");
             await PictureAsync("settings-clipboard-hotkey", window.Contents,
                 () => window.ClipboardHotKeyButtonText == "Ctrl+Alt+V" && window.NoticesShown.Count == 0, "Ctrl+Alt+V on the clipboard hotkey's button");
+            settings.SetWindowsHotKey("Ctrl+Alt+W");
+            settings.SetShowWindowsInSearch(false);
+            window.ShowWindowsSettings();
+            await PictureAsync("settings-windows", window.Contents,
+                () => window.WindowsShown == (false, "Ctrl+Alt+W") && window.NoticesShown.Count == 0, "open windows left out of search, and Ctrl+Alt+W on their hotkey's button");
+            settings.SetWindowsHotKey("");
+            settings.SetShowWindowsInSearch(true);
             settings.AddFolder(@"C:\Users\Sample\Documents\Archive", SettingKeys.ExcludedFolders);
             await Task.Delay(400);
             CheckTabReaches("settings", window.Contents);

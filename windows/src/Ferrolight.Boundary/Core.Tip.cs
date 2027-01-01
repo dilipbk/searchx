@@ -36,6 +36,9 @@ public enum TipSign : uint
 
     /// <summary>Lines of text, with a cursor after the last.</summary>
     Snippet = Native.FERROLIGHT_TIP_SIGN_SNIPPET,
+
+    /// <summary>A window.</summary>
+    Window = Native.FERROLIGHT_TIP_SIGN_WINDOW,
 }
 
 /// <summary>

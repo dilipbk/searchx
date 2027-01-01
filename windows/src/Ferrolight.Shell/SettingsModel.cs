@@ -14,6 +14,7 @@ public enum AppliedSettings
     ClipboardHotkey = 16,
     /// <summary>The hotkeys of the Quicklinks, the Snippets and the other Items (ADR 0020).</summary>
     ItemHotkeys = 32,
+    WindowsHotkey = 64,
 }
 
 /// <summary>
@@ -23,7 +24,7 @@ public enum AppliedSettings
 /// </summary>
 public sealed record AppSettings(
     string Hotkey, string Theme, bool StartAtLogin, IReadOnlyList<string> IndexedFolders, bool BuiltInDrives, IReadOnlyList<string> ExcludedFolders,
-    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, string SearchEngine, IReadOnlyList<Quicklink> Quicklinks, IReadOnlyList<Snippet> Snippets, IReadOnlyList<ItemKeys> Items, bool DownloadExchangeRates,
+    bool? KeepClipboardHistory, uint ClipboardKeepDays, string ClipboardHotkey, bool ShowWindowsInSearch, string WindowsHotkey, string SearchEngine, IReadOnlyList<Quicklink> Quicklinks, IReadOnlyList<Snippet> Snippets, IReadOnlyList<ItemKeys> Items, bool DownloadExchangeRates,
     IReadOnlyList<SettingsProblem> Problems, bool Damaged, string FilePath, string? Refusal)
 {
     /// <summary>The settings <paramref name="core"/> keeps in its data folder; null without one.</summary>
@@ -40,6 +41,8 @@ public sealed record AppSettings(
                 core.SettingBool(SettingKeys.KeepClipboardHistory),
                 core.SettingNumber(SettingKeys.ClipboardKeepDays) ?? 30,
                 core.SettingText(SettingKeys.ClipboardHotkey) ?? "",
+                core.SettingBool(SettingKeys.ShowWindowsInSearch) ?? true,
+                core.SettingText(SettingKeys.WindowsHotkey) ?? "",
                 core.SettingText(SettingKeys.SearchEngine) ?? "google",
                 core.Quicklinks(),
                 core.Snippets(),
@@ -64,7 +67,7 @@ public sealed record AppSettings(
         if (before is null)
         {
             return AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory
-                | AppliedSettings.ClipboardHotkey | AppliedSettings.ItemHotkeys;
+                | AppliedSettings.ClipboardHotkey | AppliedSettings.WindowsHotkey | AppliedSettings.ItemHotkeys;
         }
         var changes = AppliedSettings.None;
         if (before.Hotkey != after.Hotkey)
@@ -86,6 +89,10 @@ public sealed record AppSettings(
         if (before.ClipboardHotkey != after.ClipboardHotkey)
         {
             changes |= AppliedSettings.ClipboardHotkey;
+        }
+        if (before.WindowsHotkey != after.WindowsHotkey)
+        {
+            changes |= AppliedSettings.WindowsHotkey;
         }
         if (!before.ItemHotkeys.SequenceEqual(after.ItemHotkeys))
         {
@@ -203,6 +210,9 @@ public sealed class SettingsModel
     /// <summary>Why the clipboard history's hotkey does not work; null while it is registered, and while there is none.</summary>
     public string? ClipboardHotKeyProblem { get; private set; }
 
+    /// <summary>Why the open windows' hotkey does not work; null while it is registered, and while there is none.</summary>
+    public string? WindowsHotKeyProblem { get; private set; }
+
     /// <summary>The Quicklink being added or changed; null while none is.</summary>
     public QuicklinkEdit? QuicklinkEdit { get; private set; }
 
@@ -262,6 +272,12 @@ public sealed class SettingsModel
 
     /// <summary>Makes the keys <paramref name="text"/> names the ones that show the clipboard history; none when it is empty.</summary>
     public void SetClipboardHotKey(string text) => Set(SettingKeys.ClipboardHotkey, new SettingValue.Text(text));
+
+    /// <summary>Makes the keys <paramref name="text"/> names the ones that list the open windows; none when it is empty.</summary>
+    public void SetWindowsHotKey(string text) => Set(SettingKeys.WindowsHotkey, new SettingValue.Text(text));
+
+    /// <summary>Whether an ordinary Query finds open windows.</summary>
+    public void SetShowWindowsInSearch(bool shows) => Set(SettingKeys.ShowWindowsInSearch, new SettingValue.Bool(shows));
 
     /// <summary>"system", "light" or "dark".</summary>
     public void SetTheme(string theme) => Set(SettingKeys.Theme, new SettingValue.Text(theme));
@@ -584,6 +600,7 @@ public sealed class SettingsModel
     {
         SettingKeys.Hotkey => Settings.Hotkey,
         SettingKeys.ClipboardHotkey => Settings.ClipboardHotkey,
+        SettingKeys.WindowsHotkey => Settings.WindowsHotkey,
         _ => FormHotKey,
     };
 
@@ -593,6 +610,10 @@ public sealed class SettingsModel
         if (key == SettingKeys.ClipboardHotkey)
         {
             SetClipboardHotKey("");
+        }
+        else if (key == SettingKeys.WindowsHotkey)
+        {
+            SetWindowsHotKey("");
         }
         else if (key != SettingKeys.Hotkey)
         {
@@ -686,6 +707,13 @@ public sealed class SettingsModel
     public void ClipboardHotKeyApplied(HotKeyStatus? status)
     {
         ClipboardHotKeyProblem = status is HotKeyStatus applied ? Problem(applied) : null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>What came of registering the open windows' hotkey, from the app; null when there is none.</summary>
+    public void WindowsHotKeyApplied(HotKeyStatus? status)
+    {
+        WindowsHotKeyProblem = status is HotKeyStatus applied ? Problem(applied) : null;
         Changed?.Invoke();
     }
 

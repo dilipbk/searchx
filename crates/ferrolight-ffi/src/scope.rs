@@ -14,6 +14,8 @@ use ferrolight_core::FileType;
 pub(crate) enum Scope {
     /// The clipboard history: its entries instead of apps, files and folders.
     Clipboard,
+    /// The open windows, by their titles and their apps' names.
+    Windows,
     /// Apps, settings pages, Quicklinks, Snippets, files or folders, or files of
     /// one type.
     Items(ferrolight_core::Scope),
@@ -108,6 +110,12 @@ pub(crate) const SCOPES: &[Named<Scope>] = &[
         name: "snippet",
         aliases: &["snippets"],
         label: "Snippets",
+    },
+    Named {
+        scope: Scope::Windows,
+        name: "window",
+        aliases: &["windows"],
+        label: "Open windows",
     },
     Named {
         scope: Scope::Clipboard,

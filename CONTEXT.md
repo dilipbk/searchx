@@ -19,7 +19,7 @@ A thing Ferrolight can find and act on, such as an app, a file, a folder, a sett
 _Avoid_: Entry, object, hit
 
 **Kind**:
-The category an **Item** belongs to: app, file, folder, settings page, clipboard entry, **Command**, **Quicklink** or **Snippet**.
+The category an **Item** belongs to: app, file, folder, settings page, clipboard entry, **Command**, **Quicklink**, **Snippet** or **Window**.
 _Avoid_: Type, category, class
 
 **Result**:
@@ -65,6 +65,10 @@ _Avoid_: Web shortcut, bookmark, bang, custom search
 **Snippet**:
 An **Item** that holds a text a person saved, pasted into the app they were in when it is chosen; the text may have places for the date, the time or what is on the clipboard.
 _Avoid_: Text expansion, template, macro, canned text
+
+**Window**:
+An **Item** that is a window another app has open, brought to the front when it is chosen. Nothing is remembered of it once it is closed. Ferrolight's own floating window is the **Panel**.
+_Avoid_: Task, tab, app window
 
 **Keyword**:
 The short word a person gives an **Item** to stand for it in a **Query**, such as `ps` for Photoshop or `g` for Google; no two **Items** have the same one.

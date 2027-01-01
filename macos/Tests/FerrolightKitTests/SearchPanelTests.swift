@@ -677,6 +677,7 @@ extension SearchPanelTests {
             (kVK_ANSI_C, "c", [.command, .option], .action(.copyPath)),
             (kVK_ANSI_C, "C", [.command, .shift], .action(.copyName)),
             (kVK_ANSI_Y, "y", .command, .preview),
+            (kVK_ANSI_W, "w", .command, .action(.closeWindow)),
             (kVK_ANSI_Y, "y", [], nil),
             (kVK_ANSI_Y, "Y", [.command, .shift], nil),
             (kVK_ANSI_C, "c", .command, nil),

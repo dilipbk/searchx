@@ -54,7 +54,8 @@ let sampleFiles: [(path: String, daysAgo: Double)] = [
 /// and the Commands the app hands the core; or the sample apps, the Commands and
 /// a few files that hold something, with the Preview on; or the sample apps, the
 /// Commands and settings pages, some with a Keyword or a hotkey (see `sampleKeys`);
-/// or the sample apps and `sampleSnippets`, with the Preview on or off.
+/// or the sample apps and `sampleSnippets`, with the Preview on or off; or the
+/// sample apps and `sampleWindows`.
 enum Sample {
     case apps
     case files
@@ -71,6 +72,9 @@ enum Sample {
     case keys
     case snippets
     case snippetsPreview
+    case windows
+    /// The apps, where macOS does not let the windows be read.
+    case windowsHidden
 }
 
 /// What the Preview is drawn showing: the name of the Result selected first, if
@@ -300,6 +304,14 @@ let states: [SnapshotState] = [
     SnapshotState("actions-snippet", "addr", 0, .snippets, actionList: .actions(down: 1)),
     SnapshotState("failed-snippet", "quote", 0, .snippets, returnPresses: 1),
     SnapshotState("hotkey-snippet-failed", "", 0, .snippets, hotkey: "Option+Shift+Q"),
+    // Open windows (ADR 0022): two among the apps; their Scope, and with none open;
+    // asking to read them; what can be done with one; and one closed since.
+    SnapshotState("windows-in-search", "not", 0, .windows),
+    SnapshotState("scope-windows", "/window ", 0, .windows),
+    SnapshotState("scope-windows-none", "/window ", 0, .apps),
+    SnapshotState("scope-windows-asks", "/window ", 0, .windowsHidden),
+    SnapshotState("actions-window", "/window ", 0, .windows, actionList: .actions(down: 1)),
+    SnapshotState("failed-window", "/window ", 1, .windows, returnPresses: 1),
     SnapshotState("actions-save-as-snippet", "/clipboard ", 0, .clipboard, actionList: .actions(down: 3)),
     // Command held: the first nine rows show Command-1 to Command-9, Commands
     // among the apps; and the rows under an answer drawn in the field.
@@ -417,6 +429,9 @@ let states: [SnapshotState] = [
     SnapshotState(
         "tip-snippet", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
         tip: TipStep(sign: .snippet)),
+    SnapshotState(
+        "tip-window", "", 0, .previewOpened, preview: PreviewStep(shows: .nothing),
+        tip: TipStep(sign: .window)),
     SnapshotState(
         "preview-answer-in-field", "120 + 15%", 0, .preview, preview: PreviewStep(shows: .nothing)),
     SnapshotState(
@@ -845,6 +860,27 @@ func keysCore(data: String) throws -> Core {
     return core
 }
 
+/// The open windows the samples have, front to back: the person is in the first.
+let sampleWindows: [OpenWindow] = {
+    let windows: [(String, String, OpenWindow.Place)] = [
+        ("Inbox – 3 unread", "Mail", .here),
+        ("Notes from the offsite - Microsoft Word", "Microsoft Word", .here),
+        ("Flights to Kathmandu - Safari", "Safari", .here),
+        ("Budget 2027.xlsx - Microsoft Excel", "Microsoft Excel", .minimized),
+        ("main.rs — ferrolight", "Visual Studio Code", .onAnotherDesktop),
+        ("", "Calculator", .here),
+        (
+            "Northwind Traders quarterly business review with appendix and speaker comments - final",
+            "Preview", .onAnotherDesktop
+        ),
+    ]
+    return windows.enumerated().map { index, window in
+        OpenWindow(
+            id: UInt64(index + 1), title: window.0, appName: window.1,
+            appPath: "/Applications/\(window.1).app", place: window.2)
+    }
+}()
+
 /// The Snippets the samples have: a text of two lines with a Keyword and a
 /// hotkey, one filled in with the date and what was copied, and a long one.
 let sampleSnippets = [
@@ -1004,6 +1040,8 @@ struct SampleCores {
     let keys: Core
     let snippets: Core
     let snippetsPreview: Core
+    let windows: Core
+    let windowsHidden: Core
 
     func core(for sample: Sample) -> Core {
         switch sample {
@@ -1021,6 +1059,8 @@ struct SampleCores {
         case .keys: return keys
         case .snippets: return snippets
         case .snippetsPreview: return snippetsPreview
+        case .windows: return windows
+        case .windowsHidden: return windowsHidden
         }
     }
 }
@@ -1290,7 +1330,10 @@ func run() throws {
         snippets: snippetsCore(
             data: scratch.appendingPathComponent("data-snippets", isDirectory: true).path),
         snippetsPreview: snippetsCore(
-            data: scratch.appendingPathComponent("data-snippets-preview", isDirectory: true).path))
+            data: scratch.appendingPathComponent("data-snippets-preview", isDirectory: true).path),
+        windows: appsCore(), windowsHidden: appsCore())
+    cores.windows.setWindows(sampleWindows, current: sampleWindows[0].id)
+    cores.windowsHidden.hideWindows()
     cores.snippetsPreview.setShowsPreview(true)
 
     // The stand-in for clear glass is of a Mac that lets the wallpaper
@@ -1440,6 +1483,10 @@ let settingsStates: [SettingsState] = [
     SettingsState(name: "clipboard-hotkey-refused", pages: [.clipboard]) { model in
         model.startRecordingHotKey(SettingKey.clipboardHotkey)
         model.recordHotKey(keyCode: 49, modifiers: [.option])  // Option-Space, the hotkey
+    },
+    SettingsState(name: "windows-hotkey", pages: [.general]) { model in
+        model.setShowsWindowsInSearch(false)
+        model.setWindowsHotKey("Option+Command+W")
     },
     SettingsState(name: "quicklinks-none", pages: [.web]) { model in
         for link in model.settings.quicklinks { model.removeQuicklink(at: link.address) }

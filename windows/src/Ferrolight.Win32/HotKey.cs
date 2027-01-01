@@ -7,7 +7,7 @@ using Windows.Win32.UI.Input.KeyboardAndMouse;
 namespace Ferrolight.Win32;
 
 /// <summary>
-/// A hotkey, as general.hotkey, clipboard.hotkey, a Quicklink or another Item in the settings names it, registered with
+/// A hotkey, as general.hotkey, clipboard.hotkey, windows.hotkey, a Quicklink or another Item in the settings names it, registered with
 /// Windows for a window (ADR 0008): never caught with a keyboard hook, so if
 /// another app holds the keys, registering fails and the app says so instead of
 /// taking them.
@@ -20,11 +20,14 @@ public static class HotKey
     /// <summary>The id the clipboard history's hotkey's WM_HOTKEY carries in wParam.</summary>
     public const int ClipboardId = 3;
 
+    /// <summary>The id the open windows' hotkey's WM_HOTKEY carries in wParam.</summary>
+    public const int WindowsId = 4;
+
     /// <summary>The id keys are tried on to see whether another app holds them, never kept.</summary>
     private const int TryId = 2;
 
     /// <summary>The first of the ids the hotkeys of Quicklinks and other Items carry, one after the other (ADR 0020).</summary>
-    public const int FirstItemId = 4;
+    public const int FirstItemId = 5;
 
     /// <summary>Registers <paramref name="keys"/>, as settings.toml writes them, as the hotkey <paramref name="id"/> for the window <paramref name="hwnd"/>, created on this thread, or for this thread itself when it is 0.</summary>
     public static HotKeyStatus Register(nint hwnd, string keys, int id = Id)

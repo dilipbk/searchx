@@ -32,6 +32,10 @@ public enum ResultAction: Hashable, Sendable {
     case copyText
     /// Makes a Snippet of a copied text, in Settings.
     case saveAsSnippet
+    /// Closes an open window, as its close button does.
+    case closeWindow
+    /// Minimizes an open window to the Dock.
+    case minimizeWindow
     /// Shows the Preview beside the Results, or hides it.
     case togglePreview
 
@@ -41,7 +45,8 @@ public enum ResultAction: Hashable, Sendable {
     /// clipboard entry, pasting formatted text with its formatting, copying a
     /// colour each way it is written, pinning, deleting, making a Snippet of a text
     /// and the Preview; for a Quicklink, editing it, and copying its address unless
-    /// that waits for words; for a Snippet, copying and editing it. Every Item but a clipboard entry can be given a Keyword or a hotkey.
+    /// that waits for words; for a Snippet, copying and editing it;
+    /// for an open window, closing and minimizing it. Every Item but a clipboard entry can be given a Keyword or a hotkey.
     /// Every other Result lists only what Return does, and a notice that cannot be
     /// chosen lists nothing.
     public static func actions(for result: SearchResult) -> [ResultAction] {
@@ -71,6 +76,8 @@ public enum ResultAction: Hashable, Sendable {
                 : [.choose, .setKeys, .editInSettings]
         case .snippet: return [.choose, .copyText, .setKeys, .editInSettings, .togglePreview]
         case .settingsPage, .command: return [.choose, .setKeys]
+        case .window:
+            return result.windowID == 0 ? [.choose] : [.choose, .closeWindow, .minimizeWindow]
         case .answer, .suggestion, .webSearch, .scope:
             return [.choose]
         }
@@ -93,13 +100,15 @@ public enum ResultAction: Hashable, Sendable {
         case .editInSettings: return "Edit in Settings"
         case .copyText: return "Copy"
         case .saveAsSnippet: return "Save as Snippet…"
+        case .closeWindow: return "Close Window"
+        case .minimizeWindow: return "Minimize Window"
         case .togglePreview: return showsPreview ? "Hide Preview" : "Show Preview"
         }
     }
 
     /// What Return does to `result`, in the one word its Key Hint gives it:
-    /// "Open", "Run", "Copy", "Paste", "Use" or "Search"; for a Scope offered,
-    /// "Search in it".
+    /// "Open", "Run", "Copy", "Paste", "Use", "Switch" or "Search"; for a Scope
+    /// offered, "Search in it".
     static func keyHintWord(for result: SearchResult) -> String {
         switch result.kind {
         case .app, .file, .folder, .settingsPage: return "Open"
@@ -109,6 +118,7 @@ public enum ResultAction: Hashable, Sendable {
         case .suggestion: return "Use"
         case .webSearch: return "Search"
         case .scope: return "Search in it"
+        case .window: return result.windowID == 0 ? "Allow" : "Switch"
         // It waits for its words: its Keyword is put in the field, as a Suggestion is.
         case .quicklink: return result.fill == nil ? "Open" : "Use"
         }
@@ -125,12 +135,13 @@ public enum ResultAction: Hashable, Sendable {
         case .suggestion: return "Use Suggestion"
         case .webSearch: return "Search the Web"
         case .scope: return "Search in It"
+        case .window: return result.windowID == 0 ? "Allow in System Settings" : "Switch to Window"
         case .quicklink: return result.fill == nil ? "Open" : "Use Quicklink"
         }
     }
 
     /// The keys that do it at once, shown beside it; nil for Open With, for
-    /// copying a colour another way or a Snippet, and for what is changed in
+    /// copying a colour another way or a Snippet, for minimizing a window, and for what is changed in
     /// Settings, which are reached from the list.
     public var shortcut: String? {
         switch self {
@@ -138,7 +149,10 @@ public enum ResultAction: Hashable, Sendable {
         case .revealInFinder: return "⌘↩"
         case .copyPath: return "⌥⌘C"
         case .copyName: return "⇧⌘C"
-        case .openWith, .copyAs, .copyText, .setKeys, .editInSettings, .saveAsSnippet: return nil
+        case .openWith, .copyAs, .copyText, .setKeys, .editInSettings, .saveAsSnippet,
+            .minimizeWindow:
+            return nil
+        case .closeWindow: return "⌘W"
         case .pasteWithFormatting: return "⌥↩"
         case .togglePin: return "⌘P"
         case .delete: return "⌘⌫"
@@ -160,6 +174,8 @@ public enum ResultAction: Hashable, Sendable {
         case .setKeys: return "keyboard"
         case .editInSettings: return "pencil"
         case .saveAsSnippet: return ResultRows.scopeSymbol("Snippets")
+        case .closeWindow: return "xmark"
+        case .minimizeWindow: return "minus"
         case .togglePreview: return "sidebar.right"
         }
     }

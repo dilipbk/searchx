@@ -80,7 +80,8 @@ public sealed record ClipboardMenuState(bool On, bool Paused, uint KeepDays, str
 /// <param name="Clipboard">How the clipboard history stands.</param>
 /// <param name="SetupDue">Whether first-run setup is still to be finished, offering "Continue setup…".</param>
 /// <param name="ClipboardHotKeyLine">Whether the clipboard history's hotkey works; null while there is none.</param>
-public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused, ClipboardMenuState Clipboard, bool SetupDue = false, string? ClipboardHotKeyLine = null);
+/// <param name="WindowsHotKeyLine">Whether the open windows' hotkey works; null while there is none.</param>
+public sealed record TrayMenuState(string HotKeyLine, Func<string> IndexLine, bool DownloadExchangeRates, bool QueryHistoryPaused, ClipboardMenuState Clipboard, bool SetupDue = false, string? ClipboardHotKeyLine = null, string? WindowsHotKeyLine = null);
 
 /// <summary>
 /// One line of the menu: a <see cref="Choice"/>, a submenu of
@@ -281,6 +282,10 @@ public sealed unsafe class TrayIcon(nint hwnd) : IDisposable
         if (state.ClipboardHotKeyLine is string clipboardHotKey)
         {
             items.Add(new(clipboardHotKey));
+        }
+        if (state.WindowsHotKeyLine is string windowsHotKey)
+        {
+            items.Add(new(windowsHotKey));
         }
         items.Add(new(state.IndexLine(), IsIndexLine: true));
         if (clipboard.On && clipboard.Problem is string problem)

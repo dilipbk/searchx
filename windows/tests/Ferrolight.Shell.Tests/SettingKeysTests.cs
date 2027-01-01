@@ -34,7 +34,9 @@ public class SettingKeysTests
         Assert.True(core.SettingBool(SettingKeys.BuiltInDrives));
         Assert.Empty(core.SettingList(SettingKeys.ExcludedFolders)!);
         Assert.Equal("google", core.SettingText(SettingKeys.SearchEngine));
+        Assert.True(core.SettingBool(SettingKeys.ShowWindowsInSearch));
         // Empty until the person chooses keys, but a key the core takes.
+        Assert.Equal(Boundary.SetSettingOutcome.Saved, core.SetSetting(SettingKeys.WindowsHotkey, "Ctrl+Alt+W"));
         Assert.Equal(Boundary.SetSettingOutcome.Saved, core.SetSetting(SettingKeys.ClipboardHotkey, "Ctrl+Alt+V"));
         Assert.Equal("Ctrl+Alt+V", core.SettingText(SettingKeys.ClipboardHotkey));
     }

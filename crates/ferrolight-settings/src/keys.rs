@@ -12,6 +12,8 @@ use crate::{hotkey, line_of, quicklinks, Problem, SetError, Settings, Value};
 const HOTKEY: &str = "general.hotkey";
 /// The hotkey that shows the clipboard history.
 const CLIPBOARD_HOTKEY: &str = "clipboard.hotkey";
+/// The hotkey that shows the open windows.
+const WINDOWS_HOTKEY: &str = "windows.hotkey";
 /// The Quicklinks, which [`quicklinks`] reads and writes: no [`Value`] holds one.
 const QUICKLINKS: &str = "web.quicklinks";
 
@@ -27,6 +29,8 @@ pub const KEYS: &[&str] = &[
     "clipboard.keep_history",
     "clipboard.keep_days",
     CLIPBOARD_HOTKEY,
+    "windows.show_in_search",
+    WINDOWS_HOTKEY,
     "web.search_engine",
     "privacy.download_exchange_rates",
 ];
@@ -57,12 +61,13 @@ fn shape(key: &str) -> Option<Shape> {
     const ENGINES: &[&str] = &["google", "duckduckgo", "bing", "brave", "ecosia", "kagi"];
     Some(match key {
         HOTKEY => Shape::Hotkey,
-        CLIPBOARD_HOTKEY => Shape::OptionalHotkey,
+        CLIPBOARD_HOTKEY | WINDOWS_HOTKEY => Shape::OptionalHotkey,
         "general.theme" => Shape::Choice(THEMES),
         "general.start_at_login"
         | "general.show_preview"
         | "files.built_in_drives"
         | "clipboard.keep_history"
+        | "windows.show_in_search"
         | "privacy.download_exchange_rates" => Shape::Bool,
         "files.indexed_folders" | "files.excluded_folders" => Shape::Folders,
         "clipboard.keep_days" => Shape::Days,
@@ -141,6 +146,7 @@ pub(crate) fn clash(key: &str, value: &Value, settings: &Settings) -> Option<Str
     match key {
         HOTKEY => others.hotkey.clear(),
         CLIPBOARD_HOTKEY => others.clipboard_hotkey.clear(),
+        WINDOWS_HOTKEY => others.windows_hotkey.clear(),
         _ => return None,
     }
     match value {
@@ -187,7 +193,7 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
         });
     };
     let root = document.as_table();
-    // Read after the two hotkeys, wherever they are in the file.
+    // Read after Ferrolight's own hotkeys, wherever they are in the file.
     let (mut listed_quicklinks, mut listed_items, mut listed_snippets) = (None, None, None);
     for (table_name, item) in root.iter() {
         let line = line_in(text, root, table_name);
@@ -253,18 +259,21 @@ pub(crate) fn read(document: &Document<&str>) -> (Settings, Vec<Problem>) {
             }
         }
     }
-    // Checked after both are read, as the file can name them in either order.
-    if settings.clipboard_hotkey == settings.hotkey {
-        let reason = format!(
-            "{} already shows Ferrolight; choose other keys",
-            settings.hotkey
-        );
-        let line = root
-            .get("clipboard")
-            .and_then(Item::as_table_like)
-            .and_then(|table| line_in(text, table, "hotkey"));
-        report(line, CLIPBOARD_HOTKEY, reason);
-        settings.clipboard_hotkey.clear();
+    // Checked after all are read, as the file can name them in any order. The
+    // one that shows Ferrolight counts first, then the clipboard history's.
+    for key in [CLIPBOARD_HOTKEY, WINDOWS_HOTKEY] {
+        let keys = settings.get(key).unwrap_or(Value::Text(String::new()));
+        let mut first = settings.clone();
+        first.windows_hotkey.clear();
+        let Some(reason) = clash(key, &keys, &first) else {
+            continue;
+        };
+        let line = key.split_once('.').and_then(|(table, name)| {
+            let table = root.get(table).and_then(Item::as_table_like)?;
+            line_in(text, table, name)
+        });
+        report(line, key, reason);
+        settings.assign(key, Value::Text(String::new()));
     }
     // Then what counts first when two have the same Keyword or keys.
     let mut taken = Taken::by_ferrolight(&settings);

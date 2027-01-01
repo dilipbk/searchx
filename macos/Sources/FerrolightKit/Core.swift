@@ -45,6 +45,11 @@ public enum Kind: Sendable, Hashable {
     /// A Snippet of the settings: a text pasted into the app the person was in
     /// (ADR 0021). Its locator is its name, and its note the start of its text.
     case snippet
+    /// An open window of another app (ADR 0022). Its name is its title, its locator
+    /// its app's path, its note its app's name and where it is, and its `windowID`
+    /// what the app knows it by; one without is a notice, or asks to let Ferrolight
+    /// read the titles. Never recorded.
+    case window
 
     /// How the Kind is worded on a Result's row.
     public var label: String {
@@ -62,6 +67,7 @@ public enum Kind: Sendable, Hashable {
         case .scope: return "Command"
         case .quicklink: return "Quicklink"
         case .snippet: return "Snippet"
+        case .window: return "Window"
         }
     }
 
@@ -79,6 +85,7 @@ public enum Kind: Sendable, Hashable {
         case .scope: return UInt32(FERROLIGHT_KIND_SCOPE)
         case .quicklink: return UInt32(FERROLIGHT_KIND_QUICKLINK)
         case .snippet: return UInt32(FERROLIGHT_KIND_SNIPPET)
+        case .window: return UInt32(FERROLIGHT_KIND_WINDOW)
         }
     }
 
@@ -96,6 +103,7 @@ public enum Kind: Sendable, Hashable {
         case UInt32(FERROLIGHT_KIND_SCOPE): self = .scope
         case UInt32(FERROLIGHT_KIND_QUICKLINK): self = .quicklink
         case UInt32(FERROLIGHT_KIND_SNIPPET): self = .snippet
+        case UInt32(FERROLIGHT_KIND_WINDOW): self = .window
         default: return nil
         }
     }
@@ -105,7 +113,7 @@ public enum Kind: Sendable, Hashable {
     var isItem: Bool {
         switch self {
         case .app, .file, .folder, .settingsPage, .command, .quicklink, .snippet: return true
-        case .answer, .clipboard, .suggestion, .webSearch, .scope: return false
+        case .answer, .clipboard, .suggestion, .webSearch, .scope, .window: return false
         }
     }
 }
@@ -459,8 +467,8 @@ public struct SearchResult: Sendable, Hashable {
     /// An answer's text to copy when it is chosen; empty for an Item.
     public let copied: String
     /// A short note shown under an answer, such as the date of the exchange
-    /// rates or a time zone, under a web search, its search engine, or under a
-    /// Snippet, the start of its text; nil for every other Item and for an answer
+    /// rates or a time zone, under a web search, its search engine, under a
+    /// Snippet, the start of its text, or under a window, its app; nil for every other Item and for an answer
     /// without one.
     public let note: String?
     /// Text shown before the name in a quieter style: for a recalled calculation,
@@ -501,19 +509,23 @@ public struct SearchResult: Sendable, Hashable {
     /// row, a notice, or an answer converting money at an exchange rate a week
     /// older than the others, whose note says so and is read in full in its row.
     public let mayShowInField: Bool
+    /// What the app knows an open window by; 0 for everything else, and for what
+    /// their Scope says while it lists none.
+    public let windowID: UInt64
 
     /// Whether this is the same Item or entry as `other`, wherever and however
     /// it is listed now.
     func isSame(as other: SearchResult) -> Bool {
         kind == other.kind && locator == other.locator
-            && clipboard?.entryID == other.clipboard?.entryID
+            && clipboard?.entryID == other.clipboard?.entryID && windowID == other.windowID
     }
 
     public init(
         name: String, locator: String, kind: Kind, tier: Tier?, copied: String = "",
         note: String? = nil, lead: String? = nil, words: String? = nil, fill: String? = nil,
         savedAddress: String? = nil, keyword: String? = nil, clipboard: ClipboardDetails? = nil,
-        isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false
+        isForgettable: Bool = false, isChoosable: Bool = true, mayShowInField: Bool = false,
+        windowID: UInt64 = 0
     ) {
         self.name = name
         self.locator = locator
@@ -530,6 +542,7 @@ public struct SearchResult: Sendable, Hashable {
         self.isForgettable = isForgettable
         self.isChoosable = isChoosable
         self.mayShowInField = mayShowInField
+        self.windowID = windowID
     }
 }
 
@@ -607,6 +620,8 @@ public struct Tip: Sendable, Hashable {
         case hotkey
         /// Lines of text, and a text cursor.
         case snippet
+        /// A window.
+        case window
 
         init?(code: UInt32) {
             switch code {
@@ -626,6 +641,7 @@ public struct Tip: Sendable, Hashable {
             case UInt32(FERROLIGHT_TIP_SIGN_KEYWORD): self = .keyword
             case UInt32(FERROLIGHT_TIP_SIGN_HOTKEY): self = .hotkey
             case UInt32(FERROLIGHT_TIP_SIGN_SNIPPET): self = .snippet
+            case UInt32(FERROLIGHT_TIP_SIGN_WINDOW): self = .window
             default: return nil
             }
         }
@@ -651,7 +667,7 @@ public struct Tip: Sendable, Hashable {
 /// for a long time (see each), so they belong off the main thread.
 public final class Core: @unchecked Sendable {
     /// The boundary version this interface was written against.
-    public static let expectedABIVersion: UInt32 = 29
+    public static let expectedABIVersion: UInt32 = 30
 
     /// The boundary version the linked core reports.
     public static var abiVersion: UInt32 {
@@ -786,7 +802,7 @@ public final class Core: @unchecked Sendable {
             clipboard: kind == .clipboard ? clipboardDetails(result) : nil,
             isForgettable: result.forgettable,
             isChoosable: result.choosable,
-            mayShowInField: result.may_show_in_field)
+            mayShowInField: result.may_show_in_field, windowID: result.window_id)
     }
 
     /// What a clipboard Result says about its entry; nil for a notice.

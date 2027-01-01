@@ -15,7 +15,7 @@ pub(crate) struct Taken {
 }
 
 impl Taken {
-    /// The two hotkeys of Ferrolight itself in `settings`.
+    /// The hotkeys of Ferrolight itself in `settings`.
     pub fn by_ferrolight(settings: &Settings) -> Taken {
         let mut taken = Taken::default();
         for (keys, does) in [
@@ -24,6 +24,7 @@ impl Taken {
                 &settings.clipboard_hotkey,
                 "already shows the clipboard history",
             ),
+            (&settings.windows_hotkey, "already shows your open windows"),
         ] {
             if !keys.is_empty() {
                 taken.hotkeys.push((keys.clone(), does.to_string()));

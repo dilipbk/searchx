@@ -27,6 +27,7 @@ pub(crate) const SIGN_EYE: u32 = 12;
 pub(crate) const SIGN_KEYWORD: u32 = 13;
 pub(crate) const SIGN_HOTKEY: u32 = 14;
 pub(crate) const SIGN_SNIPPET: u32 = 15;
+pub(crate) const SIGN_WINDOW: u32 = 16;
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -68,7 +69,7 @@ const fn tip(title: &'static str, text: &'static str, sign: u32) -> Tip {
 }
 
 /// Every Tip, in the order they are shown.
-const TIPS: [Tip; 16] = [
+const TIPS: [Tip; 17] = [
     tip(
         "Narrow with /",
         "Type / to see what you can search alone, then press Tab. Typing clip, app or file works too.",
@@ -151,6 +152,11 @@ const TIPS: [Tip; 16] = [
         SIGN_SNIPPET,
     ),
     tip(
+        "Back to a window",
+        "Type /window to list the windows you have open. Enter takes you to the one you were in before.",
+        SIGN_WINDOW,
+    ),
+    tip(
         on("Your Mac on command", "Your PC on command"),
         "Type lock, sleep or dark mode. Commands run from the same field.",
         SIGN_NONE,
@@ -220,7 +226,7 @@ mod tests {
     fn every_sign_but_none_is_held_by_exactly_one_tip() {
         let mut signs: Vec<u32> = TIPS.iter().map(|tip| tip.sign).collect();
         signs.sort_unstable();
-        assert_eq!(signs, (SIGN_NONE..=SIGN_SNIPPET).collect::<Vec<_>>());
+        assert_eq!(signs, (SIGN_NONE..=SIGN_WINDOW).collect::<Vec<_>>());
     }
 
     #[test]
@@ -247,7 +253,7 @@ mod tests {
             ..Values::default()
         };
         let tips = Tips::default();
-        let count = 13;
+        let count = 14;
         let shown: Vec<u32> = (0..2 * count).map(|_| tips.next(&settings).sign).collect();
         for off in [SIGN_COIN, SIGN_CLIPBOARD, SIGN_KEYWORD] {
             assert!(!shown.contains(&off));

@@ -62,11 +62,11 @@ public class TrayMenuTests
     }
 
     [Fact]
-    public void The_clipboard_historys_hotkey_is_said_under_the_hotkey_while_there_is_one()
+    public void The_lists_hotkeys_are_said_under_the_hotkey_while_there_are_any()
     {
-        var lines = Lines(TrayIcon.MenuItems(State() with { ClipboardHotKeyLine = "Clipboard hotkey: Ctrl+Alt+V" })).ToList();
+        var lines = Lines(TrayIcon.MenuItems(State() with { ClipboardHotKeyLine = "Clipboard hotkey: Ctrl+Alt+V", WindowsHotKeyLine = "Open windows hotkey: Ctrl+Alt+W" })).ToList();
 
-        Assert.Equal(["Alt+Space shows Ferrolight", "Clipboard hotkey: Ctrl+Alt+V", "48,210 files indexed"], lines.Skip(3).Take(3));
+        Assert.Equal(["Alt+Space shows Ferrolight", "Clipboard hotkey: Ctrl+Alt+V", "Open windows hotkey: Ctrl+Alt+W", "48,210 files indexed"], lines.Skip(3).Take(4));
     }
 
     [Fact]

@@ -9,7 +9,7 @@ final class TipTests: XCTestCase {
     func testTheTipsComeInTurnWithTheirTextAndSignInTheMacsWords() throws {
         let core = try XCTUnwrap(Core())
 
-        let tips = (0..<15).compactMap { _ in core.nextTip() }
+        let tips = (0..<16).compactMap { _ in core.nextTip() }
 
         XCTAssertEqual(
             tips.first,
@@ -22,7 +22,7 @@ final class TipTests: XCTestCase {
             tips.map(\.sign),
             [
                 .slash, .keyword, .equals, .percent, .coin, .clock, .initials, .menu,
-                .hotkey, .number, .snippet, .none, .star, .tab, .eye,
+                .hotkey, .number, .snippet, .window, .none, .star, .tab, .eye,
             ], "clipboard history is off until chosen")
         XCTAssertEqual(
             tips[7].text,
@@ -32,7 +32,8 @@ final class TipTests: XCTestCase {
             "⌘K gives a Result a Keyword, such as ps for Photoshop, or a hotkey that opens it from any app."
         )
         XCTAssertEqual(tips[10].title, "Text you type often")
-        XCTAssertEqual(tips[11].title, "Your Mac on command")
+        XCTAssertEqual(tips[11].title, "Back to a window")
+        XCTAssertEqual(tips[12].title, "Your Mac on command")
         XCTAssertEqual(core.nextTip()?.sign, .slash, "they wrap round")
     }
 
@@ -43,11 +44,11 @@ final class TipTests: XCTestCase {
         XCTAssertEqual(core.setSetting("clipboard.keep_history", to: true), .saved)
         XCTAssertEqual(core.setSetting("privacy.download_exchange_rates", to: false), .saved)
 
-        let signs = (0..<15).compactMap { _ in core.nextTip()?.sign }
+        let signs = (0..<16).compactMap { _ in core.nextTip()?.sign }
 
         XCTAssertTrue(signs.contains(.clipboard))
         XCTAssertFalse(signs.contains(.coin))
-        let again = (0..<15).compactMap { _ in core.nextTip() }
+        let again = (0..<16).compactMap { _ in core.nextTip() }
         let clipboard = try XCTUnwrap(again.first { $0.sign == .clipboard })
         XCTAssertTrue(clipboard.text.hasSuffix("⌥↩ keeps formatting."))
     }

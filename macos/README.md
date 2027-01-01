@@ -133,6 +133,20 @@ other clipboard managers to skip. They are the `[[snippets]]` entries in
 `settings.toml`, which is not encrypted: don't keep passwords there. Ferrolight never
 expands what you type, as that would take watching every key you press.
 
+Open windows are found by their titles, at most three in an ordinary search
+(ADR 0022). `/window` lists them all, the one you used before the current first and
+the current last, and looks through the apps' names too. A row shows the title
+without the app's name, and under it the app, with "Minimized" or "On another
+desktop" when it is not in sight. Return brings the window to the front, from the
+Dock or another desktop. Command-K lists Switch to Window, Close Window (Command-W)
+and Minimize Window. Closing asks the app, so it can offer to save: the panel stays
+and the row goes once the window has, and one still open after a second comes to the
+front. Nothing forces an app to quit. macOS gives the titles of other apps' windows
+only with Accessibility, asked for by a row the first time `/window` opens, and lists
+only the desktop in sight, so a window on another desktop is listed once Ferrolight
+has seen it. Titles stay in memory until the next reading; they are never saved or
+logged, and choosing a window teaches Ferrolight nothing.
+
 Command-1 to Command-9 open the first nine rows, as a click does. Hold Command
 alone to see each row's number at its right.
 
@@ -143,7 +157,8 @@ Reveal in Finder (Command-Return), Copy Path (Option-Command-C), Copy Name
 macOS offers for it, the default first, to open it with one. A clipboard entry
 lists Paste, Paste with Formatting for formatted text, Pin or Unpin
 (Command-P) and Delete (Command-Delete), and a copied text also Save as Snippet…; a
-Snippet lists Paste, Copy, Edit in Settings and Show Preview or Hide Preview; an app, a file, a folder, a settings
+Snippet lists Paste, Copy, Edit in Settings and Show Preview or Hide Preview; an open
+window lists Switch to Window, Close Window (Command-W) and Minimize Window; an app, a file, a folder, a settings
 page, a Command, a Quicklink and a Snippet list Set Keyword or Hotkey…; anything else
 lists what Return does.
 The arrows, Return and a click work in the list; Esc goes back from the apps to
@@ -244,10 +259,10 @@ the Scope is selected, and Return enters it, only when nothing fits better.
 
 A Scope can be typed with a slash too: `/app`, `/file`,
 `/folder`, `/doc`, `/image`, `/video`, `/audio`, `/settings`, `/quicklink`,
-`/snippet` or `/clipboard`,
+`/snippet`, `/window` or `/clipboard`,
 or one of their aliases (`/apps`, `/files`, `/folders`, `/dir`, `/docs`,
 `/documents`, `/images`, `/photos`, `/pictures`, `/videos`, `/movies`, `/music`,
-`/prefs`, `/ql`, `/clip`, `/cb`), or a beginning of one (`/se`). A beginning several
+`/prefs`, `/ql`, `/windows`, `/clip`, `/cb`), or a beginning of one (`/se`). A beginning several
 share (`/f`) offers each of them, and a space enters the first. Letters in
 order in a name (`/stgs`) offer the Scope too, but as they are only a guess, a
 space does not enter it.
@@ -298,7 +313,9 @@ hotkey, click it and press the new keys; Esc cancels. The Clipboard tab's
 "Clipboard hotkey" is chosen the same way: keys that show the clipboard history
 at once from any app, and hide it when pressed again. There is none until you
 choose it, "Remove" takes it away, and it cannot be the hotkey's own keys. In
-the file it is `hotkey` under `[clipboard]`, `""` for none. Folders are added with
+the file it is `hotkey` under `[clipboard]`, `""` for none. The General tab's
+"Open windows hotkey" does the same for the list of open windows, as `hotkey` under
+`[windows]`, and "Show open windows in search" keeps them to `/window`. Folders are added with
 "Add Folder…" and removed with the minus button; a folder in the home folder
 is written from `~`, so the file works on another Mac. Lines in the file that
 could not be used are listed at the top of every tab with their line numbers, and a file
@@ -509,8 +526,8 @@ press a global hotkey or watch a window come and go. A person checks that:
 - Installing or removing an app changes the list within a few seconds.
 - There is no Dock icon and no app switcher entry.
 - The menu-bar item shows "Show Ferrolight", "Show calculation history",
-  "Show clipboard history", the hotkey line, the clipboard hotkey's line if one
-  is chosen, the file index line, "Download
+  "Show clipboard history", the hotkey line, the clipboard hotkey's and the open
+  windows hotkey's lines if they are chosen, the file index line, "Download
   exchange rates", "Clear calculation history", "Pause query history", "Clear
   query history", "Forget what Ferrolight learned…", "Clipboard history",
   "Pause clipboard history", "Keep for", "Clear clipboard history" and "Quit
@@ -741,6 +758,22 @@ Scopes, Completion and Suggestions:
 - In the Snippet's form, Return starts a new line in the text, Tab and Shift-Tab leave
   it, Escape cancels, and Command-V, Command-A and Command-Z work in it. Removing a
   Snippet leaves "Removed" and Undo in its place, which closing Settings takes away.
+- `/window ` without Accessibility shows one row, "Let Ferrolight list your windows";
+  Return has macOS ask, or opens the right place in System Settings if it asked before. Once it is given, `/window ` lists
+  the windows, the one used before the current first, and Return goes back to it. One
+  minimized, one in full screen and one on another desktop, visited since Ferrolight
+  started, say so, and Return brings each to the front. Ferrolight's own Settings is
+  not listed. A browser window is one row, named after the tab in front.
+- Command-W on a row closes that window and keeps the panel; again and again it closes
+  the next ones. On a TextEdit document with unsaved text that asks to be saved, the
+  panel hides after a second and TextEdit shows its question. On two such documents, both
+  questions come forward, the first closed in front. VoiceOver says "Closed" and the
+  title, then the row selected next. Command-W on an app that hides its window, such as
+  Messages, takes the row away too, and it stays away.
+- "Open windows hotkey" in Settings, on the General tab: with Option-Shift-W chosen, it
+  lists the windows from any app, Return at once goes to the one before, and the keys
+  again hide the panel. With "Show open windows in search" off, part of a title lists
+  no window, and `/window ` still does.
 - `/settings ` lists the pages System Settings shows, in the Mac's language
   (compare with System Settings' sidebar, and note any missing or extra);
   Return on one, such as Keyboard or Displays, opens System Settings at that

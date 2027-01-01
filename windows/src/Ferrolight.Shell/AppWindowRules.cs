@@ -18,6 +18,29 @@ public static class AppWindowRules
     private const string FileExplorer = "Microsoft.Windows.Explorer";
 
     /// <summary>
+    /// Whether a window in sight is one a person switches to, as the taskbar has it: not a tool
+    /// window, and, unless it asks for a button there, neither owned by another nor one that
+    /// never takes the keyboard, such as an overlay or the on-screen keyboard.
+    /// </summary>
+    public static bool IsSwitchedTo(bool isTool, bool asksForButton, bool isOwned, bool takesNoKeys) =>
+        !isTool && (asksForButton || !isOwned && !takesNoKeys);
+
+    /// <summary>
+    /// The window a person is in while <paramref name="front"/> is in front: itself, or the
+    /// nearest of its owners that is listed, as of a dialog; 0 if none is. One of an app's own
+    /// windows can be owned by another and be listed beside it.
+    /// </summary>
+    public static nint Current(nint front, Func<nint, nint> ownerOf, Func<nint, bool> isListed)
+    {
+        var window = front;
+        while (window != 0 && !isListed(window))
+        {
+            window = ownerOf(window);
+        }
+        return window;
+    }
+
+    /// <summary>
     /// The window used last of <paramref name="windows"/>, an app's, front to back; 0 with none.
     /// Windows puts a window behind every other as it is minimised, so with all of them
     /// minimised it is the last.
@@ -50,6 +73,16 @@ public static class AppWindowRules
             && Same(app.Target, owner.Program)
             && (string.IsNullOrWhiteSpace(app.Arguments) || entries.Count(entry => Same(entry.Target, app.Target)) == 1);
     }
+
+    /// <summary>
+    /// Start's entry, one of <paramref name="entries"/>, for the app of the window
+    /// <paramref name="owner"/> describes; null when Start has none, or it cannot be told.
+    /// </summary>
+    public static ShellApp? AppOf(WindowOwner owner, IReadOnlyList<ShellApp> entries) => entries.FirstOrDefault(entry =>
+        // Those it can be, first, as the rest is asked of every entry for each window there is.
+        (Same(entry.Aumid, owner.Aumid) || Same(entry.Aumid, owner.ProcessAumid) || Same(entry.Aumid, FileExplorer)
+            || !string.IsNullOrEmpty(owner.Program) && Same(entry.Target, owner.Program))
+        && IsOf(entry.Aumid, owner, entries));
 
     private static bool Same(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 }

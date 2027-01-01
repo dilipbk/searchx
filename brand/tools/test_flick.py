@@ -141,7 +141,7 @@ class Drawing(unittest.TestCase):
         self.assertEqual(list(flick.SIGNS), ["slash", "equals", "percent", "coin", "clock",
                                              "initials", "menu", "number", "clipboard", "star",
                                              "tab", "eye", "keyword", "hotkey",
-                                             "snippet"])
+                                             "snippet", "window"])
         for name, parts in flick.SIGNS.items():
             for part in parts:
                 x0, y0, x1, y1 = bounds(part.segments)

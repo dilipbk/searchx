@@ -97,7 +97,7 @@ public struct SearchView: View {
     /// entry, the app it was copied from and how long before `now` ("Mail · 5
     /// min ago"), after "Pinned" if it is pinned; for a notice, its hint; for
     /// the web search, its search engine; for a Quicklink, its site; for a Snippet,
-    /// the start of its text; "Command" for a Scope offered; nil for
+    /// the start of its text; for a window, its app and where it is; "Command" for a Scope offered; nil for
     /// an app and a Command. An Item's Keyword comes before it ("ps ·
     /// Applications", ADR 0020), and then an app says its folder's name, and a
     /// settings page and a Command what they are.
@@ -119,7 +119,7 @@ public struct SearchView: View {
         if result.kind.isItem, !result.isChoosable { return result.note }
         switch result.kind {
         case .app, .settingsPage, .command: return nil
-        case .answer, .suggestion, .webSearch, .quicklink, .snippet: return result.note
+        case .answer, .suggestion, .webSearch, .quicklink, .snippet, .window: return result.note
         case .scope: return result.kind.label
         case .clipboard:
             guard let entry = result.clipboard else { return result.note }
@@ -238,17 +238,18 @@ public struct SearchView: View {
     /// The height of the window showing `results` for `query`, under the line
     /// naming the `correction` searched for in its place if there is one, or
     /// `actionList` in their place while it is open. While the Preview is on,
-    /// it is as tall as eight rows with any Result listed as a row.
+    /// it is as tall as eight rows with any Result listed as a row. While the open
+    /// windows `isReading`, it does not say that nothing was found.
     static func height(
         results: [SearchResult], query: String, correction: String, actionList: ActionList?,
-        showsPreview: Bool
+        showsPreview: Bool, isReading: Bool = false
     ) -> CGFloat {
         if showsPreview, !listedRows(results, query: query).isEmpty {
             return height(resultCount: visibleRows, showsNoMatches: false)
         }
         if let actionList { return height(actionEntries: actionList.count) }
         let showsNoMatches =
-            results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
+            results.isEmpty && !isReading && !query.trimmingCharacters(in: .whitespaces).isEmpty
         // An answer drawn in the field takes no row.
         let rows = listedRows(results, query: query).count
         let heading = rows > 0 && !correction.isEmpty ? listHeadingHeight : 0
@@ -263,7 +264,8 @@ public struct SearchView: View {
 
     /// Whether the window says that a typed Query found nothing.
     static func showsNoMatches(_ model: SearchModel) -> Bool {
-        model.results.isEmpty && !model.query.trimmingCharacters(in: .whitespaces).isEmpty
+        model.results.isEmpty && !model.isReadingWindows
+            && !model.query.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// The width `text` takes on one line in `font`.
@@ -418,7 +420,8 @@ public struct SearchView: View {
             width: widths.results + widths.preview,
             height: Self.height(
                 results: model.results, query: model.query, correction: model.correction,
-                actionList: model.actionList, showsPreview: model.showsPreview),
+                actionList: model.actionList, showsPreview: model.showsPreview,
+                isReading: model.isReadingWindows),
             alignment: .top
         )
         // The panel's glass draws the background and the edge (ADR 0010).

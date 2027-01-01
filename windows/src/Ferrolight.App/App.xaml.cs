@@ -251,6 +251,8 @@ public partial class App : Application
             _copiedLine.Show(text, _panel!);
         };
         _panel.Shown += () => _copiedLine?.Hide();
+        _panel.Shown += ReadWindowsOnceShown;
+        _model.WindowClosed += title => _panel!.Tell($"Closed {title}", "Ferrolight.Window");
         _model.Edit("");
         _dispatcher = DispatcherQueue.GetForCurrentThread();
         FollowIndexWhileShown();
@@ -714,6 +716,10 @@ public partial class App : Application
             _settingsModel?.EditItem(new ItemKeys(item.Kind, item.Name, item.Locator, "", ""));
         },
         SwitchTo = SwitchTo,
+        ReadWindows = ReadWindows,
+        BringForward = BringForward,
+        CloseWindow = CloseWindow,
+        MinimizeWindow = MinimizeWindow,
         AppFor = aumid => AppList.Entries.FirstOrDefault(entry => entry.Aumid == aumid),
         PowerShellCommand = Opener.PowerShellCommand(),
     };
@@ -789,6 +795,18 @@ public partial class App : Application
             }
             return true;
         }
+        if (message == Messages.HotKey && wParam == HotKey.WindowsId)
+        {
+            if (_panel is { IsShown: true } && _model!.ShowsWindows)
+            {
+                _panel.HidePanel();
+            }
+            else
+            {
+                ShowWindows();
+            }
+            return true;
+        }
         if (message == Messages.HotKey && _itemHotKeys.ElementAtOrDefault((int)wParam - HotKey.FirstItemId) is string keys)
         {
             // The core says what they do, by what is there now.
@@ -819,7 +837,7 @@ public partial class App : Application
                     _panel?.ToggleFromIcon();
                     break;
                 case TrayEvent.Menu:
-                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused, ClipboardMenu, _core!.SetupDue, ClipboardHotKeyStatus?.ClipboardMenuText);
+                    var state = new TrayMenuState(HotKeyStatus.MenuText, () => IndexLine, DownloadExchangeRates, _model!.QueryHistoryPaused, ClipboardMenu, _core!.SetupDue, ClipboardHotKeyStatus?.ClipboardMenuText, WindowsHotKeyStatus?.WindowsMenuText);
                     var choice = _tray.ShowMenu(x, y, state);
                     if (ChooseFromClipboardMenu(choice, state.Clipboard))
                     {

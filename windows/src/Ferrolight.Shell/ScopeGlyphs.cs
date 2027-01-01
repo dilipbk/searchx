@@ -33,6 +33,8 @@ public static class ScopeGlyphs
         "Quicklinks" => "\uE774",
         // QuickNote, a note and a pen, as on a Snippet's row
         "Snippets" => "\uE70B",
+        // TaskView, as on the row of a window with no icon
+        "Open windows" => "\uE7C4",
         // Copy
         "Clipboard history" => "\uE8C8",
         _ => Unknown,

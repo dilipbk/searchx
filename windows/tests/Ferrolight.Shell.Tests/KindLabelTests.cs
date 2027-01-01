@@ -19,5 +19,6 @@ public class KindLabelTests
     [InlineData(Kind.WebSearch, "Web")]
     [InlineData(Kind.Quicklink, "Quicklink")]
     [InlineData(Kind.Snippet, "Snippet")]
+    [InlineData(Kind.Window, "Window")]
     public void Each_kind_has_its_label(Kind kind, string label) => Assert.Equal(label, KindLabel.For(kind));
 }

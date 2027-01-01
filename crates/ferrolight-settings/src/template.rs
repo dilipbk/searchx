@@ -55,6 +55,14 @@ keep_days = 30
 # hotkey above is. Empty for none.
 hotkey = ""
 
+[windows]
+# Find the windows you have open as you type, by their titles. Typing /window
+# lists them all either way.
+show_in_search = true
+# Keys of their own that list your open windows at once, written as the hotkey
+# above is. Empty for none.
+hotkey = ""
+
 [web]
 # The search engine for the "Search the web for" row: google, duckduckgo,
 # bing, brave, ecosia or kagi. Nothing is sent until you choose that row.

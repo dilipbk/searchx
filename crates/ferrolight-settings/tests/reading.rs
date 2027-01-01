@@ -34,6 +34,8 @@ fn the_defaults_are_what_the_app_does_without_a_settings_file() {
     assert_eq!(settings.keep_clipboard_history, None);
     assert_eq!(settings.clipboard_keep_days, 30);
     assert_eq!(settings.clipboard_hotkey, "");
+    assert!(settings.show_windows_in_search);
+    assert_eq!(settings.windows_hotkey, "");
     assert_eq!(settings.search_engine, SearchEngine::Google);
     assert!(settings.download_exchange_rates);
 }
@@ -82,6 +84,30 @@ fn a_clipboard_hotkey_that_already_shows_ferrolight_is_left_out_and_reported() {
 }
 
 #[test]
+fn of_ferrolights_own_hotkeys_the_windows_one_counts_last() {
+    let folder = TempFolder::with_settings(
+        "windows-hotkey",
+        "[windows]\nhotkey = \"F5\"\n\n[clipboard]\nhotkey = \"f5\"\n",
+    );
+
+    let file = SettingsFile::load(folder.path());
+
+    assert_eq!(file.settings().clipboard_hotkey, "F5");
+    assert_eq!(file.settings().windows_hotkey, "");
+    let [problem] = file.problems() else {
+        panic!("one problem: {:?}", file.problems());
+    };
+    assert_eq!(
+        (problem.key.as_str(), problem.line),
+        ("windows.hotkey", Some(2))
+    );
+    assert_eq!(
+        problem.message,
+        "F5 already shows the clipboard history; choose other keys"
+    );
+}
+
+#[test]
 fn the_written_file_reads_back_as_the_defaults_with_no_problems() {
     let folder = TempFolder::new("template");
     SettingsFile::load(folder.path());
@@ -124,6 +150,10 @@ excluded_folders = ["~/Documents/Archive"]
 keep_history = false
 keep_days = 7
 
+[windows]
+show_in_search = false
+hotkey = "F7"
+
 [web]
 search_engine = "duckduckgo"
 
@@ -147,6 +177,8 @@ download_exchange_rates = false
     assert_eq!(settings.excluded_folders, ["~/Documents/Archive"]);
     assert_eq!(settings.keep_clipboard_history, Some(false));
     assert_eq!(settings.clipboard_keep_days, 7);
+    assert!(!settings.show_windows_in_search);
+    assert_eq!(settings.windows_hotkey, "F7");
     assert_eq!(settings.search_engine, SearchEngine::DuckDuckGo);
     assert!(!settings.download_exchange_rates);
 }

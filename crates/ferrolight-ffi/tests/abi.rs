@@ -146,7 +146,7 @@ fn status(core: *const FerrolightCore) -> Option<FerrolightIndexStatus> {
 
 #[test]
 fn reports_the_abi_version() {
-    assert_eq!(ferrolight_abi_version(), 29);
+    assert_eq!(ferrolight_abi_version(), 30);
 }
 
 #[test]
@@ -822,6 +822,12 @@ fn header_declares_every_exported_function_and_code() {
         "bool ferrolight_settings_quicklink(const FerrolightSettings *settings, size_t index, FerrolightQuicklink *out);",
         "uint32_t ferrolight_core_change_quicklink(FerrolightCore *core, const uint8_t *address, size_t address_len, const FerrolightQuicklink *link);",
         "#define FERROLIGHT_KIND_SNIPPET 11u",
+        "#define FERROLIGHT_KIND_WINDOW 12u",
+        "#define FERROLIGHT_WINDOW_HERE 0u",
+        "#define FERROLIGHT_WINDOW_MINIMIZED 1u",
+        "#define FERROLIGHT_WINDOW_ON_ANOTHER_DESKTOP 2u",
+        "bool ferrolight_core_set_windows(FerrolightCore *core, const FerrolightWindow *windows, size_t count, uint64_t current, bool across_desktops);",
+        "void ferrolight_core_hide_windows(FerrolightCore *core);",
         "size_t ferrolight_settings_snippet_count(const FerrolightSettings *settings);",
         "bool ferrolight_settings_snippet(const FerrolightSettings *settings, size_t index, FerrolightSnippet *out);",
         "uint32_t ferrolight_core_change_snippet(FerrolightCore *core, const uint8_t *name, size_t name_len, const FerrolightSnippet *snippet);",
@@ -878,6 +884,7 @@ fn header_declares_every_exported_function_and_code() {
         "#define FERROLIGHT_TIP_SIGN_KEYWORD 13u",
         "#define FERROLIGHT_TIP_SIGN_HOTKEY 14u",
         "#define FERROLIGHT_TIP_SIGN_SNIPPET 15u",
+        "#define FERROLIGHT_TIP_SIGN_WINDOW 16u",
         "#define FERROLIGHT_PREVIEW_ICON 0u",
         "#define FERROLIGHT_PREVIEW_TEXT 1u",
         "#define FERROLIGHT_PREVIEW_PICTURE 2u",
@@ -1006,7 +1013,7 @@ fn every_exported_function_catches_panics_so_none_crosses_the_boundary() {
             "{name} must run its body inside guard(...)"
         );
     }
-    assert_eq!(exported, 98, "every exported function was checked");
+    assert_eq!(exported, 100, "every exported function was checked");
 }
 
 /// The fields of a struct the header declares, in order, without its comments.
@@ -1185,6 +1192,7 @@ fn header_declares_the_result_fields_in_the_order_and_sizes_rust_lays_them_out()
             "bool forgettable;",
             "bool choosable;",
             "bool may_show_in_field;",
+            "uint64_t window_id;",
         ]
     );
 }

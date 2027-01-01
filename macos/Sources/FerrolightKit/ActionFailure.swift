@@ -32,6 +32,11 @@ public struct ActionFailure: Equatable, Sendable {
         what: "No text on the clipboard",
         why: "This Snippet pastes what you copied last. Copy some text first")
 
+    /// The window `title` was closed since it was listed.
+    static func windowGone(_ title: String) -> ActionFailure {
+        ActionFailure(what: "Couldn't find \(title)", why: "It was closed")
+    }
+
     /// `text` could not be put on the pasteboard.
     static func notCopied(_ text: String) -> ActionFailure {
         ActionFailure(what: "Couldn't copy \(text)", why: "The clipboard did not take it. Try again")

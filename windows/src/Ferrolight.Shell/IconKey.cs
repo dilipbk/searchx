@@ -59,6 +59,8 @@ public abstract record IconKey
     {
         _ when ResultText.NamesGoneItem(result) => null,
         Kind.App => App(result.Locator),
+        // Its app's: as Start has it, or its program's when Start has none.
+        Kind.Window when result.Locator.Length > 0 => LocalPath.DriveOf(result.Locator) is null ? App(result.Locator) : OwnIcon(result.Locator),
         Kind.Folder when knownFolders.Contains(result.Locator) => OwnIcon(result.Locator),
         Kind.Folder => Folder,
         Kind.File when Extension(result.Locator) is var extension

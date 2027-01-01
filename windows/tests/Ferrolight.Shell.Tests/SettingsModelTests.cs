@@ -535,6 +535,35 @@ public sealed class SettingsModelTests : IDisposable
     }
 
     [Fact]
+    public void The_open_windows_are_left_out_of_search_and_have_a_hotkey_of_their_own()
+    {
+        var before = _model.Settings;
+        Assert.True(before.ShowWindowsInSearch);
+        Assert.Equal("", before.WindowsHotkey);
+
+        _model.SetShowWindowsInSearch(false);
+        Assert.False(_model.Settings.ShowWindowsInSearch);
+        Assert.Equal(AppliedSettings.None, AppSettings.Changes(before, _model.Settings));
+
+        _model.SetClipboardHotKey("Ctrl+Alt+V");
+        before = _model.Settings;
+        _model.StartRecordingHotKey(SettingKeys.WindowsHotkey);
+        Assert.True(_model.RecordHotKey(0x56, Modifiers.Control | Modifiers.Alt));
+        Assert.Equal(SettingKeys.WindowsHotkey, _model.Notice?.Key);
+        Assert.True(_model.RecordHotKey(0x57, Modifiers.Control | Modifiers.Alt));
+        Assert.Equal("Ctrl+Alt+W", _model.HotKeyOf(SettingKeys.WindowsHotkey));
+        Assert.Equal(AppliedSettings.WindowsHotkey, AppSettings.Changes(before, _model.Settings));
+
+        _model.WindowsHotKeyApplied(HotKeyStatus.FromError(HotKeyStatus.AlreadyRegistered, "Ctrl+Alt+W"));
+        Assert.Equal("Ctrl+Alt+W is used by another app.", _model.WindowsHotKeyProblem);
+        Assert.Null(_model.ClipboardHotKeyProblem);
+
+        _model.RemoveHotKey(SettingKeys.WindowsHotkey);
+        Assert.Equal("", _model.Settings.WindowsHotkey);
+        Assert.Equal("Ctrl+Alt+V", _model.Settings.ClipboardHotkey);
+    }
+
+    [Fact]
     public void Recording_the_other_hotkey_instead_goes_on_recording()
     {
         _model.StartRecordingHotKey();
@@ -667,7 +696,7 @@ public sealed class SettingsModelTests : IDisposable
     public void What_the_app_applies_itself_is_named_when_it_changes()
     {
         var before = _model.Settings;
-        Assert.Equal(AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory | AppliedSettings.ClipboardHotkey | AppliedSettings.ItemHotkeys,
+        Assert.Equal(AppliedSettings.Hotkey | AppliedSettings.Theme | AppliedSettings.StartAtLogin | AppliedSettings.ClipboardHistory | AppliedSettings.ClipboardHotkey | AppliedSettings.WindowsHotkey | AppliedSettings.ItemHotkeys,
             AppSettings.Changes(null, before));
         Assert.Equal(AppliedSettings.None, AppSettings.Changes(before, before));
 

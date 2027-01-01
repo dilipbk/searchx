@@ -27,6 +27,12 @@ public enum Kind : uint
     Quicklink = Native.FERROLIGHT_KIND_QUICKLINK,
     /// <summary>A Snippet of the settings: a text to paste, its locator its name and its note the start of its text (ADR 0021).</summary>
     Snippet = Native.FERROLIGHT_KIND_SNIPPET,
+    /// <summary>
+    /// An open window of another app (ADR 0022): its name is its title, its locator where its
+    /// app's icon is, its note its app's name and where it is, and its <see cref="Result.WindowId"/>
+    /// its handle; one without is a notice. Never recorded.
+    /// </summary>
+    Window = Native.FERROLIGHT_KIND_WINDOW,
 }
 
 /// <summary>How a Query matched a Result's name: a FERROLIGHT_TIER_ code.</summary>
@@ -75,17 +81,18 @@ public readonly record struct Item(string Name, string Locator);
 /// An app, file, folder, settings page, Command or Snippet with a Keyword has it as its
 /// <see cref="Keyword"/>, for the line under its name to start with (ADR 0020);
 /// it is empty for every other Result, as a Quicklink's note has its own.
+/// An open window has its handle as its <see cref="WindowId"/>; 0 for every other Result.
 /// </summary>
 public sealed record Result(
     string Name, string Locator, Kind Kind, Tier Tier, string Lead = "", string Note = "", bool Forgettable = false, string Copied = "",
     bool IsChoosable = true, bool MayShowInField = false, ClipboardEntry? Entry = null,
-    string Words = "", string Fill = "", string SavedAddress = "", string Keyword = "")
+    string Words = "", string Fill = "", string SavedAddress = "", string Keyword = "", ulong WindowId = 0)
 {
     /// <summary>
     /// Whether this is the same Result as <paramref name="other"/>, wherever either
-    /// is listed: the same Kind at the same locator, and the same clipboard entry.
+    /// is listed: the same Kind at the same locator, and the same clipboard entry or window.
     /// </summary>
-    public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator && Entry?.Id == other.Entry?.Id;
+    public bool IsSame(Result other) => Kind == other.Kind && Locator == other.Locator && Entry?.Id == other.Entry?.Id && WindowId == other.WindowId;
 }
 
 /// <summary>
@@ -177,7 +184,7 @@ public unsafe delegate T CoreCall<T>(FerrolightCore* core);
 public sealed unsafe partial class Core : IDisposable
 {
     /// <summary>The boundary version this code was written for; the core must report the same.</summary>
-    public const uint ExpectedAbiVersion = 29;
+    public const uint ExpectedAbiVersion = 30;
 
     // Set once the loaded core was found to speak ExpectedAbiVersion. Two threads
     // that both see it unset only read the version twice.
@@ -375,7 +382,8 @@ public sealed unsafe partial class Core : IDisposable
         Utf8.Read(result.words, result.words_len),
         Utf8.Read(result.fill, result.fill_len),
         Utf8.Read(result.saved_address, result.saved_address_len),
-        Utf8.Read(result.keyword, result.keyword_len));
+        Utf8.Read(result.keyword, result.keyword_len),
+        result.window_id);
 
     /// <summary>
     /// Tells the core <paramref name="result"/> was chosen for <paramref name="query"/>, so it

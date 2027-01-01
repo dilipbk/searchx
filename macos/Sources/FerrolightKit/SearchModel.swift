@@ -130,6 +130,10 @@ public final class SearchModel: ObservableObject {
     /// Called when a clipboard entry was deleted and can be put back.
     public var onDeleted: () -> Void = {}
 
+    /// Called with what was done with an open window while the panel stays, which
+    /// VoiceOver is told: its row only changes or goes.
+    public var onWindowDone: (String) -> Void = { _ in }
+
     /// Calls `end` once after `seconds`, and returns what stops it; replaced by the tests.
     var startUndoTimer: (_ seconds: TimeInterval, _ end: @escaping @MainActor () -> Void) -> () -> Void =
         { seconds, end in
@@ -242,6 +246,19 @@ public final class SearchModel: ObservableObject {
     /// it is still there, selected; reopened later, the panel starts empty.
     public static let keepsQueryFor: TimeInterval = 60
 
+    /// Whether the open windows are being read because the panel was shown, so that the
+    /// core has them only as they were before.
+    private var awaitsWindows = false
+    /// How many times the panel has had them read.
+    private var windowReadings = 0
+    /// The keys pressed while the open windows are awaited, done once they are listed.
+    private var heldKeys: [() -> Void] = []
+
+    /// How many open windows were asked to close and have not answered.
+    private var closing = 0
+    /// Those that answered that they are still open, in the order they were closed.
+    private var stillOpen: [SearchResult] = []
+
     /// When the panel was last hidden, while it is.
     private var hiddenAt: Date?
 
@@ -259,6 +276,7 @@ public final class SearchModel: ObservableObject {
     private let appsToOpen: (SearchResult) -> [OpenWithApp]
     private let openWith: (SearchResult, OpenWithApp) -> Void
     private let hideIfInFront: (SearchResult) -> Bool
+    private let windows: WindowActions
 
     /// A model asking `core` for Results, calling `open` with an app, file,
     /// folder, settings page or web search chosen, `copy` with the text of an
@@ -268,7 +286,8 @@ public final class SearchModel: ObservableObject {
     /// folder to show in Finder, `appsToOpen` for the apps macOS offers to
     /// open a file or folder with, `openWith` with one to open and the app
     /// chosen for it, and `hideIfInFront` with an app whose hotkey was pressed,
-    /// which it hides if that is the app in front, saying whether it was.
+    /// which it hides if that is the app in front, saying whether it was; `windows`
+    /// does what is done with an open window.
     public init(
         core: Core, open: @escaping (SearchResult) -> Void, copy: @escaping (String) -> Void,
         paste: @escaping (ClipboardPaste) -> Void = { _ in },
@@ -278,7 +297,8 @@ public final class SearchModel: ObservableObject {
         reveal: @escaping (SearchResult) -> Void = { _ in },
         appsToOpen: @escaping (SearchResult) -> [OpenWithApp] = { _ in [] },
         openWith: @escaping (SearchResult, OpenWithApp) -> Void = { _, _ in },
-        hideIfInFront: @escaping (SearchResult) -> Bool = { _ in false }
+        hideIfInFront: @escaping (SearchResult) -> Bool = { _ in false },
+        windows: WindowActions = WindowActions()
     ) {
         self.core = core
         showsPreview = core.showsPreview
@@ -292,6 +312,7 @@ public final class SearchModel: ObservableObject {
         self.appsToOpen = appsToOpen
         self.openWith = openWith
         self.hideIfInFront = hideIfInFront
+        self.windows = windows
     }
 
     /// What was asked to be done with the Result last chosen failed. Said at
@@ -434,6 +455,9 @@ public final class SearchModel: ObservableObject {
     public func panelHidden(at time: Date = Date()) {
         hiddenAt = time
         isOnScreen = false
+        awaitsWindows = false
+        heldKeys = []
+        stillOpen = []
         if failure != nil { failure = nil }
         forgetDeleted()
         keepTip()
@@ -454,6 +478,7 @@ public final class SearchModel: ObservableObject {
         defer {
             hiddenAt = nil
             keepTip()
+            readWindows()
         }
         // Shown to say what failed, it is as it was, however long it was hidden.
         guard let hiddenAt, failure == nil else { return }
@@ -468,6 +493,7 @@ public final class SearchModel: ObservableObject {
     /// first while none is selected; or, while the list Command-K opened is
     /// shown, its next entry.
     public func selectNext() {
+        if holds({ [weak self] in self?.selectNext() }) { return }
         if let list = actionList {
             selectEntry(at: list.selectedIndex + 1)
             return
@@ -480,6 +506,7 @@ public final class SearchModel: ObservableObject {
     /// selecting none while none is selected; or, while the list Command-K
     /// opened is shown, its previous entry.
     public func selectPrevious() {
+        if holds({ [weak self] in self?.selectPrevious() }) { return }
         if let list = actionList {
             selectEntry(at: list.selectedIndex - 1)
             return
@@ -506,7 +533,8 @@ public final class SearchModel: ObservableObject {
     /// dismissed, then runs it; one that asks first (Restart, Shut Down and
     /// Empty Trash) only asks, and runs on the next Enter while it is still
     /// selected. On the web search, opens its address, learning nothing, and
-    /// asks to be dismissed. On a Quicklink that waits for its words, puts its
+    /// asks to be dismissed. On an open window, brings it to the front, learning
+    /// nothing (ADR 0022). On a Quicklink that waits for its words, puts its
     /// Keyword in the field. On a Scope offered, enters it, as Tab does. On a
     /// clipboard entry, asks to be dismissed
     /// first, so the app the person was in is in front again, then asks for the
@@ -518,6 +546,9 @@ public final class SearchModel: ObservableObject {
     /// says so on its row (`failure`) and is not recorded. While the list
     /// Command-K opened is shown, chooses its selected entry instead.
     public func openSelection(keepingFormatting: Bool = false) {
+        if holds({ [weak self] in self?.openSelection(keepingFormatting: keepingFormatting) }) {
+            return
+        }
         if let list = actionList {
             chooseEntry(at: list.selectedIndex)
             return
@@ -566,7 +597,75 @@ public final class SearchModel: ObservableObject {
             // Not an Item: there is nothing to learn from it.
             guard does(result, { open(result) }) else { return }
             onDismiss()
+        case .window:
+            guard result.windowID != 0 else {
+                // Gone first, so what macOS asks is not behind the panel.
+                onDismiss()
+                windows.askToRead()
+                return
+            }
+            bringForward(result)
         }
+    }
+
+    /// Brings the open window `result` to the front and hides the panel, or says
+    /// on its row that it was closed.
+    private func bringForward(_ result: SearchResult) {
+        forgetFailure()
+        chosen = result
+        windows.bringForward(result.windowID) { [weak self] found in
+            guard let self, self.isOnScreen else { return }
+            if found {
+                self.onDismiss()
+            } else if self.chosen?.isSame(as: result) == true {
+                self.fail(.windowGone(result.name))
+            }
+        }
+    }
+
+    /// The app of the open window `result` was asked to close it, and it `isClosed`:
+    /// its row goes and the one that took its place is selected, so that several can
+    /// be closed in a row. If not, its app is asking something, most likely whether to
+    /// save, so the window is brought to the front once every other one asked has
+    /// answered too. Nothing if the panel is hidden or the window is not listed any
+    /// more, as the person has gone on to something else.
+    private func windowAnswered(_ result: SearchResult, isClosed: Bool) {
+        closing -= 1
+        if isOnScreen, let index = position(of: result) {
+            if isClosed {
+                onWindowDone("Closed \(result.name)")
+                let wasSelected = selectedIndex == index
+                refresh()
+                if wasSelected {
+                    selectedIndex = results.isEmpty ? nil : min(index, results.count - 1)
+                }
+            } else if !stillOpen.contains(where: { $0.isSame(as: result) }) {
+                stillOpen.append(result)
+            }
+        }
+        guard closing == 0, !stillOpen.isEmpty else { return }
+        // The first closed comes last, so that it ends in front.
+        let asking = stillOpen.filter { position(of: $0) != nil }.reversed()
+        stillOpen = []
+        if !asking.isEmpty { bringAskingForward(Array(asking)) }
+    }
+
+    /// Brings each of `asking` to the front in turn, whose apps ask something, and then
+    /// hides the panel; or lists the windows anew if none was there, as they have closed
+    /// after all.
+    private func bringAskingForward(_ asking: [SearchResult], foundAny: Bool = false) {
+        guard let next = asking.first else {
+            guard isOnScreen else { return }
+            if foundAny { onDismiss() } else { windows.read { [weak self] in self?.refresh() } }
+            return
+        }
+        windows.bringForward(next.windowID) { [weak self] found in
+            self?.bringAskingForward(Array(asking.dropFirst()), foundAny: foundAny || found)
+        }
+    }
+
+    private func position(of result: SearchResult) -> Int? {
+        results.firstIndex { $0.isSame(as: result) }
     }
 
     /// The text of the Snippet `result` with its placeholders filled in as they are
@@ -820,6 +919,59 @@ public final class SearchModel: ObservableObject {
         typedBeforeScope = ""
     }
 
+    /// The Query for which the core lists the open windows.
+    public static let openWindowsQuery = "/window "
+
+    /// Shows the open windows, as their hotkey does, the one before the current
+    /// first and selected.
+    public func showWindows() {
+        hiddenAt = nil
+        query = Self.openWindowsQuery
+        // Nothing was typed to enter it, so Esc closes the panel.
+        typedBeforeScope = ""
+    }
+
+    /// Whether the Query is narrowed to the open windows, so that their hotkey
+    /// hides the panel rather than showing it.
+    public var showsWindows: Bool { scope?.label == "Open windows" }
+
+    /// Whether the open windows are listed once they are read, a moment after the panel
+    /// was shown: until then there is nothing under the field, as none may move once it
+    /// is listed (rulebook, B3 and O9).
+    public var isReadingWindows: Bool { awaitsWindows && showsWindows }
+
+    /// Has the open windows read, as the panel is shown. Their Scope lists them once they
+    /// are, the first selected. Any other Query finds them from the next key on, as
+    /// nothing listed for it moves. Shown to say what failed, the panel is as it was.
+    private func readWindows() {
+        windowReadings += 1
+        let reading = windowReadings
+        heldKeys = []
+        awaitsWindows = failure == nil
+        if isReadingWindows {
+            results = []
+            selectedIndex = nil
+        }
+        windows.read { [weak self] in
+            guard let self, self.awaitsWindows, self.windowReadings == reading else { return }
+            let lists = self.isReadingWindows
+            self.awaitsWindows = false
+            guard lists else { return }
+            self.results = self.lookUp()
+            self.selectedIndex = self.firstSelected(in: self.results)
+            let keys = self.heldKeys
+            self.heldKeys = []
+            for key in keys where self.isOnScreen { key() }
+        }
+    }
+
+    /// Keeps `key` for when the open windows are listed; false if it can be done now.
+    private func holds(_ key: @escaping () -> Void) -> Bool {
+        guard isReadingWindows else { return false }
+        heldKeys.append(key)
+        return true
+    }
+
     /// Whether the Query is narrowed to the clipboard history, so that its
     /// hotkey hides the panel rather than showing it.
     public var showsClipboardHistory: Bool { scope?.label == "Clipboard history" }
@@ -833,6 +985,7 @@ public final class SearchModel: ObservableObject {
         forgetFailure()
         forgetDeleted()
         actionList = nil
+        heldKeys = []
         results = lookUp()
         selectedIndex = firstSelected(in: results)
     }
@@ -858,7 +1011,7 @@ public final class SearchModel: ObservableObject {
         correction = found.correction
         scope = found.scope
         selectedByCore = found.selected
-        return found.results
+        return isReadingWindows ? [] : found.results
     }
 
     /// Command-K: opens the list of what can be done with the selected Result,
@@ -869,6 +1022,7 @@ public final class SearchModel: ObservableObject {
     /// be chosen is selected.
     @discardableResult
     public func toggleActions() -> Bool {
+        if holds({ [weak self] in self?.toggleActions() }) { return true }
         if actionList != nil {
             actionList = nil
             return true
@@ -919,6 +1073,7 @@ public final class SearchModel: ObservableObject {
     /// action.
     @discardableResult
     public func perform(_ action: ResultAction) -> Bool {
+        if holds({ [weak self] in self?.perform(action) }) { return true }
         guard let list = actionList ?? makeActionList(), list.actions.contains(action) else {
             return false
         }
@@ -1023,6 +1178,21 @@ public final class SearchModel: ObservableObject {
                 onEditQuicklink(address)
             } else {
                 onSetKeys(result)
+            }
+        case .closeWindow:
+            actionList = nil
+            forgetFailure()
+            closing += 1
+            windows.close(result.windowID) { [weak self] isClosed in
+                self?.windowAnswered(result, isClosed: isClosed)
+            }
+        case .minimizeWindow:
+            actionList = nil
+            forgetFailure()
+            windows.minimize(result.windowID) { [weak self] isMinimized in
+                guard let self, self.isOnScreen else { return }
+                if isMinimized { self.onWindowDone("Minimized \(result.name)") }
+                self.refresh()
             }
         case .togglePreview:
             togglePreview()

@@ -46,6 +46,10 @@ public enum ResultAction
     EditInSettings,
     /// <summary>Shows an Item in Settings, to give it a Keyword or a hotkey (ADR 0020).</summary>
     SetKeys,
+    /// <summary>Asks the app of an open window to close it (ADR 0022).</summary>
+    CloseWindow,
+    /// <summary>Minimizes an open window.</summary>
+    MinimizeWindow,
 }
 
 /// <summary>Which actions a Result has, how each is worded and its keys.</summary>
@@ -65,7 +69,7 @@ public static class ResultActions
     /// and editing it. An app, file, folder, clipboard entry or Snippet lists showing
     /// or hiding the Preview last. A Quicklink lists editing it, and copying its address
     /// unless that waits for words. Every Item but a clipboard entry can be given
-    /// a Keyword or a hotkey. Every other Result lists only what Enter does,
+    /// a Keyword or a hotkey. An open window lists closing and minimizing it. Every other Result lists only what Enter does,
     /// and a notice that cannot be chosen lists nothing.
     /// </summary>
     public static IReadOnlyList<ResultAction> For(Result result, ShellApp? app, string? powerShellCommand)
@@ -125,6 +129,9 @@ public static class ResultActions
             case Kind.Settings or Kind.Command:
                 actions.Add(ResultAction.SetKeys);
                 break;
+            case Kind.Window:
+                actions.AddRange([ResultAction.CloseWindow, ResultAction.MinimizeWindow]);
+                break;
         }
         return actions;
     }
@@ -172,6 +179,8 @@ public static class ResultActions
         ResultAction.SaveAsSnippet => "Save as snippet…",
         ResultAction.EditInSettings => "Edit in Settings",
         ResultAction.SetKeys => "Set keyword or hotkey…",
+        ResultAction.CloseWindow => "Close window",
+        ResultAction.MinimizeWindow => "Minimize window",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 
@@ -184,6 +193,7 @@ public static class ResultActions
         Kind.Suggestion => "Use",
         Kind.WebSearch => "Search",
         Kind.Scope => "Search in it",
+        Kind.Window => "Switch",
         // It waits for its words: its Keyword is put in the field, as a Suggestion is.
         Kind.Quicklink when result.Fill.Length > 0 => "Use",
         _ => "Open",
@@ -198,6 +208,7 @@ public static class ResultActions
         Kind.Suggestion => "Use suggestion",
         Kind.WebSearch => "Search the web",
         Kind.Scope => "Search in it",
+        Kind.Window => "Switch to window",
         Kind.Quicklink when result.Fill.Length > 0 => "Use quicklink",
         _ => "Open",
     };
@@ -212,6 +223,7 @@ public static class ResultActions
         ResultAction.PasteWithFormatting => "Alt+Enter",
         ResultAction.TogglePin => "Ctrl+P",
         ResultAction.Delete => "Ctrl+Delete",
+        ResultAction.CloseWindow => "Ctrl+W",
         ResultAction.TogglePreview => "Alt+P",
         _ => null,
     };
