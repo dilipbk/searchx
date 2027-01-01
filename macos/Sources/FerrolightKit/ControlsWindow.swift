@@ -33,14 +33,13 @@ class ControlsWindow: NSWindow {
     }
 
     /// A text of many lines stays as it is typed: macOS would otherwise make curly
-    /// quotes and dashes of those in a command, and correct what is no word.
+    /// quotes and dashes of those in a command, and replace what is short for more.
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let made = super.makeFirstResponder(responder)
         if let text = firstResponder as? NSTextView, !text.isFieldEditor {
             text.isAutomaticQuoteSubstitutionEnabled = false
             text.isAutomaticDashSubstitutionEnabled = false
             text.isAutomaticTextReplacementEnabled = false
-            text.isAutomaticSpellingCorrectionEnabled = false
         }
         return made
     }

@@ -210,6 +210,8 @@ struct KeyTextArea: View {
                 .accessibilityHidden(true)
             TextEditor(text: $text)
                 .font(.body)
+                // SwiftUI sets this again itself; `ControlsWindow` turns off the rest.
+                .autocorrectionDisabled()
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .frame(height: Self.height)
