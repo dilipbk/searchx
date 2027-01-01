@@ -126,8 +126,8 @@ internal static partial class Snapshots
         ("completion", model => model.Edit("ter")),
         ("completion-accepted", model => { model.Edit("ter"); model.AcceptCompletion(); }),
         ("scope-chip-with-completion", model => model.Edit("/app ter")),
-        // The long-named app chosen for "player" would complete "windows", but its name does not fit after it.
-        ("completion-does-not-fit", model => model.Edit("windows")),
+        // The long-named app chosen for "player" would complete "windows m", but its name does not fit after it. "windows" alone offers the open windows.
+        ("completion-does-not-fit", model => model.Edit("windows m")),
         // Correction (#141): a typo searched as the spelling the core corrected it to, named above the rows; the field keeps the typo.
         ("correction", model => model.Edit("calcualtor")),
         // Commands (#56), each with its glyph: found by the start of its name and by a later word; Restart and
