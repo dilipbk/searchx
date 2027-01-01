@@ -38,6 +38,10 @@ pub(crate) fn pressed<'a>(
     if let Some(link) = link {
         return Some((Kind::Quicklink, &link.address, &link.name));
     }
+    let snippet = settings.snippets.iter().find(|it| has(&it.hotkey));
+    if let Some(snippet) = snippet {
+        return Some((Kind::Snippet, &snippet.name, &snippet.name));
+    }
     let item = settings.items.iter().find(|item| has(&item.hotkey))?;
     Some((item.kind, &item.item, &item.name))
 }

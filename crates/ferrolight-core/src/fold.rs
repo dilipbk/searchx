@@ -70,6 +70,13 @@ pub(crate) fn fold_query(query: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether every word of `query` is somewhere in `text`, ignoring case and
+/// accents; false for no words.
+pub fn has_words(text: &str, query: &str) -> bool {
+    let (text, query) = (fold_query(text), fold_query(query));
+    !query.is_empty() && query.split(' ').all(|word| text.contains(word))
+}
+
 /// A 64-bit "which characters occur" mask: one bit per ASCII letter and digit,
 /// and hashed buckets for every other character. Whitespace sets no bit.
 pub(crate) fn character_bit(c: char) -> u64 {

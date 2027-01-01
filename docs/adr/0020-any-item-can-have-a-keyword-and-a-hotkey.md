@@ -2,7 +2,7 @@
 
 People want to reach what they use most with fewer keys: "ps" for Photoshop, or one hotkey for Slack from any app. A **Quicklink** already has a **Keyword** (ADR 0019), and a short name for an app does the same job. So a **Keyword** is now the short word of any **Item**, not a second thing called an alias, and an **Item** can also have a hotkey. It can have either or both.
 
-An app, file, folder, settings page, **Command** or **Quicklink** can have them. A clipboard entry cannot, as it expires.
+An app, file, folder, settings page, **Command** or **Quicklink** can have them. A clipboard entry cannot, as it expires. A **Snippet** (ADR 0021) has its own, as a **Quicklink** has.
 
 ## The Keyword
 

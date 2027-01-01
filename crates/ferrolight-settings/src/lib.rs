@@ -19,6 +19,7 @@ mod keys;
 mod move_offer;
 mod quicklinks;
 mod setup;
+mod snippets;
 mod taken;
 mod template;
 
@@ -37,6 +38,7 @@ pub use crate::keys::KEYS;
 pub use crate::move_offer::{decline_move_offer, move_offer_due};
 pub use crate::quicklinks::Quicklink;
 pub use crate::setup::{finish_setup, setup_due};
+pub use crate::snippets::{Filling, Snippet};
 
 /// The settings file's name in the data folder.
 const FILE_NAME: &str = "settings.toml";
@@ -84,6 +86,9 @@ pub struct Settings {
     /// `items`: the Items other than Quicklinks with a Keyword or a hotkey, in
     /// the file's order. [`SettingsFile::change_item`] changes them, not `set`.
     pub items: Vec<ItemKeys>,
+    /// `snippets`: the Snippets, in the file's order.
+    /// [`SettingsFile::change_snippet`] changes them, not `set`.
+    pub snippets: Vec<Snippet>,
     /// `privacy.download_exchange_rates`: whether public exchange rates are
     /// downloaded once a day, the only time Ferrolight connects to the internet
     /// without being asked to.
@@ -107,6 +112,7 @@ impl Default for Settings {
             search_engine: SearchEngine::Google,
             quicklinks: quicklinks::built_in(),
             items: Vec::new(),
+            snippets: Vec::new(),
             download_exchange_rates: true,
         }
     }
@@ -135,7 +141,8 @@ impl Settings {
         })
     }
 
-    /// The Keywords and hotkeys Ferrolight, the Quicklinks and the Items have.
+    /// The Keywords and hotkeys Ferrolight, the Quicklinks, the Items and the
+    /// Snippets have.
     fn taken(&self) -> Taken {
         let mut taken = Taken::by_ferrolight(self);
         for link in &self.quicklinks {
@@ -143,6 +150,10 @@ impl Settings {
         }
         for item in &self.items {
             taken.add(&item.name, item.keyword.as_deref(), item.hotkey.as_deref());
+        }
+        for snippet in &self.snippets {
+            let hotkey = snippet.hotkey.as_deref();
+            taken.add(&snippet.name, snippet.keyword.as_deref(), hotkey);
         }
         taken
     }
@@ -472,6 +483,33 @@ impl SettingsFile {
             let mut others = settings.clone();
             others.items.retain(|other| !other.is_for(&item));
             items::write(document, item, &others.taken())
+        })
+    }
+
+    /// Changes the Snippet called `name`, one of [`Settings::snippets`], to
+    /// `snippet`, or removes it if that is `None`; without a `name`, adds
+    /// `snippet`. Only its lines in the file change. The file is read again
+    /// first, so it is the one with that name then.
+    pub fn change_snippet(
+        &mut self,
+        name: Option<&str>,
+        snippet: Option<Snippet>,
+    ) -> Result<(), SetError> {
+        self.change(|document, settings| {
+            let current = &settings.snippets;
+            let at = name.map(|name| current.iter().position(|snippet| snippet.name == name));
+            if at == Some(None) || (at.is_none() && snippet.is_none()) {
+                let reason = "that Snippet is not in the settings file any more";
+                return Err(SetError::Invalid(reason.to_string()));
+            }
+            let mut before = settings.clone();
+            before.snippets.clear();
+            let mut others = settings.clone();
+            if let Some(at) = at.flatten() {
+                others.snippets.remove(at);
+            }
+            let (before, others) = (before.taken(), others.taken());
+            snippets::write(document, current, at.flatten(), snippet, before, &others)
         })
     }
 

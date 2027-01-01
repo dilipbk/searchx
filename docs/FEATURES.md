@@ -82,6 +82,13 @@ The fourth Next feature, designed in [ADR 0020](adr/0020-any-item-can-have-a-key
 2. macOS: the hotkeys, the action, the list in Settings, and the **Tip** with its sign ([#266](https://github.com/dilipbk/searchx/issues/266)).
 3. Windows: the same, and a running app is brought to the front ([#267](https://github.com/dilipbk/searchx/issues/267)).
 
+## Build order for Snippets
+
+The fifth Next feature, designed in [ADR 0021](adr/0021-a-snippet-is-pasted-never-typed-in-as-you-type.md). Its decision record, the core, macOS and Windows are one pull request.
+
+1. The core reads and changes **Snippets** in the settings file, finds and ranks them, looks through their texts in the `/snippet` **Scope**, and fills in their placeholders.
+2. macOS and Windows: pasting one from the **Panel** or by its hotkey, its row, actions and **Preview**, "Save as Snippet…" in the clipboard history, the list in Settings with Undo, and the **Tip** with its sign.
+
 ## Build order for Tips
 
 Designed in [ADR 0013](adr/0013-flick-shows-a-tip-in-the-empty-preview.md).
@@ -230,7 +237,7 @@ The rules and tokens of [ADR 0014](adr/0014-design-rules-in-a-rulebook-values-in
 - **A Keyword and a hotkey for any Item** (ADR 0020): "ps" puts Photoshop first, and a hotkey opens it from any app, or puts it away when it is in front. An app, file, folder, settings page, **Command** or **Quicklink** can have either or both, set from ⌘K (Ctrl+K) and kept in the settings file. *(added)*
 - **Quicklinks** (ADR 0019): a saved address opened by its name or its **Keyword**, with the words typed after the **Keyword** filled in ("g rust tauri" searches Google). Google, DuckDuckGo, YouTube, Wikipedia, GitHub and Google Maps come with Ferrolight; people add, change and remove them in Settings. Nothing is sent until the row is chosen, and the words are never remembered. *(added)*
 - Emoji and symbol picker. *(added)*
-- Snippets and text expansion. *(added)*
+- **Snippets** (ADR 0021): a text such as an address, saved once and pasted into the app you were in by its name, its **Keyword** or its hotkey, with the date, the time or the copied text filled in. A text in the clipboard history can be saved as one. It is never expanded as you type, as that needs watching every key. *(added)*
 - Window switcher; browser tabs, bookmarks and history. *(added)*
 - Kill a running process. *(added)*
 - Developer utilities: UUID, hashes, base64, timestamps, colour conversion. *(added)*

@@ -68,7 +68,8 @@ download_exchange_rates = true
 
 # An app, file, folder, settings page or command can have a keyword, which finds
 # it at once, keys that open it from any app, or both. Set them in Ferrolight,
-# which knows what to write as its item. Quicklinks below can have a hotkey too.
+# which knows what to write as its item. Quicklinks and Snippets below can have
+# them too.
 #
 # [[items]]
 # name = "Calculator"
@@ -86,6 +87,18 @@ download_exchange_rates = true
 # name = "Google"
 # keyword = "g"
 # address = "https://www.google.com/search?q={{query}}"
+#
+# A Snippet is a text you paste by its name, its keyword or its hotkey. This file
+# is not encrypted, so do not keep passwords in it. {{date}}, {{time}}, {{isodate}}
+# and {{clipboard}} are filled in when it is pasted; \{{date}} stays as {{date}}.
+#
+# [[snippets]]
+# name = "Address"
+# text = """
+# 12 Example Street
+# Kathmandu"""
+# keyword = "addr"
+# hotkey = "{modifier}+Shift+A"
 "#,
         modifier = SPELLING.names[1],
     )

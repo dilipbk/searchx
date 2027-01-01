@@ -33,7 +33,7 @@ pub(crate) fn is_item(flags: u8) -> bool {
 /// The bits of an entry's flags that hold its class: in the file index, the
 /// type of file its name says it is, worked out from the name's extension
 /// whenever the name is written; among the apps, whether it is an app, a
-/// settings page, a Command or a Quicklink, fixed when it is added.
+/// settings page, a Command, a Snippet or a Quicklink, fixed when it is added.
 pub(crate) const CLASS: u8 = 0b111 << 5;
 /// A file or folder whose name says nothing of its type.
 pub(crate) const OTHER: u8 = 0;
@@ -53,6 +53,8 @@ pub(crate) const COMMAND: u8 = 7 << 5;
 ///
 /// [`Filter`]: crate::Filter
 pub(crate) const QUICKLINK: u8 = VIDEO;
+/// A Snippet, among the apps, which shares a class as [`QUICKLINK`] does.
+pub(crate) const SNIPPET: u8 = IMAGE;
 
 /// The extensions, in lower case, that make a file a video, an image, a sound
 /// or a document. Ambiguous ones are left out: `.ts` is as often TypeScript as

@@ -1,7 +1,7 @@
 //! A list of entries in the settings file, each under its own `[[...]]` line or
 //! all in one: reading its entries, and changing one while every other line and
-//! comment stays as it is. Quicklinks and the Items with a Keyword or a hotkey
-//! are kept so.
+//! comment stays as it is. Quicklinks, the Items with a Keyword or a hotkey and
+//! Snippets are kept so.
 
 use toml_edit::visit_mut::{visit_table_mut, VisitMut};
 use toml_edit::{
@@ -230,7 +230,9 @@ fn fill(table: &mut dyn TableLike, parts: &Parts<'_>) {
             continue;
         };
         let written = table.get(name).and_then(Item::as_str);
-        if written.map(str::trim) != Some(part) {
+        // A Snippet's text is the one part whose spaces count.
+        let same = |written: &str| written == part || (name != "text" && written.trim() == part);
+        if !written.is_some_and(same) {
             put(table, name, part.into());
         }
     }

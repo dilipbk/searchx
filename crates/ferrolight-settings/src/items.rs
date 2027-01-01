@@ -1,4 +1,4 @@
-//! The Items other than Quicklinks with a Keyword or a hotkey, read and written
+//! The Items other than Quicklinks and Snippets with a Keyword or a hotkey, read and written
 //! in the settings file (ADR 0020).
 
 use ferrolight_core::Kind;
@@ -12,7 +12,7 @@ use crate::SetError;
 pub(crate) const ITEMS: &str = "items";
 
 /// An app, file, folder, settings page or Command with a Keyword, a hotkey or
-/// both. A [`crate::Quicklink`] has its own.
+/// both. A [`crate::Quicklink`] and a [`crate::Snippet`] have their own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemKeys {
     /// What to call the Item where it is listed, even when it is gone.
@@ -47,11 +47,17 @@ pub(crate) struct Listed {
 /// `item` with its parts written one way and nothing that is `taken`; or else
 /// why it cannot be used. It can be left with neither a Keyword nor a hotkey.
 fn check(item: ItemKeys, taken: &Taken) -> Result<ItemKeys, String> {
-    if item.kind == Kind::Quicklink {
-        return Err(
-            "a Quicklink has its keyword and hotkey under its own line [[web.quicklinks]]"
-                .to_string(),
-        );
+    let own = match item.kind {
+        Kind::Quicklink => {
+            Some("a Quicklink has its keyword and hotkey under its own line [[web.quicklinks]]")
+        }
+        Kind::Snippet => {
+            Some("a Snippet has its keyword and hotkey under its own line [[snippets]]")
+        }
+        _ => None,
+    };
+    if let Some(own) = own {
+        return Err(own.to_string());
     }
     let name = entries::name(&item.name)?;
     if item.item.trim().is_empty() {

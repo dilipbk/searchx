@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use ferrolight_settings::{
     decline_move_offer, finish_setup, move_offer_due, setup_due, ItemKeys, Problem, Quicklink,
-    SearchEngine, SetError, Settings as Values, SettingsFile, Value, KEYS,
+    SearchEngine, SetError, Settings as Values, SettingsFile, Snippet, Value, KEYS,
 };
 
 /// What `ferrolight_core_set_setting_*` returns: the setting is changed and saved.
@@ -93,6 +93,18 @@ impl Settings {
     /// does, returning a `SET_SETTING_` code.
     pub(crate) fn change_item(&self, item: ItemKeys) -> u32 {
         self.change(|file| file.change_item(item))
+    }
+
+    /// Changes, adds or removes a Snippet, as [`SettingsFile::change_snippet`]
+    /// does, returning a `SET_SETTING_` code.
+    pub(crate) fn change_snippet(&self, name: Option<&str>, snippet: Option<Snippet>) -> u32 {
+        self.change(|file| file.change_snippet(name, snippet))
+    }
+
+    /// Calls `read` with the Snippets, without copying their texts.
+    pub(crate) fn with_snippets<T>(&self, read: impl FnOnce(&[Snippet]) -> T) -> T {
+        let file = lock(&self.file);
+        read(file.as_ref().map_or(&[], |file| &file.settings().snippets))
     }
 
     /// Makes `change` to the file, keeping why it was refused if it was, and
@@ -196,6 +208,8 @@ pub(crate) struct Snapshot {
     values: Vec<(&'static str, Value)>,
     pub quicklinks: Vec<Quicklink>,
     pub items: Vec<ItemKeys>,
+    /// In the order of their names.
+    pub snippets: Vec<Snippet>,
     /// Whether each of `items` is gone, once asked of the core.
     pub gone: Vec<bool>,
     pub problems: Vec<Problem>,
@@ -208,6 +222,8 @@ pub(crate) struct Snapshot {
 impl Snapshot {
     fn of(file: &SettingsFile, refusal: Option<String>) -> Snapshot {
         let settings = file.settings();
+        let mut snippets = settings.snippets.clone();
+        snippets.sort_by_cached_key(|snippet| snippet.name.to_lowercase());
         Snapshot {
             values: KEYS
                 .iter()
@@ -215,6 +231,7 @@ impl Snapshot {
                 .collect(),
             quicklinks: settings.quicklinks.clone(),
             items: settings.items.clone(),
+            snippets,
             gone: Vec::new(),
             problems: file.problems().to_vec(),
             damaged: file.is_damaged(),
