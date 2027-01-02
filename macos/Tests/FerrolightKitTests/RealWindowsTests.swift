@@ -15,17 +15,24 @@ final class RealWindowsTests: XCTestCase {
             ProcessInfo.processInfo.environment["FERROLIGHT_TEST_REAL_WINDOWS"] == "1",
             "set FERROLIGHT_TEST_REAL_WINDOWS=1 to open and close TextEdit's windows")
         XCTAssertTrue(AXIsProcessTrusted(), "allowed in Accessibility")
+        NSApplication.shared.finishLaunching()
         folder = try TempFolder("real-windows")
     }
 
-    /// Runs the main loop until `isSo`, for at most `seconds`.
+    /// Takes events as the app does until `isSo`, for at most `seconds`: macOS says that
+    /// another desktop came into sight by one.
     private func wait(
         _ seconds: TimeInterval = 15, for what: String, line: UInt = #line, _ isSo: () -> Bool
     ) {
         let deadline = Date(timeIntervalSinceNow: seconds)
         while !isSo() {
             guard Date() < deadline else { return XCTFail("waited for \(what)", line: line) }
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            let next = Date(timeIntervalSinceNow: 0.05)
+            while let event = NSApp.nextEvent(
+                matching: .any, until: next, inMode: .default, dequeue: true)
+            {
+                NSApp.sendEvent(event)
+            }
         }
     }
 
@@ -87,7 +94,17 @@ final class RealWindowsTests: XCTestCase {
         // sight and still listed.
         let app = try XCTUnwrap(
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first)
+        var asked = Date()
+        let observer = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                print("told of another desktop \(Date().timeIntervalSince(asked)) s after asking")
+            }
+        }
+        defer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         func fullScreen(_ isOn: Bool) {
+            asked = Date()
             var window: CFTypeRef?
             AXUIElementCopyAttributeValue(
                 AXUIElementCreateApplication(app.processIdentifier),

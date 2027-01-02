@@ -273,8 +273,9 @@ final class WindowReader: @unchecked Sendable {
     /// not keep the others from being listed.
     private static let patience: Float = 0.25
 
-    /// How long after a desktop came into sight macOS can say so: the windows of the one
-    /// left behind are missing from their apps before that, as if they were put away.
+    /// How long after a desktop came into sight macOS can say so, most of a second as a
+    /// window grows to the full screen: the windows of the one left behind are missing
+    /// from their apps before that, as if they were put away.
     private static let tellsWithin: TimeInterval = 2
     private static let looksEvery: TimeInterval = 0.05
 
@@ -315,9 +316,7 @@ final class WindowReader: @unchecked Sendable {
                 // shortcut: one put away just before the desktop changed is taken to be on
                 // another desktop until it is listed again, as macOS does not tell them
                 // apart; when a public function does, ask it.
-                if window.answer == .missing, putAway == nil, old?.visit == visit, !app.isHidden,
-                    lock.withLock({ self.visit == visit })
-                {
+                if window.answer == .missing, putAway == nil, old?.visit == visit, !app.isHidden {
                     putAway = Date()
                 }
                 now.append(
@@ -326,7 +325,6 @@ final class WindowReader: @unchecked Sendable {
                         title: window.title,
                         visit: window.answer == .listed ? visit : old?.visit ?? visit,
                         putAway: putAway))
-                if putAway != nil { continue }
                 let place: OpenWindow.Place =
                     window.isMinimized
                     ? .minimized
@@ -345,10 +343,15 @@ final class WindowReader: @unchecked Sendable {
             // One closed meanwhile stays forgotten.
             let held = Set(known.map(\.id))
             let closed = Set(before.map(\.id)).subtracting(held)
-            known = now.filter { !closed.contains($0.id) }
+            now.removeAll { closed.contains($0.id) }
+            // Another desktop came into sight meanwhile, so what is missing may be on the
+            // one before.
+            if self.visit != visit { Self.forgetPutAway(in: &now) }
+            known = now
         }
+        let listed = Set(now.filter { $0.putAway == nil }.map(\.id))
         // Sorted as it is read among those at the same depth, as all out of sight are.
-        let ordered = found.enumerated().sorted {
+        let ordered = found.filter { listed.contains($0.window.id) }.enumerated().sorted {
             ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset)
         }
         return (ordered.map(\.element.window), Self.current(among: now))
@@ -365,10 +368,15 @@ final class WindowReader: @unchecked Sendable {
     func desktopChanged() {
         lock.withLock {
             visit += 1
-            for index in known.indices {
-                if let since = known[index].putAway, -since.timeIntervalSinceNow < Self.tellsWithin {
-                    known[index].putAway = nil
-                }
+            Self.forgetPutAway(in: &known)
+        }
+    }
+
+    /// Takes those found put away just before the desktop changed to be on the other.
+    private static func forgetPutAway(in known: inout [Known]) {
+        for index in known.indices {
+            if let since = known[index].putAway, -since.timeIntervalSinceNow < tellsWithin {
+                known[index].putAway = nil
             }
         }
     }
